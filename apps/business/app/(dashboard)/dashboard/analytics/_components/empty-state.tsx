@@ -82,7 +82,14 @@ export function NeverBookedCover({
   readiness: ReadinessItem[];
   children: ReactNode;
 }) {
-  const next = variant === "not-live" ? nextStep(readiness) : null;
+  // Not live: the step that is blocking. Live but unbooked: the next open
+  // step if there is one, else the calendar, where sellable dates are made.
+  const next = nextStep(readiness);
+  const action: EmptyAction | null = next
+    ? { label: next.action, href: next.href }
+    : variant === "no-bookings"
+      ? { label: "Check your availability", href: "/dashboard/listings/rates-availability" }
+      : null;
   return (
     // Both children share one grid cell, so the cover is exactly as large as the page under it.
     <div className="grid min-w-0 flex-1 *:col-start-1 *:row-start-1">
@@ -98,9 +105,9 @@ export function NeverBookedCover({
             body={
               variant === "not-live"
                 ? notLiveBody(readiness)
-                : "Revenue, occupancy and booking patterns fill in after your first reservation."
+                : "Revenue, occupancy and booking patterns fill in from your first reservation."
             }
-            action={next ? { label: next.action, href: next.href } : null}
+            action={action}
           />
         </Card>
       </div>

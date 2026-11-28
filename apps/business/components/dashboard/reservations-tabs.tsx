@@ -23,6 +23,7 @@ export function ReservationsTabs({
       label: "Upcoming",
       reservations: buckets.upcoming,
       emptyMessage: "No upcoming reservations.",
+      emptyAction: { label: "Check your availability", href: "/dashboard/listings/rates-availability" },
     },
     {
       value: "check-ins",
@@ -40,7 +41,7 @@ export function ReservationsTabs({
       value: "in-house",
       label: "In-house",
       reservations: buckets.inHouse,
-      emptyMessage: "No guests currently in-house.",
+      emptyMessage: "Nobody in house right now.",
     },
   ];
 
@@ -59,6 +60,7 @@ export function ReservationsTabs({
           <ReservationsTable
             reservations={tab.reservations}
             emptyMessage={tab.emptyMessage}
+            emptyAction={"emptyAction" in tab ? tab.emptyAction : undefined}
             selectedId={selectedId}
             onSelect={onSelect}
           />

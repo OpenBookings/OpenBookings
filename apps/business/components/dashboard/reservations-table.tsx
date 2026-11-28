@@ -1,6 +1,8 @@
 "use client";
 
 import { formatCents } from "@openbookings/pricing/money";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -17,14 +19,19 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   month: "short",
 });
 
+export type EmptyAction = { label: string; href: string };
+
 export function ReservationsTable({
   reservations,
   emptyMessage,
+  emptyAction,
   selectedId,
   onSelect,
 }: {
   reservations: MockReservation[];
   emptyMessage: string;
+  /** Where to go from an empty table, shown under the message. */
+  emptyAction?: EmptyAction;
   selectedId?: string | null;
   onSelect?: (reservation: MockReservation) => void;
 }) {
@@ -46,11 +53,15 @@ export function ReservationsTable({
         <TableBody>
           {reservations.length === 0 ? (
             <TableRow>
-              <TableCell
-                colSpan={8}
-                className="text-muted-foreground h-24 text-center"
-              >
-                {emptyMessage}
+              <TableCell colSpan={8} className="h-28 text-center text-muted-foreground">
+                <div className="flex flex-col items-center gap-2.5">
+                  {emptyMessage}
+                  {emptyAction ? (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={emptyAction.href}>{emptyAction.label}</Link>
+                    </Button>
+                  ) : null}
+                </div>
               </TableCell>
             </TableRow>
           ) : (

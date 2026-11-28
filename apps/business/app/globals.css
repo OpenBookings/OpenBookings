@@ -946,3 +946,27 @@
   background: linear-gradient(var(--spectrum-mint), var(--spectrum-sky));
   box-shadow: 0 0 8px color-mix(in oklch, var(--spectrum-sky) 55%, transparent);
 }
+
+/*
+ * Empty states: the icon tile carries a faint spectrum ring and a soft sky
+ * glow, so "nothing here yet" reads as a beginning, not an error. One per
+ * view at most, which keeps it the view's single bit of light.
+ */
+[data-slot="empty-icon"][data-variant="icon"] {
+  position: relative;
+  box-shadow: 0 0 28px -6px color-mix(in oklch, var(--spectrum-sky) 45%, transparent);
+}
+
+[data-slot="empty-icon"][data-variant="icon"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(from 200deg, var(--spectrum-sky), var(--spectrum-mint), var(--spectrum-lemon), var(--spectrum-amber), var(--spectrum-sky));
+  opacity: 0.55;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}

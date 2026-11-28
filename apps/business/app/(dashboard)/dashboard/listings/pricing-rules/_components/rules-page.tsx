@@ -167,12 +167,20 @@ function RulesSection({
       />
 
       {rules.length === 0 ? (
-        <Empty className="gap-0 border p-6 md:p-6">
+        <Empty className="gap-3 border p-6 md:p-6">
           <EmptyDescription>
             {isDiscount
               ? "No discounts yet. Guests pay the full price for every stay."
               : "No price adjustments yet. Every night sells at its own price."}
           </EmptyDescription>
+          {canEdit ? (
+            <Button asChild size="sm">
+              <Link href={addHref}>
+                <Plus className="size-4" aria-hidden />
+                {addLabel}
+              </Link>
+            </Button>
+          ) : null}
         </Empty>
       ) : (
         <div className="overflow-hidden rounded-xl border">

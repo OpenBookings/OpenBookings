@@ -5,7 +5,8 @@ import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Star } from "lucide-react";
 import { REVIEW_BANDS, type ReviewBand } from "@openbookings/pricing";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -95,9 +96,16 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
           </EmptyMedia>
           <EmptyTitle>No reviews yet</EmptyTitle>
           <EmptyDescription>
-            We email your guests a day after they check out. Their reviews show up here, and you can reply to each one.
+            Guests get an invite a day after check-out. Their reviews land here for you to reply to.
           </EmptyDescription>
         </EmptyHeader>
+        <EmptyContent>
+          <Button asChild variant="outline" size="sm">
+            <a href="https://docs.openbookings.co/business/reviews" target="_blank" rel="noreferrer">
+              How reviews work
+            </a>
+          </Button>
+        </EmptyContent>
       </Empty>
     );
   }

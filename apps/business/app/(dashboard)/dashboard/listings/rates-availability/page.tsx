@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { TriangleAlert } from "lucide-react";
+import { BedDoubleIcon, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getServerSession } from "@/lib/auth";
 import { pageAccess } from "@/lib/page-access";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
@@ -156,12 +158,19 @@ function DemoBanner() {
 
 function EmptyState() {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-      <h2 className="font-medium">No room types yet</h2>
-      <p className="max-w-sm text-muted-foreground text-sm">
-        Add room types and rate plans to your property, and they will show up
-        here for you to manage.
-      </p>
-    </div>
+    <Empty className="flex-1">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <BedDoubleIcon />
+        </EmptyMedia>
+        <EmptyTitle>No room types yet</EmptyTitle>
+        <EmptyDescription>Add a room type with a rate, and its calendar shows up here.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button asChild size="sm">
+          <Link href="/dashboard/listings/rooms">Add a room type</Link>
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }

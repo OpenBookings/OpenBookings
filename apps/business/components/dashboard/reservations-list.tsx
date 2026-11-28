@@ -21,6 +21,7 @@ const BUCKETS = [
     value: "upcoming",
     label: "Upcoming",
     emptyMessage: "No upcoming reservations.",
+    emptyAction: { label: "Check your availability", href: "/dashboard/listings/rates-availability" },
   },
   {
     value: "check-ins",
@@ -35,7 +36,7 @@ const BUCKETS = [
   {
     value: "in-house",
     label: "In-house",
-    emptyMessage: "No guests currently in-house.",
+    emptyMessage: "Nobody in house right now.",
   },
 ] as const;
 
@@ -98,6 +99,7 @@ export function ReservationsList({
         <ReservationsTable
           reservations={reservations}
           emptyMessage={active.emptyMessage}
+          emptyAction={"emptyAction" in active ? active.emptyAction : undefined}
           selectedId={selectedId}
           onSelect={onSelect}
         />
