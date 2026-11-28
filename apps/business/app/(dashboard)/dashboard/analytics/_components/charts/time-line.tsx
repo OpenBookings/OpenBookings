@@ -56,8 +56,8 @@ export function TimeLine({ points, label, compareLabel, format }: TimeLineProps)
 
   const hasIncomplete = points.some((p) => p.incomplete);
   const series: TooltipSeries[] = [
-    { key: "solid", name: label, color: "var(--chart-glow)" },
-    { key: "dashed", name: `${label}, not finished`, color: "var(--chart-glow)", dashed: true },
+    { key: "solid", name: label, color: "var(--chart-1)" },
+    { key: "dashed", name: `${label}, not finished`, color: "var(--chart-1)", dashed: true },
     { key: "compare", name: compareLabel, color: "var(--muted-foreground)" },
   ];
   const legend = series.filter(
@@ -68,8 +68,8 @@ export function TimeLine({ points, label, compareLabel, format }: TimeLineProps)
     <div>
       <ChartContainer
         config={{
-          solid: { label: series[0]!.name, color: "var(--chart-glow)" },
-          dashed: { label: series[1]!.name, color: "var(--chart-glow)" },
+          solid: { label: series[0]!.name, color: "var(--chart-1)" },
+          dashed: { label: series[1]!.name, color: "var(--chart-1)" },
           compare: { label: compareLabel, color: "var(--muted-foreground)" },
         }}
         className="aspect-auto h-64 w-full"
@@ -80,7 +80,7 @@ export function TimeLine({ points, label, compareLabel, format }: TimeLineProps)
         <AreaChart data={lineRows(points)} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
           <defs>
             <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--chart-glow)" stopOpacity={0.3} />
+              <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.18} />
               <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0} />
             </linearGradient>
           </defs>

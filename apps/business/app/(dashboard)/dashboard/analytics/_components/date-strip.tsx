@@ -31,7 +31,7 @@ export function DateStrip({ cells }: { cells: DayCell[] }) {
                 )}
               >
                 <span
-                  className="absolute inset-x-0 bottom-0 bg-linear-to-t from-chart-1/70 to-chart-glow"
+                  className="absolute inset-x-0 bottom-0 bg-chart-1"
                   style={{ height: `${share * 100}%` }}
                 />
               </span>

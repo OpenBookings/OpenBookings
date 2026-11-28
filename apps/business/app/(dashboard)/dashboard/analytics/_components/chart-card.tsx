@@ -82,7 +82,7 @@ export function ChartCard<T>({
             <span>{declinedMessage(widget, sampleUnit)}</span>
             <span className="h-1.5 w-32 overflow-hidden rounded-full bg-accent" aria-hidden>
               <span
-                className="block h-full rounded-full bg-linear-to-r from-chart-1/60 to-chart-glow"
+                className="block h-full rounded-full bg-chart-1"
                 style={{ width: `${Math.min(100, (widget.have / Math.max(1, widget.needed)) * 100)}%` }}
               />
             </span>

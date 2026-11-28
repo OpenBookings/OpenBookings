@@ -111,15 +111,16 @@
    * readers and clear 3:1 on a card. Checked with the dataviz palette
    * validator on --surface-raised: in this order every check passes; the one
    * close pair (coral beside mint, deutan dE 7.8) always comes with a legend
-   * and a gap. The pastel stops stay the glow: --chart-glow tops single-series
-   * bars and lines, fading down into --chart-1.
+   * and a gap. Single-series marks are --chart-1 alone, a muted steel blue
+   * (toned down 2026-11-29: the pastel-topped version read too bright); a
+   * slightly lighter --chart-glow marks only the hovered bar or point.
    */
-  --chart-1: oklch(66% 0.12 240); /* sky */
+  --chart-1: oklch(60% 0.1 245); /* steel blue */
   --chart-2: oklch(62% 0.16 25); /* coral */
   --chart-3: oklch(69% 0.14 165); /* mint */
   --chart-4: oklch(70% 0.13 80); /* amber */
   --chart-5: var(--gray-9); /* Other */
-  --chart-glow: var(--spectrum-sky);
+  --chart-glow: oklch(68% 0.09 245); /* hover only */
   --sidebar: var(--surface-frame);
   --sidebar-foreground: var(--gray-11);
   --sidebar-primary: var(--mk-paper);

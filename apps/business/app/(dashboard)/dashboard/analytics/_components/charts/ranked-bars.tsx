@@ -39,7 +39,7 @@ export function RankedBars({ rows, format }: { rows: Share[]; format: (value: nu
           {/* The figure beside it is the accessible value; the bar is shape. */}
           <div className="mt-1.5 h-2 rounded-full bg-accent" aria-hidden>
             <div
-              className="h-full rounded-full bg-linear-to-r from-chart-1/60 to-chart-glow"
+              className="h-full rounded-full bg-chart-1"
               style={{ width: `${(row.value / peak) * 100}%` }}
             />
           </div>
