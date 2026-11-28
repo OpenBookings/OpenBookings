@@ -355,6 +355,21 @@ Rules:
 4. **Shapes:** things you press or type into are `rounded-lg` (10px), things that hold content are `rounded-xl` (14px), the inset canvas `rounded-2xl`. Arbitrary `rounded-[Npx]` is a defect.
 5. **Destructive actions are calm:** a tinted danger button, never the loudest thing on the page.
 
+### 3.3.2 The console polish (2026-11-28, on `feat/console-polish`, awaiting review)
+
+Builds on §3.3.1; nothing there is reverted except where noted.
+
+| Change | Where | Rule |
+|---|---|---|
+| **No top bar on desktop** | `components/dashboard/site-header.tsx` | Page titles are the page's own `PageHeader`. Phones keep a slim bar with the menu button. Pages two levels into a section get one quiet "‹ Parent" link (labels from `BreadcrumbLabel`). Section actions (Get help) stay, right-aligned. |
+| **Search in the sidebar** | `sidebar-08/sidebar-search.tsx` | Directly under the hotel picker; an icon on the rail; ⌘K unchanged. |
+| **Canvas light** | `globals.css`, `[data-slot="sidebar-inset"]` | A faint pool of sky/mint/lemon light (7-14%) along the top of the canvas. Light end only (§3.5 rule 3). The one tuning knob for "how much colour" in the console. |
+| **Active page edge** | `globals.css`, `[data-active="true"]::before` | The active menu item gets a 2px mint-to-sky edge with a faint glow. **Amends §3.3.1 rule 3**: active nav is no longer purely neutral, but it is still not purple, and the fill stays neutral. |
+| **Chart palette** | `--chart-1…5`, `--chart-glow` | The pastel spectrum fails as series colours on the dark card (too light, too close for colour-blind readers). Charts use the same hues stepped into the dark band (OKLCH L 0.58-0.70, C ≥ 0.12): sky, coral, mint, amber, grey for Other, in that fixed order. Validated with the dataviz palette validator against `--surface-raised`; the one close pair (coral/mint, deutan ΔE 7.8) always ships with a legend and a 2px gap. `--chart-glow` (pastel sky) tops single-series bars and lines. Lilac is not a chart colour (§3.3.1). |
+| **Chart anatomy** | `analytics/_components/charts/*` | Bars: 4px rounded top, lit from the top (glow fading into `--chart-1`), fully lit on hover. Lines: 2px over a soft area glow. Hover: a faint cursor tint, never an outlined box; the tooltip (`value-tooltip.tsx`) names the bucket, then swatch, series, value. A legend under any chart with two or more series replaces the footnote sentence. |
+| **Analytics layout** | `chart-card.tsx`, `stat-row.tsx`, `pages/*` | Figures sit in one raised strip with the spectrum hairline (same as the overview). Cards in a row share a height; every page pairs its cards so none sits alone on half a row. A card header says only which date it counts by; the period is in the page header once. A widget short of data shows a progress bar toward its minimum. |
+| **Empty states** | `components/ui/empty` + `globals.css` | Every empty state names one next step as a button. The icon tile carries a faint spectrum ring and sky glow. One per view. `components/dashboard/no-listing.tsx` is the single "No listing yet". |
+
 ### 3.4 Rules that apply in both modes
 
 From `apps/web/DESIGN.md` §Accessibility — these are not Glass-specific and become foundation policy:
