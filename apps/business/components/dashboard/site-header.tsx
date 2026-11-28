@@ -36,7 +36,7 @@ export function backLink(
  *
  * - on a phone, a slim bar with the menu button and the section name;
  * - on a deep page (a room, a pricing rule), one quiet link back up;
- * - a section's secondary actions ("Get help"), right-aligned.
+ * - a section's secondary actions ("Get help"), in the top-right corner.
  */
 export function SiteHeader({ title, actions }: { title: string; actions?: React.ReactNode }) {
   const pathname = usePathname();
@@ -54,7 +54,8 @@ export function SiteHeader({ title, actions }: { title: string; actions?: React.
         <div
           className={cn(
             "flex shrink-0 items-center gap-2 px-4 pt-3 lg:px-6 max-md:[&>[data-slot=header-actions]]:hidden",
-            !back && "max-md:hidden",
+            // Actions alone take no row of their own: they sit in the canvas corner.
+            !back && "max-md:hidden md:absolute md:top-0 md:right-0 md:z-10",
           )}
         >
           {back ? (
