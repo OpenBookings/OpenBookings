@@ -1,6 +1,7 @@
 import { formatPercent } from "@/lib/analytics/format";
 import type { Share } from "@/lib/analytics/types";
 
+/** Fixed order, never cycled past five: a sixth group would be folded into Other upstream. */
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
 interface StackedBarProps {
@@ -16,7 +17,7 @@ interface StackedBarProps {
 export function StackedBar({ rows, format, summary }: StackedBarProps) {
   return (
     <div>
-      <div className="flex h-3 w-full gap-px overflow-hidden rounded-sm" role="img" aria-label={summary}>
+      <div className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full" role="img" aria-label={summary}>
         {rows.map((row, index) => (
           <div
             key={row.key}

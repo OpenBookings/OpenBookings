@@ -10,19 +10,24 @@ import { cn } from "@/lib/utils";
 import { useEmpty } from "./empty-context";
 
 /**
- * Colour says which way the figure moved, not whether that is good. Metrics
- * where a rise is not good news arrive with a neutral tone and stay grey. The
- * label is always text, so the direction survives a greyscale print.
+ * Colour says which way the figure moved, not whether that is good: mint up,
+ * coral down. Metrics where a rise is not good news arrive with a neutral tone
+ * and stay grey. The arrow and the label are always there, so the direction
+ * survives a greyscale print.
  */
 function DeltaChip({ delta }: { delta: Delta }) {
   const Icon = delta.direction === "up" ? ArrowUp : ArrowDown;
+  const tone =
+    delta.tone === "neutral"
+      ? "[--tone:var(--state-neutral)]"
+      : delta.direction === "up"
+        ? "[--tone:var(--state-positive)]"
+        : "[--tone:var(--state-stopped)]";
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-0.5 text-xs tabular-nums",
-        delta.tone === "neutral" && "text-muted-foreground",
-        delta.tone === "directional" && delta.direction === "up" && "text-(--green-11)",
-        delta.tone === "directional" && delta.direction === "down" && "text-destructive",
+        "inline-flex items-center gap-0.5 rounded-full bg-[color-mix(in_oklch,var(--tone)_14%,transparent)] px-1.5 py-0.5 font-medium text-(--tone) text-xs tabular-nums",
+        tone,
       )}
     >
       <Icon className="size-3 shrink-0" aria-hidden />
@@ -44,7 +49,7 @@ interface StatProps {
 }
 
 /**
- * One number: a large figure, a small label, a delta when there is one. No box.
+ * One number: a large figure, a small label, a delta pill when there is one.
  * Before the first booking it reads zero, with nothing beside it.
  */
 export function Stat({ label, widget, format, info, note, href, hrefLabel }: StatProps) {
@@ -52,8 +57,8 @@ export function Stat({ label, widget, format, info, note, href, hrefLabel }: Sta
   const zeroed = empty !== null && empty.variant !== "filtered";
   const stat = widget.ok ? widget.value : null;
   return (
-    <div className="min-w-0">
-      <dt className="flex items-center gap-1 text-muted-foreground text-xs">
+    <div className="-mt-px -ml-px min-w-0 flex-1 basis-40 border-t border-l px-5 pt-4 pb-5">
+      <dt className="flex items-center gap-1 text-muted-foreground text-sm">
         {label}
         {info ? (
           <Tooltip>
@@ -67,15 +72,15 @@ export function Stat({ label, widget, format, info, note, href, hrefLabel }: Sta
           </Tooltip>
         ) : null}
       </dt>
-      <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="font-semibold text-2xl tabular-nums tracking-tight">
+      <dd className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-semibold text-3xl tabular-nums leading-none tracking-tight">
           {zeroed ? format(0) : stat ? format(stat.value) : EM_DASH}
         </span>
         {stat?.delta && !zeroed ? <DeltaChip delta={stat.delta} /> : null}
       </dd>
-      {note && !zeroed ? <p className="mt-0.5 text-muted-foreground text-xs">{note}</p> : null}
+      {note && !zeroed ? <p className="mt-1.5 text-muted-foreground text-xs">{note}</p> : null}
       {href && hrefLabel && !zeroed ? (
-        <Link href={href} className="mt-0.5 inline-block text-xs underline underline-offset-4">
+        <Link href={href} className="mt-1.5 inline-block text-muted-foreground text-xs underline underline-offset-4 hover:text-foreground">
           {hrefLabel}
         </Link>
       ) : null}
@@ -83,6 +88,19 @@ export function Stat({ label, widget, format, info, note, href, hrefLabel }: Sta
   );
 }
 
+/**
+ * The page's figures as one raised strip, like the overview's: hairlines
+ * between the cells (each cell draws its top and left edge, and the strip
+ * clips the outer ones, so any wrap stays tidy) and the spectrum hairline on
+ * top as the view's one bit of light.
+ */
 export function StatRow({ children }: { children: ReactNode }) {
-  return <dl className="flex flex-wrap gap-x-10 gap-y-5 border-b px-4 pb-5 lg:px-6">{children}</dl>;
+  return (
+    <div className="px-4 lg:px-6">
+      <dl className="relative flex flex-wrap overflow-hidden rounded-xl border bg-card">
+        <div aria-hidden className="spectrum-hairline absolute inset-x-[8%] top-0 z-10" />
+        {children}
+      </dl>
+    </div>
+  );
 }

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { formatEuros, formatRange } from "@/lib/analytics/format";
+import { formatEuros } from "@/lib/analytics/format";
 import { COMPARE_LABELS } from "@/lib/analytics/period";
 import type { PageData } from "@/lib/analytics/types";
 import { ChartCard, WIDE, WidgetGrid } from "../chart-card";
@@ -13,7 +13,6 @@ import { Stat, StatRow } from "../stat-row";
 export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
   const { view } = data;
   const [dimension, setDimension] = React.useState<"room" | "plan">("room");
-  const periodLabel = formatRange(data.range);
 
   return (
     <>
@@ -55,9 +54,7 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
       <WidgetGrid>
         <ChartCard
           title="Revenue over time"
-          unit="EUR"
           basis="booking"
-          periodLabel={periodLabel}
           widget={view.overTime}
           className={WIDE}
         >
@@ -73,10 +70,9 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
 
         <ChartCard
           title={dimension === "room" ? "Revenue by room type" : "Revenue by rate plan"}
-          unit="EUR"
           basis="booking"
-          periodLabel={periodLabel}
           widget={dimension === "room" ? view.byRoomType : view.byRatePlan}
+          className={WIDE}
           action={
             <div className="flex shrink-0 gap-1" role="group" aria-label="Break revenue down by">
               <Button

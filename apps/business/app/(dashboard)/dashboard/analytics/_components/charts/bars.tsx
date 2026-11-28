@@ -1,8 +1,10 @@
 "use client";
 
+import { useId } from "react";
 import { Bar as BarMark, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import type { Bar } from "@/lib/analytics/types";
+import { ValueTooltip } from "./value-tooltip";
 
 interface BarsProps {
   rows: Bar[];
@@ -12,30 +14,51 @@ interface BarsProps {
   summary: string;
 }
 
-/** Vertical bars over ordered buckets, in the order given. Never sorted. */
+/**
+ * Vertical bars over ordered buckets, in the order given. Never sorted. Each
+ * bar is lit from the top (the pastel sky fading into the series colour) and
+ * lights up fully under the pointer.
+ */
 export function Bars({ rows, label, format, summary }: BarsProps) {
+  const fill = `bars-${useId().replace(/:/g, "")}`;
   return (
     <ChartContainer
       config={{ value: { label, color: "var(--chart-1)" } }}
-      className="h-56 w-full"
+      className="aspect-auto h-56 w-full"
       role="img"
       aria-label={summary}
     >
-      <BarChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-        <CartesianGrid vertical={false} />
+      <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: 4 }} barCategoryGap="20%">
+        <defs>
+          <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--chart-glow)" />
+            <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0.7} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid vertical={false} strokeDasharray="3 4" />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval={0} />
         <YAxis
           tickLine={false}
           axisLine={false}
           tickMargin={8}
-          width={48}
+          width={44}
           allowDecimals={false}
           tickFormatter={(value: number) => format(value)}
         />
         <ChartTooltip
-          content={<ChartTooltipContent labelKey="label" formatter={(value) => format(Number(value))} />}
+          cursor={{ fill: "var(--foreground)", fillOpacity: 0.04, stroke: "none" }}
+          content={(props) => (
+            <ValueTooltip {...props} series={[{ key: "value", name: label, color: "var(--chart-glow)" }]} format={format} />
+          )}
         />
-        <BarMark dataKey="value" fill="var(--color-value)" radius={2} isAnimationActive={false} />
+        <BarMark
+          dataKey="value"
+          fill={`url(#${fill})`}
+          radius={[4, 4, 0, 0]}
+          maxBarSize={56}
+          activeBar={{ fill: "var(--chart-glow)" }}
+          isAnimationActive={false}
+        />
       </BarChart>
     </ChartContainer>
   );

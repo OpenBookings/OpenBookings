@@ -1,6 +1,6 @@
 "use client";
 
-import { formatCount, formatPercent, formatRange } from "@/lib/analytics/format";
+import { formatCount, formatPercent } from "@/lib/analytics/format";
 import { COMPARE_LABELS } from "@/lib/analytics/period";
 import type { PageData } from "@/lib/analytics/types";
 import { ChartCard, WIDE, WidgetGrid } from "../chart-card";
@@ -13,7 +13,6 @@ const percent = (value: number | null) => formatPercent(value, 0);
 
 export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
   const { view } = data;
-  const periodLabel = formatRange(data.range);
 
   return (
     <>
@@ -37,9 +36,7 @@ export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
       <WidgetGrid>
         <ChartCard
           title={view.overTimeGranularity === "day" ? "Occupancy by day" : "Occupancy by week"}
-          unit="%"
           basis="stay"
-          periodLabel={periodLabel}
           widget={view.overTime}
           className={WIDE}
         >
@@ -55,9 +52,8 @@ export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
 
         <ChartCard
           title="Next 90 days"
-          unit="Nights sold of available"
           basis="stay"
-          periodLabel="From today"
+          note="Nights sold of available, from today"
           widget={view.next90}
           emptyMessage="No rooms are available in the next 90 days."
           className={WIDE}
@@ -68,9 +64,8 @@ export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
         {view.pace ? (
           <ChartCard
             title="Pace, next 13 weeks"
-            unit="Nights on the books"
             basis="stay"
-            periodLabel="Against the same point last year"
+            note="Nights on the books vs. this point last year"
             widget={view.pace}
             emptyMessage="Nothing is on the books for the next 13 weeks yet."
           >
@@ -87,10 +82,10 @@ export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
 
         <ChartCard
           title="Occupancy by weekday"
-          unit="%"
           basis="stay"
-          periodLabel={periodLabel}
           widget={view.byWeekday}
+          // Paired with pace when there is one; alone it takes the full row.
+          className={view.pace ? undefined : WIDE}
         >
           {(rows) => (
             <Bars

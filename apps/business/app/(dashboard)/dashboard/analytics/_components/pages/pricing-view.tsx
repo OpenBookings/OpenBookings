@@ -1,7 +1,7 @@
 "use client";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatCents, formatCount, formatEuros, formatPercent, formatRange } from "@/lib/analytics/format";
+import { formatCents, formatCount, formatEuros, formatPercent } from "@/lib/analytics/format";
 import { COMPARE_LABELS } from "@/lib/analytics/period";
 import type { PageData } from "@/lib/analytics/types";
 import { ChartCard, WIDE, WidgetGrid } from "../chart-card";
@@ -10,7 +10,6 @@ import { Stat, StatRow } from "../stat-row";
 
 export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
   const { view } = data;
-  const periodLabel = formatRange(data.range);
   const share = view.discounts.ok ? view.discounts.value.shareOfBookingsPct : null;
 
   return (
@@ -40,9 +39,7 @@ export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
       <WidgetGrid>
         <ChartCard
           title="ADR over time"
-          unit="EUR"
           basis="stay"
-          periodLabel={periodLabel}
           widget={view.adrOverTime}
           className={WIDE}
         >
@@ -51,7 +48,7 @@ export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
           )}
         </ChartCard>
 
-        <ChartCard title="By rate plan" unit="EUR" basis="booking" periodLabel={periodLabel} widget={view.byRatePlan}>
+        <ChartCard title="By rate plan" basis="booking" widget={view.byRatePlan}>
           {(rows) => (
             <Table>
               <TableHeader>
@@ -78,7 +75,7 @@ export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
           )}
         </ChartCard>
 
-        <ChartCard title="By weekday" unit="Occupancy and ADR" basis="stay" periodLabel={periodLabel} widget={view.byWeekday}>
+        <ChartCard title="By weekday" basis="stay" widget={view.byWeekday}>
           {(rows) => (
             <>
               <Table>
