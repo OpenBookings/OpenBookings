@@ -22,8 +22,7 @@ export function UpcomingInvoiceCard({ upcoming }: { upcoming: UpcomingInvoice })
           <Badge variant="outline">{formatMonth(period.start)}</Badge>
         </CardTitle>
         <CardDescription>
-          What has been charged so far this month. It is issued after the month ends and can still change until then,
-          for example when a booking is cancelled.
+          Commission so far this month. Issued once the month ends; a cancellation can still change it.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">

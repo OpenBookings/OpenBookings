@@ -5,7 +5,9 @@ import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { pageAccess } from "@/lib/page-access";
 import { loadPayoutStatus } from "@/lib/finance/payout-status";
 import { activeOrgId } from "@/lib/active-org";
-import { ComingSoon } from "@/components/dashboard/coming-soon";
+import Link from "next/link";
+import { ExternalLink } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -35,7 +37,7 @@ export default async function FinancePage() {
     <PageHold id="payouts">
       <PageHeader
         title="Payouts"
-        description="See whether Stripe is paying your guests' payments out to your bank."
+        description="Stripe pays your guests' payments out to your bank."
         className="px-4 lg:px-6"
       />
       <div className="px-4 lg:px-6">
@@ -50,9 +52,7 @@ export default async function FinancePage() {
               ) : null}
             </CardTitle>
             <CardDescription>
-              Guest payments go straight to your own Stripe account, and
-              Stripe pays them out to your bank. OpenBookings never holds
-              your money.
+              Guests pay into your own Stripe account. OpenBookings never holds your money.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 text-sm">
@@ -62,7 +62,13 @@ export default async function FinancePage() {
               </p>
             ) : null}
             {payouts.state === "none" ? (
-              <p className="text-muted-foreground">No Stripe account is connected yet.</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-muted-foreground">No Stripe account connected yet.</p>
+                {/* No self-serve connect after onboarding yet: support links the account. */}
+                <Button asChild size="sm">
+                  <Link href="/support">Ask us to connect it</Link>
+                </Button>
+              </div>
             ) : null}
             {payouts.state === "unavailable" ? (
               <p className="text-muted-foreground">
@@ -76,22 +82,20 @@ export default async function FinancePage() {
                 be paused until you provide {payouts.requirementsDue === 1 ? "it" : "them"}.
               </p>
             ) : null}
-            <p className="text-muted-foreground">
-              Your bank account, payout schedule, payments, refunds and
-              disputes are managed in your Stripe Dashboard.
-            </p>
-            <a
-              href="https://dashboard.stripe.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="self-start underline underline-offset-2"
-            >
-              Open Stripe Dashboard
-            </a>
+            {payouts.state === "none" ? null : (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button asChild variant="outline" size="sm">
+                  <a href="https://dashboard.stripe.com" target="_blank" rel="noopener noreferrer">
+                    Open Stripe Dashboard
+                    <ExternalLink aria-hidden />
+                  </a>
+                </Button>
+                <span className="text-muted-foreground">Bank account, schedule, refunds and disputes live there.</span>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
-      <ComingSoon title="Finance" />
     </PageHold>
   );
 }
