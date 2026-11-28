@@ -19,7 +19,7 @@ function fake(hotels: Hotel[], stored: { activePropertyId: string | null; active
     throw new Error(`unexpected query: ${text}`);
   };
   const queryOne = async <T,>(text: string, values: unknown[] = []): Promise<T | null> => {
-    if (text.includes(`FROM "session"`)) return stored as T | null;
+    if (text.includes(`LEFT JOIN "session"`)) return stored as T | null;
     if (text.includes(`UPDATE "session"`)) {
       writes.push(values);
       return { id: values[2] } as T;

@@ -66,6 +66,48 @@ describe("pickCurrentProperty", () => {
   test("returns null for a user with no reachable hotel", () => {
     expect(pickCurrentProperty([], { activePropertyId: "a1", activeOrganizationId: "org-a" })).toBeNull();
     expect(pickCurrentProperty([], { activePropertyId: null, activeOrganizationId: null })).toBeNull();
+    expect(pickCurrentProperty([], { activePropertyId: null, activeOrganizationId: null, lastPropertyId: "a1" })).toBeNull();
+  });
+
+  describe("the user's last hotel", () => {
+    const none = { activePropertyId: null, activeOrganizationId: null };
+
+    test("a new session (nothing stored) opens on the user's last hotel", () => {
+      expect(pickCurrentProperty([a1, a2, b1], { ...none, lastPropertyId: "b1" })).toEqual(b1);
+    });
+
+    test("is ignored when no longer reachable (stale or forged): first hotel overall", () => {
+      expect(pickCurrentProperty([a1, a2, b1], { ...none, lastPropertyId: "gone" })).toEqual(a1);
+      expect(pickCurrentProperty([a1, b1], { ...none, lastPropertyId: "" })).toEqual(a1);
+    });
+
+    test("the session's own pointer still wins over it", () => {
+      const stored = { activePropertyId: "a2", activeOrganizationId: "org-a", lastPropertyId: "b1" };
+      expect(pickCurrentProperty([a1, a2, b1], stored)).toEqual(a2);
+    });
+
+    test("the session's org still wins over it; inside that org the last hotel is preferred", () => {
+      // Session's hotel gone, its org still reachable; the last hotel is elsewhere.
+      expect(
+        pickCurrentProperty([a1, a2, b1], { activePropertyId: "gone", activeOrganizationId: "org-a", lastPropertyId: "b1" }),
+      ).toEqual(a1);
+      // Same, but the last hotel is in the session's org: it beats the org's first.
+      expect(
+        pickCurrentProperty([a1, a2, b1], { activePropertyId: "gone", activeOrganizationId: "org-a", lastPropertyId: "a2" }),
+      ).toEqual(a2);
+    });
+
+    test("is used when the session's org is gone too", () => {
+      expect(
+        pickCurrentProperty([a1, a2, b1], { activePropertyId: "c1", activeOrganizationId: "org-c", lastPropertyId: "a2" }),
+      ).toEqual(a2);
+    });
+
+    test("only ever returns an entry of the list", () => {
+      // A last hotel in an org the list does not have is never synthesised.
+      const current = pickCurrentProperty([a1], { ...none, lastPropertyId: "b1" });
+      expect(current).toBe(a1);
+    });
   });
 });
 
@@ -123,32 +165,51 @@ describe("listSwitchableProperties", () => {
 });
 
 describe("resolveCurrentProperty", () => {
-  test("reads the stored pointers from the session row bound to the user", async () => {
-    let sessionSql = "";
-    let sessionValues: unknown[] = [];
+  test("reads the session pointers and the user's last hotel in one query, bound to the user", async () => {
+    const seen: { sql: string; values: unknown[] }[] = [];
     const current = await resolveCurrentProperty(
       { userId: "u1", sessionId: "s1" },
       {
         testing: true,
         query: async <T>() => [row(a1), row(a2)] as T[],
         queryOne: async <T>(sql: string, values: unknown[] = []) => {
-          sessionSql = sql;
-          sessionValues = values;
-          return { activePropertyId: "a2", activeOrganizationId: "org-a" } as T;
+          seen.push({ sql, values });
+          return { activePropertyId: "a2", activeOrganizationId: "org-a", lastPropertyId: "a1" } as T;
         },
       },
     );
-    expect(sessionSql).toMatch(/FROM "session"\s+WHERE id = \$1 AND "userId" = \$2/);
-    expect(sessionValues).toEqual(["s1", "u1"]);
-    expect(current).toEqual({ current: a2, stored: { activePropertyId: "a2", activeOrganizationId: "org-a" } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.sql).toMatch(
+      /FROM "user" u\s+LEFT JOIN "session" s ON s\.id = \$1 AND s\."userId" = u\.id\s+WHERE u\.id = \$2/,
+    );
+    expect(seen[0]!.values).toEqual(["s1", "u1"]);
+    expect(current).toEqual({
+      current: a2,
+      stored: { activePropertyId: "a2", activeOrganizationId: "org-a", lastPropertyId: "a1" },
+    });
   });
 
-  test("treats a missing session row as nothing stored", async () => {
+  test("a new session (no pointers on it) opens on the user's last hotel", async () => {
+    const result = await resolveCurrentProperty(
+      { userId: "u1", sessionId: "s2" },
+      {
+        testing: true,
+        query: async <T>() => [row(a1), row(b1)] as T[],
+        queryOne: async <T>() => ({ activePropertyId: null, activeOrganizationId: null, lastPropertyId: "b1" }) as T,
+      },
+    );
+    expect(result.current).toEqual(b1);
+  });
+
+  test("treats a missing row as nothing stored", async () => {
     const result = await resolveCurrentProperty(
       { userId: "u1", sessionId: "someone-elses" },
       { testing: true, query: async <T>() => [row(b1)] as T[], queryOne: async () => null },
     );
-    expect(result).toEqual({ current: b1, stored: { activePropertyId: null, activeOrganizationId: null } });
+    expect(result).toEqual({
+      current: b1,
+      stored: { activePropertyId: null, activeOrganizationId: null, lastPropertyId: null },
+    });
   });
 
   test("uses a list the caller already has instead of listing again", async () => {
@@ -194,6 +255,12 @@ describe("setCurrentProperty", () => {
       /UPDATE "session"\s+SET "activePropertyId" = \$1, "activeOrganizationId" = \$2\s+WHERE id = \$3 AND "userId" = \$4/,
     );
     expect(writes[0]!.values).toEqual(["b1", "org-b", "s1", "u1"]);
+    // The user's last hotel, in the same statement: only for the user's own
+    // row, only when the session row was theirs, only if it changes.
+    expect(writes[0]!.sql).toMatch(
+      /UPDATE "user"\s+SET "lastPropertyId" = \$1\s+WHERE id = \$4 AND EXISTS \(SELECT 1 FROM s\)\s+AND "lastPropertyId" IS DISTINCT FROM \$1/,
+    );
+    expect(writes[0]!.sql).toMatch(/SELECT id FROM s\s*$/);
   });
 
   test("setCurrentProperty returns null when the session row is not the user's", async () => {

@@ -78,6 +78,10 @@ describeWithDb("the current hotel against Postgres", () => {
     (await db.query(`SELECT "activePropertyId", "activeOrganizationId" FROM "session" WHERE id = $1`, [sessionId]))
       .rows[0] as { activePropertyId: string | null; activeOrganizationId: string | null };
 
+  const lastOf = async (userId: string) =>
+    ((await db.query(`SELECT "lastPropertyId" FROM "user" WHERE id = $1`, [userId])).rows[0] as { lastPropertyId: string | null })
+      .lastPropertyId;
+
   /** What a getPropertyScopedDb query sees: bookings at `$2`, read as `$1`. */
   const bookingsOn = async (userId: string, propertyId: string) =>
     (
@@ -196,7 +200,7 @@ describeWithDb("the current hotel against Postgres", () => {
     await db.query(`DELETE FROM "member" WHERE "organizationId" = $1 AND "userId" = $2`, [orgY, ptr.userId]);
 
     const { current, stored: was } = await resolveCurrentProperty(ptr, deps());
-    expect(was).toEqual({ activePropertyId: y1.propertyId, activeOrganizationId: orgY });
+    expect(was).toEqual({ activePropertyId: y1.propertyId, activeOrganizationId: orgY, lastPropertyId: y1.propertyId });
     expect(current).toMatchObject({ propertyId: x1.propertyId, organizationId: orgX });
     expect((await listSwitchableProperties(ptr.userId, deps())).map((h) => h.organizationId)).toEqual([orgX]);
     expect(await bookingsOn(ptr.userId, y1.propertyId)).toEqual([]);
@@ -208,6 +212,73 @@ describeWithDb("the current hotel against Postgres", () => {
     const { ptr } = await twoOrgs();
     await db.query(`DELETE FROM "member" WHERE "userId" = $1`, [ptr.userId]);
     expect((await resolveCurrentProperty(ptr, deps())).current).toBeNull();
+  });
+
+  describe("the user's last hotel", () => {
+    test("a switch remembers the hotel on the user; a new session opens on it", async () => {
+      const { u, y1, ptr } = await twoOrgs();
+      expect(await lastOf(u)).toBeNull();
+      await setCurrentProperty(ptr, y1.propertyId, deps());
+      expect(await lastOf(u)).toBe(y1.propertyId);
+
+      // Signed out (session row gone) and back in: a fresh session, nothing stored on it.
+      await db.query(`DELETE FROM "session" WHERE id = $1`, [ptr.sessionId]);
+      const fresh = { userId: u, sessionId: await session(u) };
+      const { current, stored: was } = await resolveCurrentProperty(fresh, deps());
+      expect(was).toEqual({ activePropertyId: null, activeOrganizationId: null, lastPropertyId: y1.propertyId });
+      expect(current?.propertyId).toBe(y1.propertyId);
+    });
+
+    test("the session's own pointer wins over the last hotel", async () => {
+      const { u, x1, y1, ptr } = await twoOrgs();
+      await setCurrentProperty(ptr, x1.propertyId, deps());
+      const other = { userId: u, sessionId: await session(u) };
+      await setCurrentProperty(other, y1.propertyId, deps());
+      expect(await lastOf(u)).toBe(y1.propertyId);
+      expect((await resolveCurrentProperty(ptr, deps())).current?.propertyId).toBe(x1.propertyId);
+    });
+
+    test("a last hotel the user can no longer read is ignored: first hotel, no error", async () => {
+      const { orgY, u, x1, y1, ptr } = await twoOrgs();
+      await setCurrentProperty(ptr, y1.propertyId, deps());
+      await db.query(`DELETE FROM "member" WHERE "organizationId" = $1 AND "userId" = $2`, [orgY, u]);
+      const fresh = { userId: u, sessionId: await session(u) };
+      expect((await resolveCurrentProperty(fresh, deps())).current?.propertyId).toBe(x1.propertyId);
+    });
+
+    test("a forged last hotel (an org U is not in) never grants it", async () => {
+      const { u, x1 } = await twoOrgs();
+      const z1 = await hotel(await org("Charlie Hotels"), "Hotel Z1");
+      await db.query(`UPDATE "user" SET "lastPropertyId" = $2 WHERE id = $1`, [u, z1.propertyId]);
+      const fresh = { userId: u, sessionId: await session(u) };
+      expect((await resolveCurrentProperty(fresh, deps())).current?.propertyId).toBe(x1.propertyId);
+    });
+
+    test("a deleted hotel clears it: the foreign key is ON DELETE SET NULL", async () => {
+      const rule = await db.query(
+        `SELECT c.confdeltype, c.confrelid::regclass::text AS target
+         FROM pg_constraint c
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+         WHERE c.conrelid = '"user"'::regclass AND c.contype = 'f' AND a.attname = 'lastPropertyId'`,
+      );
+      expect(rule.rows).toEqual([{ confdeltype: "n", target: "properties" }]);
+    });
+
+    test("switching another user's session writes neither their session nor U's last hotel", async () => {
+      const { u, y1 } = await twoOrgs();
+      const other = await user();
+      const otherSession = await session(other);
+      expect(await setCurrentProperty({ userId: u, sessionId: otherSession }, y1.propertyId, deps())).toBeNull();
+      expect(await lastOf(u)).toBeNull();
+      expect(await lastOf(other)).toBeNull();
+    });
+
+    test("a refused switch leaves the last hotel alone", async () => {
+      const { u, x1, x2, ptr } = await twoOrgs();
+      await setCurrentProperty(ptr, x1.propertyId, deps());
+      expect(await setCurrentProperty(ptr, x2.propertyId, deps())).toBeNull();
+      expect(await lastOf(u)).toBe(x1.propertyId);
+    });
   });
 
   describe("a host in a real org and the demo org", () => {
