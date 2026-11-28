@@ -5,7 +5,6 @@ import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { pageAccess } from "@/lib/page-access";
 import { loadPayoutStatus } from "@/lib/finance/payout-status";
 import { activeOrgId } from "@/lib/active-org";
-import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -64,9 +63,9 @@ export default async function FinancePage() {
             {payouts.state === "none" ? (
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-muted-foreground">No Stripe account connected yet.</p>
-                {/* No self-serve connect after onboarding yet: support links the account. */}
+                {/* No self-serve connect after onboarding yet: support links the account. Email, because the Support page may be switched off. */}
                 <Button asChild size="sm">
-                  <Link href="/support">Ask us to connect it</Link>
+                  <a href="mailto:support@openbookings.co?subject=Connect%20Stripe">Ask us to connect it</a>
                 </Button>
               </div>
             ) : null}

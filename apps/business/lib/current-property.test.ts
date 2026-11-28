@@ -109,14 +109,14 @@ describe("currentPropertyFor", () => {
       expect(fresh.writes).toEqual([["p2", "orgB", "s1", "u1"]]);
     });
 
-    it("remembers a stable session pick the user row does not have yet (another device switched)", async () => {
-      const behind = fake([hotel("p1", "orgA"), hotel("p2", "orgB")], {
+    it("leaves the user row alone while another device sits on another hotel (no write per request)", async () => {
+      const elsewhere = fake([hotel("p1", "orgA"), hotel("p2", "orgB")], {
         activePropertyId: "p1",
         activeOrganizationId: "orgA",
         lastPropertyId: "p2",
       });
-      expect((await currentPropertyFor(session(), behind))?.propertyId).toBe("p1");
-      expect(behind.writes).toEqual([["p1", "orgA", "s1", "u1"]]);
+      expect((await currentPropertyFor(session(), elsewhere))?.propertyId).toBe("p1");
+      expect(elsewhere.writes).toEqual([]);
     });
 
     it("writes nothing when the session and the last hotel agree", async () => {

@@ -97,10 +97,10 @@ export function Stat({ label, widget, format, info, note, href, hrefLabel }: Sta
 export function StatRow({ children }: { children: ReactNode }) {
   return (
     <div className="px-4 lg:px-6">
-      <dl className="relative flex flex-wrap overflow-hidden rounded-xl border bg-card">
+      <div className="relative overflow-hidden rounded-xl border bg-card">
         <div aria-hidden className="spectrum-hairline absolute inset-x-[8%] top-0 z-10" />
-        {children}
-      </dl>
+        <dl className="flex flex-wrap">{children}</dl>
+      </div>
     </div>
   );
 }

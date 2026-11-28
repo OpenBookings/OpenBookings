@@ -43,11 +43,13 @@ export async function currentPropertyFor(
   if (typeof sessionId !== "string" || !sessionId) return null;
   const ptr = { userId: session.user.id, sessionId };
   const { current, stored } = await resolveCurrentProperty(ptr, deps, known);
+  // Only the session's own pointers decide a write. Comparing against the
+  // user's last hotel too would make two devices on two hotels overwrite it on
+  // every request; it is written whenever the session pointers are (a switch,
+  // a new session, a stale pointer), which is what "last hotel" means.
   const differs =
     current !== null &&
-    (current.propertyId !== stored.activePropertyId ||
-      current.organizationId !== stored.activeOrganizationId ||
-      current.propertyId !== stored.lastPropertyId);
+    (current.propertyId !== stored.activePropertyId || current.organizationId !== stored.activeOrganizationId);
   const demoFallback =
     current?.organizationId === DEMO_ORG_ID &&
     current.propertyId !== stored.activePropertyId &&

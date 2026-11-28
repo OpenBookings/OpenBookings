@@ -1,5 +1,4 @@
 import { BuildingIcon } from "lucide-react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
@@ -15,14 +14,12 @@ export function NoListing() {
           <BuildingIcon />
         </EmptyMedia>
         <EmptyTitle>No listing yet</EmptyTitle>
-        <EmptyDescription>Finish setting up your property to see it here.</EmptyDescription>
+        <EmptyDescription>No property is linked to your account yet. We can sort that out for you.</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent className="flex-row justify-center gap-3">
+      <EmptyContent>
+        {/* Not /onboarding: a host who finished it is sent straight back to the dashboard. Not /support: it may be switched off. */}
         <Button asChild size="sm">
-          <Link href="/onboarding">Finish setup</Link>
-        </Button>
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/support">Contact support</Link>
+          <a href="mailto:support@openbookings.co?subject=My%20listing%20is%20missing">Email support</a>
         </Button>
       </EmptyContent>
     </Empty>
