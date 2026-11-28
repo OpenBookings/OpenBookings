@@ -25,6 +25,7 @@ import {
 import { NavUser } from "@/components/dashboard/sidebar-08/nav-user";
 import { NotificationsDialog } from "@/components/dashboard/sidebar-08/notifications-dialog";
 import { PropertySwitcher } from "@/components/dashboard/sidebar-08/property-switcher";
+import { SidebarSearch } from "@/components/dashboard/sidebar-08/sidebar-search";
 import {
   type AttentionKey,
   useNavAttention,
@@ -174,6 +175,7 @@ export function DashboardSidebar({
               <SidebarTrigger className="shrink-0 group-data-[collapsible=icon]:mx-auto" />
             </SidebarMenuItem>
           </SidebarMenu>
+          <SidebarSearch />
         </SidebarHeader>
         <SidebarContent>
           <NavMain
