@@ -28,18 +28,11 @@ export function lineRows(points: Point[]): LineRow[] {
 }
 
 /**
- * One tooltip line: the series name beside its value. Where the solid and
- * dashed lines meet, both carry the same value; the dashed copy is dropped.
+ * Where the solid and dashed lines meet, both carry the same value: the
+ * tooltip shows the solid one and drops the dashed copy.
  */
-export function tooltipLine(
-  series: string,
-  value: number,
-  row: Pick<LineRow, "solid" | "dashed">,
-  labels: Record<string, string>,
-  format: (value: number) => string,
-): string | null {
-  if (series === "dashed" && row.solid !== null) return null;
-  return `${labels[series] ?? series}: ${format(value)}`;
+export function isDashedCopy(series: string, row: { solid?: unknown }): boolean {
+  return series === "dashed" && row.solid !== null && row.solid !== undefined;
 }
 
 /** True when the period held nothing at all for this widget, minimum or no minimum. */

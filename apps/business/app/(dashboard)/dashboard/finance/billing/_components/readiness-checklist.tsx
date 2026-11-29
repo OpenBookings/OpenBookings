@@ -1,18 +1,24 @@
 import { Check, Circle } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ReadinessItem } from "@openbookings/billing/readiness";
 import type { PropertyChecklist } from "@/lib/billing/queries";
 import { ConsoleLink } from "@/components/dashboard/console-link";
+import { STRIPE_DASHBOARD_URL } from "@/lib/stripe-dashboard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 /**
  * Where each missing item is fixed. The listings links switch to the item's
  * hotel (`?property=`), so ConsoleLink renders them as full page loads.
+ * Stripe is fixed outside the console: with no account yet support connects
+ * it (email, because the Support page may be switched off); an account that
+ * can't take charges yet finishes in the host's own Stripe Dashboard.
  */
 function fixLink(item: ReadinessItem, propertyId: string): string {
   switch (item) {
     case "stripe_account":
+      return "mailto:support@openbookings.co?subject=Connect%20Stripe";
     case "stripe_charges":
-      return "/dashboard/finance";
+      return STRIPE_DASHBOARD_URL;
     case "rates_confirmed":
       return `/dashboard/listings/rates-availability?property=${propertyId}`;
     case "legal_details":
@@ -21,6 +27,20 @@ function fixLink(item: ReadinessItem, propertyId: string): string {
     case "vat_id_verified":
       return "#billing-details";
   }
+}
+
+function FixLink({ href, children }: { href: string; children: ReactNode }) {
+  const className = "underline underline-offset-2";
+  if (href.startsWith("mailto:")) return <a href={href} className={className}>{children}</a>;
+  if (href.startsWith("https://")) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
+        {children}
+        <span className="sr-only"> (opens Stripe in a new tab)</span>
+      </a>
+    );
+  }
+  return <ConsoleLink href={href} className={className}>{children}</ConsoleLink>;
 }
 
 /** Per property, what is still needed before it can go live and take bookings. */
@@ -48,9 +68,7 @@ export function ReadinessChecklist({ properties }: { properties: PropertyCheckli
                 {p.missing.map((m) => (
                   <li key={m.item} className="flex items-center gap-2">
                     <Circle className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <ConsoleLink href={fixLink(m.item, p.propertyId)} className="underline underline-offset-2">
-                      {m.text}
-                    </ConsoleLink>
+                    <FixLink href={fixLink(m.item, p.propertyId)}>{m.text}</FixLink>
                   </li>
                 ))}
               </ul>

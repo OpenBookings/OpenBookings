@@ -48,10 +48,6 @@ const LOADERS = {
     label: "Team",
     lines: ["Gathering your team", "Looking up everyone's role"],
   },
-  payouts: {
-    label: "Payouts",
-    lines: ["Checking your Stripe account", "Looking at your payouts", "Seeing what Stripe still needs"],
-  },
   billing: {
     label: "Billing",
     lines: [
@@ -78,8 +74,7 @@ const BY_PATH: ReadonlyArray<readonly [string, LoaderId]> = [
   ["/dashboard/listings/rooms/", "room"],
   ["/dashboard/listings/rooms", "rooms"],
   ["/dashboard/listings", "property"],
-  ["/dashboard/finance/billing", "billing"],
-  ["/dashboard/finance", "payouts"],
+  ["/dashboard/finance", "billing"],
   ["/dashboard/team", "team"],
 ];
 

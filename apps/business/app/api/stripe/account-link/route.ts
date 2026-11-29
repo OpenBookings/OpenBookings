@@ -76,8 +76,8 @@ export async function POST() {
 
   const stage = onboardingComplete ? 'stripe-requirements' : 'onboarding';
   const url = await createAccountLink(stripeAccountId!, {
-    refreshUrl: onboardingComplete ? `${APP_URL}/dashboard/finance` : `${APP_URL}/onboarding/stripe`,
-    returnUrl: onboardingComplete ? `${APP_URL}/dashboard/finance` : `${APP_URL}/onboarding/stripe`,
+    refreshUrl: onboardingComplete ? `${APP_URL}/dashboard/finance/billing` : `${APP_URL}/onboarding/stripe`,
+    returnUrl: onboardingComplete ? `${APP_URL}/dashboard/finance/billing` : `${APP_URL}/onboarding/stripe`,
   });
 
   await query(

@@ -113,9 +113,8 @@ export function BillingDetailsForm({
       <CardHeader>
         <CardTitle>Billing details</CardTitle>
         <CardDescription>
-          The company that receives the commission invoices. These are printed on every invoice, so use the details
-          registered with the tax authorities. The country decides whether the invoice carries Dutch VAT or is
-          reverse-charged.
+          Printed on every invoice, so use the details your tax authority has. The country decides between Dutch VAT
+          and reverse charge.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">

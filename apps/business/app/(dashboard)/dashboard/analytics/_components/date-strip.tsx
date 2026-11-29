@@ -26,12 +26,12 @@ export function DateStrip({ cells }: { cells: DayCell[] }) {
             >
               <span
                 className={cn(
-                  "relative block h-10 w-full overflow-hidden rounded-xs bg-muted",
+                  "relative block h-10 w-full overflow-hidden rounded-xs bg-accent",
                   cell.available === 0 && "opacity-40",
                 )}
               >
                 <span
-                  className="absolute inset-x-0 bottom-0 bg-(--chart-1)"
+                  className="absolute inset-x-0 bottom-0 bg-chart-1"
                   style={{ height: `${share * 100}%` }}
                 />
               </span>
@@ -48,8 +48,7 @@ export function DateStrip({ cells }: { cells: DayCell[] }) {
         <span>{formatDayMonth(cells[cells.length - 1].date)}</span>
       </div>
       <p className="mt-2 text-muted-foreground text-xs">
-        Filled is sold, empty is still available. Dots mark Friday and Saturday nights:{" "}
-        {unsoldWeekendNights} of those are still unsold.
+        Dots mark Friday and Saturday: {unsoldWeekendNights} of those nights are still unsold.
       </p>
     </div>
   );

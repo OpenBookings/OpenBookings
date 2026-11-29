@@ -57,8 +57,9 @@ export function evaluateReadiness(facts: ReadinessFacts): ReadinessItem[] {
       label: "Payments connected",
       state: state(facts.paymentsConnected),
       // Onboarding routes send a host who finished onboarding straight back to
-      // the dashboard, so the fix has to live on the dashboard side.
-      href: "/dashboard/finance",
+      // the dashboard, so the fix has to live on the dashboard side: Billing's
+      // readiness list says, per property, what Stripe still needs.
+      href: "/dashboard/finance/billing",
       action: "Set up payments",
     },
   ];

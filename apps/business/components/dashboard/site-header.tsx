@@ -1,94 +1,79 @@
 "use client";
 
-import { Search } from "lucide-react";
-import * as React from "react";
-import { useState } from "react";
+import { ChevronLeft } from "lucide-react";
+import type * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBreadcrumbLabels } from "@/components/dashboard/breadcrumb-labels";
-import { CommandMenu02 } from "@/components/dashboard/command-menu-02";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
-import { Kbd } from "@/components/ui/kbd";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 function formatSegment(segment: string): string {
-  return segment
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  const words = segment.split("-").join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * Where "back" goes from a page two or more levels into a section
+ * (/dashboard/listings/rooms/[id] → Rooms), or null on a section's own pages,
+ * which the sidebar already reaches in one click.
+ */
+export function backLink(
+  pathname: string,
+  labels: Record<string, string>,
+): { href: string; label: string } | null {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments.length < 4) return null;
+  const parent = segments.slice(0, -1);
+  const segment = parent[parent.length - 1]!;
+  return { href: `/${parent.join("/")}`, label: labels[segment] ?? formatSegment(segment) };
+}
+
+/**
+ * The top of every console page. There is no bar on a desktop: the page title
+ * is the page's own Gloock header, search sits in the sidebar, and the section
+ * is lit in the menu. What is left:
+ *
+ * - on a phone, a slim bar with the menu button and the section name;
+ * - on a deep page (a room, a pricing rule), one quiet link back up;
+ * - a section's secondary actions ("Get help"), in the top-right corner.
+ */
 export function SiteHeader({ title, actions }: { title: string; actions?: React.ReactNode }) {
-  const [commandOpen, setCommandOpen] = useState(false);
   const pathname = usePathname();
   const labels = useBreadcrumbLabels();
-
-  // The section root is the first two segments (e.g. /dashboard/bookings);
-  // `title` labels it and deeper segments become the rest of the trail.
-  const segments = pathname.split("/").filter(Boolean);
-  const sectionHref = `/${segments.slice(0, 2).join("/")}`;
-  const trail = segments.slice(2).map((segment, index) => ({
-    label: labels[segment] ?? formatSegment(segment),
-    href: `${sectionHref}/${segments.slice(2, index + 3).join("/")}`,
-  }));
+  const back = backLink(pathname, labels);
 
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
-      <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              {trail.length === 0 ? (
-                <BreadcrumbPage className="text-base font-medium">
-                  {title}
-                </BreadcrumbPage>
-              ) : (
-                <BreadcrumbLink asChild>
-                  <Link href={sectionHref}>{title}</Link>
-                </BreadcrumbLink>
-              )}
-            </BreadcrumbItem>
-            {trail.map((crumb, index) => (
-              <React.Fragment key={crumb.href}>
-                <BreadcrumbSeparator />
-                <BreadcrumbItem>
-                  {index === trail.length - 1 ? (
-                    <BreadcrumbPage className="text-base font-medium">
-                      {crumb.label}
-                    </BreadcrumbPage>
-                  ) : (
-                    <BreadcrumbLink asChild>
-                      <Link href={crumb.href}>{crumb.label}</Link>
-                    </BreadcrumbLink>
-                  )}
-                </BreadcrumbItem>
-              </React.Fragment>
-            ))}
-          </BreadcrumbList>
-        </Breadcrumb>
-        {/* Page-level secondary actions sit just before search. */}
+    <>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4 md:hidden">
+        <SidebarTrigger className="-ml-1" />
+        <span className="truncate font-medium text-sm">{title}</span>
         {actions ? <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div> : null}
-        <button
-          type="button"
-          onClick={() => setCommandOpen(true)}
+      </header>
+      {back || actions ? (
+        <div
           className={cn(
-            "flex w-full max-w-64 items-center gap-2 rounded-lg border bg-accent px-3 py-1.5 text-muted-foreground text-sm outline-none transition-colors hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-            !actions && "ml-auto",
+            "flex shrink-0 items-center gap-2 px-4 pt-3 lg:px-6 max-md:[&>[data-slot=header-actions]]:hidden",
+            // Actions alone take no row of their own: they sit in the canvas corner.
+            !back && "max-md:hidden md:absolute md:top-0 md:right-0 md:z-10",
           )}
         >
-          <Search className="size-4 shrink-0" />
-          <span className="flex-1 truncate text-left">Search...</span>
-          <Kbd>⌘K</Kbd>
-        </button>
-      </div>
-      <CommandMenu02 open={commandOpen} onOpenChange={setCommandOpen} />
-    </header>
+          {back ? (
+            <Link
+              href={back.href}
+              className="-ml-1 inline-flex items-center gap-0.5 rounded-lg px-1 py-0.5 text-muted-foreground text-sm transition-colors hover:text-foreground"
+            >
+              <ChevronLeft className="size-4" aria-hidden />
+              {back.label}
+            </Link>
+          ) : null}
+          {actions ? (
+            <div data-slot="header-actions" className="ml-auto flex shrink-0 items-center gap-2">
+              {actions}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }

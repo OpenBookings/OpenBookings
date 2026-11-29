@@ -1,13 +1,12 @@
 import { Suspense } from "react";
+import { NoListing } from "@/components/dashboard/no-listing";
 import { redirect } from "next/navigation";
-import { BuildingIcon } from "lucide-react";
 import { query } from "@openbookings/db";
 import { propertyReadiness, readinessCopy, readinessEnforced } from "@openbookings/billing/readiness";
 import { getServerSession } from "@/lib/auth";
 import { pageAccess } from "@/lib/page-access";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { EditAccessProvider } from "@/components/dashboard/edit-access";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { PageHold, PageLoading } from "@/components/dashboard/page-loaders";
 import { PropertyEditor } from "./_components/property-editor";
 import { loadAmenityCatalog, loadEditorData } from "./_lib/query";
@@ -71,23 +70,5 @@ async function EditorContent() {
  * onboarding exists to collect.
  */
 function NoProperty() {
-  return (
-    <Empty className="flex-1">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <BuildingIcon />
-        </EmptyMedia>
-        <EmptyTitle>No listing yet</EmptyTitle>
-        <EmptyDescription>
-          Your property has not been set up. Finish onboarding, or contact support if you
-          have already completed it.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <a href="/support" className="text-sm underline underline-offset-2 hover:no-underline">
-          Contact support
-        </a>
-      </EmptyContent>
-    </Empty>
-  );
+  return <NoListing />;
 }

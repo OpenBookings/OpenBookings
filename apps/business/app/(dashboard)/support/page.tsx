@@ -39,7 +39,7 @@ export default function SupportPage({ searchParams }: PageProps) {
 async function Tickets({ searchParams }: PageProps) {
   // Null while SUPPORT_CHAT_ENABLED is off (or without a verified org).
   const scope = await currentSupportScope();
-  if (!scope) return <ComingSoon title="Support" />;
+  if (!scope) return <ComingSoon title="Support" action={{ label: "Read the docs", href: "https://docs.openbookings.co" }} />;
 
   const params = await searchParams;
   const tab = parseTicketTab(params.tab);

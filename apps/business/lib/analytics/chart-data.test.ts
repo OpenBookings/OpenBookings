@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { declinedMessage, isEmptySample, lineRows, MIN_CHART_POINTS, tooltipLine } from "./chart-data";
+import { declinedMessage, isEmptySample, isDashedCopy, lineRows, MIN_CHART_POINTS } from "./chart-data";
 import type { Point } from "./types";
 
 const point = (value: number | null, incomplete = false, compare: number | null = null): Point => ({
@@ -62,18 +62,15 @@ describe("lineRows with a partial first bucket", () => {
   });
 });
 
-describe("tooltipLine", () => {
-  const labels = { solid: "Revenue", dashed: "Revenue, in progress", compare: "Previous period" };
-  const euro = (v: number) => `€${v}`;
-
-  test("names the series beside its value", () => {
-    expect(tooltipLine("solid", 5, { solid: 5, dashed: null }, labels, euro)).toBe("Revenue: €5");
-    expect(tooltipLine("compare", 3, { solid: 5, dashed: null }, labels, euro)).toBe("Previous period: €3");
+describe("isDashedCopy", () => {
+  test("at the join, the dashed duplicate of the solid value is dropped", () => {
+    expect(isDashedCopy("dashed", { solid: 5 })).toBe(true);
+    expect(isDashedCopy("dashed", { solid: null })).toBe(false);
   });
 
-  test("at the join, the dashed duplicate of the solid value is dropped", () => {
-    expect(tooltipLine("dashed", 5, { solid: 5, dashed: 5 }, labels, euro)).toBeNull();
-    expect(tooltipLine("dashed", 7, { solid: null, dashed: 7 }, labels, euro)).toBe("Revenue, in progress: €7");
+  test("the solid and comparison lines are always shown", () => {
+    expect(isDashedCopy("solid", { solid: 5 })).toBe(false);
+    expect(isDashedCopy("compare", { solid: 5 })).toBe(false);
   });
 });
 

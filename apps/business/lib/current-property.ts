@@ -14,17 +14,22 @@ import { DEMO_ORG_ID } from "@openbookings/mode";
  * writes the session row).
  *
  * `currentPropertyFor` is the uncached core. It resolves the hotel from the
- * session row in the database, and when the pick differs from what the row
- * stores (nothing stored yet, or a pointer gone stale) it writes the pick back
- * so the next request is stable. That is a write on a read path, so callers
+ * session row (and, for a session that stores nothing yet, the user's last
+ * hotel) in the database, and when the pick differs from what the session row
+ * stores (nothing stored yet, or a pointer gone stale) or from the user's last
+ * hotel (another device switched since), it writes the pick back, to both, so
+ * the next request is stable and the next sign-in opens on it. That is a
+ * write on a read path, so callers
  * that render use the React-cached `getCurrentProperty` (or
  * `cachedCurrentPropertyFor` with a session in hand), which does it at most
  * once per request.
  *
  * A demo hotel the session only fell back to (testing mode, no hotel of the
- * user's own yet) is not written back: the next request falls back afresh, so
- * the user lands on their own hotel as soon as they have one. A demo hotel
- * picked on purpose in the switcher is stored by setCurrentProperty and stays.
+ * user's own yet) is not written back, to the session or as the user's last
+ * hotel: the next request falls back afresh, so the user lands on their own
+ * hotel as soon as they have one. A demo hotel picked on purpose in the
+ * switcher is stored by setCurrentProperty and stays, and so does one the
+ * user's last hotel points at (it was picked on purpose before).
  */
 
 type SessionLike = { user: { id: string }; session: { id?: unknown } & Record<string, unknown> };
@@ -38,10 +43,17 @@ export async function currentPropertyFor(
   if (typeof sessionId !== "string" || !sessionId) return null;
   const ptr = { userId: session.user.id, sessionId };
   const { current, stored } = await resolveCurrentProperty(ptr, deps, known);
+  // Only the session's own pointers decide a write. Comparing against the
+  // user's last hotel too would make two devices on two hotels overwrite it on
+  // every request; it is written whenever the session pointers are (a switch,
+  // a new session, a stale pointer), which is what "last hotel" means.
   const differs =
     current !== null &&
     (current.propertyId !== stored.activePropertyId || current.organizationId !== stored.activeOrganizationId);
-  const demoFallback = current?.organizationId === DEMO_ORG_ID && current.propertyId !== stored.activePropertyId;
+  const demoFallback =
+    current?.organizationId === DEMO_ORG_ID &&
+    current.propertyId !== stored.activePropertyId &&
+    current.propertyId !== stored.lastPropertyId;
   if (current && differs && !demoFallback) {
     // A refusal here (null) just means the pick is not persisted; the pick itself stands.
     await setCurrentProperty(ptr, current.propertyId, deps).catch((error) => {

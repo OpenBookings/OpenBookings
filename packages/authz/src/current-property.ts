@@ -6,10 +6,12 @@ import { propertyReadAccessSql, type AuthzDeps } from "./index";
  * The current hotel: which property a business-console session is "on".
  *
  * A user can belong to several hotels across organizations. The session row
- * stores the pointers (`activePropertyId`, `activeOrganizationId`); this module
- * is the one place that reads them, checks them against what the user can
- * reach right now, and falls back when they are stale. Stale or forged values
- * never error: they fall through to another hotel the user can read, or null.
+ * stores the pointers (`activePropertyId`, `activeOrganizationId`), and the
+ * user row remembers the hotel last worked in (`lastPropertyId`, for a new
+ * session that stores nothing yet); this module is the one place that reads
+ * them, checks them against what the user can reach right now, and falls back
+ * when they are stale. Stale or forged values never error: they fall through
+ * to another hotel the user can read, or null.
  */
 
 /** A hotel the user can switch to, with what the switcher and menu need. */
@@ -30,7 +32,15 @@ export type CurrentProperty = SwitchableProperty;
 /** Who is asking, by verified session — never client input. */
 export type SessionPointer = { userId: string; sessionId: string };
 
-type StoredPointers = { activePropertyId: string | null; activeOrganizationId: string | null };
+/**
+ * What is stored: the session's pointers, and the hotel the user was last on
+ * (on the user row, so it outlives the session). Any of them may be stale.
+ */
+export type StoredPointers = {
+  activePropertyId: string | null;
+  activeOrganizationId: string | null;
+  lastPropertyId: string | null;
+};
 
 type SwitchableRow = {
   property_id: string;
@@ -102,31 +112,42 @@ export async function listSwitchableProperties(userId: string, deps: AuthzDeps =
 }
 
 /**
- * Which hotel of `list` the session is on, given what it stored:
- * (1) the stored property, if still reachable and in the stored org;
- * (2) the first reachable hotel of the stored org;
- * (3) the first reachable hotel overall (own orgs sort before the demo org);
- * (4) null — the user can reach no hotel.
+ * Which hotel of `list` the session is on, given what is stored:
+ * (1) the session's property, if still reachable and in the session's org;
+ * (2) a reachable hotel of the session's org: the user's last hotel if it is
+ *     in that org, else the org's first;
+ * (3) the user's last hotel, if still reachable (a new session stores nothing);
+ * (4) the first reachable hotel overall (own orgs sort before the demo org);
+ * (5) null — the user can reach no hotel.
+ * Only ever returns an entry of `list`, so a stored value never grants access.
  */
-export function pickCurrentProperty(list: SwitchableProperty[], stored: StoredPointers): CurrentProperty | null {
+export function pickCurrentProperty(
+  list: SwitchableProperty[],
+  stored: Pick<StoredPointers, "activePropertyId" | "activeOrganizationId"> & Partial<Pick<StoredPointers, "lastPropertyId">>,
+): CurrentProperty | null {
   const { activePropertyId, activeOrganizationId } = stored;
+  const lastPropertyId = stored.lastPropertyId ?? null;
   if (activePropertyId && activeOrganizationId) {
     const exact = list.find((h) => h.propertyId === activePropertyId && h.organizationId === activeOrganizationId);
     if (exact) return exact;
   }
+  const last = lastPropertyId ? list.find((h) => h.propertyId === lastPropertyId) : undefined;
   if (activeOrganizationId) {
+    if (last?.organizationId === activeOrganizationId) return last;
     const sameOrg = list.find((h) => h.organizationId === activeOrganizationId);
     if (sameOrg) return sameOrg;
   }
+  if (last) return last;
   return list[0] ?? null;
 }
 
 /**
- * The session's current hotel. The stored pointers come from the session row
- * in the database (not the cookie cache, which can be up to a minute stale),
- * bound to both the session id and the user id; a missing row means nothing
- * stored. Also returns the stored pointers so callers can tell when the
- * resolved hotel differs from what the session row says.
+ * The session's current hotel. The stored pointers come from the database (not
+ * the cookie cache, which can be up to a minute stale) in one query: the user
+ * row by user id, and the session row bound to both the session id and that
+ * user id; a missing row means nothing stored. Also returns the stored
+ * pointers so callers can tell when the resolved hotel differs from what the
+ * session row (or the user's last hotel) says.
  *
  * `known.list` is this user's listSwitchableProperties, when the caller has
  * already asked for it in the same request; it is used instead of listing
@@ -140,16 +161,18 @@ export async function resolveCurrentProperty(
   const queryOne = deps.queryOne ?? dbQueryOne;
   const [list, row] = await Promise.all([
     known.list ?? listSwitchableProperties(ptr.userId, deps),
-    queryOne<StoredPointers>(
-      `SELECT "activePropertyId", "activeOrganizationId"
-       FROM "session"
-       WHERE id = $1 AND "userId" = $2`,
+    queryOne<Partial<StoredPointers>>(
+      `SELECT s."activePropertyId", s."activeOrganizationId", u."lastPropertyId"
+       FROM "user" u
+       LEFT JOIN "session" s ON s.id = $1 AND s."userId" = u.id
+       WHERE u.id = $2`,
       [ptr.sessionId, ptr.userId],
     ),
   ]);
   const stored: StoredPointers = {
     activePropertyId: row?.activePropertyId ?? null,
     activeOrganizationId: row?.activeOrganizationId ?? null,
+    lastPropertyId: row?.lastPropertyId ?? null,
   };
   return { current: pickCurrentProperty(list, stored), stored };
 }
@@ -157,9 +180,11 @@ export async function resolveCurrentProperty(
 /**
  * Switch the session to `propertyId`. The property must be one the user can
  * read right now (listSwitchableProperties); its org is taken from that list,
- * never from input. Both pointers are written in one statement, bound to the
- * session id and the user id. Returns the hotel written, or null when the user
- * cannot read it or the session row is not theirs — nothing is written then.
+ * never from input. Both session pointers, and the user's last hotel, are
+ * written in one statement, bound to the session id and the user id (the user
+ * row only when the session row is theirs, and only if it changes). Returns
+ * the hotel written, or null when the user cannot read it or the session row
+ * is not theirs — nothing is written then.
  */
 export async function setCurrentProperty(
   ptr: SessionPointer,
@@ -172,10 +197,18 @@ export async function setCurrentProperty(
   if (!target) return null;
   const queryOne = deps.queryOne ?? dbQueryOne;
   const updated = await queryOne<{ id: string }>(
-    `UPDATE "session"
-     SET "activePropertyId" = $1, "activeOrganizationId" = $2
-     WHERE id = $3 AND "userId" = $4
-     RETURNING id`,
+    `WITH s AS (
+       UPDATE "session"
+       SET "activePropertyId" = $1, "activeOrganizationId" = $2
+       WHERE id = $3 AND "userId" = $4
+       RETURNING id
+     ), u AS (
+       UPDATE "user"
+       SET "lastPropertyId" = $1
+       WHERE id = $4 AND EXISTS (SELECT 1 FROM s)
+         AND "lastPropertyId" IS DISTINCT FROM $1
+     )
+     SELECT id FROM s`,
     [target.propertyId, target.organizationId, ptr.sessionId, ptr.userId],
   );
   return updated ? target : null;

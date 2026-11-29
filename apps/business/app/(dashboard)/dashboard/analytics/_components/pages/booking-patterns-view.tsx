@@ -2,10 +2,10 @@
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  formatCents, formatCount, formatDays, formatNights, formatPercent, formatRange,
+  formatCents, formatCount, formatDays, formatNights, formatPercent,
 } from "@/lib/analytics/format";
 import type { Bar, PageData } from "@/lib/analytics/types";
-import { ChartCard, WIDE, WidgetGrid } from "../chart-card";
+import { ChartCard, WidgetGrid } from "../chart-card";
 import { Bars } from "../charts/bars";
 import { Stat, StatRow } from "../stat-row";
 
@@ -14,7 +14,6 @@ const summarise = (title: string, rows: Bar[]) =>
 
 export function BookingPatternsPageView({ data }: { data: PageData<"booking-patterns"> }) {
   const { view } = data;
-  const periodLabel = formatRange(data.range);
 
   return (
     <>
@@ -26,19 +25,17 @@ export function BookingPatternsPageView({ data }: { data: PageData<"booking-patt
       </StatRow>
 
       <WidgetGrid>
-        <ChartCard title="Lead time" unit="Bookings" basis="booking" periodLabel={periodLabel} widget={view.leadTime}>
+        <ChartCard title="Lead time" basis="booking" widget={view.leadTime}>
           {(rows) => <Bars rows={rows} label="Bookings" format={formatCount} summary={summarise("Bookings by lead time", rows)} />}
         </ChartCard>
 
-        <ChartCard title="Stay length" unit="Bookings" basis="booking" periodLabel={periodLabel} widget={view.stayLength}>
+        <ChartCard title="Stay length" basis="booking" widget={view.stayLength}>
           {(rows) => <Bars rows={rows} label="Bookings" format={formatCount} summary={summarise("Bookings by stay length", rows)} />}
         </ChartCard>
 
         <ChartCard
           title="Cancellations by days before check-in"
-          unit="Cancelled bookings"
           basis="booking"
-          periodLabel={periodLabel}
           widget={view.cancellationsByDaysBefore}
           sampleUnit="cancellations"
         >
@@ -47,11 +44,8 @@ export function BookingPatternsPageView({ data }: { data: PageData<"booking-patt
 
         <ChartCard
           title="Cancellations by rate plan"
-          unit="Rate and fees retained"
           basis="booking"
-          periodLabel={periodLabel}
           widget={view.byRatePlan}
-          className={WIDE}
         >
           {(rows) => (
             <Table>
@@ -60,8 +54,8 @@ export function BookingPatternsPageView({ data }: { data: PageData<"booking-patt
                   <TableHead>Rate plan</TableHead>
                   <TableHead className="text-right">Bookings</TableHead>
                   <TableHead className="text-right">Cancelled</TableHead>
-                  <TableHead className="text-right">Cancellation rate</TableHead>
-                  <TableHead className="text-right">Fees retained</TableHead>
+                  <TableHead className="text-right">Rate</TableHead>
+                  <TableHead className="text-right">Fees kept</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

@@ -20,7 +20,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import {
   Dialog,
   DialogContent,
@@ -149,13 +149,19 @@ export function TeamManager({
       {justYou ? (
         <Empty className="border p-6 md:p-8">
           <EmptyHeader className="max-w-lg">
+            <EmptyMedia variant="icon">
+              <UserPlus />
+            </EmptyMedia>
             <EmptyTitle className="text-base">It&apos;s just you for now</EmptyTitle>
             <EmptyDescription>
-              As {roleLabel(actorRole).toLowerCase()} you already have everything a general manager can do, so
-              there&apos;s nobody else you need to add. Invite people when you want help at the desk, with
-              reservations or with the books.
+              Invite people when you want help at the desk, with reservations or with the books.
             </EmptyDescription>
           </EmptyHeader>
+          <EmptyContent>
+            <Button size="sm" variant="outline" onClick={() => setEditing({ kind: "invite" })} disabled={busy}>
+              <UserPlus /> Invite someone
+            </Button>
+          </EmptyContent>
         </Empty>
       ) : null}
 

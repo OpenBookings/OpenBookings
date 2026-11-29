@@ -105,11 +105,22 @@
   --input: var(--line-strong);
   /* Focus is a soft white ring, never a hue. */
   --ring: oklch(100% 0 0 / 0.55);
-  --chart-1: var(--spectrum-sky);
-  --chart-2: var(--spectrum-mint);
-  --chart-3: var(--spectrum-amber);
-  --chart-4: var(--spectrum-coral);
-  --chart-5: var(--gray-9);
+  /*
+   * Chart series: the spectrum's hues stepped down into the dark chart band
+   * (OKLCH L 0.58-0.70, C >= 0.12) so they stay apart for colour-blind
+   * readers and clear 3:1 on a card. Checked with the dataviz palette
+   * validator on --surface-raised: in this order every check passes; the one
+   * close pair (coral beside mint, deutan dE 7.8) always comes with a legend
+   * and a gap. Single-series marks are --chart-1 alone, a muted steel blue
+   * (toned down 2026-11-29: the pastel-topped version read too bright); a
+   * slightly lighter --chart-glow marks only the hovered bar or point.
+   */
+  --chart-1: oklch(60% 0.1 245); /* steel blue */
+  --chart-2: oklch(62% 0.16 25); /* coral */
+  --chart-3: oklch(69% 0.14 165); /* mint */
+  --chart-4: oklch(70% 0.13 80); /* amber */
+  --chart-5: var(--gray-9); /* Other */
+  --chart-glow: oklch(68% 0.09 245); /* hover only */
   --sidebar: var(--surface-frame);
   --sidebar-foreground: var(--gray-11);
   --sidebar-primary: var(--mk-paper);
@@ -239,6 +250,7 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-chart-glow: var(--chart-glow);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -899,4 +911,64 @@
   .maplibregl-popup-tip {
     @apply hidden!;
   }
+}
+
+/*
+ * Console light (2026-11-28 polish). Two quiet places where the spectrum
+ * enters the operator tool, as light and never as paint (§3.5 rules 1-3):
+ *
+ * 1. A pool of light along the top of the canvas: sky, mint and lemon at
+ *    4-6% (toned down 2026-11-29: 7-14% read as too much blue), the light
+ *    end of the spectrum only. It belongs to the canvas, not
+ *    the content, so it stays put while a page scrolls underneath.
+ * 2. The page you are on: a 2px mint-to-sky edge on the active menu item,
+ *    with a faint glow. No purple: selection itself stays neutral.
+ */
+[data-slot="sidebar-inset"] {
+  background-image:
+    radial-gradient(56rem 20rem at 8% -7rem, color-mix(in oklch, var(--spectrum-sky) 6%, transparent), transparent 70%),
+    radial-gradient(44rem 18rem at 50% -9rem, color-mix(in oklch, var(--spectrum-mint) 5%, transparent), transparent 70%),
+    radial-gradient(36rem 16rem at 96% -7rem, color-mix(in oklch, var(--spectrum-lemon) 4%, transparent), transparent 70%);
+  background-repeat: no-repeat;
+}
+
+[data-sidebar="menu-button"][data-active="true"],
+[data-sidebar="menu-sub-button"][data-active="true"] {
+  position: relative;
+}
+
+[data-sidebar="menu-button"][data-active="true"]::before,
+[data-sidebar="menu-sub-button"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 25%;
+  left: 0;
+  width: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(var(--spectrum-mint), var(--spectrum-sky));
+  box-shadow: 0 0 6px color-mix(in oklch, var(--spectrum-sky) 25%, transparent);
+}
+
+/*
+ * Empty states: the icon tile carries a faint spectrum ring and a soft sky
+ * glow, so "nothing here yet" reads as a beginning, not an error. One per
+ * view at most, which keeps it the view's single bit of light.
+ */
+[data-slot="empty-icon"][data-variant="icon"] {
+  position: relative;
+  box-shadow: 0 0 24px -8px color-mix(in oklch, var(--spectrum-sky) 20%, transparent);
+}
+
+[data-slot="empty-icon"][data-variant="icon"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(from 200deg, var(--spectrum-sky), var(--spectrum-mint), var(--spectrum-lemon), var(--spectrum-amber), var(--spectrum-sky));
+  opacity: 0.55;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }

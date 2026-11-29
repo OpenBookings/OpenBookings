@@ -1,11 +1,13 @@
 "use client";
 
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { useId } from "react";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { lineRows, MIN_CHART_POINTS, tooltipLine } from "@/lib/analytics/chart-data";
+import { isDashedCopy, lineRows, MIN_CHART_POINTS } from "@/lib/analytics/chart-data";
 import { EM_DASH, trendSentence } from "@/lib/analytics/format";
 import type { Point } from "@/lib/analytics/types";
+import { SeriesLegend, type TooltipSeries, ValueTooltip } from "./value-tooltip";
 
 interface TimeLineProps {
   points: Point[];
@@ -17,11 +19,12 @@ interface TimeLineProps {
 }
 
 /**
- * Straight segments, a whole-unit axis, an optional comparison line, and a
- * dashed tail over any bucket that is not finished. Under seven points it is
+ * Straight segments over a soft glow, a whole-unit axis, an optional grey
+ * comparison line, and a dashed tail over any bucket that is not finished. Under seven points it is
  * a table: a line through three points claims a trend that is not there.
  */
 export function TimeLine({ points, label, compareLabel, format }: TimeLineProps) {
+  const fill = `line-${useId().replace(/:/g, "")}`;
   const hasCompare = points.some((p) => p.compare !== null);
   const show = (value: number | null) => (value === null ? EM_DASH : format(value));
 
@@ -52,74 +55,92 @@ export function TimeLine({ points, label, compareLabel, format }: TimeLineProps)
   }
 
   const hasIncomplete = points.some((p) => p.incomplete);
-  const labels = { solid: label, dashed: `${label}, not finished`, compare: compareLabel };
+  const series: TooltipSeries[] = [
+    { key: "solid", name: label, color: "var(--chart-1)" },
+    { key: "dashed", name: `${label}, not finished`, color: "var(--chart-1)", dashed: true },
+    { key: "compare", name: compareLabel, color: "var(--muted-foreground)" },
+  ];
+  const legend = series.filter(
+    (s) => s.key === "solid" || (s.key === "compare" && hasCompare) || (s.key === "dashed" && hasIncomplete),
+  );
 
   return (
     <div>
       <ChartContainer
         config={{
-          solid: { label: labels.solid, color: "var(--chart-1)" },
-          dashed: { label: labels.dashed, color: "var(--chart-1)" },
-          compare: { label: labels.compare, color: "var(--muted-foreground)" },
+          solid: { label: series[0]!.name, color: "var(--chart-1)" },
+          dashed: { label: series[1]!.name, color: "var(--chart-1)" },
+          compare: { label: compareLabel, color: "var(--muted-foreground)" },
         }}
-        className="h-64 w-full"
+        className="aspect-auto h-64 w-full"
         role="img"
         // Built from this chart's own numbers, so it cannot go stale when the period changes.
         aria-label={trendSentence(label, points, format)}
       >
-        <LineChart data={lineRows(points)} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-          <CartesianGrid vertical={false} />
+        <AreaChart data={lineRows(points)} margin={{ top: 8, right: 8, bottom: 0, left: 4 }}>
+          <defs>
+            <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.18} />
+              <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid vertical={false} strokeDasharray="3 4" />
           <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
           <YAxis
             tickLine={false}
             axisLine={false}
             tickMargin={8}
-            width={72}
+            width={64}
             tickFormatter={(value: number) => format(value)}
           />
           <ChartTooltip
-            content={
-              <ChartTooltipContent
-                labelKey="label"
-                formatter={(value, name, item) =>
-                  tooltipLine(String(name), Number(value), item.payload, labels, format)
-                }
+            cursor={{ stroke: "var(--muted-foreground)", strokeOpacity: 0.4, strokeWidth: 1 }}
+            content={(props) => (
+              <ValueTooltip
+                {...props}
+                series={series}
+                format={format}
+                skip={isDashedCopy}
               />
-            }
+            )}
           />
           {hasCompare ? (
-            <Line
+            <Area
               dataKey="compare"
               type="linear"
               stroke="var(--color-compare)"
-              strokeOpacity={0.5}
+              strokeOpacity={0.6}
               strokeWidth={1.5}
+              fill="none"
               dot={false}
+              activeDot={false}
               isAnimationActive={false}
             />
           ) : null}
-          <Line dataKey="solid" type="linear" stroke="var(--color-solid)" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line
+          <Area
+            dataKey="solid"
+            type="linear"
+            stroke="var(--color-solid)"
+            strokeWidth={2}
+            fill={`url(#${fill})`}
+            dot={false}
+            activeDot={{ r: 4, fill: "var(--chart-glow)", stroke: "var(--card)", strokeWidth: 2 }}
+            isAnimationActive={false}
+          />
+          <Area
             dataKey="dashed"
             type="linear"
             stroke="var(--color-dashed)"
             strokeWidth={2}
             strokeDasharray="4 4"
+            fill={`url(#${fill})`}
             dot={false}
+            activeDot={{ r: 4, fill: "var(--chart-glow)", stroke: "var(--card)", strokeWidth: 2 }}
             isAnimationActive={false}
           />
-        </LineChart>
+        </AreaChart>
       </ChartContainer>
-      {hasIncomplete || hasCompare ? (
-        <p className="mt-2 text-muted-foreground text-xs">
-          {[
-            hasCompare ? `Grey line: ${compareLabel.toLowerCase()}.` : null,
-            hasIncomplete ? "Dashed: a partial week or month." : null,
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </p>
-      ) : null}
+      {legend.length > 1 ? <SeriesLegend series={legend} /> : null}
     </div>
   );
 }

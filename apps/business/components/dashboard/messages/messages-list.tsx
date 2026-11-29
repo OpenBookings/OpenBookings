@@ -1,6 +1,9 @@
 "use client";
 
 import { MessageSquare } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
 import { formatRelativeTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
@@ -84,10 +87,20 @@ export function MessagesList({
 }) {
   if (threads.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <MessageSquare className="size-8 text-muted-foreground/60" />
-        <p className="text-sm text-muted-foreground">No conversations yet.</p>
-      </div>
+      <Empty className="flex-1 gap-4 p-6">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <MessageSquare />
+          </EmptyMedia>
+          <EmptyTitle>No conversations yet</EmptyTitle>
+          <EmptyDescription>Guests can message you once they have booked.</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/dashboard/bookings/reservations">View reservations</Link>
+          </Button>
+        </EmptyContent>
+      </Empty>
     );
   }
 

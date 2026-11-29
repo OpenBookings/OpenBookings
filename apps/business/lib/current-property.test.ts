@@ -11,7 +11,9 @@ type Hotel = { property_id: string; property_name: string; organization_id: stri
 const hotel = (p: string, o: string): Hotel => ({ property_id: p, property_name: `Hotel ${p}`, organization_id: o, organization_name: `Org ${o}` });
 
 /** A fake database: the hotels the user can read, the session's stored pointers, and the writes. */
-function fake(hotels: Hotel[], stored: { activePropertyId: string | null; activeOrganizationId: string | null } | null, members: string[] = []) {
+type Stored = { activePropertyId: string | null; activeOrganizationId: string | null; lastPropertyId?: string | null };
+
+function fake(hotels: Hotel[], stored: Stored | null, members: string[] = []) {
   const writes: unknown[][] = [];
   const query = async <T,>(text: string, values: unknown[] = []): Promise<T[]> => {
     if (text.includes("FROM properties p")) {
@@ -21,7 +23,7 @@ function fake(hotels: Hotel[], stored: { activePropertyId: string | null; active
     throw new Error(`unexpected query: ${text}`);
   };
   const queryOne = async <T,>(text: string, values: unknown[] = []): Promise<T | null> => {
-    if (text.includes(`FROM "session"`)) return stored as T | null;
+    if (text.includes(`LEFT JOIN "session"`)) return stored as T | null;
     if (text.includes(`UPDATE "session"`)) {
       writes.push(values);
       return { id: values[2] } as T;
@@ -44,7 +46,7 @@ describe("currentPropertyFor", () => {
     expect(first?.propertyId).toBe("p1");
     expect(db.writes).toEqual([["p1", "orgA", "s1", "u1"]]);
 
-    const stable = fake([hotel("p1", "orgA")], { activePropertyId: "p1", activeOrganizationId: "orgA" });
+    const stable = fake([hotel("p1", "orgA")], { activePropertyId: "p1", activeOrganizationId: "orgA", lastPropertyId: "p1" });
     await currentPropertyFor(session(), stable);
     expect(stable.writes).toEqual([]);
   });
@@ -71,13 +73,14 @@ describe("currentPropertyFor", () => {
     const picked = fake([hotel("p1", "orgA"), hotel("d1", DEMO_ORG_ID)], {
       activePropertyId: "d1",
       activeOrganizationId: DEMO_ORG_ID,
+      lastPropertyId: "d1",
     });
     expect((await currentPropertyFor(session(), picked))?.propertyId).toBe("d1");
     expect(picked.writes).toEqual([]);
   });
 
   it("uses a list the request already has instead of listing again", async () => {
-    const stored = fake([], { activePropertyId: "p1", activeOrganizationId: "orgA" });
+    const stored = fake([], { activePropertyId: "p1", activeOrganizationId: "orgA", lastPropertyId: "p1" });
     const noListing = async <T,>(): Promise<T[]> => {
       throw new Error("listed again");
     };
@@ -93,6 +96,56 @@ describe("currentPropertyFor", () => {
     const current = await currentPropertyFor(session(), { query: noListing, queryOne: stored.queryOne }, { list: Promise.resolve([p1]) });
     expect(current).toEqual(p1);
     expect(stored.writes).toEqual([]);
+  });
+
+  describe("the user's last hotel", () => {
+    it("a new session opens on the last hotel and stores it on the session", async () => {
+      const fresh = fake([hotel("p1", "orgA"), hotel("p2", "orgB")], {
+        activePropertyId: null,
+        activeOrganizationId: null,
+        lastPropertyId: "p2",
+      });
+      expect((await currentPropertyFor(session(), fresh))?.propertyId).toBe("p2");
+      expect(fresh.writes).toEqual([["p2", "orgB", "s1", "u1"]]);
+    });
+
+    it("leaves the user row alone while another device sits on another hotel (no write per request)", async () => {
+      const elsewhere = fake([hotel("p1", "orgA"), hotel("p2", "orgB")], {
+        activePropertyId: "p1",
+        activeOrganizationId: "orgA",
+        lastPropertyId: "p2",
+      });
+      expect((await currentPropertyFor(session(), elsewhere))?.propertyId).toBe("p1");
+      expect(elsewhere.writes).toEqual([]);
+    });
+
+    it("writes nothing when the session and the last hotel agree", async () => {
+      const same = fake([hotel("p1", "orgA")], { activePropertyId: "p1", activeOrganizationId: "orgA", lastPropertyId: "p1" });
+      await currentPropertyFor(session(), same);
+      expect(same.writes).toEqual([]);
+    });
+
+    it("ignores a last hotel the user can no longer reach", async () => {
+      const stale = fake([hotel("p1", "orgA")], { activePropertyId: null, activeOrganizationId: null, lastPropertyId: "gone" });
+      expect((await currentPropertyFor(session(), stale))?.propertyId).toBe("p1");
+      expect(stale.writes).toEqual([["p1", "orgA", "s1", "u1"]]);
+    });
+
+    it("does not remember a demo hotel it only fell back to", async () => {
+      const demoOnly = fake([hotel("d1", DEMO_ORG_ID)], { activePropertyId: null, activeOrganizationId: null, lastPropertyId: null });
+      expect((await currentPropertyFor(session(), demoOnly))?.propertyId).toBe("d1");
+      expect(demoOnly.writes).toEqual([]);
+    });
+
+    it("keeps a demo hotel the user last picked on purpose, and stores it on the new session", async () => {
+      const picked = fake([hotel("p1", "orgA"), hotel("d1", DEMO_ORG_ID)], {
+        activePropertyId: null,
+        activeOrganizationId: null,
+        lastPropertyId: "d1",
+      });
+      expect((await currentPropertyFor(session(), picked))?.propertyId).toBe("d1");
+      expect(picked.writes).toEqual([["d1", DEMO_ORG_ID, "s1", "u1"]]);
+    });
   });
 
   it("returns null and writes nothing when no hotel is reachable", async () => {

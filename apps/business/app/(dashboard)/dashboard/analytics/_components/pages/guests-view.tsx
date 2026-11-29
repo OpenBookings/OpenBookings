@@ -1,6 +1,6 @@
 "use client";
 
-import { formatCount, formatPercent, formatRange } from "@/lib/analytics/format";
+import { formatCount, formatPercent } from "@/lib/analytics/format";
 import type { PageData } from "@/lib/analytics/types";
 import { ChartCard, WidgetGrid } from "../chart-card";
 import { RankedBars } from "../charts/ranked-bars";
@@ -12,7 +12,6 @@ const partySize = (value: number | null) => (value === null ? "—" : `${value} 
 
 export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
   const { view } = data;
-  const periodLabel = formatRange(data.range);
   const partial =
     view.windowStart !== null &&
     (view.windowStart > data.range.from || (data.comparison !== null && view.windowStart > data.comparison.from));
@@ -37,9 +36,7 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
       <WidgetGrid>
         <ChartCard
           title="Booker country"
-          unit="Bookings"
           basis="booking"
-          periodLabel={periodLabel}
           widget={view.countries}
           sampleUnit="guests"
         >
@@ -48,9 +45,7 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
 
         <ChartCard
           title="Group type"
-          unit="Bookings"
           basis="booking"
-          periodLabel={periodLabel}
           widget={view.groupTypes}
           sampleUnit="guests"
         >
@@ -71,7 +66,7 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
       )}
 
       <p className="px-4 text-muted-foreground text-xs lg:px-6">
-        Totals only. Any group with fewer than five guests is shown as Other, here and in the export, so no single guest can be identified.
+        Groups under five guests show as Other, here and in the export, so no guest can be identified.
       </p>
     </>
   );
