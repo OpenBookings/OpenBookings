@@ -1,7 +1,7 @@
 "use client";
 
 import type { AccessLevel, NavKey } from "@openbookings/authz/nav-access";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, ChevronRight, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type * as React from "react";
@@ -33,6 +33,8 @@ export type NavItem = {
   icon: LucideIcon;
   /** The page's row in the access table; greyed out when the role can't open it. */
   navKey?: NavKey;
+  /** Opens another site in a new tab, marked with the external-link arrow. Top-level items only. */
+  external?: boolean;
   items?: {
     title: string;
     url: string;
@@ -146,6 +148,24 @@ export function NavMain({
                     <item.icon />
                     <span>{item.title}</span>
                   </GreyedLink>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          }
+
+          if (!hasSubItems && item.external) {
+            return (
+              <SidebarMenuItem key={item.title}>
+                <SidebarMenuButton asChild tooltip={item.title}>
+                  <a href={item.url} target="_blank" rel="noopener noreferrer">
+                    <item.icon />
+                    <span>{item.title}</span>
+                    <ArrowUpRight
+                      aria-hidden
+                      className="ml-auto size-3.5! opacity-60 group-data-[collapsible=icon]:hidden"
+                    />
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );

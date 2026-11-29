@@ -99,14 +99,8 @@ export const commandMenuGroups: CommandMenuGroup[] = [
       },
       {
         icon: "arrow-right",
-        label: "Go to Finance",
-        keywords: ["payouts", "transactions"],
-        action: { type: "navigate", href: "/dashboard/finance" },
-      },
-      {
-        icon: "arrow-right",
         label: "Go to Billing",
-        keywords: ["invoices", "commission", "vat"],
+        keywords: ["invoices", "commission", "vat", "finance"],
         action: { type: "navigate", href: "/dashboard/finance/billing" },
       },
       {

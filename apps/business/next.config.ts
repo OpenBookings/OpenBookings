@@ -71,6 +71,13 @@ const nextConfig: NextConfig = {
         destination: "/dashboard/analytics/booking-patterns",
         permanent: true,
       },
+      // The Payouts page made way for a Stripe link in the sidebar; Billing is all
+      // that is left under /dashboard/finance. Old links and Stripe's return URL land there.
+      {
+        source: "/dashboard/finance",
+        destination: "/dashboard/finance/billing",
+        permanent: false,
+      },
     ];
   },
 

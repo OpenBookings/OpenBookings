@@ -46,8 +46,8 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
           widget={view.commission}
           format={formatEuros}
           info="OpenBookings' commission on the bookings made in this period, as charged: your rate on the room price including VAT, rounded per booking and never on tourist tax. Revenue here is shown without VAT, so this is more than your rate times that figure. It includes commission on fees you kept from cancellations."
-          href="/dashboard/finance"
-          hrefLabel="Statements in Finance"
+          href="/dashboard/finance/billing"
+          hrefLabel="Invoices in Billing"
         />
       </StatRow>
 
