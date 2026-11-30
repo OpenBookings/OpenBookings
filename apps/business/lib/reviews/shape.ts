@@ -94,6 +94,35 @@ export function needsReply(r: HostReview): boolean {
   return last !== undefined && Math.max(...handled) < Date.parse(last);
 }
 
+/** The tab the page opens on: To reply when something waits, All otherwise. */
+export function initialTab(list: HostReview[]): ReviewTab {
+  return list.some(needsReply) ? "reply" : "all";
+}
+
+/** How the property last answered a review: publicly, privately, or by marking it as needing no reply. */
+export type Handling = "public" | "private" | "skip";
+
+/** The latest of the property's public reply, private reply and "no reply needed"; null when it did none of them. */
+export function lastHandling(r: Pick<HostReview, "replies" | "privateReplyAt" | "skippedAt">): Handling | null {
+  const hostReply = r.replies.filter((x) => x.role === "host" && x.status !== "removed").at(-1);
+  const candidates: [Handling, string | null | undefined][] = [
+    ["public", hostReply?.createdAt],
+    ["private", r.privateReplyAt],
+    ["skip", r.skippedAt],
+  ];
+  let best: Handling | null = null;
+  let bestAt = -Infinity;
+  for (const [kind, at] of candidates) {
+    if (!at) continue;
+    const t = Date.parse(at);
+    if (t > bestAt) {
+      best = kind;
+      bestAt = t;
+    }
+  }
+  return best;
+}
+
 export function inTab(r: HostReview, tab: ReviewTab): boolean {
   if (tab === "reply") return needsReply(r);
   // A review removed on the property's report stays in All, with the outcome.
@@ -130,6 +159,8 @@ export type ReviewSummary = {
   bands: { id: ReviewBand; label: string; count: number }[];
   /** Reviews waiting for a reply. */
   waiting: number;
+  /** The first names behind them, newest first. */
+  waitingNames: string[];
 };
 
 export function summarize(list: HostReview[], propertyId: string | "all", now: Date): ReviewSummary {
@@ -148,5 +179,9 @@ export function summarize(list: HostReview[], propertyId: string | "all", now: D
       count: recent.filter((r) => reviewBand(r.score).id === b.id).length,
     })),
     waiting: scoped.filter(needsReply).length,
+    waitingNames: scoped
+      .filter(needsReply)
+      .sort((a, b) => Date.parse(b.postedAt) - Date.parse(a.postedAt))
+      .map((r) => r.authorName),
   };
 }

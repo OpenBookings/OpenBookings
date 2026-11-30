@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewReply } from "@openbookings/db/reviews";
-import { filterHostReviews, hasHostReply, heldTextForHost, needsReply, summarize, type HostReview } from "./shape";
+import { filterHostReviews, hasHostReply, heldTextForHost, initialTab, lastHandling, needsReply, summarize, type HostReview } from "./shape";
 
 const NOW = new Date("2031-11-20T12:00:00Z");
 
@@ -157,5 +157,55 @@ describe("heldTextForHost", () => {
 
   test("held for no rule (the check couldn't run and found nothing): as written", () => {
     expect(heldTextForHost({ body: "Quiet room.", flaggedReason: null, fragments: [] })).toBe("Quiet room.");
+  });
+});
+
+describe("initialTab", () => {
+  test("To reply when something waits", () => {
+    expect(initialTab([review({ skippedAt: "2031-11-16T10:00:00.000Z" }), review()])).toBe("reply");
+  });
+  test("All when nothing waits", () => {
+    expect(initialTab([review({ skippedAt: "2031-11-16T10:00:00.000Z" })])).toBe("all");
+  });
+  test("All for an empty list", () => {
+    expect(initialTab([])).toBe("all");
+  });
+});
+
+describe("lastHandling", () => {
+  test("nothing done yet", () => {
+    expect(lastHandling(review())).toBeNull();
+  });
+  test("a public reply", () => {
+    expect(lastHandling(review({ replies: [reply("host")], nextRole: "guest" }))).toBe("public");
+  });
+  test("a removed public reply doesn't count", () => {
+    expect(lastHandling(review({ replies: [{ ...reply("host"), status: "removed" }], nextRole: "guest" }))).toBeNull();
+  });
+  test("a private reply", () => {
+    expect(lastHandling(review({ privateReplyAt: "2031-11-16T10:00:00.000Z" }))).toBe("private");
+  });
+  test("marked as no reply needed", () => {
+    expect(lastHandling(review({ skippedAt: "2031-11-16T10:00:00.000Z" }))).toBe("skip");
+  });
+  test("the latest one wins", () => {
+    const r = review({
+      replies: [reply("host")],
+      nextRole: "guest",
+      privateReplyAt: "2031-11-18T10:00:00.000Z",
+      skippedAt: "2031-11-17T10:00:00.000Z",
+    });
+    expect(lastHandling(r)).toBe("private");
+  });
+});
+
+describe("summarize: who is waiting", () => {
+  test("first names of the reviews waiting for a reply, newest first", () => {
+    const list = [
+      review({ authorName: "Pieter", postedAt: "2031-11-18T10:00:00.000Z" }),
+      review({ authorName: "Elena", postedAt: "2031-11-19T10:00:00.000Z" }),
+      review({ authorName: "Jan", skippedAt: "2031-11-16T10:00:00.000Z" }),
+    ];
+    expect(summarize(list, "all", NOW).waitingNames).toEqual(["Elena", "Pieter"]);
   });
 });
