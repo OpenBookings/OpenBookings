@@ -14,8 +14,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "posthog-js": "^1.453.0",
-    "posthog-node": "^6.0.5",
+    "posthog-js": "^1.455.4",
+    "posthog-node": "^6.2.0",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
