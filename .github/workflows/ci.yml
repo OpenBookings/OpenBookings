@@ -3,6 +3,12 @@ name: OpenBookings - CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # The merge queue: main's ruleset sends every pull request through it, and
+  # `Verify` must pass on the queue's commit -- a test merge of the pull
+  # request (and any queued ahead of it) into the latest main -- before main
+  # moves to that exact commit.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: ["main"]
   # A manual run (Actions -> OpenBookings - CI -> Run workflow, or
@@ -67,30 +73,33 @@ env:
   SCW_NAMESPACE: namespace-distracted-saha
 
 jobs:
-  # ---- Pull requests only ----------------------------------------------------
+  # ---- Pull requests and the merge queue -------------------------------------
   #
-  # Everything that proves a change is correct runs on the PR, and only there.
-  # A push to main does not re-run it: the PR already tested the merge of the
-  # branch into main (refs/pull/N/merge), and with "Require branches to be up
-  # to date before merging" on, that is the exact tree that lands. main only
-  # builds, pushes and releases.
+  # Everything that proves a change is correct runs here. On a PR push: lint,
+  # typecheck and tests, the quick feedback while working. In the merge queue:
+  # those again, plus every affected image built, on the exact commit main will
+  # move to. A push to main does not re-run any of it, it only builds, pushes
+  # and releases. That is why main's ruleset requires the merge queue rather
+  # than "Require branches to be up to date": a branch never has to be updated
+  # and re-run just because something else merged first.
   #
-  # Only what the PR touches is checked: `--affected` compares against the PR's
-  # base and selects the changed packages plus everything that depends on
-  # them. A change to apps/web runs web's tests and skips billing (~10 min) and
-  # db (~7 min). A change to packages/db, bun.lock, turbo.json or the root
-  # package.json still runs everything.
+  # Only what changed is checked: `--affected` compares against the PR's base
+  # (or the queue's base, main before this group) and selects the changed
+  # packages plus everything that depends on them. A change to apps/web runs
+  # web's tests and skips billing and db. A change to packages/db, bun.lock,
+  # turbo.json or the root package.json still runs everything.
 
   checks:
     name: Lint & typecheck
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+      || github.event_name == 'merge_group'
       || (github.event_name == 'workflow_dispatch' && inputs.checks)
     runs-on: ubuntu-latest
     env:
-      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha }}
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # A manual run checks every package, not just the changed ones.
-      TURBO_AFFECTED: ${{ github.event_name == 'pull_request' && '--affected' || '' }}
+      TURBO_AFFECTED: ${{ github.event_name != 'workflow_dispatch' && '--affected' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +113,8 @@ jobs:
 
       # Turbo's local cache, so a second push to the same PR replays the
       # packages it did not change instead of linting them again. Not on a
-      # manual run: that is asked for to see everything actually run.
+      # manual run: that is asked for to see everything actually run. Not in
+      # the merge queue either: the last gate before main runs for real.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'pull_request'
         with:
@@ -127,12 +137,13 @@ jobs:
     name: Test
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+      || github.event_name == 'merge_group'
       || (github.event_name == 'workflow_dispatch' && inputs.tests)
     runs-on: ubuntu-latest
     env:
-      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha }}
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # A manual run tests every package, not just the changed ones.
-      TURBO_AFFECTED: ${{ github.event_name == 'pull_request' && '--affected' || '' }}
+      TURBO_AFFECTED: ${{ github.event_name != 'workflow_dispatch' && '--affected' || '' }}
       LOCAL_DB: postgres://postgres:postgres@localhost:5432/postgres
     # A local Postgres holding a copy of the real schema, not a Neon branch.
     #
@@ -172,7 +183,7 @@ jobs:
       # migrations included, since packages/db/drizzle is part of db's hash.
       # Not covered: a schema change on the dev database between two pushes.
       # The cache is per PR, so that window is the life of one PR. A manual
-      # run skips it and runs every suite for real.
+      # run and the merge queue skip it and run every affected suite for real.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'pull_request'
         with:
@@ -269,37 +280,61 @@ jobs:
           # shellcheck disable=SC2086 # empty on a manual run, must vanish
           bunx turbo run test $TURBO_AFFECTED --filter='!@openbookings/demo' --concurrency=4
 
-  # The one check branch protection needs to require. Keeps the old job's name,
-  # so an existing "Verify" required check keeps working.
+  # The one check main's ruleset requires, on the PR and in the merge queue.
+  # Keeps the old job's name, so the required "Verify" check keeps working.
+  #
+  # Lint & typecheck and Test must have passed. In the merge queue the image
+  # builds count too: detect must have passed, and each build passed or was
+  # skipped (an app nothing touched is not built). On a PR the builds do not
+  # run at all.
   verify:
     name: Verify
-    needs: [checks, test]
-    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false }}
+    needs: [checks, test, detect, build-web, build-business, build-docs, build-admin, build-support, build-invoice-job]
+    if: >-
+      ${{ always() && (github.event_name == 'merge_group'
+      || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
     runs-on: ubuntu-latest
     steps:
-      - name: Lint, typecheck and tests all passed
+      - name: Lint, typecheck, tests and (in the merge queue) builds all passed
         env:
-          CHECKS: ${{ needs.checks.result }}
-          TEST: ${{ needs.test.result }}
+          NEEDS: ${{ toJSON(needs) }}
+          IN_QUEUE: ${{ github.event_name == 'merge_group' }}
         run: |
-          echo "Lint & typecheck: $CHECKS, Test: $TEST"
-          [ "$CHECKS" = "success" ] && [ "$TEST" = "success" ]
+          set -euo pipefail
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
 
-  # ---- Pull requests and main ------------------------------------------------
+          required='["checks", "test"]'
+          if [ "$IN_QUEUE" = "true" ]; then
+            required='["checks", "test", "detect"]'
+          fi
 
-  # What to build, and whether to publish it. On a PR or a push that is the
-  # changed paths; on a manual run it is the boxes ticked.
+          failed=$(jq -r --argjson required "$required" '
+            to_entries[]
+            | select(
+                if (.key | IN($required[])) then .value.result != "success"
+                else (.value.result | IN("success", "skipped") | not) end)
+            | .key' <<<"$NEEDS")
+
+          if [ -n "$failed" ]; then
+            echo "::error::Did not pass: $(tr '\n' ' ' <<<"$failed")"
+            exit 1
+          fi
+
+  # ---- Merge queue and main --------------------------------------------------
+
+  # What to build, and whether to publish it. In the merge queue or on a push
+  # that is the changed paths; on a manual run it is the boxes ticked. Not on
+  # a PR push: images are built once, in the merge queue, not on every push to
+  # a branch and again after each update from main. Need an image from a
+  # branch? Run the workflow by hand on it.
   #
   # `publish` = push the images to the registry and roll production. Always on
-  # a push to main, never on a PR, and on a manual run only with `release`.
-  # `migrate` = apply pending migrations to production: on a push when a
-  # migration file changed, on a manual run only with `migrate`.
+  # a push to main, never in the queue, and on a manual run only with
+  # `release`. `migrate` = apply pending migrations to production: on a push
+  # when a migration file changed, on a manual run only with `migrate`.
   detect:
     name: Detect changed apps
-    if: >-
-      github.event_name == 'push'
-      || github.event_name == 'workflow_dispatch'
-      || github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       web: ${{ steps.pick.outputs.web }}
@@ -455,17 +490,18 @@ jobs:
           file: ./apps/web/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (PR caches
-          # are scoped to the PR and would just crowd the 10 GB limit); PRs read
-          # main's.
+          # the package manifests did not change. Only main writes it (a queue run's
+          # cache is scoped to its temporary branch and would just crowd the
+          # 10 GB limit); the merge queue reads main's.
           cache-from: type=gha,scope=web
           cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=web,mode=max' || '' }}
           # A mounted secret, not a build arg: build args are recorded in build
           # metadata and provenance attestations, and this token can write to
           # every project in the org. It is only needed to upload source maps --
           # without it the build still succeeds, it just ships minified traces.
-          secrets: |
-            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
+          # Only when publishing: a merge-queue build is a check, not a
+          # release, and main rebuilds and uploads the same commit anyway.
+          secrets: ${{ needs.detect.outputs.publish == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
@@ -520,17 +556,18 @@ jobs:
           file: ./apps/business/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (PR caches
-          # are scoped to the PR and would just crowd the 10 GB limit); PRs read
-          # main's.
+          # the package manifests did not change. Only main writes it (a queue run's
+          # cache is scoped to its temporary branch and would just crowd the
+          # 10 GB limit); the merge queue reads main's.
           cache-from: type=gha,scope=business
           cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=business,mode=max' || '' }}
           # A mounted secret, not a build arg: build args are recorded in build
           # metadata and provenance attestations, and this token can write to
           # every project in the org. It is only needed to upload source maps --
           # without it the build still succeeds, it just ships minified traces.
-          secrets: |
-            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
+          # Only when publishing: a merge-queue build is a check, not a
+          # release, and main rebuilds and uploads the same commit anyway.
+          secrets: ${{ needs.detect.outputs.publish == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
@@ -584,9 +621,9 @@ jobs:
           file: ./apps/docs/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (PR caches
-          # are scoped to the PR and would just crowd the 10 GB limit); PRs read
-          # main's.
+          # the package manifests did not change. Only main writes it (a queue run's
+          # cache is scoped to its temporary branch and would just crowd the
+          # 10 GB limit); the merge queue reads main's.
           cache-from: type=gha,scope=docs
           cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=docs,mode=max' || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
@@ -618,9 +655,9 @@ jobs:
           file: ./apps/admin/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (PR caches
-          # are scoped to the PR and would just crowd the 10 GB limit); PRs read
-          # main's.
+          # the package manifests did not change. Only main writes it (a queue run's
+          # cache is scoped to its temporary branch and would just crowd the
+          # 10 GB limit); the merge queue reads main's.
           cache-from: type=gha,scope=admin
           cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=admin,mode=max' || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
@@ -657,9 +694,9 @@ jobs:
           file: ./apps/support-bot/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (PR caches
-          # are scoped to the PR and would just crowd the 10 GB limit); PRs read
-          # main's.
+          # the package manifests did not change. Only main writes it (a queue run's
+          # cache is scoped to its temporary branch and would just crowd the
+          # 10 GB limit); the merge queue reads main's.
           cache-from: type=gha,scope=support-bot
           cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=support-bot,mode=max' || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
@@ -695,9 +732,9 @@ jobs:
           file: ./apps/invoice-job/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (PR caches
-          # are scoped to the PR and would just crowd the 10 GB limit); PRs read
-          # main's.
+          # the package manifests did not change. Only main writes it (a queue run's
+          # cache is scoped to its temporary branch and would just crowd the
+          # 10 GB limit); the merge queue reads main's.
           cache-from: type=gha,scope=invoice-job
           cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=invoice-job,mode=max' || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
@@ -711,9 +748,9 @@ jobs:
   release:
     name: Release
     needs: [detect, checks, test, build-web, build-business, build-docs, build-admin, build-support, build-invoice-job]
-    # Tests do not run on a push: they passed on the PR (see `checks` and
-    # `test`). On a manual run they do if ticked, and a failure stops the
-    # release like a failed build does.
+    # Tests do not run on a push: they passed in the merge queue on this
+    # exact commit (see `checks` and `test`). On a manual run they do if
+    # ticked, and a failure stops the release like a failed build does.
     # `!failure()` stops a release when any build failed; `!cancelled()` still
     # lets *skipped* jobs through, which is the normal case -- an app whose
     # paths did not change has no new image and simply is not rolled.

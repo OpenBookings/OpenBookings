@@ -96,8 +96,9 @@ your employer, make sure you're allowed to. The CLA has a section on this.
 ## Review
 
 The maintainer reviews pull requests, usually within a week. Expect questions. Once a pull request
-is approved and its checks pass, it's squash-merged into `main`. How decisions are made is
-described in [GOVERNANCE.md](./GOVERNANCE.md).
+is approved and its checks pass, it goes through the merge queue: the queue tests it once more on
+top of the latest `main`, builds the affected apps, and merges it. You never have to update your
+branch from `main` yourself. How decisions are made is described in [GOVERNANCE.md](./GOVERNANCE.md).
 
 ## Code of Conduct
 
