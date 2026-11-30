@@ -11,28 +11,29 @@ import { Stat, StatRow } from "../stat-row";
 export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
   const { view } = data;
   const share = view.discounts.ok ? view.discounts.value.shareOfBookingsPct : null;
+  const periodAdr = view.adr.ok ? view.adr.value.value : null;
 
   return (
     <>
       <StatRow>
         <Stat
-          label="ADR"
+          label="Average daily rate (ADR)"
           widget={view.adr}
           format={formatEuros}
-          info="Average daily rate: room revenue divided by nights sold, for nights stayed in this period."
+          info="Room revenue divided by nights sold, for nights stayed in this period."
         />
         <Stat
           label="Discounts given"
           widget={view.discounts}
           format={formatEuros}
-          info="The difference between your standing rate and what guests paid, on bookings made in this period."
+          info="The stay discounts from your pricing rules (such as weekly or last-minute), on bookings made in this period."
           note={share === null ? null : `On ${formatPercent(share, 0)} of bookings`}
         />
         <Stat
-          label="Average discount depth"
+          label="Average discount"
           widget={view.discountDepth}
           format={formatPercent}
-          info="How far below your standing rate a discounted booking was, on average."
+          info="How much a discounted booking was reduced by your pricing rules, as a share of its price before the discount, on average."
         />
       </StatRow>
 
@@ -82,7 +83,7 @@ export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Weekday</TableHead>
-                    <TableHead className="text-right">Occupancy</TableHead>
+                    <TableHead className="text-right">Sold of offered</TableHead>
                     <TableHead className="text-right">ADR</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -101,7 +102,10 @@ export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
                   {rows
                     .filter((row) => row.hint)
                     .map((row) => (
-                      <li key={row.weekday}>Rooms on {row.label} sell out below your average rate.</li>
+                      <li key={row.weekday}>
+                        {row.label}s: {formatPercent(row.occupancyPct, 0)} sold at {formatCents(row.adrCents)}
+                        {periodAdr !== null ? `, below your ${formatEuros(periodAdr)} average` : ""}.
+                      </li>
                     ))}
                 </ul>
               ) : null}

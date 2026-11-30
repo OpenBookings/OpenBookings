@@ -22,7 +22,7 @@ describe("pageCsv", () => {
 
   test("money is in euros with cents", async () => {
     const csv = pageCsv(await getPageData("revenue", q));
-    expect(csv).toMatch(/^Revenue \(EUR\),,\d+\.\d{2},/m);
+    expect(csv).toMatch(/^Room revenue booked \(EUR\),,\d+\.\d{2},/m);
   });
 
   test("the guests export names exactly the countries the page names", async () => {

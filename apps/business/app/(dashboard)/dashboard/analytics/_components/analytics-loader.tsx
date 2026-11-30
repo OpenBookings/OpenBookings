@@ -10,7 +10,7 @@ const LINES: Record<PageId, readonly string[]> = {
   revenue: [
     "Adding up what you earned",
     "Setting aside the commission",
-    "Working out ADR and RevPAR",
+    "Working out your average daily rate",
     "Drawing revenue over time",
   ],
   occupancy: [

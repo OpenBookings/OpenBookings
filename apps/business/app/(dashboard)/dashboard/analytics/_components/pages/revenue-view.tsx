@@ -18,28 +18,32 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
     <>
       <StatRow>
         <Stat
-          label="Revenue"
+          label="Room revenue"
           widget={view.revenue}
           format={formatEuros}
-          info="Net room revenue from bookings made in this period: excluding VAT, tourist tax and non-room fees, after discounts."
+          note="Booked in this period"
+          info="Net room revenue from bookings made on OpenBookings in this period: excluding VAT, tourist tax and non-room fees, after discounts."
         />
         <Stat
-          label="Year to date"
+          label="Room revenue, year to date"
           widget={view.yearToDate}
           format={formatEuros}
-          info="Net room revenue from bookings made since 1 January. The period does not change it."
+          note="Booked since 1 January"
+          info="Net room revenue from bookings made on OpenBookings since 1 January. The period does not change it."
         />
         <Stat
-          label="ADR"
+          label="Average daily rate (ADR)"
           widget={view.adr}
           format={formatEuros}
-          info="Average daily rate: room revenue divided by nights sold, for nights stayed in this period."
+          note="Stayed in this period"
+          info="Room revenue divided by nights sold, for nights stayed in this period."
         />
         <Stat
-          label="RevPAR"
+          label="Revenue per night offered"
           widget={view.revpar}
           format={formatEuros}
-          info="Revenue per available room night: ADR multiplied by occupancy. Read next to ADR, it tells you whether weak revenue comes from a low price or from empty rooms."
+          note="Stayed in this period"
+          info="Room revenue divided by the nights you offered on OpenBookings, for nights in this period. Read next to ADR, it tells you whether weak revenue comes from a low price or from nights that didn't sell here."
         />
         <Stat
           label="Commission"
@@ -53,7 +57,7 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
 
       <WidgetGrid>
         <ChartCard
-          title="Revenue over time"
+          title="Room revenue over time"
           basis="booking"
           widget={view.overTime}
           className={WIDE}
@@ -61,7 +65,7 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
           {(points) => (
             <TimeLine
               points={points}
-              label="Revenue"
+              label="Room revenue"
               compareLabel={COMPARE_LABELS[data.compare]}
               format={formatEuros}
             />
@@ -69,7 +73,7 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
         </ChartCard>
 
         <ChartCard
-          title={dimension === "room" ? "Revenue by room type" : "Revenue by rate plan"}
+          title={dimension === "room" ? "Room revenue by room type" : "Room revenue by rate plan"}
           basis="booking"
           widget={dimension === "room" ? view.byRoomType : view.byRatePlan}
           className={WIDE}

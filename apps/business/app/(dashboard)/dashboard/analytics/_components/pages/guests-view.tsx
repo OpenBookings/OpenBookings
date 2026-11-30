@@ -20,10 +20,10 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
     <>
       <StatRow>
         <Stat
-          label="Returning guests"
+          label="Repeat bookers"
           widget={view.returning}
           format={(value) => formatPercent(value, 0)}
-          info="A guest counts as returning if they stayed with you before, within the last 24 months."
+          info="Share of bookings by someone who stayed with you before using the same OpenBookings account, within the last 24 months. A guest who comes back with another account, or through another channel, isn't counted."
         />
         <Stat
           label="Median party size"
@@ -44,7 +44,7 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
         </ChartCard>
 
         <ChartCard
-          title="Group type"
+          title="Who's in the booking"
           basis="booking"
           widget={view.groupTypes}
           sampleUnit="guests"
@@ -53,7 +53,7 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
             <StackedBar
               rows={rows}
               format={(value) => formatCount(value)}
-              summary={`Bookings by group type. ${rows.map((r) => `${r.label}: ${formatCount(r.value)}`).join(", ")}.`}
+              summary={`Bookings by who's in them. ${rows.map((r) => `${r.label}: ${formatCount(r.value)}`).join(", ")}.`}
             />
           )}
         </ChartCard>
@@ -66,7 +66,8 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
       )}
 
       <p className="px-4 text-muted-foreground text-xs lg:px-6">
-        Groups under five guests show as Other, here and in the export, so no guest can be identified.
+        Booker country is the country in the booker&apos;s address. Groups under five guests show as Other, here and in
+        the export, so no guest can be identified.
       </p>
     </>
   );

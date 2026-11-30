@@ -45,35 +45,35 @@ function body(data: AnyPageData): Row[] {
     case "revenue": {
       const v = data.view;
       return [
-        ...stat("Revenue (EUR)", v.revenue, euros),
-        ...stat("Year to date (EUR)", v.yearToDate, euros),
-        ...stat("ADR (EUR)", v.adr, euros),
-        ...stat("RevPAR (EUR)", v.revpar, euros),
+        ...stat("Room revenue booked (EUR)", v.revenue, euros),
+        ...stat("Room revenue year to date (EUR)", v.yearToDate, euros),
+        ...stat("Average daily rate (EUR)", v.adr, euros),
+        ...stat("Revenue per night offered (EUR)", v.revpar, euros),
         ...stat("Commission (EUR)", v.commission, euros),
-        ...points("Revenue over time (EUR)", v.overTime, euros),
-        ...shares("Revenue by room type (EUR)", v.byRoomType, euros),
-        ...shares("Revenue by rate plan (EUR)", v.byRatePlan, euros),
+        ...points("Room revenue over time (EUR)", v.overTime, euros),
+        ...shares("Room revenue by room type (EUR)", v.byRoomType, euros),
+        ...shares("Room revenue by rate plan (EUR)", v.byRatePlan, euros),
       ];
     }
     case "occupancy": {
       const v = data.view;
       return [
-        ...stat("Occupancy (%)", v.occupancy, decimal),
+        ...stat("Sold of offered (%)", v.occupancy, decimal),
         ...stat("Nights sold", v.nightsSold, whole),
-        ...stat("Nights available", v.nightsAvailable, whole),
-        ...stat("Unsold nights, next 30 days", v.unsoldNext30, whole),
-        ...points("Occupancy over time (%)", v.overTime, decimal),
+        ...stat("Nights offered", v.nightsAvailable, whole),
+        ...stat("Still open next 30 days", v.unsoldNext30, whole),
+        ...points("Sold of offered over time (%)", v.overTime, decimal),
         ...rowsFor("Next 90 days", v.next90, (cells) =>
-          cells.map((c) => ["Next 90 days", c.date, c.sold, `of ${c.available} available`]),
+          cells.map((c) => ["Next 90 days", c.date, c.sold, `of ${c.available} offered`]),
         ),
         ...(v.pace ? points("Pace, nights on the books", v.pace, whole) : []),
-        ...bars("Occupancy by weekday (%)", v.byWeekday, decimal),
+        ...bars("Sold of offered by weekday (%)", v.byWeekday, decimal),
       ];
     }
     case "booking-patterns": {
       const v = data.view;
       return [
-        ...stat("Bookings", v.bookings, whole),
+        ...stat("Bookings made", v.bookings, whole),
         ...stat("Median lead time (days)", v.medianLeadDays, decimal),
         ...stat("Median stay length (nights)", v.medianStayNights, decimal),
         ...stat("Cancellation rate (%)", v.cancellationRate, decimal),
@@ -91,25 +91,25 @@ function body(data: AnyPageData): Row[] {
     case "pricing": {
       const v = data.view;
       return [
-        ...stat("ADR (EUR)", v.adr, euros),
+        ...stat("Average daily rate (EUR)", v.adr, euros),
         ...rowsFor("Discounts given (EUR)", v.discounts, (d) => [
           ["Discounts given (EUR)", "", euros(d.value), d.delta?.label ?? ""],
           ["Bookings with a discount (%)", "", decimal(d.shareOfBookingsPct), ""],
         ]),
-        ...stat("Average discount depth (%)", v.discountDepth, decimal),
+        ...stat("Average discount (%)", v.discountDepth, decimal),
         ...points("ADR over time (EUR)", v.adrOverTime, euros),
         ...rowsFor("By rate plan", v.byRatePlan, (rows) =>
           rows.flatMap((r): Row[] => [
             ["Bookings by rate plan", r.label, r.bookings, ""],
             ["Nights by rate plan", r.label, r.nights, ""],
             ["ADR by rate plan (EUR)", r.label, euros(r.adrCents), ""],
-            ["Revenue by rate plan (EUR)", r.label, euros(r.revenueCents), ""],
+            ["Room revenue by rate plan (EUR)", r.label, euros(r.revenueCents), ""],
           ]),
         ),
         ...rowsFor("By weekday", v.byWeekday, (rows) =>
           rows.flatMap((r): Row[] => [
-            ["Occupancy by weekday (%)", r.label, decimal(r.occupancyPct), ""],
-            ["ADR by weekday (EUR)", r.label, euros(r.adrCents), r.hint ? "sells out below average rate" : ""],
+            ["Sold of offered by weekday (%)", r.label, decimal(r.occupancyPct), ""],
+            ["ADR by weekday (EUR)", r.label, euros(r.adrCents), r.hint ? "mostly sold, below average rate" : ""],
           ]),
         ),
       ];
@@ -117,10 +117,10 @@ function body(data: AnyPageData): Row[] {
     case "guests": {
       const v = data.view;
       return [
-        ...stat("Returning guests (%)", v.returning, decimal),
+        ...stat("Repeat bookers (%)", v.returning, decimal),
         ...stat("Median party size", v.medianPartySize, decimal),
         ...shares("Booker country", v.countries, whole),
-        ...shares("Group type", v.groupTypes, whole),
+        ...shares("Who's in the booking", v.groupTypes, whole),
       ];
     }
   }
