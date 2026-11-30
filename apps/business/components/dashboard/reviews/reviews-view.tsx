@@ -3,14 +3,14 @@
 import { CountBadge } from "@/components/ui/status-badge";
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Star } from "lucide-react";
+import { CircleCheck, Star, X } from "lucide-react";
 import { REVIEW_BANDS, type ReviewBand } from "@openbookings/pricing";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { filterHostReviews, inTab, summarize, type HostReview, type HostReviewSort, type ReviewTab } from "@/lib/reviews/shape";
+import { filterHostReviews, initialTab, inTab, summarize, type HostReview, type HostReviewSort, type ReviewTab } from "@/lib/reviews/shape";
 import { ReviewDetail } from "./review-detail";
 import { ReviewsList } from "./reviews-list";
 import { ReviewsSummary } from "./reviews-summary";
@@ -30,10 +30,10 @@ function useIsDesktop() {
   );
 }
 
-const TABS: { value: ReviewTab; label: string; short: string; empty: string }[] = [
-  { value: "reply", label: "To reply", short: "To reply", empty: "Nothing waiting for a reply." },
-  { value: "all", label: "All", short: "All", empty: "No reviews match these filters." },
-  { value: "checking", label: "Being checked", short: "Checking", empty: "No reviews are being checked." },
+const TABS: { value: ReviewTab; label: string; short: string }[] = [
+  { value: "reply", label: "To reply", short: "To reply" },
+  { value: "all", label: "All", short: "All" },
+  { value: "checking", label: "Being checked", short: "Checking" },
 ];
 
 const SORTS: { value: HostReviewSort; label: string }[] = [
@@ -44,8 +44,10 @@ const SORTS: { value: HostReviewSort; label: string }[] = [
 ];
 
 /**
- * Bookings › Reviews. Same shape as Messages: the list on the left, the
- * open review on the right, a sheet on phones. Selection lives in the URL
+ * Bookings › Reviews. A score strip on top (its score words are the score
+ * filter), then the same shape as Messages: the list on the left, the open
+ * review on the right with the reply docked at its foot, a sheet on phones.
+ * It opens on To reply only when something waits. Selection lives in the URL
  * (?id=<reviewId>) so a review can be linked to.
  */
 export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
@@ -53,7 +55,7 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [tab, setTab] = React.useState<ReviewTab>("reply");
+  const [tab, setTab] = React.useState<ReviewTab>(() => initialTab(reviews));
   const [propertyId, setPropertyId] = React.useState<string>("all");
   const [band, setBand] = React.useState<ReviewBand | "all">("all");
   const [sort, setSort] = React.useState<HostReviewSort>("newest");
@@ -74,6 +76,9 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
       ) as Record<ReviewTab, number>,
     [reviews, propertyId],
   );
+  // Being checked is rare: the tab shows only while a review is held (or while it's open).
+  const tabs = TABS.filter((t) => t.value !== "checking" || counts.checking > 0 || tab === "checking");
+  const bandLabel = band === "all" ? null : REVIEW_BANDS.find((b) => b.id === band)?.label;
 
   const selectedId = searchParams.get("id");
   // The URL can point at a review in another tab (a link from elsewhere): it stays open.
@@ -110,14 +115,39 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
     );
   }
 
+  const empty =
+    bandLabel
+      ? {
+          title: `No ${bandLabel} reviews here`,
+          description: "Nothing in this tab matches the score you picked.",
+          action: { label: "Show all scores", run: () => setBand("all") },
+        }
+      : tab === "reply"
+        ? {
+            title: "You're all caught up",
+            description: "New reviews arrive about a day after check-out. You'll get an email when one needs a reply.",
+            action: { label: `See all ${counts.all} reviews`, run: () => setTab("all") },
+          }
+        : tab === "checking"
+          ? {
+              title: "Nothing is being checked",
+              description: "Reviews our automatic check holds for a person show up here.",
+              action: { label: "See all reviews", run: () => setTab("all") },
+            }
+          : {
+              title: "No reviews here",
+              description: "Published reviews show up in this list.",
+              action: null,
+            };
+
   return (
-    <>
-      <ReviewsSummary summary={summary} />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 pb-4 lg:pb-6">
+      <ReviewsSummary summary={summary} band={band} onBand={setBand} />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 lg:px-6">
         <Tabs value={tab} onValueChange={(v) => setTab(v as ReviewTab)} className="w-full sm:w-auto">
           <TabsList className="w-full sm:w-auto">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <TabsTrigger key={t.value} value={t.value} className="flex-1 sm:flex-none">
                 <span className="sm:hidden">{t.short}</span>
                 <span className="hidden sm:inline">{t.label}</span>
@@ -126,7 +156,15 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
             ))}
           </TabsList>
         </Tabs>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {bandLabel ? (
+            <span className="inline-flex h-8 items-center gap-1 rounded-lg border bg-accent pr-1 pl-3 text-sm">
+              Score: {bandLabel}
+              <Button variant="ghost" size="icon-xs" onClick={() => setBand("all")} aria-label="Clear the score filter">
+                <X />
+              </Button>
+            </span>
+          ) : null}
           {properties.length > 1 ? (
             <Select value={propertyId} onValueChange={setPropertyId}>
               <SelectTrigger size="sm" aria-label="Property">
@@ -142,19 +180,6 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
               </SelectContent>
             </Select>
           ) : null}
-          <Select value={band} onValueChange={(v) => setBand(v as ReviewBand | "all")}>
-            <SelectTrigger size="sm" aria-label="Score">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All scores</SelectItem>
-              {REVIEW_BANDS.map((b) => (
-                <SelectItem key={b.id} value={b.id}>
-                  {b.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <Select value={sort} onValueChange={(v) => setSort(v as HostReviewSort)}>
             <SelectTrigger size="sm" aria-label="Sort">
               <SelectValue />
@@ -170,26 +195,43 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 items-start px-4 lg:items-stretch lg:px-6">
-        <div className="max-h-full min-w-0 flex-1 overflow-y-auto rounded-xl border lg:max-w-sm lg:self-start">
-          <ReviewsList
-            reviews={list}
-            selectedId={selected?.id ?? null}
-            onSelect={(r) => select(r.id)}
-            emptyMessage={TABS.find((t) => t.value === tab)!.empty}
-          />
+      {list.length === 0 && !(selected && selectedId) ? (
+        <Empty className="mx-4 min-h-64 flex-1 border lg:mx-6">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              {tab === "reply" && !bandLabel ? <CircleCheck /> : <Star />}
+            </EmptyMedia>
+            <EmptyTitle>{empty.title}</EmptyTitle>
+            <EmptyDescription>{empty.description}</EmptyDescription>
+          </EmptyHeader>
+          {empty.action ? (
+            <EmptyContent>
+              <Button variant="outline" size="sm" onClick={empty.action.run}>
+                {empty.action.label}
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      ) : (
+        <div className="flex min-h-0 flex-1 items-stretch px-4 lg:px-6">
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-xl border lg:max-w-sm">
+            {list.length > 0 ? (
+              <ReviewsList
+                reviews={list}
+                selectedId={selected?.id ?? null}
+                showProperty={properties.length > 1}
+                onSelect={(r) => select(r.id)}
+              />
+            ) : (
+              <p className="p-6 text-center text-sm text-muted-foreground">{empty.title}.</p>
+            )}
+          </div>
+          <div className="hidden min-w-0 flex-1 lg:ml-4 lg:flex lg:min-h-0 lg:flex-col">
+            {/* Phones open the review in the sheet below; mounting it here too would double its state. */}
+            {selected && isDesktop ? <ReviewDetail key={selected.id} review={selected} showProperty={properties.length > 1} /> : null}
+          </div>
         </div>
-        <div className="hidden min-w-0 flex-1 lg:ml-4 lg:flex lg:min-h-0 lg:flex-col">
-          {/* Phones open the review in the sheet below; mounting it here too would double its state. */}
-          {selected && isDesktop ? (
-            <ReviewDetail key={selected.id} review={selected} />
-          ) : (
-            <div className="flex flex-1 items-center justify-center rounded-xl border p-6 text-sm text-muted-foreground">
-              Select a review to read it.
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {!isDesktop && (
         <Sheet open={selectedId !== null && selected !== null} onOpenChange={(open) => !open && select(null)}>
@@ -197,10 +239,12 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
             <SheetHeader className="sr-only">
               <SheetTitle>{selected ? `Review by ${byline(selected)}` : "Review"}</SheetTitle>
             </SheetHeader>
-            {selected ? <ReviewDetail key={selected.id} review={selected} onClose={() => select(null)} /> : null}
+            {selected ? (
+              <ReviewDetail key={selected.id} review={selected} showProperty={properties.length > 1} onClose={() => select(null)} />
+            ) : null}
           </SheetContent>
         </Sheet>
       )}
-    </>
+    </div>
   );
 }

@@ -19,3 +19,26 @@ export const SCORE_CHIP =
 
 /** The public review rules, on the guest site. */
 export const RULES_PAGE = `${process.env.NEXT_PUBLIC_WEB_URL ?? "https://openbookings.co"}/legal/review-rules`;
+
+const regions = new Intl.DisplayNames(["en-GB"], { type: "region" });
+
+/** "the Netherlands" from "NL"; the code itself when the name is unknown. */
+export function countryName(code: string): string {
+  let name: string | undefined;
+  try {
+    name = regions.of(code.toUpperCase());
+  } catch {
+    name = undefined;
+  }
+  if (!name || name === code.toUpperCase()) return code;
+  return /^(Netherlands|United Kingdom|United States|Czech Republic|Philippines)$/.test(name) ? `the ${name}` : name;
+}
+
+const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const dayMonthYear = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** "14 Oct", or "14 Oct 2025" outside the current year. */
+export function shortDate(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  return (d.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear).format(d);
+}

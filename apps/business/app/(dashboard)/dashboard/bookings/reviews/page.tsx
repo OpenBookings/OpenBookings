@@ -26,7 +26,7 @@ export default async function ReviewsPage() {
     <PageHold id="reviews" fill>
       <PageHeader
         title="Reviews"
-        description="Your guests' reviews show up here, and you can reply to each one."
+        description="What guests wrote after their stay. Reply publicly under the review, or privately in Messages."
         className="shrink-0 px-4 pb-4 md:pb-6 lg:px-6"
       />
       <Suspense>

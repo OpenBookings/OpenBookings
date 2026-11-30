@@ -10,13 +10,12 @@ import { AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { AttentionAlert } from "@/components/dashboard/attention-alert";
-import { formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { deleteReviewReply, editReviewReply } from "@/lib/reviews/actions";
 import type { HostReportStatus, HostReview } from "@/lib/reviews/shape";
 import { hostReplyNotice, type HostReplyNotice } from "@/lib/reviews/reply-notice";
-import { byline, RULES_PAGE, SCORE_CHIP, stayMonthLabel } from "./labels";
-import { counter, ReplyComposer, ReplyField } from "./reply-composer";
+import { countryName, RULES_PAGE, SCORE_CHIP, stayMonthLabel } from "./labels";
+import { counter, ReplyDock, ReplyField } from "./reply-composer";
 import { ReportDialog } from "./report-dialog";
 
 /** The property's report on a review, as the pill and the line under the text say it. */
@@ -38,64 +37,55 @@ const REPORT: Record<HostReportStatus, { pill: string; tone: StatusTone; line: s
   },
 };
 
-export function ReviewDetail({ review, onClose }: { review: HostReview; onClose?: () => void }) {
-  const [reporting, setReporting] = React.useState(false);
+export function ReviewDetail({
+  review,
+  showProperty = false,
+  onClose,
+}: {
+  review: HostReview;
+  showProperty?: boolean;
+  onClose?: () => void;
+}) {
   const lastId = review.replies.at(-1)?.id ?? null;
   const report = review.report ? REPORT[review.report] : null;
-  // Only a published review can be reported, and not while the property's report on it is open.
-  const canReport = review.status === "published" && review.report !== "open";
+  const country = review.authorCountry ? countryName(review.authorCountry) : null;
 
   return (
-    <div className="flex flex-1 flex-col overflow-y-auto rounded-xl border">
-      <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2.5 border-b px-4 py-4 sm:px-5">
-        <span className={cn(SCORE_CHIP, "h-10 min-w-11 px-2 text-lg")}>{review.score}</span>
-        <div className="min-w-0 flex-1 basis-44">
-          <div className="text-[15px] font-semibold">
-            {reviewBand(review.score).label} · {byline(review)}
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border">
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-2.5">
+          <span className={cn(SCORE_CHIP, "h-12 min-w-13 px-2 text-xl")}>{review.score}</span>
+          <div className="min-w-0 flex-1 basis-44">
+            <div className="text-base font-semibold">
+              {reviewBand(review.score).label} · {review.authorName}
+              {country ? `, ${country}` : ""}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              Stayed {stayMonthLabel(review.stayMonth)}
+              {review.roomLabel ? ` · ${review.roomLabel}` : ""} · Verified stay
+              {showProperty ? ` · ${review.propertyName}` : ""}
+            </div>
           </div>
-          <div className="text-xs text-muted-foreground">
-            Stayed {stayMonthLabel(review.stayMonth)}
-            {review.roomLabel ? ` · ${review.roomLabel}` : ""}
-          </div>
-          <div className="text-xs text-muted-foreground">{review.propertyName}</div>
-        </div>
-        {report ? <StatusBadge tone={report.tone}>{report.pill}</StatusBadge> : null}
-        {onClose ? (
-          <Button variant="ghost" size="icon" className="-mt-1 -mr-2" onClick={onClose} aria-label="Close review">
-            <X />
-          </Button>
-        ) : null}
-        <Button variant="outline" size="sm" className={onClose ? "order-last" : undefined} asChild>
-          <Link href={`/dashboard/bookings/reservations?id=${review.bookingId}`}>View reservation</Link>
-        </Button>
-      </div>
-
-      <div className="flex flex-col gap-3.5 px-4 py-4 sm:px-5">
-        {review.body ? (
-          <p className="max-w-prose text-sm leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">{review.body}</p>
-        ) : (
-          <p className="text-sm text-muted-foreground">{review.authorName} gave a score without writing a review.</p>
-        )}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>Posted {formatRelativeTime(review.postedAt)}</span>
-          <span>Verified stay</span>
-          {canReport ? (
-            <Button
-              type="button"
-              variant="link"
-              onClick={() => setReporting(true)}
-              className="h-auto p-0 text-xs font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground"
-            >
-              Report…
+          {report ? <StatusBadge tone={report.tone}>{report.pill}</StatusBadge> : null}
+          {onClose ? (
+            <Button variant="ghost" size="icon" className="-mt-1 -mr-2" onClick={onClose} aria-label="Close review">
+              <X />
             </Button>
           ) : null}
+          <Button variant="outline" size="sm" className={onClose ? "order-last" : undefined} asChild>
+            <Link href={`/dashboard/bookings/reservations?id=${review.bookingId}`}>View reservation</Link>
+          </Button>
         </div>
-        {report ? <p className="text-xs text-muted-foreground">{report.line}</p> : null}
-      </div>
-      {canReport ? <ReportDialog target={{ kind: "review", id: review.id }} open={reporting} onOpenChange={setReporting} /> : null}
 
-      {/* A review removed on the property's report has no thread left to answer. */}
-      <div className={cn("flex flex-col gap-3.5 border-t px-4 py-4 sm:px-5", review.status === "removed" && "hidden")}>
+        <div className="flex flex-col gap-2">
+          {review.body ? (
+            <p className="max-w-prose text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">{review.body}</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">{review.authorName} gave a score without writing a review.</p>
+          )}
+          {report ? <p className="text-xs text-muted-foreground">{report.line}</p> : null}
+        </div>
+
         {review.status === "pending" ? (
           <AttentionAlert role="status">
             <TriangleAlertIcon />
@@ -106,33 +96,27 @@ export function ReviewDetail({ review, onClose }: { review: HostReview; onClose?
           </AttentionAlert>
         ) : null}
 
-        {review.replies.map((reply) => (
-          <ThreadReply key={reply.id} review={review} reply={reply} isLast={reply.id === lastId} />
-        ))}
+        {review.replies.length > 0 ? (
+          <div className="flex flex-col gap-3.5 border-t pt-5">
+            {review.replies.map((reply) => (
+              <ThreadReply key={reply.id} review={review} reply={reply} isLast={reply.id === lastId} />
+            ))}
+          </div>
+        ) : null}
 
         {Object.entries(review.replyReports).some(([id, status]) => status === "upheld" && !review.replies.some((r) => r.id === id)) ? (
           <p className="text-xs text-muted-foreground">
             {review.authorName}&apos;s answer you reported was removed for breaking our review rules.
           </p>
         ) : null}
-
-        {review.privateReplyAt ? (
-          <p className="text-xs text-muted-foreground">
-            You replied privately in Messages {formatRelativeTime(review.privateReplyAt)}.{" "}
-            <Link href="/dashboard/bookings/messages" className="underline underline-offset-2 hover:text-foreground">
-              Open conversation
-            </Link>
-          </p>
-        ) : null}
-
-        <ReplyComposer key={`${review.id}:${review.replies.length}`} review={review} />
-
-        {review.nextRole === null ? (
-          <p className="text-xs text-muted-foreground">This thread is closed. Carry on in Messages.</p>
-        ) : review.nextRole === "host" && review.threadLength === 2 ? (
-          <p className="text-xs text-muted-foreground">This is the last reply in the thread. After it, carry on in Messages.</p>
-        ) : null}
       </div>
+
+      {/* A review removed on the property's report has no thread left to answer. */}
+      {review.status === "removed" ? null : (
+        <div className="border-t bg-card px-3 py-3 sm:px-4">
+          <ReplyDock key={`${review.id}:${review.replies.length}`} review={review} />
+        </div>
+      )}
     </div>
   );
 }
@@ -171,15 +155,13 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
       else toast.success("Reply deleted");
     });
 
-  const when = reply.publishedAt ?? reply.createdAt;
   return (
     <div className={cn("flex flex-col gap-1 border-l-2 pl-3.5", isHost ? "border-border" : "ml-4 border-primary/50")}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span>
           <span className="font-semibold text-foreground">
             {isHost ? `Response from ${review.propertyName}` : `${review.authorName} answered`}
-          </span>{" "}
-          · {formatRelativeTime(when)}
+          </span>
           {reply.editedAt ? " · Edited" : ""}
           {reply.status === "pending" && !notice ? " · Being checked by OpenBookings" : ""}
         </span>
