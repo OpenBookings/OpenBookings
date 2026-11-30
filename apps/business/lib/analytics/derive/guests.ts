@@ -5,11 +5,15 @@ import type { BookingFact, DeriveContext, GroupType, GuestsView, IsoDate, Share 
 import { makeDelta } from "./delta";
 import { widget } from "./widget";
 
+/**
+ * Who is in the booking, as counted: never a relationship we can't know
+ * (two adults are not necessarily a couple, a child doesn't make a family).
+ */
 const GROUP_LABELS: Record<GroupType, string> = {
-  solo: "Solo",
-  couple: "Couple",
-  family: "Family",
-  group: "Group",
+  solo: "1 adult",
+  couple: "2 adults",
+  family: "With children",
+  group: "3+ adults",
 };
 
 const regionNames = new Intl.DisplayNames(["en-GB"], { type: "region" });
