@@ -350,7 +350,7 @@ Concept: https://claude.ai/artifact/NdXXjBkPeUEVmYv5bVRN1z · Figma moodboard `z
 Rules:
 
 1. **One component per job.** States are `StatusBadge` (tinted pill + dot, ≤ 15% tint); tab counts are `CountBadge`; page titles are `PageHeader`, section titles `SectionHeader`, eyebrows `SectionLabel`; "pick one" is `RadioGroupCard`; filters are `Tabs`/`ToggleGroup`; notices are `Alert`; empty states are `Empty`; panels are `Card`.
-2. **Colour marks state or "now", never decoration.** Allowed tints: status pills, the overview's KPI icon tiles, Alert backgrounds. The rates grid's today column is paper. A faint spectrum hairline tops the overview strip.
+2. **Colour marks state or "now", never decoration.** Allowed tints: status pills, the overview's KPI icon tiles, the Reviews action tiles (public reply sky, private message mint, no reply needed lemon), Alert backgrounds. The rates grid's today column is paper. A faint spectrum hairline tops the overview strip.
 3. **No purple chrome.** Selection, active nav, links and focus are neutral (brighter surface, white ring, plain underline).
 4. **Shapes:** things you press or type into are `rounded-lg` (10px), things that hold content are `rounded-xl` (14px), the inset canvas `rounded-2xl`. Arbitrary `rounded-[Npx]` is a defect.
 5. **Destructive actions are calm:** a tinted danger button, never the loudest thing on the page.
