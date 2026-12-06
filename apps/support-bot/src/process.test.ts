@@ -198,6 +198,34 @@ describe("model failure", () => {
     expect(typingCalls.at(-1)).toEqual({ conversationId: 77, on: false });
   });
 
+  it("keeps the usage and lookups from before the failure", async () => {
+    seedTurn(EVENT_ID);
+    reservations.set("OB-1", { bookingId: "OB-1", guestEmail: "guest@example.com" });
+    let calls = 0;
+    const chat: ChatFn = async () => {
+      calls++;
+      if (calls === 1) {
+        return {
+          content: null,
+          toolCalls: [toolCall("get_reservation", { booking_reference: "OB-1" })],
+          usage: { promptTokens: 900, completionTokens: 40 },
+        };
+      }
+      throw new Error("Mistral timeout");
+    };
+    await processConversation(payload({ content: "What did I pay for OB-1?", guestEmailVerified: true }), { chat });
+
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)).toMatchObject({
+      outcome: "escalated",
+      modelCalls: 1,
+      promptTokens: 900,
+      completionTokens: 40,
+      toolCalls: 1,
+    });
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("get_reservation");
+  });
+
   it("hands off when the reply was cut off at the token cap", async () => {
     await processConversation(payload(), {
       chat: scriptedChat([{ content: "Your refund will be €12", truncated: true }]),
@@ -225,6 +253,29 @@ describe("a person has taken over", () => {
     await processConversation(payload(), { chat });
 
     expect(chatwootCalls).toEqual([]);
+  });
+
+  it("does not hand off a dispute message in a conversation a person already has", async () => {
+    conversationStatuses.set(77, "resolved");
+    await processConversation(payload({ content: "I've started a chargeback with my bank" }), {
+      chat: scriptedChat([]),
+    });
+
+    // No note, no status change: a hand-off would reopen the resolved conversation.
+    expect(chatwootCalls).toEqual([]);
+    expect(processedEvents.get(EVENT_ID)?.repliedAt).toBe(true);
+  });
+
+  it("does not hand off when a person takes over while the model works", async () => {
+    seedTurn(EVENT_ID);
+    const chat: ChatFn = async () => {
+      conversationStatuses.set(77, "resolved");
+      return { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Guest wants a person" })] };
+    };
+    await processConversation(payload(), { chat });
+
+    expect(chatwootCalls).toEqual([]);
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("taken_over");
   });
 
   it("answers anyway when the status can't be read", async () => {

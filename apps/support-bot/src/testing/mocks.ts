@@ -207,6 +207,9 @@ mock.module("@openbookings/db", () => ({
     processedEvents.set(eventId, { repliedAt: false });
     return true;
   },
+  forgetProcessedEvent: async (eventId: string) => {
+    if (processedEvents.get(eventId)?.repliedAt === false) processedEvents.delete(eventId);
+  },
   hasRepliedToEvent: async (eventId: string) => processedEvents.get(eventId)?.repliedAt === true,
   markEventReplied: async (eventId: string) => {
     processedEvents.set(eventId, { repliedAt: true });

@@ -24,13 +24,20 @@ import type { ToolCallLogEntry } from "./agent/loop";
 const CENTS_KEY = /(_cents$|^amount$|^amountRefunded$|^amount_refunded$)/;
 
 /**
- * Grouped thousands first ("1.234,56", "1,234.56", "1 234,56" with a
- * no-break space), and only with at least one group: alternation takes the
- * first branch that matches, so an optional group would read "€12550" as 125.
+ * Grouped thousands first ("1.234,56", "1,234.56", "1 234,56" with a space,
+ * no-break space or narrow no-break space), and only with at least one group:
+ * alternation takes the first branch that matches, so an optional group would
+ * read "€12550" as 125.
  */
-const NUMBER = String.raw`\d{1,3}(?:[.,\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
+const NUMBER = String.raw`\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
+/**
+ * Never part of a longer number: not directly after a digit or separator
+ * (so "1 234,56 €" is not read from its "234,56"), and not followed by more
+ * digits.
+ */
+const NOT_AFTER_NUMBER = String.raw`(?<![\d.,]|\d[ \u00a0\u202f])`;
 const EURO_AMOUNT = new RegExp(
-  String.raw`(?:€|\bEUR\b)\s?(${NUMBER})(?:,-)?|(${NUMBER})\s?(?:€|\bEUR\b|\beuros?\b)`,
+  String.raw`(?:€|\bEUR\b)\s?(${NUMBER})(?![.,]?\d)(?:,-)?|${NOT_AFTER_NUMBER}(${NUMBER})\s?(?:€|\bEUR\b|\beuros?\b)`,
   "gi",
 );
 
@@ -57,7 +64,7 @@ export function toCents(raw: string): number | null {
  * "12.50%", "8.50/10").
  */
 const BARE_AMOUNT = new RegExp(
-  String.raw`(?<![\d.,])(\d{1,3}(?:[.,\u00a0\u202f]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![.,]?\d)` +
+  String.raw`${NOT_AFTER_NUMBER}(\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![.,]?\d)` +
     String.raw`(?!\s*(?:%|\/|uur\b|u\b|h\b|hrs?\b|hours?\b|am\b|pm\b|stars?\b))`,
   "gi",
 );

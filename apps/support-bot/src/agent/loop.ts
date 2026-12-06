@@ -127,7 +127,12 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
 
   for (let iteration = 0; iteration <= maxIterations; iteration++) {
     trace("loop", `iteration ${iteration}: calling model`);
-    const response = await opts.chat(messages);
+    let response: ChatResponse;
+    try {
+      response = await opts.chat(messages);
+    } catch (err) {
+      throw new AgentLoopError(err, { ...usage }, [...toolLog]);
+    }
     usage.modelCalls++;
     usage.promptTokens += response.usage?.promptTokens ?? 0;
     usage.completionTokens += response.usage?.completionTokens ?? 0;
@@ -191,6 +196,22 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
 
   // Unreachable: the cap check above returns first. Kept for type totality.
   return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog, usage };
+}
+
+/**
+ * A model call failed partway through a turn. Carries what the turn had
+ * already spent and looked up, so the hand-off note and the usage record
+ * (which the daily budget sums) still see it.
+ */
+export class AgentLoopError extends Error {
+  constructor(
+    cause: unknown,
+    readonly usage: LoopUsage,
+    readonly toolLog: ToolCallLogEntry[],
+  ) {
+    super(`Agent loop failed: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = "AgentLoopError";
+  }
 }
 
 /** Production ChatFn backed by the Mistral SDK. */

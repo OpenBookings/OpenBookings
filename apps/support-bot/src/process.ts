@@ -18,6 +18,7 @@ import {
 import { env } from "./env";
 import { messageTriggersEscalation, paymentTriggersEscalation } from "./escalation";
 import {
+  AgentLoopError,
   GUEST_AGENT,
   mistralChat,
   runAgentLoop,
@@ -157,6 +158,16 @@ export async function processConversation(
     return notice;
   };
 
+  // A person may already have the conversation (an agent picked it up after
+  // the webhook fired). Then the bot writes nothing at all, hand-offs
+  // included: a hand-off would reopen a conversation the person resolved.
+  if (!(await stillWithAssistant(conversationId))) {
+    trace("process", "a person has taken over, staying quiet", { conversationId });
+    await markEventReplied(eventId);
+    await finish("taken_over");
+    return;
+  }
+
   // Rule-driven safety net #1: dispute/chargeback language in the incoming
   // message escalates before the model is ever called.
   const preCheckReason = messageTriggersEscalation(content);
@@ -181,13 +192,6 @@ export async function processConversation(
   turns = turns.slice(-MAX_CONTEXT_TURNS).map(capTurn);
   // Newest first: the language of the latest messages is the one to answer in.
   const guestTexts = turns.filter((t) => t.role === "user").map((t) => t.content).reverse();
-
-  if (!(await stillWithAssistant(conversationId))) {
-    trace("process", "a person has taken over, staying quiet", { conversationId });
-    await markEventReplied(eventId);
-    await finish("taken_over");
-    return;
-  }
 
   /** Hand off before any model call (switched off, rate limit, budget). */
   const handOffEarly = async (outcome: SupportBotOutcome, reason: string) => {
@@ -256,11 +260,14 @@ export async function processConversation(
     // can answer now. Errors talking to Chatwoot or the database still throw
     // below, so the queue retries those.
     console.error("Agent loop failed for conversation %d", conversationId, err);
+    // Keep what the turn already spent and looked up: the budget sums it, and
+    // the note shows the team what the assistant found before it failed.
+    const partial = err instanceof AgentLoopError ? err : null;
     outcome = {
       kind: "escalate",
       reason: "The assistant could not answer (the language model failed or timed out).",
-      toolLog: [],
-      usage: { modelCalls: 0, promptTokens: 0, completionTokens: 0 },
+      toolLog: partial?.toolLog ?? [],
+      usage: partial?.usage ?? { modelCalls: 0, promptTokens: 0, completionTokens: 0 },
     };
   } finally {
     await setTypingStatus(conversationId, false).catch(() => {});
@@ -287,6 +294,16 @@ export async function processConversation(
     }
   }
 
+  // The model took a few seconds; a person may have picked the conversation
+  // up, or resolved it, meanwhile. Then the bot writes nothing: no reply, and
+  // no hand-off either, which would reopen a resolved conversation.
+  if (!(await stillWithAssistant(conversationId))) {
+    trace("process", "a person took over while the model worked, staying quiet", { conversationId });
+    await markEventReplied(eventId);
+    await finish("taken_over", outcome.usage, outcome.toolLog.length);
+    return;
+  }
+
   if (outcome.kind === "escalate") {
     const notice = await escalate(outcome.reason, outcome.toolLog, guestTexts);
     await setConversationCache(
@@ -294,15 +311,6 @@ export async function processConversation(
       notice ? [...turns, { role: "assistant", content: notice }] : turns,
     );
     await finish("escalated", outcome.usage, outcome.toolLog.length);
-    return;
-  }
-
-  // The model took a few seconds; a person may have picked the conversation
-  // up meanwhile.
-  if (!(await stillWithAssistant(conversationId))) {
-    trace("process", "a person took over while the model worked, dropping the reply", { conversationId });
-    await markEventReplied(eventId);
-    await finish("taken_over", outcome.usage, outcome.toolLog.length);
     return;
   }
 

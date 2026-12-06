@@ -232,6 +232,15 @@ export async function markEventReplied(eventId: string): Promise<void> {
   );
 }
 
+/**
+ * Undo recordProcessedEvent for an event that never reached the queue, so a
+ * redelivery is processed instead of dropped as a duplicate. Never touches an
+ * event that was already answered.
+ */
+export async function forgetProcessedEvent(eventId: string): Promise<void> {
+  await query(`DELETE FROM processed_events WHERE event_id = $1 AND replied_at IS NULL`, [eventId]);
+}
+
 /** support_context_cache helpers — recent turns per Chatwoot conversation. */
 
 export type CachedTurn = { role: "user" | "assistant"; content: string };

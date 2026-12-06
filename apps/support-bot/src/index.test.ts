@@ -18,8 +18,12 @@ const enqueued: ProcessConversationPayload[] = [];
 /** Generic task enqueues (the support webhook's reply-email checks). */
 export const enqueuedTasks: Array<{ name: string; payload: unknown; delaySeconds?: number }> = [];
 
+/** Set to make the next enqueue fail, as a QStash outage would. */
+let enqueueFails = false;
+
 mock.module("./tasks", () => ({
   enqueueProcessConversation: async (payload: ProcessConversationPayload) => {
+    if (enqueueFails) throw new Error("QStash publish failed: 503");
     enqueued.push(payload);
   },
   enqueueTask: async (name: string, payload: unknown, opts: { delaySeconds?: number } = {}) => {
@@ -224,6 +228,20 @@ describe("POST /webhooks/chatwoot", () => {
     // Chatwoot must still get a 2xx, or it keeps redelivering.
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual({ ok: true, duplicate: true });
+    expect(enqueued).toHaveLength(1);
+  });
+
+  it("releases the event when the task can't be queued, so a redelivery is answered", async () => {
+    const body = messageBody();
+    enqueueFails = true;
+    const failed = await post(body);
+    enqueueFails = false;
+    expect(failed.status).toBe(500);
+    expect(processedEvents.has("message_created:4242")).toBe(false);
+
+    const retried = await post(body);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({ ok: true });
     expect(enqueued).toHaveLength(1);
   });
 

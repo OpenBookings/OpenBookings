@@ -24,6 +24,10 @@ describe("euroAmounts", () => {
     expect(euroAmounts("Totaal: 1.234,56 € of EUR 12550")).toEqual([123456, 1255000]);
   });
 
+  it("reads thousands grouped with an ordinary space, with the € before or after", () => {
+    expect(euroAmounts("€1 234,56 of 1 234,56 € of EUR 1 234")).toEqual([123456, 123456, 123400]);
+  });
+
   it("ignores numbers that aren't euro amounts", () => {
     expect(euroAmounts("Check in on 1 September at 15:00, booking OB-B7B0-2A1C, 2 adults.")).toEqual([]);
   });
@@ -83,6 +87,13 @@ describe("unsupportedAmount", () => {
 
   it("passes a lookup amount written without the € sign", () => {
     expect(unsupportedAmount("Your total was 207.00, tourist tax 16.50.", lookup, [])).toBeNull();
+  });
+
+  it("checks a space-grouped amount as a whole, not by its first digits", () => {
+    const total = [{ name: "get_reservation", args: {}, result: { total_cents: 123456 } }];
+    expect(unsupportedAmount("Le total est de 1 234,56 € (€1 234,56).", total, [])).toBeNull();
+    // Only €1 was given: "€1 234,56" must not pass on it.
+    expect(unsupportedAmount("Le total est de €1 234,56.", [{ name: "x", args: {}, result: { fee_cents: 100 } }], [])).toBe("€1234.56");
   });
 
   it("does not take a count for an amount", () => {
