@@ -175,6 +175,7 @@
         "@openbookings/authz": "workspace:*",
         "@openbookings/db": "workspace:*",
         "@openbookings/mailing": "workspace:*",
+        "@openbookings/messaging": "workspace:*",
         "@openbookings/pricing": "workspace:*",
         "@openbookings/stripe": "workspace:*",
         "@openbookings/support": "workspace:*",

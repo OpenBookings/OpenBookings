@@ -10,8 +10,8 @@
 --
 -- Deliberately no message text, no email, no name: contact_id is Chatwoot's
 -- numeric contact id, which only means something inside our own Chatwoot.
--- Rows are deleted after 90 days (pruneSupportBotData, packages/db
--- src/support-bot-turns.ts).
+-- Rows are deleted after 90 days (pruneSupportBotData and
+-- SUPPORT_BOT_RECORD_RETENTION_DAYS, packages/db src/support-bot-turns.ts).
 --
 -- Not processed_events: that table is shared with the Stripe ledger, and its
 -- rows are only an idempotency key.

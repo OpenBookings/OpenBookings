@@ -1,5 +1,12 @@
 import { Hono } from 'hono'
-import { finishSupportBotTurn, findGuestEmailByUserId, recordProcessedEvent, recordSupportBotTurn } from '@openbookings/db'
+import {
+  finishSupportBotTurn,
+  findGuestEmailByUserId,
+  pruneSupportBotData,
+  recordProcessedEvent,
+  recordSupportBotTurn,
+} from '@openbookings/db'
+import { bearerAuthorized } from '@openbookings/messaging/cron-auth'
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { assertRequiredEnv, env } from './env'
@@ -283,6 +290,22 @@ app.post('/tasks/support-reply-notify', async (c) => {
   }
   await sendSupportReplyNotification(payload)
   return c.json({ ok: true })
+})
+
+/**
+ * Data retention for what the bot stores itself: the conversation cache
+ * after 24 hours, usage rows and webhook event ids after 90 days (the
+ * Privacy Policy states both). Same pattern as the other retention jobs: a
+ * daily POST with `Authorization: Bearer $CRON_SECRET`. No secret configured
+ * means it refuses everyone.
+ */
+app.post('/cron/support-retention', async (c) => {
+  if (!bearerAuthorized(c.req.raw, process.env.CRON_SECRET)) {
+    return c.json({ error: 'unauthorized' }, 401)
+  }
+  const deleted = await pruneSupportBotData()
+  trace('retention', 'pruned', deleted)
+  return c.json({ ok: true, deleted })
 })
 
 export default app

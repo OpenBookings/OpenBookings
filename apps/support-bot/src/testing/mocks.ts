@@ -39,6 +39,8 @@ export type FakeTurn = {
   toolCalls: number;
 };
 export const botTurns: FakeTurn[] = [];
+/** Times pruneSupportBotData ran. */
+export const pruneCalls: number[] = [];
 /** In-memory stand-in for support_context_cache. */
 const contextCache = new Map<number, CachedTurn[]>();
 /** In-memory stand-in for the bookings a reservation lookup can reach, by reference. */
@@ -90,6 +92,7 @@ export function resetMocks(): void {
   typingCalls.length = 0;
   conversationStatuses.clear();
   botTurns.length = 0;
+  pruneCalls.length = 0;
   sqlCalls.length = 0;
   sqlResults.length = 0;
   supportTickets.clear();
@@ -228,6 +231,11 @@ mock.module("@openbookings/db", () => ({
     const row = botTurns.find((r) => r.eventId === eventId);
     if (!row || row.outcome !== null) return;
     Object.assign(row, f);
+  },
+
+  pruneSupportBotData: async () => {
+    pruneCalls.push(Date.now());
+    return { contexts: 1, turns: 2, events: 3 };
   },
 
   getConversationCache: async (conversationId: number) => contextCache.get(conversationId) ?? null,

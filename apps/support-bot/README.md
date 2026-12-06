@@ -96,6 +96,15 @@ SELECT received_at::date AS day, audience, count(*) AS messages,
   FROM support_bot_turns GROUP BY 1, 2 ORDER BY 1 DESC;
 ```
 
+**Retention.** `POST /cron/support-retention` (daily, `Authorization: Bearer
+$CRON_SECRET`) deletes the conversation cache after 24 hours and the usage
+rows and the bot's webhook event ids after 90 days
+(`SUPPORT_CONTEXT_RETENTION_HOURS`, `SUPPORT_BOT_RECORD_RETENTION_DAYS` in
+`packages/db/src/support-bot-turns.ts`). The Privacy Policy (2026-12-06)
+states both numbers, and its tests check them against those constants. The
+conversations themselves live in Chatwoot, under Chatwoot's own retention
+setting.
+
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
 language or refund activity ≥ `REFUND_ESCALATION_THRESHOLD_EUR` — before or
@@ -146,6 +155,7 @@ SERVICE_BASE_URL                    # public URL of this service (QStash task ta
 REFUND_ESCALATION_THRESHOLD_EUR     # optional, default 250
 GUEST_ASSISTANT_ENABLED             # optional, on unless false: off hands every guest message to the team
 SUPPORT_BOT_DAILY_TOKEN_BUDGET      # optional, default 5000000 tokens per UTC day (guest + host)
+CRON_SECRET                         # authorizes POST /cron/support-retention (daily)
 CHATWOOT_VERIFIED_INBOX_IDS         # optional, e.g. "3,7": guest inboxes with "Enforce user identity validation" (HMAC) ON.
                                     # There the signed contact identifier MUST be the guest's OpenBookings user id: the
                                     # bot lists bookings by that account's own (verified) email, never the contact's email.

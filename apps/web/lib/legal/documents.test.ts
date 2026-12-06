@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
+import { SUPPORT_BOT_RECORD_RETENTION_DAYS, SUPPORT_CONTEXT_RETENTION_HOURS } from "@openbookings/db";
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-11-27";
+const CURRENT = "2026-12-06";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -35,6 +36,7 @@ describe("privacy policy registry", () => {
   test("the previous current versions stay registered", () => {
     expect(getVersion(doc, "2026-11-16")).toBeDefined();
     expect(getVersion(doc, "2026-11-23")).toBeDefined();
+    expect(getVersion(doc, "2026-11-27")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -107,6 +109,20 @@ describe("current privacy policy content", () => {
         new RegExp(`\\| (Messages|Berichten) \\| ${DEFAULT_MESSAGE_RETENTION_DAYS} (days|dagen|jours)`),
       );
       expect(source).toMatch(/18 (months|maanden|mois)/);
+    });
+
+    test(`${locale}: states what the support assistant keeps, and for how long`, () => {
+      // packages/db/src/support-bot-turns.ts: the conversation cache and the
+      // usage records the support bot prunes (POST /cron/support-retention).
+      const source = read(CURRENT, locale);
+      expect(source).toMatch(
+        new RegExp(`\\| ${SUPPORT_CONTEXT_RETENTION_HOURS} (hours|uur|heures) \\|`),
+      );
+      expect(source).toMatch(
+        new RegExp(`\\((no message text|zonder berichttekst|sans le texte des messages)\\) \\| ${SUPPORT_BOT_RECORD_RETENTION_DAYS} (days|dagen|jours) \\|`),
+      );
+      // The usage record holds none of the conversation's text.
+      expect(source).toMatch(/none of its text|niets van de tekst|aucun texte/);
     });
 
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { createHmac } from "node:crypto";
-import { backfills, botTurns, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
+import { backfills, botTurns, pruneCalls, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
 import { CONTACT_LIMIT } from "./limits";
 import type { ProcessConversationPayload } from "./tasks";
 
@@ -422,3 +422,27 @@ describe("POST /webhooks/business-support", () => {
     ]);
   });
 });
+
+describe("POST /cron/support-retention", () => {
+  const call = (auth?: string) =>
+    app.request("/cron/support-retention", { method: "POST", headers: auth ? { Authorization: auth } : {} })
+
+  it("refuses everyone while no CRON_SECRET is set", async () => {
+    delete process.env.CRON_SECRET
+    expect((await call("Bearer anything")).status).toBe(401)
+    expect(pruneCalls).toEqual([])
+  })
+
+  it("refuses a wrong secret and prunes with the right one", async () => {
+    process.env.CRON_SECRET = "cron-secret"
+    try {
+      expect((await call("Bearer nope")).status).toBe(401)
+      const res = await call("Bearer cron-secret")
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ ok: true, deleted: { contexts: 1, turns: 2, events: 3 } })
+      expect(pruneCalls).toHaveLength(1)
+    } finally {
+      delete process.env.CRON_SECRET
+    }
+  })
+})
