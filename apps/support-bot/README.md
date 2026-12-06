@@ -14,7 +14,7 @@ Guest message → Chatwoot (status: pending) → POST /webhooks/chatwoot
 QStash → POST /tasks/process-conversation (signature-verified)
   → context from support_context_cache (fallback: Chatwoot messages API)
   → Mistral loop (MISTRAL_MODEL, max 5 tool iterations)
-      tools: get_reservation · get_payment_status · get_cancellation_policy · escalate_to_human
+      tools: get_reservation · get_payment_status · get_cancellation_policy · search_help · escalate_to_human
   → status still "pending"? (a person may have taken over) → final text → Create Message API
   |  escalation → private note + status "open" + public hand-off line (guests)
 ```
@@ -30,7 +30,7 @@ requests outside a 5-minute window.
 
 **Host tickets** (the Business support inbox, `CHATWOOT_BUSINESS_INBOX_ID`)
 take the same pipeline with a separate agent: `src/host/` has its own prompt
-and tools (`get_booking`, `get_payment_status`, `escalate_to_human`), scoped
+and tools (`get_booking`, `get_payment_status`, `search_help`, `escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
 contact was created). Guest tools never see a host conversation, and the
@@ -43,6 +43,22 @@ secret. It keeps `support_tickets` current for the business app and
 schedules a reply email (10 min later, at most one per ticket per hour, no
 message content). See `packages/support/README.md` for the full host-support
 setup.
+
+**Knowledge and scope** (`src/knowledge/`, `src/agent/scope.ts`).
+`search_help` is a keyword search (BM25, in memory) over the texts that bind
+each audience: hosts get the Business help docs and the current Host
+Agreement, guests the current Terms of Service and Privacy Policy (English).
+There are no guest help docs yet. The files are read from the repository at
+startup (the Dockerfile copies them in, CI rebuilds the image when they
+change), and a missing one fails the boot. Each passage comes with a link,
+versioned for legal texts, so what the bot read is what the link shows.
+
+Both prompts share the same scope rules: answer only about OpenBookings,
+refuse anything else in one sentence without escalating, answer "how does it
+work" questions only from `search_help` passages, link every passage used,
+and for legal passages name the section and say the linked text is what
+applies. An off-topic question finds no passage, so there is nothing to
+answer from.
 
 Every hand-off in a guest conversation ends with a fixed public line
 (`src/handoff-message.ts`, in EN/NL/DE/FR by the guest's language) saying a
@@ -96,6 +112,9 @@ guest-facing post, so queue retries never double-reply.
 - `src/agent/` — system prompt (`prompt.ts`), tool registry with Zod-validated
   dispatch (`tools.ts`), Mistral loop (`loop.ts`)
 - `src/escalation.ts` — rule-driven escalation checks
+- `src/knowledge/` — docs and legal texts: MDX parsing, sources per audience, search
+- `src/limits.ts` — rate limits and the daily token budget
+- `src/handoff-message.ts` — the public hand-off line
 - `src/chatwoot/` — re-exports of the shared Chatwoot client and signature
   check in `@openbookings/support` (also used by apps/business)
 - `src/host/` — host-ticket agent: prompt, tools, booking queries

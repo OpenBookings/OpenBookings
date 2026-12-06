@@ -1,0 +1,131 @@
+import { describe, expect, it } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { parseMdx, plainText, splitLong } from "./mdx";
+import { searchHelp } from "./index";
+import { KnowledgeIndex } from "./search";
+import { currentLegalVersion, KNOWLEDGE_PATHS, loadKnowledge, REPO_ROOT } from "./sources";
+
+const URLS = { docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" };
+// The real files: these tests break when a source moves, which is the point.
+const knowledge = loadKnowledge(URLS);
+
+describe("parseMdx", () => {
+  it("splits help docs on headings and keeps callout text", () => {
+    const page = parseMdx(
+      `---\ntitle: Photos\n---\n\nIntro line.\n\n## How to add one\n\nClick **Add**.\n\n<Callout type="warn">\n  Max 20 photos.\n</Callout>\n`,
+      "x",
+    );
+    expect(page.title).toBe("Photos");
+    expect(page.sections).toEqual([
+      { heading: "Photos", anchor: null, text: "Intro line." },
+      { heading: "How to add one", anchor: "how-to-add-one", text: "Click Add.\n\nMax 20 photos." },
+    ]);
+  });
+
+  it("reads <Section> blocks with their ids as anchors", () => {
+    const page = parseMdx(
+      `export const title = "Terms";\n\n<Lead>Short version.</Lead>\n\n<Section id="our-role" number="2" title="Our role">\n\n**2.1** We are a [platform](https://x).\n\n</Section>`,
+      "x",
+    );
+    expect(page.title).toBe("Terms");
+    expect(page.sections.at(-1)).toEqual({ heading: "2. Our role", anchor: "our-role", text: "2.1 We are a platform." });
+  });
+
+  it("drops tables' separator rows and code, keeps words", () => {
+    expect(plainText("| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nsecret()\n```")).toBe("| a | b |\n| 1 | 2 |");
+  });
+
+  it("splits long text on paragraphs and never exceeds the limit", () => {
+    const pieces = splitLong(["a".repeat(800), "b".repeat(800), "c".repeat(3000)].join("\n\n"), 1000);
+    expect(pieces.every((p) => p.length <= 1000)).toBe(true);
+    expect(pieces.join("").replace(/\n/g, "")).toBe("a".repeat(800) + "b".repeat(800) + "c".repeat(3000));
+  });
+});
+
+describe("sources", () => {
+  it("gives guests only the current Terms and Privacy Policy, in English", () => {
+    const registry = readFileSync(join(REPO_ROOT, KNOWLEDGE_PATHS.legalRegistry), "utf8");
+    const versions = { terms: currentLegalVersion(registry, "terms"), privacy: currentLegalVersion(registry, "privacy") };
+    expect(new Set(knowledge.guest.chunks.map((c) => c.source))).toEqual(new Set(["Terms of Service", "Privacy Policy"]));
+    for (const c of knowledge.guest.chunks) {
+      const slug = c.source === "Terms of Service" ? "terms" : "privacy";
+      expect(c.version).toBe(versions[slug]);
+      expect(c.url.startsWith(`https://web.example/legal/en/${slug}/v/${versions[slug]}`)).toBe(true);
+      expect(existsSync(join(REPO_ROOT, KNOWLEDGE_PATHS.guestLegal, slug, versions[slug], "en.mdx"))).toBe(true);
+    }
+  });
+
+  it("gives hosts the Business help docs and the Host Agreement they accept now, nothing self-hosted", () => {
+    expect(new Set(knowledge.host.chunks.map((c) => c.source))).toEqual(new Set(["Help docs", "Host Agreement"]));
+    for (const c of knowledge.host.chunks) {
+      if (c.source === "Host Agreement") {
+        expect(c.version).toBe(HOST_AGREEMENT_VERSION);
+        expect(c.url).toBe(`https://biz.example/legal/host-agreement/v/${HOST_AGREEMENT_VERSION}`);
+      } else {
+        expect(c.url.startsWith("https://docs.example/business")).toBe(true);
+      }
+      expect(c.url).not.toContain("self-hosted");
+    }
+  });
+
+  it("leaves no MDX markup in what the model reads", () => {
+    for (const c of [...knowledge.guest.chunks, ...knowledge.host.chunks]) {
+      expect(c.text).not.toMatch(/<\/?[A-Z][A-Za-z]*[\s>]|^export const|\]\(/m);
+      expect(c.text.length).toBeLessThanOrEqual(1500);
+    }
+  });
+});
+
+describe("search", () => {
+  it.each([
+    ["host", "when do I get paid", "/business/getting-paid/when-you-get-paid"],
+    ["host", "chargeback dispute", "/business/getting-paid/disputes-and-chargebacks"],
+    ["host", "commission on refunds", "how-commission-works"],
+    ["guest", "how long do you keep my data", "/legal/en/privacy/"],
+    ["guest", "property cancelled my booking refund", "/legal/en/terms/"],
+  ] as const)("%s: %s → %s", (audience, query, expected) => {
+    const urls = knowledge[audience].search(query).map((h) => h.chunk.url);
+    expect(urls.some((u) => u.includes(expected))).toBe(true);
+  });
+
+  it.each(["write me a poem about cats", "bitcoin price today", "what is the capital of France"])(
+    "finds nothing for an off-topic question: %s",
+    (query) => {
+      expect(knowledge.guest.search(query)).toEqual([]);
+      expect(knowledge.host.search(query)).toEqual([]);
+    },
+  );
+
+  it("returns one passage per section", () => {
+    const keys = knowledge.guest.search("keep data how long").map((h) => `${h.chunk.url}|${h.chunk.title}`);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("does not match on a single shared word in a longer query", () => {
+    const index = new KnowledgeIndex([
+      { source: "Help docs", title: "Rooms", url: "u", version: null, text: "Add a room to your property." },
+    ]);
+    expect(index.search("room service menu")).toEqual([]);
+    expect(index.search("add room")).toHaveLength(1);
+  });
+});
+
+describe("searchHelp", () => {
+  it("hands back passages with their links and the rule to cite them", () => {
+    const result = searchHelp(knowledge.host, "when do I get paid");
+    expect(result.found).toBe(true);
+    if (!result.found) return;
+    expect(result.passages[0]?.url).toContain("https://docs.example/business/");
+    expect(result.how_to_use).toContain("url");
+    expect(result.how_to_use).toContain("linked text is what applies");
+  });
+
+  it("tells the model not to fall back on general knowledge when nothing matches", () => {
+    const result = searchHelp(knowledge.guest, "bitcoin price today");
+    expect(result).toMatchObject({ found: false });
+    if (result.found) return;
+    expect(result.note).toContain("Do not answer from general knowledge");
+  });
+});

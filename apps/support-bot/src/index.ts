@@ -3,6 +3,7 @@ import { finishSupportBotTurn, findGuestEmailByUserId, recordProcessedEvent, rec
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { assertRequiredEnv, env } from './env'
+import { getKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
 import { processConversation } from './process'
 import { sendSupportReplyNotification } from './support/notify'
@@ -17,7 +18,13 @@ import { trace } from './trace'
 
 // Only when this file is the entrypoint — importing it (tests) must not
 // require the production env set.
-if (import.meta.main) assertRequiredEnv()
+if (import.meta.main) {
+  assertRequiredEnv()
+  // Read and index the docs and legal texts now: a missing source fails the
+  // boot instead of leaving an assistant that knows nothing.
+  const { guest, host } = getKnowledge()
+  console.log('support knowledge: %d guest passages, %d host passages', guest.chunks.length, host.chunks.length)
+}
 
 const app = new Hono()
 

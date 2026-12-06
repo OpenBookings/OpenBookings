@@ -189,6 +189,7 @@ ROLE admin_reader;` (or `admin_writer`).
 | `SUPPORT_CHAT_ENABLED` / `SUPPORT_ASSISTANT_ENABLED` | no | Host support chat and its assistant (also read by the host dashboard). |
 | `CHATWOOT_BUSINESS_INBOX_ID` / `CHATWOOT_ACCOUNT_WEBHOOK_SECRET` / `BUSINESS_APP_URL` | with host support | The host-support inbox. With email tracking, `BUSINESS_APP_URL` must equal `NEXT_PUBLIC_BUSINESS_URL`, or the links in support replies are not tracked. |
 | `REFUND_ESCALATION_THRESHOLD_EUR` | no | Refunds above this amount go to a human. |
+| `DOCS_URL` | no | The help docs' public URL, for the links the bot gives (default `https://docs.openbookings.co`). Its legal links use `NEXT_PUBLIC_WEB_URL` and `BUSINESS_APP_URL`. |
 | `GUEST_ASSISTANT_ENABLED` | no | On unless `false`. Off: every guest message goes straight to the support team, with a message telling the guest a person will reply. |
 | `SUPPORT_BOT_DAILY_TOKEN_BUDGET` | no | Tokens the bot may use per UTC day, guest and host together (default 5,000,000). Once spent, new messages go to the support team until midnight UTC. |
 
