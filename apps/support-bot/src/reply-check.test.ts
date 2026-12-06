@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { euroAmounts, toCents, unsupportedAmount } from "./reply-check";
+import { euroAmounts, statedAmounts, toCents, unsupportedAmount } from "./reply-check";
 
 describe("toCents", () => {
   it.each([
@@ -26,6 +26,18 @@ describe("euroAmounts", () => {
 
   it("ignores numbers that aren't euro amounts", () => {
     expect(euroAmounts("Check in on 1 September at 15:00, booking OB-B7B0-2A1C, 2 adults.")).toEqual([]);
+  });
+});
+
+describe("statedAmounts", () => {
+  it("also reads two-decimal numbers written without a currency marker", () => {
+    expect(statedAmounts("You will get 84.50 back, or 1.234,56 in total.")).toEqual([8450, 123456]);
+  });
+
+  it("leaves dates, times, percentages, ratings and plain counts alone", () => {
+    expect(
+      statedAmounts("On 06.12.2026 at 14.30 uur (2.30pm), 12.50% off, rated 8.50/10, 3 nights, version 4.1."),
+    ).toEqual([]);
   });
 });
 
@@ -63,6 +75,14 @@ describe("unsupportedAmount", () => {
 
   it("stops an amount with no lookup at all", () => {
     expect(unsupportedAmount("The refund is usually €25.", [], ["how much do I get back?"])).toBe("€25.00");
+  });
+
+  it("stops a made-up amount written without the € sign", () => {
+    expect(unsupportedAmount("You will get 84.50 back.", lookup, [])).toBe("€84.50");
+  });
+
+  it("passes a lookup amount written without the € sign", () => {
+    expect(unsupportedAmount("Your total was 207.00, tourist tax 16.50.", lookup, [])).toBeNull();
   });
 
   it("does not take a count for an amount", () => {

@@ -33,6 +33,10 @@ describe("parseMdx", () => {
     expect(page.sections.at(-1)).toEqual({ heading: "2. Our role", anchor: "our-role", text: "2.1 We are a platform." });
   });
 
+  it("strips tags until none are left, so nested fragments can't form a new one", () => {
+    expect(plainText("a <scr<x>ipt>b</scr</x>ipt> c")).toBe("a b c");
+  });
+
   it("drops tables' separator rows and code, keeps words", () => {
     expect(plainText("| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nsecret()\n```")).toBe("| a | b |\n| 1 | 2 |");
   });

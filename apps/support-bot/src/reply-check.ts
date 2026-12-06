@@ -13,8 +13,9 @@ import type { ToolCallLogEntry } from "./agent/loop";
  *  - a euro amount the guest or host wrote themselves (repeating it back is
  *    not inventing it).
  *
- * Only euro amounts are checked (€, EUR, euro), since that is the currency of
- * every booking today. Amounts the model calculated, such as a difference or a
+ * Euro amounts are checked (€, EUR, euro), since that is the currency of every
+ * booking today, and so are bare numbers with two decimals ("84.50"), so
+ * dropping the € sign doesn't get a figure past the check. Amounts the model calculated, such as a difference or a
  * sum, fail on purpose: the prompt forbids calculating, and a wrong
  * calculation looks exactly like a right one.
  */
@@ -48,6 +49,19 @@ export function toCents(raw: string): number | null {
   return Number(whole) * 100 + Number(fraction || "0");
 }
 
+/**
+ * A number with exactly two decimals and no currency marker ("84.50",
+ * "1.234,56"): how an amount reads when the model drops the € sign, which a
+ * guest can ask it to do. Not part of a longer number or a date ("06.12.2026"),
+ * and not a time, percentage, rating or fraction ("14.30 uur", "2.30pm",
+ * "12.50%", "8.50/10").
+ */
+const BARE_AMOUNT = new RegExp(
+  String.raw`(?<![\d.,])(\d{1,3}(?:[.,\u00a0\u202f]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![.,]?\d)` +
+    String.raw`(?!\s*(?:%|\/|uur\b|u\b|h\b|hrs?\b|hours?\b|am\b|pm\b|stars?\b))`,
+  "gi",
+);
+
 /** Every euro amount written in `text`, in cents. */
 export function euroAmounts(text: string): number[] {
   const out: number[] = [];
@@ -58,12 +72,22 @@ export function euroAmounts(text: string): number[] {
   return out;
 }
 
+/** Euro amounts plus bare two-decimal numbers: everything in `text` that may be money, in cents. */
+export function statedAmounts(text: string): number[] {
+  const out = euroAmounts(text);
+  for (const m of text.matchAll(BARE_AMOUNT)) {
+    const cents = toCents(m[1]!);
+    if (cents !== null) out.push(cents);
+  }
+  return out;
+}
+
 /** The amounts a tool result vouches for: cents fields, and euro amounts in its strings. */
 function givenByResult(value: unknown, key: string | null, into: Set<number>): void {
   if (typeof value === "number") {
     if (key !== null && CENTS_KEY.test(key) && Number.isInteger(value)) into.add(value);
   } else if (typeof value === "string") {
-    for (const cents of euroAmounts(value)) into.add(cents);
+    for (const cents of statedAmounts(value)) into.add(cents);
   } else if (Array.isArray(value)) {
     for (const item of value) givenByResult(item, key, into);
   } else if (value && typeof value === "object") {
@@ -80,11 +104,11 @@ export function unsupportedAmount(
   toolLog: ToolCallLogEntry[],
   ownTexts: string[],
 ): string | null {
-  const stated = euroAmounts(reply);
+  const stated = statedAmounts(reply);
   if (stated.length === 0) return null;
   const given = new Set<number>();
   for (const entry of toolLog) givenByResult(entry.result, null, given);
-  for (const text of ownTexts) for (const cents of euroAmounts(text)) given.add(cents);
+  for (const text of ownTexts) for (const cents of statedAmounts(text)) given.add(cents);
   const missing = stated.find((cents) => !given.has(cents));
   return missing === undefined ? null : `€${(missing / 100).toFixed(2)}`;
 }

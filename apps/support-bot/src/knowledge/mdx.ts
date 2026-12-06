@@ -29,14 +29,30 @@ export function slugify(heading: string): string {
     .replace(/\s/g, "-");
 }
 
+/** JSX tags (opening, closing, self-closing); children stay. */
+const JSX_TAG = /<\/?[A-Za-z][\w.]*(?:\s[^<>]*)?\/?>/g;
+
+/**
+ * Strip tags until none are left: one pass can join the halves of a nested
+ * fragment into a new tag ("<scr<x>ipt>" → "<script>").
+ */
+function stripTags(text: string): string {
+  let previous: string;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(JSX_TAG, "");
+  } while (current !== previous);
+  return current;
+}
+
 /** Markdown and JSX down to readable text. */
 export function plainText(mdx: string): string {
   return (
-    mdx
+    stripTags(
       // Fenced code is never support material.
-      .replace(/```[\s\S]*?```/g, "")
-      // JSX tags (opening, closing, self-closing); children stay.
-      .replace(/<\/?[A-Za-z][\w.]*(?:\s[^<>]*)?\/?>/g, "")
+      mdx.replace(/```[\s\S]*?```/g, ""),
+    )
       // Images, then links: keep the words.
       .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
