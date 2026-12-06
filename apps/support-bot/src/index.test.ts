@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { createHmac } from "node:crypto";
-import { backfills, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
+import { backfills, botTurns, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
+import { CONTACT_LIMIT } from "./limits";
 import type { ProcessConversationPayload } from "./tasks";
 
 /**
@@ -70,6 +71,28 @@ beforeEach(() => {
 });
 
 describe("POST /webhooks/chatwoot", () => {
+  it("records a usage row per accepted message, with the contact id and no content", async () => {
+    await post(messageBody({ sender: { id: 5, email: "guest@example.com" } }))
+
+    expect(botTurns).toHaveLength(1)
+    expect(botTurns[0]).toMatchObject({ eventId: "message_created:4242", conversationId: 77, contactId: 5, audience: "guest" })
+    expect(JSON.stringify(botTurns[0])).not.toContain("check-in")
+  })
+
+  it("drops a message silently when the contact is over its limit", async () => {
+    for (let i = 0; i < CONTACT_LIMIT.messages; i++) {
+      botTurns.push({
+        eventId: `message_created:${i}`, conversationId: 1000 + i, contactId: 5, audience: "guest",
+        receivedAt: Date.now(), outcome: "reply", promptTokens: 0, completionTokens: 0, modelCalls: 0, toolCalls: 0,
+      })
+    }
+    const res = await post(messageBody({ sender: { id: 5, email: "guest@example.com" } }))
+
+    expect(await res.json()).toEqual({ ok: true, ignored: true })
+    expect(enqueued).toEqual([])
+    expect(botTurns.at(-1)?.outcome).toBe("rate_limited")
+  })
+
   it.each(["open", "snoozed", "resolved"])("ignores a message in a %s conversation: a person has it", async (status) => {
     const res = await post(messageBody({ conversation: { id: 77, status } }))
 

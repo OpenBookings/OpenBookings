@@ -25,6 +25,20 @@ export type FakeReservation = { bookingId: string; guestEmail: string | null };
 
 /** In-memory stand-in for the processed_events table. */
 export const processedEvents = new Map<string, { repliedAt: boolean }>();
+/** In-memory stand-in for support_bot_turns, in insertion order. */
+export type FakeTurn = {
+  eventId: string;
+  conversationId: number;
+  contactId: number | null;
+  audience: string;
+  receivedAt: number;
+  outcome: string | null;
+  promptTokens: number;
+  completionTokens: number;
+  modelCalls: number;
+  toolCalls: number;
+};
+export const botTurns: FakeTurn[] = [];
 /** In-memory stand-in for support_context_cache. */
 const contextCache = new Map<number, CachedTurn[]>();
 /** In-memory stand-in for the bookings a reservation lookup can reach, by reference. */
@@ -75,6 +89,7 @@ export function resetMocks(): void {
   chatwootCalls.length = 0;
   typingCalls.length = 0;
   conversationStatuses.clear();
+  botTurns.length = 0;
   sqlCalls.length = 0;
   sqlResults.length = 0;
   supportTickets.clear();
@@ -192,6 +207,27 @@ mock.module("@openbookings/db", () => ({
   hasRepliedToEvent: async (eventId: string) => processedEvents.get(eventId)?.repliedAt === true,
   markEventReplied: async (eventId: string) => {
     processedEvents.set(eventId, { repliedAt: true });
+  },
+
+  recordSupportBotTurn: async (t: { eventId: string; conversationId: number; contactId: number | null; audience: string }) => {
+    if (botTurns.some((r) => r.eventId === t.eventId)) return;
+    botTurns.push({ ...t, receivedAt: Date.now(), outcome: null, promptTokens: 0, completionTokens: 0, modelCalls: 0, toolCalls: 0 });
+  },
+  countSupportBotTurnsInConversation: async (conversationId: number, windowMs: number) =>
+    botTurns.filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs).length,
+  countSupportBotTurnsByContact: async (contactId: number, windowMs: number) =>
+    botTurns.filter((r) => r.contactId === contactId && r.receivedAt > Date.now() - windowMs).length,
+  supportBotTokensSince: async (since: Date) =>
+    botTurns
+      .filter((r) => r.receivedAt >= since.getTime())
+      .reduce((sum, r) => sum + r.promptTokens + r.completionTokens, 0),
+  finishSupportBotTurn: async (
+    eventId: string,
+    f: { outcome: string; promptTokens: number; completionTokens: number; modelCalls: number; toolCalls: number },
+  ) => {
+    const row = botTurns.find((r) => r.eventId === eventId);
+    if (!row || row.outcome !== null) return;
+    Object.assign(row, f);
   },
 
   getConversationCache: async (conversationId: number) => contextCache.get(conversationId) ?? null,

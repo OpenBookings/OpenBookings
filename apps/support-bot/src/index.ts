@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
-import { findGuestEmailByUserId, recordProcessedEvent } from '@openbookings/db'
+import { finishSupportBotTurn, findGuestEmailByUserId, recordProcessedEvent, recordSupportBotTurn } from '@openbookings/db'
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { assertRequiredEnv, env } from './env'
+import { contactOverLimit } from './limits'
 import { processConversation } from './process'
 import { sendSupportReplyNotification } from './support/notify'
 import { handleSupportEvent, type SupportWebhookPayload } from './support/webhook'
@@ -50,7 +51,7 @@ app.post('/webhooks/chatwoot', async (c) => {
     private?: boolean
     // `sender` on an incoming message is the contact; `conversation.meta.sender`
     // is the same contact and is the field present on some Chatwoot versions.
-    sender?: { email?: string | null; identifier?: string | null }
+    sender?: { id?: number; email?: string | null; identifier?: string | null }
     inbox?: { id?: number }
     conversation?: {
       id?: number
@@ -58,7 +59,7 @@ app.post('/webhooks/chatwoot', async (c) => {
       channel?: string
       status?: string
       custom_attributes?: Record<string, unknown> | null
-      meta?: { sender?: { email?: string | null; identifier?: string | null } }
+      meta?: { sender?: { id?: number; email?: string | null; identifier?: string | null } }
     }
   }
   try {
@@ -144,6 +145,24 @@ app.post('/webhooks/chatwoot', async (c) => {
   if (!firstDelivery) {
     trace('webhook', 'duplicate delivery, dropping', { eventId })
     return c.json({ ok: true, duplicate: true })
+  }
+
+  // Usage row and the per-contact limit (src/limits.ts). Over the limit, the
+  // message is dropped here, before it costs a task or a model call.
+  const rawContactId = payload.sender?.id ?? payload.conversation?.meta?.sender?.id
+  const contactId = typeof rawContactId === 'number' && Number.isInteger(rawContactId) ? rawContactId : null
+  await recordSupportBotTurn({ eventId, conversationId, contactId, audience: isHostTicket ? 'host' : 'guest' })
+  if (await contactOverLimit(contactId)) {
+    trace('webhook', 'dropped: contact over its message limit', { contactId })
+    await finishSupportBotTurn(eventId, {
+      outcome: 'rate_limited',
+      modelCalls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      toolCalls: 0,
+      latencyMs: 0,
+    })
+    return c.json({ ok: true, ignored: true })
   }
 
   const attrs = payload.conversation?.custom_attributes ?? {}

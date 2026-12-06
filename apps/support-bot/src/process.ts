@@ -1,4 +1,5 @@
 import {
+  finishSupportBotTurn,
   findSupportTicketByConversation,
   getConversationCache,
   hasRepliedToEvent,
@@ -22,8 +23,11 @@ import {
   runAgentLoop,
   type AgentOutcome,
   type ChatFn,
+  type LoopUsage,
   type ToolCallLogEntry,
 } from "./agent/loop";
+import { turnBlockedBy } from "./limits";
+import type { SupportBotOutcome } from "@openbookings/db";
 import { escalationNote } from "./escalation-note";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
@@ -113,6 +117,22 @@ export async function processConversation(
   }
 
   const isHost = payload.audience === "host";
+  const startedAt = Date.now();
+
+  /**
+   * Close the turn's usage row (support_bot_turns). Best effort: bookkeeping
+   * must never cost the guest their answer.
+   */
+  const finish = async (outcome: SupportBotOutcome, usage?: LoopUsage, toolCalls = 0) => {
+    await finishSupportBotTurn(eventId, {
+      outcome,
+      modelCalls: usage?.modelCalls ?? 0,
+      promptTokens: usage?.promptTokens ?? 0,
+      completionTokens: usage?.completionTokens ?? 0,
+      toolCalls,
+      latencyMs: Date.now() - startedAt,
+    }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
+  };
 
   /**
    * Hand off to a person: the internal note and status first (that is what
@@ -142,6 +162,7 @@ export async function processConversation(
   if (preCheckReason) {
     trace("process", "pre-check escalation triggered", { reason: preCheckReason });
     await escalate(preCheckReason, [], [content]);
+    await finish("escalated");
     return;
   }
 
@@ -163,6 +184,29 @@ export async function processConversation(
   if (!(await stillWithAssistant(conversationId))) {
     trace("process", "a person has taken over, staying quiet", { conversationId });
     await markEventReplied(eventId);
+    await finish("taken_over");
+    return;
+  }
+
+  /** Hand off before any model call (switched off, rate limit, budget). */
+  const handOffEarly = async (outcome: SupportBotOutcome, reason: string) => {
+    const notice = await escalate(reason, [], guestTexts);
+    await setConversationCache(conversationId, notice ? [...turns, { role: "assistant", content: notice }] : turns);
+    await finish(outcome);
+  };
+
+  // The guest kill switch. Host tickets have their own (SUPPORT_ASSISTANT_ENABLED,
+  // checked at the webhook).
+  if (!isHost && !env.guestAssistantEnabled) {
+    await handOffEarly("disabled", "The guest assistant is switched off (GUEST_ASSISTANT_ENABLED=false).");
+    return;
+  }
+
+  const blocked = await turnBlockedBy(conversationId, env.dailyTokenBudget);
+  if (blocked) {
+    trace("process", "limit reached, handing off", { conversationId, outcome: blocked.outcome });
+    if (blocked.outcome === "over_budget") console.error("Support bot daily token budget spent: %s", blocked.reason);
+    await handOffEarly(blocked.outcome, blocked.reason);
     return;
   }
 
@@ -227,6 +271,7 @@ export async function processConversation(
       conversationId,
       notice ? [...turns, { role: "assistant", content: notice }] : turns,
     );
+    await finish("escalated", outcome.usage, outcome.toolLog.length);
     return;
   }
 
@@ -235,6 +280,7 @@ export async function processConversation(
   if (!(await stillWithAssistant(conversationId))) {
     trace("process", "a person took over while the model worked, dropping the reply", { conversationId });
     await markEventReplied(eventId);
+    await finish("taken_over", outcome.usage, outcome.toolLog.length);
     return;
   }
 
@@ -245,5 +291,6 @@ export async function processConversation(
     ...turns,
     { role: "assistant", content: outcome.text },
   ]);
+  await finish("reply", outcome.usage, outcome.toolLog.length);
   trace("process", "done", { eventId });
 }

@@ -56,6 +56,30 @@ than posting half a sentence), and a model call times out after 30 seconds
 with a few quick retries. If the model still fails, the guest is handed to a
 person instead of the queue retrying in silence.
 
+**Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migration
+0063). Every message the bot takes on gets a row: conversation, Chatwoot
+contact id, outcome, model calls, tokens, tool calls, latency. No message
+content. The rows drive three limits:
+
+- per contact: more than 40 messages an hour across conversations are dropped
+  at the webhook, silently;
+- per conversation: more than 12 messages in 10 minutes hands the
+  conversation to the team once (it is then `open`, so the bot leaves it);
+- daily budget: once `SUPPORT_BOT_DAILY_TOKEN_BUDGET` tokens are spent (UTC
+  day), every new message goes to the team until midnight UTC.
+
+`GUEST_ASSISTANT_ENABLED=false` is the guest kill switch: every guest message
+is handed to the team with the public hand-off line.
+
+Cost per day, for instance:
+
+```sql
+SELECT received_at::date AS day, audience, count(*) AS messages,
+       sum(prompt_tokens + completion_tokens) AS tokens,
+       round(100.0 * count(*) FILTER (WHERE outcome = 'escalated') / count(*), 1) AS escalated_pct
+  FROM support_bot_turns GROUP BY 1, 2 ORDER BY 1 DESC;
+```
+
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
 language or refund activity ≥ `REFUND_ESCALATION_THRESHOLD_EUR` — before or
@@ -101,6 +125,8 @@ CHATWOOT_BOT_ACCESS_TOKEN           # Settings → Bots → your bot → Access 
 CHATWOOT_BOT_WEBHOOK_SECRET         # Settings → Bots → your bot → Webhook secret
 SERVICE_BASE_URL                    # public URL of this service (QStash task target)
 REFUND_ESCALATION_THRESHOLD_EUR     # optional, default 250
+GUEST_ASSISTANT_ENABLED             # optional, on unless false: off hands every guest message to the team
+SUPPORT_BOT_DAILY_TOKEN_BUDGET      # optional, default 5000000 tokens per UTC day (guest + host)
 CHATWOOT_VERIFIED_INBOX_IDS         # optional, e.g. "3,7": guest inboxes with "Enforce user identity validation" (HMAC) ON.
                                     # There the signed contact identifier MUST be the guest's OpenBookings user id: the
                                     # bot lists bookings by that account's own (verified) email, never the contact's email.

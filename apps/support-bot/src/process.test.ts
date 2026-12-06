@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { chatwootCalls, conversationStatuses, processedEvents, resetMocks, typingCalls } from "./testing/mocks";
+import { botTurns, chatwootCalls, conversationStatuses, processedEvents, resetMocks, typingCalls } from "./testing/mocks";
+import { CONVERSATION_LIMIT } from "./limits";
 import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
 
@@ -245,5 +246,90 @@ describe("message length", () => {
 
     expect(seen.length).toBeLessThan(MAX_MESSAGE_CHARS + 50);
     expect(seen.endsWith("[message shortened]")).toBe(true);
+  });
+});
+
+/** A usage row as the webhook writes it, before the task runs. */
+function seedTurn(eventId: string, extra: Partial<(typeof botTurns)[number]> = {}) {
+  botTurns.push({
+    eventId,
+    conversationId: 77,
+    contactId: 5,
+    audience: "guest",
+    receivedAt: Date.now(),
+    outcome: null,
+    promptTokens: 0,
+    completionTokens: 0,
+    modelCalls: 0,
+    toolCalls: 0,
+    ...extra,
+  });
+}
+
+describe("limits and usage", () => {
+  beforeEach(() => {
+    delete process.env.GUEST_ASSISTANT_ENABLED;
+    delete process.env.SUPPORT_BOT_DAILY_TOKEN_BUDGET;
+  });
+
+  it("records what the turn cost and how it ended", async () => {
+    seedTurn(EVENT_ID);
+    await processConversation(payload(), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("get_reservation", {})], usage: { promptTokens: 1000, completionTokens: 20 } },
+        { content: "You have no bookings yet.", usage: { promptTokens: 1100, completionTokens: 30 } },
+      ]),
+    });
+
+    expect(botTurns[0]).toMatchObject({
+      outcome: "reply",
+      modelCalls: 2,
+      promptTokens: 2100,
+      completionTokens: 50,
+      toolCalls: 1,
+    });
+  });
+
+  it("hands a conversation going faster than a person types to the team, without the model", async () => {
+    for (let i = 0; i <= CONVERSATION_LIMIT.messages; i++) seedTurn(`message_created:${100 + i}`);
+    seedTurn(EVENT_ID);
+    const chat = scriptedChat([]);
+    await processConversation(payload(), { chat });
+
+    expect(chat.callCount()).toBe(0);
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("rate_limited");
+  });
+
+  it("hands off once today's token budget is spent", async () => {
+    process.env.SUPPORT_BOT_DAILY_TOKEN_BUDGET = "1000";
+    seedTurn("message_created:50", { conversationId: 12, promptTokens: 900, completionTokens: 100 });
+    seedTurn(EVENT_ID);
+    const chat = scriptedChat([]);
+    await processConversation(payload(), { chat });
+
+    expect(chat.callCount()).toBe(0);
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("budget");
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("over_budget");
+  });
+
+  it("hands every guest message to the team while the guest assistant is switched off", async () => {
+    process.env.GUEST_ASSISTANT_ENABLED = "false";
+    seedTurn(EVENT_ID);
+    const chat = scriptedChat([]);
+    await processConversation(payload(), { chat });
+
+    expect(chat.callCount()).toBe(0);
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(botTurns[0]?.outcome).toBe("disabled");
+  });
+
+  it("keeps answering hosts when only the guest assistant is off", async () => {
+    process.env.GUEST_ASSISTANT_ENABLED = "false";
+    await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1" }), {
+      chat: scriptedChat([{ content: "Payouts run weekly." }]),
+    });
+    expect(handoffState().publicReplies).toEqual(["Payouts run weekly."]);
   });
 });
