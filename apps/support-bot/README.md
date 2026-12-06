@@ -105,6 +105,12 @@ states both numbers, and its tests check them against those constants. The
 conversations themselves live in Chatwoot, under Chatwoot's own retention
 setting.
 
+**Amount check** (`src/reply-check.ts`). Before a reply is posted, every
+euro amount in it must appear in a tool result (a `*_cents` field, a Stripe
+amount, or a docs passage) or earlier in the conversation. An amount the
+model worked out itself, even a correct one, holds the reply back and hands
+the conversation to a person, with the amount in the note.
+
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
 language or refund activity ≥ `REFUND_ESCALATION_THRESHOLD_EUR` — before or
@@ -124,6 +130,7 @@ guest-facing post, so queue retries never double-reply.
 - `src/knowledge/` — docs and legal texts: MDX parsing, sources per audience, search
 - `src/limits.ts` — rate limits and the daily token budget
 - `src/handoff-message.ts` — the public hand-off line
+- `src/reply-check.ts` — the amount check before a reply is posted
 - `src/chatwoot/` — re-exports of the shared Chatwoot client and signature
   check in `@openbookings/support` (also used by apps/business)
 - `src/host/` — host-ticket agent: prompt, tools, booking queries

@@ -27,6 +27,7 @@ import {
   type ToolCallLogEntry,
 } from "./agent/loop";
 import { turnBlockedBy } from "./limits";
+import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
 import { escalationNote } from "./escalation-note";
 import { handoffMessage } from "./handoff-message";
@@ -263,6 +264,27 @@ export async function processConversation(
     };
   } finally {
     await setTypingStatus(conversationId, false).catch(() => {});
+  }
+
+  // Every euro amount in the answer must come from a lookup, a docs passage
+  // or the conversation itself (earlier replies passed this same check).
+  // Anything else is a figure the model made up or worked out; a person
+  // checks it instead (src/reply-check.ts).
+  if (outcome.kind === "reply") {
+    const amount = unsupportedAmount(
+      outcome.text,
+      outcome.toolLog,
+      turns.map((t) => t.content),
+    );
+    if (amount) {
+      trace("process", "reply held back: unsupported amount", { amount });
+      outcome = {
+        kind: "escalate",
+        reason: `The assistant's answer stated ${amount}, which none of its lookups returned, so it was not sent.`,
+        toolLog: outcome.toolLog,
+        usage: outcome.usage,
+      };
+    }
   }
 
   if (outcome.kind === "escalate") {

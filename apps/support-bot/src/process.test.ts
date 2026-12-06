@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "bun:test";
-import { botTurns, chatwootCalls, conversationStatuses, processedEvents, resetMocks, typingCalls } from "./testing/mocks";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { botTurns, chatwootCalls, conversationStatuses, processedEvents, reservations, resetMocks, typingCalls } from "./testing/mocks";
 import { CONVERSATION_LIMIT } from "./limits";
 import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
@@ -267,10 +267,12 @@ function seedTurn(eventId: string, extra: Partial<(typeof botTurns)[number]> = {
 }
 
 describe("limits and usage", () => {
-  beforeEach(() => {
+  const clearEnv = () => {
     delete process.env.GUEST_ASSISTANT_ENABLED;
     delete process.env.SUPPORT_BOT_DAILY_TOKEN_BUDGET;
-  });
+  };
+  beforeEach(clearEnv);
+  afterEach(clearEnv);
 
   it("records what the turn cost and how it ended", async () => {
     seedTurn(EVENT_ID);
@@ -331,5 +333,27 @@ describe("limits and usage", () => {
       chat: scriptedChat([{ content: "Payouts run weekly." }]),
     });
     expect(handoffState().publicReplies).toEqual(["Payouts run weekly."]);
+  });
+});
+
+describe("amount check", () => {
+  it("posts a reply whose amounts all came from a lookup", async () => {
+    reservations.set("OB-1", { bookingId: "OB-1", guestEmail: "guest@example.com" });
+    await processConversation(payload({ content: "How much did I pay for OB-1?", guestEmailVerified: true }), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("get_reservation", { booking_reference: "OB-1" })] },
+        { content: "You paid €207.00, including €16.50 tourist tax." },
+      ]),
+    });
+    expect(handoffState().publicReplies).toEqual(["You paid €207.00, including €16.50 tourist tax."]);
+  });
+
+  it("holds back a reply with an amount nobody gave the bot, and hands off", async () => {
+    await processConversation(payload({ content: "How much will I get back?" }), {
+      chat: scriptedChat([{ content: "You'll get €150.00 back." }]),
+    });
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("150.00");
+    expect(chatwootCalls.some((c) => c.kind === "reply" && c.content.includes("150"))).toBe(false);
   });
 });
