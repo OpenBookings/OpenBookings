@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { chatwootCalls, processedEvents, resetMocks } from "./testing/mocks";
+import { chatwootCalls, conversationStatuses, processedEvents, resetMocks, typingCalls } from "./testing/mocks";
+import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
 
 /**
@@ -10,7 +11,7 @@ import type { ChatFn, ChatResponse } from "./agent/loop";
  * the same state.
  */
 
-const { processConversation } = await import("./process");
+const { processConversation, MAX_MESSAGE_CHARS } = await import("./process");
 
 /** A chat fn that replays a fixed script and counts how often it was called. */
 function scriptedChat(responses: ChatResponse[]) {
@@ -43,7 +44,7 @@ const payload = (overrides: Record<string, unknown> = {}) => ({
 /** The observable hand-off state, independent of the reason text. */
 function handoffState() {
   return {
-    postedPublicReply: chatwootCalls.some((c) => c.kind === "reply"),
+    publicReplies: chatwootCalls.filter((c) => c.kind === "reply").map((c) => c.content),
     postedPrivateNote: chatwootCalls.some((c) => c.kind === "note"),
     status: chatwootCalls.find((c) => c.kind === "status")?.status ?? null,
     eventMarkedReplied: processedEvents.get(EVENT_ID)?.repliedAt === true,
@@ -51,7 +52,8 @@ function handoffState() {
 }
 
 const ESCALATED = {
-  postedPublicReply: false,
+  // The guest is told, in fixed words; nothing the model wrote goes out.
+  publicReplies: [HANDOFF_MESSAGES.en],
   postedPrivateNote: true,
   status: "open",
   eventMarkedReplied: true,
@@ -149,5 +151,99 @@ describe("escalation hand-off parity", () => {
     });
 
     expect(handoffState()).toEqual(ESCALATED);
+  });
+});
+
+describe("hand-off notice", () => {
+  it("posts the notice after the note and the status change", async () => {
+    await processConversation(payload({ content: "I want to talk to a human" }), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked" })] }]),
+    });
+    expect(chatwootCalls.map((c) => c.kind)).toEqual(["note", "status", "reply"]);
+  });
+
+  it("answers in the guest's language when it can tell", async () => {
+    await processConversation(payload({ content: "Ik wil graag mijn boeking annuleren, kan dat nog?" }), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Cancel" })] }]),
+    });
+    expect(handoffState().publicReplies).toEqual([HANDOFF_MESSAGES.nl]);
+  });
+
+  it("tells the guest on a rule-driven hand-off too, without calling the model", async () => {
+    const chat = scriptedChat([]);
+    await processConversation(payload({ content: "Ich habe eine Rückbuchung bei meiner Bank beantragt" }), { chat });
+    expect(chat.callCount()).toBe(0);
+    expect(handoffState().publicReplies).toEqual([HANDOFF_MESSAGES.de]);
+  });
+
+  it("does not post a notice on host tickets: the business panel shows the hand-off", async () => {
+    await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1", content: "I need a person" }), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked" })] }]),
+    });
+    expect(handoffState()).toMatchObject({ publicReplies: [], postedPrivateNote: true, status: "open" });
+  });
+});
+
+describe("model failure", () => {
+  it("hands off instead of leaving the guest without an answer", async () => {
+    const failing: ChatFn = async () => {
+      throw new Error("Mistral 503");
+    };
+    await processConversation(payload(), { chat: failing });
+
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("could not answer");
+    // The typing indicator is switched off again.
+    expect(typingCalls.at(-1)).toEqual({ conversationId: 77, on: false });
+  });
+
+  it("hands off when the reply was cut off at the token cap", async () => {
+    await processConversation(payload(), {
+      chat: scriptedChat([{ content: "Your refund will be €12", truncated: true }]),
+    });
+    expect(handoffState()).toEqual(ESCALATED);
+  });
+});
+
+describe("a person has taken over", () => {
+  it("stays quiet and spends no model call when the conversation is already open", async () => {
+    conversationStatuses.set(77, "open");
+    const chat = scriptedChat([]);
+    await processConversation(payload(), { chat });
+
+    expect(chat.callCount()).toBe(0);
+    expect(chatwootCalls).toEqual([]);
+    expect(processedEvents.get(EVENT_ID)?.repliedAt).toBe(true);
+  });
+
+  it("drops the reply when a person picks the conversation up while the model works", async () => {
+    const chat: ChatFn = async () => {
+      conversationStatuses.set(77, "open");
+      return { content: "Check-in is from 15:00." };
+    };
+    await processConversation(payload(), { chat });
+
+    expect(chatwootCalls).toEqual([]);
+  });
+
+  it("answers anyway when the status can't be read", async () => {
+    conversationStatuses.set(77, new Error("Chatwoot 502"));
+    await processConversation(payload(), { chat: scriptedChat([{ content: "Check-in is from 15:00." }]) });
+
+    expect(handoffState().publicReplies).toEqual(["Check-in is from 15:00."]);
+  });
+});
+
+describe("message length", () => {
+  it("shows the model at most MAX_MESSAGE_CHARS of a message", async () => {
+    let seen = "";
+    const chat: ChatFn = async (messages) => {
+      seen = messages.at(-1)?.content ?? "";
+      return { content: "Thanks." };
+    };
+    await processConversation(payload({ content: "a".repeat(MAX_MESSAGE_CHARS + 500) }), { chat });
+
+    expect(seen.length).toBeLessThan(MAX_MESSAGE_CHARS + 50);
+    expect(seen.endsWith("[message shortened]")).toBe(true);
   });
 });

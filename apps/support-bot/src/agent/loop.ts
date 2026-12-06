@@ -13,6 +13,18 @@ import { trace } from "../trace";
 
 export const MAX_TOOL_ITERATIONS = 5;
 
+/**
+ * Cap on one model answer. A support reply is a few short paragraphs; the cap
+ * stops a runaway (or steered) answer from costing a page of tokens.
+ */
+export const MAX_REPLY_TOKENS = 700;
+
+/** Low, so answers stay close to the tool results and the docs. */
+export const MODEL_TEMPERATURE = 0.2;
+
+/** One model call may take this long before it counts as failed. */
+export const MODEL_TIMEOUT_MS = 30_000;
+
 /** Structural message type shared by the loop and the injectable chat fn. */
 export type LoopMessage =
   | { role: "system" | "user"; content: string }
@@ -24,7 +36,16 @@ type LoopToolCall = {
   function: { name: string; arguments: string | Record<string, unknown> };
 };
 
-export type ChatResponse = { content: string | null; toolCalls?: LoopToolCall[] };
+/** Tokens one model call used, as the provider reports them. */
+export type TokenUsage = { promptTokens: number; completionTokens: number };
+
+export type ChatResponse = {
+  content: string | null;
+  toolCalls?: LoopToolCall[];
+  usage?: TokenUsage;
+  /** The answer hit MAX_REPLY_TOKENS and stops mid-sentence. */
+  truncated?: boolean;
+};
 
 /** One Mistral chat completion. Injectable so the loop is unit-testable. */
 export type ChatFn = (messages: LoopMessage[]) => Promise<ChatResponse>;
@@ -51,9 +72,12 @@ export const GUEST_AGENT: AgentProfile<ToolContext> = {
   executeTool,
 };
 
+/** What one turn cost: model calls made and the tokens they used. */
+export type LoopUsage = TokenUsage & { modelCalls: number };
+
 export type AgentOutcome =
-  | { kind: "reply"; text: string; toolLog: ToolCallLogEntry[] }
-  | { kind: "escalate"; reason: string; toolLog: ToolCallLogEntry[] };
+  | { kind: "reply"; text: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage }
+  | { kind: "escalate"; reason: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage };
 
 function parseArgs(raw: string | Record<string, unknown>): unknown {
   if (typeof raw !== "string") return raw;
@@ -99,25 +123,34 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
     ...opts.turns.map((t): LoopMessage => ({ role: t.role, content: t.content })),
   ];
   const toolLog: ToolCallLogEntry[] = [];
+  const usage: LoopUsage = { modelCalls: 0, promptTokens: 0, completionTokens: 0 };
 
   for (let iteration = 0; iteration <= maxIterations; iteration++) {
     trace("loop", `iteration ${iteration}: calling model`);
     const response = await opts.chat(messages);
+    usage.modelCalls++;
+    usage.promptTokens += response.usage?.promptTokens ?? 0;
+    usage.completionTokens += response.usage?.completionTokens ?? 0;
     const toolCalls = response.toolCalls ?? [];
 
     if (toolCalls.length === 0) {
       const text = response.content?.trim();
+      if (text && response.truncated) {
+        // Half a sentence about someone's money is worse than a hand-off.
+        trace("loop", "reply cut off at the token cap → escalate");
+        return { kind: "escalate", reason: "The assistant's answer ran over its length limit.", toolLog, usage };
+      }
       if (text) {
         trace("loop", "final reply", { length: text.length });
-        return { kind: "reply", text, toolLog };
+        return { kind: "reply", text, toolLog, usage };
       }
       trace("loop", "empty response from model → escalate");
-      return { kind: "escalate", reason: "Model returned an empty response.", toolLog };
+      return { kind: "escalate", reason: "Model returned an empty response.", toolLog, usage };
     }
 
     if (iteration === maxIterations) {
       trace("loop", "max iterations reached → escalate");
-      return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog };
+      return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog, usage };
     }
 
     messages.push({ role: "assistant", content: response.content ?? "", toolCalls });
@@ -131,7 +164,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
         const parsed = escalateArgs.safeParse(args);
         const reason = parsed.success ? parsed.data.reason : "Model requested escalation.";
         trace("loop", "escalate_to_human called by model", { reason });
-        return { kind: "escalate", reason, toolLog };
+        return { kind: "escalate", reason, toolLog, usage };
       }
 
       const execution = await profile.executeTool(name, args, opts.toolContext);
@@ -143,7 +176,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
         const forcedReason = opts.onToolResult(name, execution.result);
         if (forcedReason) {
           trace("loop", "rule-driven escalation forced", { name, reason: forcedReason });
-          return { kind: "escalate", reason: forcedReason, toolLog };
+          return { kind: "escalate", reason: forcedReason, toolLog, usage };
         }
       }
 
@@ -157,7 +190,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
   }
 
   // Unreachable: the cap check above returns first. Kept for type totality.
-  return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog };
+  return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog, usage };
 }
 
 /** Production ChatFn backed by the Mistral SDK. */
@@ -166,13 +199,28 @@ export function mistralChat<Ctx>(profile: AgentProfile<Ctx> = GUEST_AGENT as unk
   const model = env.mistralModel;
   const tools = profile.toolSchemas();
   return async (messages) => {
-    const response = await client.chat.complete({
-      model,
-      messages: messages as never,
-      tools: tools as never,
-      toolChoice: "auto",
-    });
-    const message = response.choices?.[0]?.message;
+    const response = await client.chat.complete(
+      {
+        model,
+        messages: messages as never,
+        tools: tools as never,
+        toolChoice: "auto",
+        maxTokens: MAX_REPLY_TOKENS,
+        temperature: MODEL_TEMPERATURE,
+      },
+      {
+        timeoutMs: MODEL_TIMEOUT_MS,
+        // Rides out a short blip (429, 5xx, a dropped connection); anything
+        // longer fails the turn, and process.ts hands the guest to a person.
+        retries: {
+          strategy: "backoff",
+          backoff: { initialInterval: 500, maxInterval: 4_000, exponent: 2, maxElapsedTime: 15_000 },
+          retryConnectionErrors: true,
+        },
+      },
+    );
+    const choice = response.choices?.[0];
+    const message = choice?.message;
     const content =
       typeof message?.content === "string"
         ? message.content
@@ -186,6 +234,14 @@ export function mistralChat<Ctx>(profile: AgentProfile<Ctx> = GUEST_AGENT as unk
         arguments: tc.function.arguments as string | Record<string, unknown>,
       },
     }));
-    return { content, toolCalls };
+    return {
+      content,
+      toolCalls,
+      truncated: choice?.finishReason === "length",
+      usage: {
+        promptTokens: response.usage?.promptTokens ?? 0,
+        completionTokens: response.usage?.completionTokens ?? 0,
+      },
+    };
   };
 }

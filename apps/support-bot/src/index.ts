@@ -56,6 +56,7 @@ app.post('/webhooks/chatwoot', async (c) => {
       id?: number
       inbox_id?: number
       channel?: string
+      status?: string
       custom_attributes?: Record<string, unknown> | null
       meta?: { sender?: { email?: string | null; identifier?: string | null } }
     }
@@ -85,6 +86,17 @@ app.post('/webhooks/chatwoot', async (c) => {
       messageType: payload.message_type,
       private: payload.private,
     })
+    return c.json({ ok: true, ignored: true })
+  }
+
+  // Only `pending` conversations are the assistant's. Once a person has it
+  // (`open`, after a hand-off or when an agent picks it up) or it's snoozed or
+  // resolved, the bot stays out, or the guest would get two answers. A payload
+  // without a status (older Chatwoot) goes through; the task re-checks the
+  // live status before it answers.
+  const conversationStatus = payload.conversation?.status
+  if (conversationStatus !== undefined && conversationStatus !== 'pending') {
+    trace('webhook', 'ignored: conversation is not with the assistant', { status: conversationStatus })
     return c.json({ ok: true, ignored: true })
   }
 

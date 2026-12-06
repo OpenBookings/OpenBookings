@@ -37,6 +37,11 @@ export const reservations = new Map<string, FakeReservation>();
 export const guestUsers = new Map<string, string>();
 /** Every write the pipeline made to Chatwoot, in order. */
 export const chatwootCalls: ChatwootCall[] = [];
+/**
+ * Live Chatwoot status per conversation, as getConversationStatus reads it.
+ * Unset means `pending` (with the assistant); an Error makes the call throw.
+ */
+export const conversationStatuses = new Map<number, "pending" | "open" | "snoozed" | "resolved" | Error>();
 /** Typing indicator toggles, kept apart so call-order assertions above stay readable. */
 export const typingCalls: Array<{ conversationId: number; on: boolean }> = [];
 
@@ -69,6 +74,7 @@ export function resetMocks(): void {
   guestUsers.clear();
   chatwootCalls.length = 0;
   typingCalls.length = 0;
+  conversationStatuses.clear();
   sqlCalls.length = 0;
   sqlResults.length = 0;
   supportTickets.clear();
@@ -215,6 +221,11 @@ let nextIncomingId = 9000;
 
 mock.module("../chatwoot/client", () => ({
   getConversationMessages: async () => [],
+  getConversationStatus: async (conversationId: number) => {
+    const status = conversationStatuses.get(conversationId) ?? "pending";
+    if (status instanceof Error) throw status;
+    return status;
+  },
   // Only the dev console calls this; the bot never posts as the guest.
   postIncomingMessage: async (conversationId: number, content: string) => {
     chatwootCalls.push({ kind: "incoming", conversationId, content });

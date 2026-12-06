@@ -15,8 +15,13 @@ QStash → POST /tasks/process-conversation (signature-verified)
   → context from support_context_cache (fallback: Chatwoot messages API)
   → Mistral loop (MISTRAL_MODEL, max 5 tool iterations)
       tools: get_reservation · get_payment_status · get_cancellation_policy · escalate_to_human
-  → final text → Create Message API   |   escalation → private note + status "open"
+  → status still "pending"? (a person may have taken over) → final text → Create Message API
+  |  escalation → private note + status "open" + public hand-off line (guests)
 ```
+
+The webhook ignores messages in conversations that aren't `pending`: once a
+person has the conversation, the bot stays out of it. The task checks the
+live status again before it calls the model and before it posts.
 
 Chatwoot signs `{X-Chatwoot-Timestamp}.{raw_body}`, not the body alone, and
 sends the digest as `sha256=<hex>`. Binding the timestamp is what makes the
@@ -38,6 +43,18 @@ secret. It keeps `support_tickets` current for the business app and
 schedules a reply email (10 min later, at most one per ticket per hour, no
 message content). See `packages/support/README.md` for the full host-support
 setup.
+
+Every hand-off in a guest conversation ends with a fixed public line
+(`src/handoff-message.ts`, in EN/NL/DE/FR by the guest's language) saying a
+person will reply there. It is never model-written, so it can't promise a
+refund or a time. Host tickets don't get it: the business panel already shows
+the hand-off.
+
+Limits per turn: each message is cut to 2,000 characters before the model sees
+it, a model answer is capped at 700 tokens (a cut-off answer hands off rather
+than posting half a sentence), and a model call times out after 30 seconds
+with a few quick retries. If the model still fails, the guest is handed to a
+person instead of the queue retrying in silence.
 
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback

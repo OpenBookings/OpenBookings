@@ -9,6 +9,7 @@ import {
 import type { PaymentSummary } from "@openbookings/stripe";
 import {
   getConversationMessages,
+  getConversationStatus,
   handOffToHuman,
   postReply,
   setTypingStatus,
@@ -24,6 +25,7 @@ import {
   type ToolCallLogEntry,
 } from "./agent/loop";
 import { escalationNote } from "./escalation-note";
+import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
 import { HOST_AGENT } from "./host/tools";
 import type { ProcessConversationPayload } from "./tasks";
@@ -34,6 +36,35 @@ const CONTEXT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** How many prior turns to feed the model. */
 const MAX_CONTEXT_TURNS = 20;
+
+/**
+ * Longest message the model is shown, per turn. The business app caps host
+ * messages at the same length; the guest widget has no cap of its own, so
+ * without this one a single pasted wall of text is paid for on every model
+ * call of every later turn. Rule checks still read the full message.
+ */
+export const MAX_MESSAGE_CHARS = 2_000;
+
+function capTurn(turn: CachedTurn): CachedTurn {
+  if (turn.content.length <= MAX_MESSAGE_CHARS) return turn;
+  return { ...turn, content: `${turn.content.slice(0, MAX_MESSAGE_CHARS)} [message shortened]` };
+}
+
+/**
+ * Whether the conversation is still the assistant's. A person who picks it up
+ * in Chatwoot moves it out of `pending`; from then on the bot must stay quiet,
+ * or the guest gets two answers. Fails open: an unreadable status is no
+ * reason to leave a guest without an answer.
+ */
+async function stillWithAssistant(conversationId: number): Promise<boolean> {
+  try {
+    const status = await getConversationStatus(conversationId);
+    return status === null || status === "pending";
+  } catch (err) {
+    trace("process", "status check failed, answering anyway", { err: String(err).slice(0, 120) });
+    return true;
+  }
+}
 
 /**
  * Map Chatwoot history to model turns: public incoming ↔ user, public
@@ -81,10 +112,28 @@ export async function processConversation(
     return;
   }
 
-  const escalate = async (reason: string, toolLog: ToolCallLogEntry[]) => {
+  const isHost = payload.audience === "host";
+
+  /**
+   * Hand off to a person: the internal note and status first (that is what
+   * puts the conversation in the team's queue), then a public line so a guest
+   * knows they were heard. Returns that line, if one was posted, for the cache.
+   */
+  const escalate = async (reason: string, toolLog: ToolCallLogEntry[], guestTexts: string[]) => {
     trace("process", "escalating", { conversationId, reason, toolCalls: toolLog.length });
     await handOffToHuman(conversationId, escalationNote(reason, toolLog));
+    let notice: string | null = null;
+    if (!isHost) {
+      notice = handoffMessage(guestTexts);
+      // Best effort: the hand-off itself already happened, and a retry would
+      // post the note a second time.
+      await postReply(conversationId, notice).catch((err) => {
+        notice = null;
+        console.error("Hand-off notice to conversation %d failed", conversationId, err);
+      });
+    }
     await markEventReplied(eventId);
+    return notice;
   };
 
   // Rule-driven safety net #1: dispute/chargeback language in the incoming
@@ -92,7 +141,7 @@ export async function processConversation(
   const preCheckReason = messageTriggersEscalation(content);
   if (preCheckReason) {
     trace("process", "pre-check escalation triggered", { reason: preCheckReason });
-    await escalate(preCheckReason, []);
+    await escalate(preCheckReason, [], [content]);
     return;
   }
 
@@ -107,7 +156,15 @@ export async function processConversation(
   if (turns.at(-1)?.role !== "user" || turns.at(-1)?.content !== content) {
     turns = [...turns, { role: "user", content }];
   }
-  turns = turns.slice(-MAX_CONTEXT_TURNS);
+  turns = turns.slice(-MAX_CONTEXT_TURNS).map(capTurn);
+  // Newest first: the language of the latest messages is the one to answer in.
+  const guestTexts = turns.filter((t) => t.role === "user").map((t) => t.content).reverse();
+
+  if (!(await stillWithAssistant(conversationId))) {
+    trace("process", "a person has taken over, staying quiet", { conversationId });
+    await markEventReplied(eventId);
+    return;
+  }
 
   // Rule-driven safety net #2: payment lookups revealing a dispute or large
   // refund force escalation regardless of what the model would do. Same rule
@@ -124,12 +181,13 @@ export async function processConversation(
   await setTypingStatus(conversationId, true).catch((err) =>
     trace("process", "typing on failed", { err: String(err) }),
   );
+  // The ticket's organization is a server-side record (never chat content).
+  // No ticket row means no org, and the host booking tools then find nothing.
+  const organizationId = isHost
+    ? ((await findSupportTicketByConversation(conversationId))?.organization_id ?? null)
+    : null;
   let outcome: AgentOutcome;
   try {
-    // The ticket's organization is a server-side record (never chat content).
-    // No ticket row means no org, and the host booking tools then find nothing.
-    const organizationId =
-      payload.audience === "host" ? ((await findSupportTicketByConversation(conversationId))?.organization_id ?? null) : null;
     outcome =
       payload.audience === "host"
         ? await runAgentLoop({
@@ -147,13 +205,36 @@ export async function processConversation(
             toolContext: { guestEmail, guestEmailVerified: guestEmail !== null && payload.guestEmailVerified === true },
             onToolResult,
           });
+  } catch (err) {
+    // The model (or the loop around it) failed after the SDK's own retries.
+    // Retrying the whole task would only run the same calls again; a person
+    // can answer now. Errors talking to Chatwoot or the database still throw
+    // below, so the queue retries those.
+    console.error("Agent loop failed for conversation %d", conversationId, err);
+    outcome = {
+      kind: "escalate",
+      reason: "The assistant could not answer (the language model failed or timed out).",
+      toolLog: [],
+      usage: { modelCalls: 0, promptTokens: 0, completionTokens: 0 },
+    };
   } finally {
     await setTypingStatus(conversationId, false).catch(() => {});
   }
 
   if (outcome.kind === "escalate") {
-    await escalate(outcome.reason, outcome.toolLog);
-    await setConversationCache(conversationId, turns);
+    const notice = await escalate(outcome.reason, outcome.toolLog, guestTexts);
+    await setConversationCache(
+      conversationId,
+      notice ? [...turns, { role: "assistant", content: notice }] : turns,
+    );
+    return;
+  }
+
+  // The model took a few seconds; a person may have picked the conversation
+  // up meanwhile.
+  if (!(await stillWithAssistant(conversationId))) {
+    trace("process", "a person took over while the model worked, dropping the reply", { conversationId });
+    await markEventReplied(eventId);
     return;
   }
 

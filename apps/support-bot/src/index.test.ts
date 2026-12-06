@@ -70,6 +70,19 @@ beforeEach(() => {
 });
 
 describe("POST /webhooks/chatwoot", () => {
+  it.each(["open", "snoozed", "resolved"])("ignores a message in a %s conversation: a person has it", async (status) => {
+    const res = await post(messageBody({ conversation: { id: 77, status } }))
+
+    expect(await res.json()).toEqual({ ok: true, ignored: true })
+    expect(enqueued).toEqual([])
+  })
+
+  it("takes a message in a pending conversation", async () => {
+    await post(messageBody({ conversation: { id: 77, status: "pending" } }))
+
+    expect(enqueued).toHaveLength(1)
+  })
+
   it("accepts a signed guest message and enqueues exactly one task", async () => {
     const res = await post(messageBody());
 
