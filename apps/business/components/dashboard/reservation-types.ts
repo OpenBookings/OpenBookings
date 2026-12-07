@@ -28,6 +28,11 @@ export type ReservationSummary = {
   extrasLabel?: string | null;
   /** Collected at the hotel for cots and extra beds in cents, outside `totalCents`. */
   atHotelCents?: number;
+  /**
+   * The last night stayed, when the guest left before `checkOutDate`. The
+   * booking stays `checked_in`; they leave the morning after this night.
+   */
+  departedEarlyOn?: string | null;
 };
 
 export type ReservationBuckets<T extends ReservationSummary = ReservationSummary> = {
@@ -48,7 +53,36 @@ export function bucketReservations<T extends ReservationSummary>(
   return {
     upcoming: live.filter((r) => r.checkInDate > today),
     checkIns: live.filter((r) => r.checkInDate === today),
-    checkOuts: live.filter((r) => r.checkOutDate === today),
-    inHouse: live.filter((r) => r.status === "checked_in"),
+    checkOuts: live.filter((r) => leavesOn(r) === today),
+    // An early departure keeps the booking checked in, but the guest has gone.
+    inHouse: live.filter((r) => r.status === "checked_in" && !(r.departedEarlyOn && leavesOn(r) <= today)),
   };
+}
+
+/** The day the guest leaves: the morning after the last night stayed, or the booked check-out. */
+function leavesOn(r: ReservationSummary): string {
+  if (!r.departedEarlyOn) return r.checkOutDate;
+  const day = new Date(`${r.departedEarlyOn}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 1);
+  const next = isoDate(day);
+  return next < r.checkOutDate ? next : r.checkOutDate;
+}
+
+/** How far ahead the overview's "Upcoming" figure looks. */
+export const UPCOMING_WINDOW_DAYS = 30;
+
+/**
+ * Upcoming bookings that check in within `days` days of today, today itself
+ * excluded (those are the day's check-ins). Dates are ISO days, compared as
+ * strings, on the same UTC "today" the buckets are cut on.
+ */
+export function arrivingWithin<T extends ReservationSummary>(
+  upcoming: T[],
+  days: number = UPCOMING_WINDOW_DAYS,
+  today: string = isoDate(new Date()),
+): T[] {
+  const end = new Date(`${today}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + days);
+  const last = isoDate(end);
+  return upcoming.filter((r) => r.checkInDate > today && r.checkInDate <= last);
 }

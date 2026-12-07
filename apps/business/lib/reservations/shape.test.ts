@@ -22,6 +22,7 @@ const row = (extra: Partial<HostReservationRow> = {}): HostReservationRow => ({
   check_out_date: "2031-11-12",
   guest_name: "Emma de Vries",
   guests: 2,
+  active_guests: 2,
   adults: 2,
   children: 0,
   infants: 0,

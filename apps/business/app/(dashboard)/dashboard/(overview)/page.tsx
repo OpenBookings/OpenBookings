@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { todayInZone } from "@openbookings/pricing";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { PageHold } from "@/components/dashboard/page-loaders";
@@ -6,10 +8,12 @@ import { SiteHeader } from "@/components/dashboard/site-header";
 import { ReservationsTabs } from "@/components/dashboard/reservations-tabs";
 import {
   bucketReservations,
-  mockReservations,
   type ReservationBuckets,
-} from "@/components/dashboard/mock-reservations";
+  type ReservationSummary,
+} from "@/components/dashboard/reservation-types";
+import { getServerSession } from "@/lib/auth";
 import { pageAccess } from "@/lib/page-access";
+import { loadHostReservations, loadPropertyTimezone } from "@/lib/reservations/query";
 
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
@@ -22,17 +26,17 @@ function capitalise(text: string): string {
 }
 
 /**
- * "Saturday, 21 November". The same day the buckets below are cut on, which
- * is the UTC date until the overview reads real bookings in the property's
- * own timezone: the title and the counts have to agree on what today is.
+ * "Saturday, 21 November" for an ISO day. The same day the buckets below are
+ * cut on (the hotel's own date), so the title and the counts agree on what
+ * today is.
  */
-function todayTitle(now: Date): string {
+function todayTitle(today: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",
     timeZone: "UTC",
-  }).formatToParts(now);
+  }).formatToParts(new Date(`${today}T12:00:00Z`));
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   return `${part("weekday")}, ${part("day")} ${part("month")}`;
 }
@@ -62,6 +66,8 @@ function daySummary(buckets: ReservationBuckets): string {
 }
 
 export default async function DashboardPage() {
+  const session = await getServerSession();
+  if (!session) redirect("/login");
   const access = await pageAccess("overview");
   if (access.level === "none") {
     return (
@@ -75,7 +81,30 @@ export default async function DashboardPage() {
       </>
     );
   }
-  const buckets = bucketReservations(mockReservations);
+  const propertyId = access.current?.propertyId ?? null;
+  const [reservations, timezone] = await Promise.all([
+    loadHostReservations(session, propertyId),
+    loadPropertyTimezone(session, propertyId),
+  ]);
+  const today = todayInZone(timezone ?? "UTC");
+  // Only what the strip and the tabs show goes to the client, not each
+  // booking's timeline, refunds and actions.
+  const summaries: ReservationSummary[] = reservations.map((r) => ({
+    id: r.id,
+    reference: r.reference,
+    guestName: r.guestName,
+    roomName: r.roomName,
+    checkInDate: r.checkInDate,
+    checkOutDate: r.checkOutDate,
+    // Who is actually staying: cancelled rooms' guests are not counted in house.
+    guests: r.activeGuests,
+    status: r.status,
+    departedEarlyOn: r.departedEarlyOn,
+    totalCents: r.totalCents,
+    extrasLabel: r.extrasLabel,
+    atHotelCents: r.atHotelCents,
+  }));
+  const buckets = bucketReservations(summaries, today);
 
   return (
     <>
@@ -84,8 +113,8 @@ export default async function DashboardPage() {
         <div className="@container/main flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-4 md:gap-6 md:py-6">
             <PageHold id="overview">
-              <PageHeader title={todayTitle(new Date())} description={daySummary(buckets)} className="px-4 lg:px-6" />
-              <SectionCards buckets={buckets} />
+              <PageHeader title={todayTitle(today)} description={daySummary(buckets)} className="px-4 lg:px-6" />
+              <SectionCards buckets={buckets} today={today} />
               <ReservationsTabs buckets={buckets} />
             </PageHold>
           </div>

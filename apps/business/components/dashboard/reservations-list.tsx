@@ -61,7 +61,13 @@ export function ReservationsList({
   selectedId?: string | null;
   onSelect?: (reservation: MockReservation) => void;
 }) {
-  const [bucket, setBucket] = React.useState<BucketValue>("upcoming");
+  // A booking opened by link (from the overview, say) opens on a list that
+  // holds it, so its row shows as selected.
+  const [bucket, setBucket] = React.useState<BucketValue>(() => {
+    if (!selectedId) return "upcoming";
+    const holding = BUCKETS.find((b) => bucketReservationsByValue[b.value](buckets).some((r) => r.id === selectedId));
+    return holding?.value ?? "upcoming";
+  });
   const active = BUCKETS.find((b) => b.value === bucket) ?? BUCKETS[0];
   const reservations = bucketReservationsByValue[active.value](buckets);
 

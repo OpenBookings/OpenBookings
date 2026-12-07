@@ -8,6 +8,11 @@ import type {
   ReservationBuckets,
 } from "@/components/dashboard/reservation-types";
 
+/** The booking open on the Reservations page. */
+function reservationHref(reservation: MockReservation): string {
+  return `/dashboard/bookings/reservations?id=${encodeURIComponent(reservation.id)}`;
+}
+
 export function ReservationsTabs({
   buckets,
   selectedId,
@@ -63,6 +68,7 @@ export function ReservationsTabs({
             emptyAction={"emptyAction" in tab ? tab.emptyAction : undefined}
             selectedId={selectedId}
             onSelect={onSelect}
+            hrefFor={onSelect ? undefined : reservationHref}
           />
         </TabsContent>
       ))}

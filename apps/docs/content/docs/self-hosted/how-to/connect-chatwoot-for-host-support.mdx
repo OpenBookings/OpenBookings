@@ -1,0 +1,833 @@
+---
+title: Connect Chatwoot for host support
+description: A complete, step-by-step guide to running Chatwoot and connecting it to the host dashboard, so hotels can open support tickets and chat with your team. No prior Chatwoot knowledge needed.
+---
+
+The host dashboard (`apps/business`) has a built-in support panel. A hotel opens it, picks a
+topic, writes a message and gets an answer from your support team. That panel doesn't store
+the conversation itself: it talks to **Chatwoot**, an open-source customer-support tool, where
+your team reads and answers the tickets.
+
+This guide connects the two, from an empty server to a working chat. It assumes you have never
+used Chatwoot before. Every value you need to copy is named, together with the exact Chatwoot
+screen it comes from and the variable it goes into.
+
+<Callout title="How long does this take?">
+  Plan for about an hour the first time: 20 minutes to get Chatwoot running, 20 minutes of
+  clicking through Chatwoot's settings, and 20 minutes to configure OpenBookings and test. Most
+  problems come from one copied value in the wrong variable, so go slowly and keep the
+  [worksheet](#the-worksheet) at hand. You can
+  <a href="/downloads/chatwoot-worksheet.env" download>download it</a> as a ready-to-fill `.env` file
+  and fill it in as you go.
+</Callout>
+
+## What you'll end up with
+
+- A Chatwoot instance at an address such as `https://chat.example.com`, with one inbox called
+  **Business support**.
+- A **Support** item in the host dashboard's sidebar. It opens a panel where hosts start tickets,
+  attach screenshots, and see your team's replies arrive live.
+- A **Support** page (`/support`) that lists a host's tickets and their status.
+- Optionally: an email to the host when you reply and they haven't seen it, and an AI assistant
+  that answers simple questions before a person takes over.
+
+Guest support (the chat on the guest site) is a separate inbox and isn't covered here.
+
+## Words you'll meet
+
+| Word | What it means here |
+| --- | --- |
+| **Chatwoot** | The support tool your team works in. You run your own copy of it (it's open source). |
+| **Account** | One workspace inside Chatwoot. You'll have exactly one. Its number is the **account ID**. |
+| **Agent** | A person on your support team who has a Chatwoot login. |
+| **Inbox** | A place where conversations arrive. Each inbox has a channel type. |
+| **API inbox** | An inbox whose conversations are created by another program (here: the host dashboard) instead of a chat widget or email. |
+| **Conversation** | One support ticket. Every ticket a host opens is a new conversation. |
+| **Contact** | The person on the other side. Each host user becomes one Chatwoot contact. |
+| **Agent Bot** | A robot "user" inside Chatwoot. OpenBookings acts through it, so automatic actions are never shown as written by a real person. |
+| **Webhook** | Chatwoot calling *your* server when something happens, such as a new message. |
+| **HMAC token** | A secret that proves to Chatwoot that a contact really is the host our server says it is. |
+| **Support bot** | `apps/support-bot`, a small OpenBookings service that receives Chatwoot's webhooks, keeps the ticket list current, sends reply emails and runs the AI assistant. |
+
+## How the pieces talk to each other
+
+```text
+ Host's browser ──(1) web page, actions──▶  Host dashboard (apps/business)
+       │                                          │
+       │ (4) live updates (websocket)             │ (2) creates contacts, tickets, messages
+       ▼                                          ▼
+ ┌──────────────────────────── Chatwoot ────────────────────────────┐
+ │  Business support inbox  ·  Agent Bot  ·  your agents reply here │
+ └──────────────────────────────────────────────────────────────────┘
+                                   │ (3) webhooks: new message, status change
+                                   ▼
+                        Support bot (apps/support-bot) ──▶ reply emails, AI answers
+```
+
+1. The host uses the panel in the host dashboard.
+2. The dashboard's **server** creates the conversation and its messages in Chatwoot. The browser
+   never holds a Chatwoot secret.
+3. Chatwoot tells the support bot about new messages and status changes, so the bot can update
+   the ticket list, email the host, and (optionally) answer.
+4. The host's **browser** opens a read-only websocket to Chatwoot, so replies appear without
+   reloading the page.
+
+## Choose how far to go
+
+You can stop after any level. Each one works on its own and adds to the one before.
+
+| Level | You get | You run |
+| --- | --- | --- |
+| **1. Tickets** | Hosts open tickets, your team answers in Chatwoot, replies appear live in the panel. | Chatwoot + the host dashboard |
+| **2. Notifications** | The ticket list updates even when the panel is closed, and hosts get an email when you've replied and they haven't looked. | + the support bot, an email provider (Lettermint), a language-model key (Mistral) and, once deployed, a task queue (Upstash QStash) |
+| **3. AI assistant** | The assistant answers first and hands over to a person when needed. | Nothing new: you attach the bot to the inbox and flip a switch |
+
+Parts 1 to 3 of this guide give you level 1. Part 4 adds level 2, Part 5 adds level 3.
+
+## Before you start
+
+You need:
+
+- **OpenBookings running.** Locally, follow [Run OpenBookings locally](/self-hosted/tutorials/run-locally)
+  first. In production, you need the host dashboard deployed (see
+  [Build the production images](/self-hosted/how-to/build-the-production-images)).
+- **A machine for Chatwoot with Docker.** For your own laptop, Docker Desktop is enough. For
+  production, a Linux server with Docker and Docker Compose v2. We suggest at least 2 CPUs and
+  4 GB of memory, because Chatwoot runs a web server, a background worker, Postgres and Redis.
+- **For production: a (sub)domain** for Chatwoot, such as `chat.example.com`, and a way to give
+  it HTTPS (Part 1, step 6).
+- **A place to note values.** You'll collect about ten secrets and IDs (twenty with the support
+  bot). Download the
+  <a href="/downloads/chatwoot-worksheet.env" download>worksheet</a>: a `.env` file with one
+  section per app and a comment on where each value comes from. Once it's filled in it holds passwords: move
+  the values into a password manager and delete the file. Never commit it.
+
+<Callout type="warn" title="Keep secrets secret">
+  Everything in the worksheet except the URLs and IDs is a password. Don't paste them into chat
+  tools, tickets or screenshots, and don't put them in a `NEXT_PUBLIC_` variable: those end up in
+  every visitor's browser.
+</Callout>
+
+## Part 1: Run Chatwoot
+
+Skip this part if you already have a Chatwoot instance, version 4.18 or newer, that you're an
+administrator of. OpenBookings is tested against **Chatwoot 4.18.0**.
+
+### Step 1. Make a folder
+
+Chatwoot lives outside the OpenBookings repository. On the machine that will run it:
+
+```bash
+mkdir chatwoot
+cd chatwoot
+```
+
+Every command in Part 1 runs inside this folder.
+
+### Step 2. Create `docker-compose.yaml`
+
+Create a file named `docker-compose.yaml` with this content. It's based on Chatwoot's official
+production file, with the version pinned and the database and Redis kept off the network:
+
+```yaml title="docker-compose.yaml"
+# Chatwoot for OpenBookings host support.
+# All settings live in .env next to this file.
+
+x-chatwoot: &chatwoot
+  image: chatwoot/chatwoot:v4.18.0 # pinned: upgrade on purpose, see "Upgrading Chatwoot"
+  env_file: .env
+  volumes:
+    - storage_data:/app/storage # uploaded attachments
+  environment:
+    - NODE_ENV=production
+    - RAILS_ENV=production
+    - INSTALLATION_ENV=docker
+  restart: always
+
+services:
+  rails:
+    <<: *chatwoot
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - '127.0.0.1:3000:3000' # only this machine can reach it; HTTPS comes in step 6
+    entrypoint: docker/entrypoints/rails.sh
+    command: ['bundle', 'exec', 'rails', 's', '-p', '3000', '-b', '0.0.0.0']
+
+  sidekiq:
+    <<: *chatwoot
+    depends_on:
+      - postgres
+      - redis
+    command: ['bundle', 'exec', 'sidekiq', '-C', 'config/sidekiq.yml']
+
+  postgres:
+    image: pgvector/pgvector:pg16 # Chatwoot needs the pgvector extension
+    restart: always
+    environment:
+      - POSTGRES_DB=chatwoot
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    env_file: .env
+    # appendonly: queued jobs survive a restart
+    command: ['sh', '-c', 'redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes']
+    volumes:
+      - redis_data:/data
+
+volumes:
+  storage_data:
+  postgres_data:
+  redis_data:
+```
+
+Postgres and Redis have no `ports:` line on purpose: only the Chatwoot containers can reach
+them.
+
+### Step 3. Create `.env`
+
+Generate three secrets. Run each line and keep the output:
+
+```bash
+openssl rand -hex 64   # → SECRET_KEY_BASE
+openssl rand -hex 24   # → POSTGRES_PASSWORD
+openssl rand -hex 24   # → REDIS_PASSWORD
+```
+
+Hex output is used on purpose: it has no characters such as `@`, `/` or `#` that break
+connection strings.
+
+Create a file named `.env` in the same folder:
+
+```bash title=".env"
+# --- Chatwoot core ---
+SECRET_KEY_BASE=<the first secret>
+# The address people type in the browser to reach Chatwoot. No trailing slash.
+#   local:       http://localhost:3000
+#   production:  https://chat.example.com
+FRONTEND_URL=http://localhost:3000
+# Nobody can sign up on their own; you invite your agents.
+ENABLE_ACCOUNT_SIGNUP=false
+# Attachments are stored in the storage_data volume.
+ACTIVE_STORAGE_SERVICE=local
+DEFAULT_LOCALE=en
+
+# --- Database (the postgres container) ---
+POSTGRES_HOST=postgres
+POSTGRES_PORT=5432
+POSTGRES_DATABASE=chatwoot
+POSTGRES_USERNAME=postgres
+POSTGRES_PASSWORD=<the second secret>
+
+# --- Redis (the redis container) ---
+REDIS_URL=redis://redis:6379
+REDIS_PASSWORD=<the third secret>
+
+# --- Email (optional but recommended) ---
+# Chatwoot sends agent invitations and password resets by email.
+# Without SMTP you can still create agents, but they can't receive an invitation.
+# MAILER_SENDER_EMAIL=Support <support@example.com>
+# SMTP_ADDRESS=smtp.example.com
+# SMTP_PORT=587
+# SMTP_USERNAME=
+# SMTP_PASSWORD=
+# SMTP_AUTHENTICATION=login
+# SMTP_ENABLE_STARTTLS_AUTO=true
+```
+
+Replace the three `<…>` placeholders with your secrets, without quotes.
+
+<Callout title="Using a hosted Postgres instead (Neon, RDS, …)">
+  Remove the `postgres` service and its volume from `docker-compose.yaml`, and the two
+  `depends_on: - postgres` lines. Replace the five `POSTGRES_*` lines in `.env` with one
+  `DATABASE_URL`, and **always write the port in it**, even the default:
+
+  ```bash
+  DATABASE_URL=postgres://user:password@host.example.com:5432/chatwoot?sslmode=require
+  ```
+
+  Without the explicit `:5432`, Chatwoot's start-up script can end up checking an empty port and
+  waits for the database forever. The database must allow the `vector` extension (pgvector).
+</Callout>
+
+### Step 4. Prepare the database
+
+This creates Chatwoot's tables. It runs once, and again after every upgrade:
+
+```bash
+docker compose run --rm rails bundle exec rails db:chatwoot_prepare
+```
+
+The first run downloads the images (about 1 GB) and takes a few minutes. It ends without an
+error. On a brand-new database you may see one error about `installation_configs` scroll by
+while the schema loads; that's expected, as long as the command finishes.
+
+### Step 5. Start Chatwoot
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+`docker compose ps` lists four services: `rails`, `sidekiq`, `postgres` and `redis`, all
+**running**. Wait half a minute, then check that it answers:
+
+```bash
+curl -I http://localhost:3000/api
+```
+
+You should see `HTTP/1.1 200 OK`. If not, read the logs with `docker compose logs -f rails`.
+
+For local development you're done with this part: skip to step 7.
+
+### Step 6. Give Chatwoot a public HTTPS address (production)
+
+The host dashboard's server and your hosts' browsers both need to reach Chatwoot, and Chatwoot
+only calls webhooks on a public domain. Pick **one** of these:
+
+**Option A: Cloudflare Tunnel** (no open ports, no certificates to renew). In the Cloudflare
+dashboard, go to **Zero Trust → Networks → Tunnels**, create a tunnel, and copy its token. Add the
+token to `.env` as `TUNNEL_TOKEN=…` and this service to `docker-compose.yaml`:
+
+```yaml
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2 # pinned
+    depends_on:
+      - rails
+    command: ['tunnel', '--no-autoupdate', 'run']
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    restart: always
+```
+
+Then, in the tunnel's **Public Hostname** settings, add `chat.example.com` pointing to the service
+`http://rails:3000`. Not `localhost:3000`: inside the tunnel container, `localhost` is the tunnel
+itself.
+
+**Option B: Nginx with a Let's Encrypt certificate.** Proxy `https://chat.example.com` to
+`http://127.0.0.1:3000`. The websocket (live updates in the host panel) only works if the proxy
+passes the upgrade headers:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:3000;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_read_timeout 36000s;
+}
+```
+
+Get the certificate with `certbot --nginx -d chat.example.com`.
+
+Either way: set `FRONTEND_URL=https://chat.example.com` in `.env` and run
+`docker compose up -d` again. Then open `https://chat.example.com` in a browser; you should see
+Chatwoot.
+
+### Step 7. Create your administrator account
+
+Open your Chatwoot address (`http://localhost:3000` locally). The first time, Chatwoot shows a
+setup page. Fill in your name, a company name (your platform's name is fine), your email and a
+strong password. This creates the **administrator** and the **account**.
+
+You're now signed in to Chatwoot. Note your account ID straight away: look at the address bar.
+It reads something like:
+
+```text
+https://chat.example.com/app/accounts/1/dashboard
+                                      ▲
+                                      account ID
+```
+
+Write that number in the worksheet as **`CHATWOOT_ACCOUNT_ID`**. On a fresh install it's `1`.
+
+## Part 2: Set up Chatwoot for OpenBookings
+
+Everything in this part happens in the Chatwoot web interface, signed in as the administrator.
+**Settings** is the gear icon at the bottom of the left sidebar.
+
+### Step 1. Create the Agent Bot
+
+OpenBookings performs every automatic action (handing a ticket to a person, setting its status,
+the assistant's answers) as an Agent Bot, never as a person. That's what lets the panel label
+automatic answers as automatic, as the EU AI Act requires.
+
+1. Go to **Settings → Bots** and click **Add bot**.
+2. **Name:** `OpenBookings assistant` (hosts may see this name).
+3. **Webhook URL:** your support bot's address followed by `/webhooks/chatwoot`, such as
+   `https://support-bot.example.com/webhooks/chatwoot`. Don't have a support bot yet? Fill in the
+   address you plan to use. Chatwoot only calls it for inboxes the bot is attached to, and you
+   won't attach it until Part 5.
+4. Save, then open the bot again. Copy:
+   - its **Access token** → worksheet **`CHATWOOT_BOT_ACCESS_TOKEN`**
+   - its **Webhook secret** → worksheet **`CHATWOOT_BOT_WEBHOOK_SECRET`**
+
+<Callout type="warn" title="Use the bot's token, not your own">
+  Chatwoot also shows *you* an access token, under your profile (**Profile settings → Access
+  token**). Don't use that one. With a person's token, everything OpenBookings does shows up as
+  written by that person, and automatic answers are no longer labelled as such.
+</Callout>
+
+You need the bot even at level 1: the host dashboard uses its token to change a ticket's status.
+
+### Step 2. Create the Business support inbox
+
+1. Go to **Settings → Inboxes** and click **Add Inbox**.
+2. Choose the **API** channel.
+3. **Channel name:** `Business support`.
+4. **Webhook URL: leave this empty.** (See the callout below.)
+5. Create the channel.
+6. **Add agents:** pick the people on your team who answer hosts. You can change this later.
+   Finish the wizard.
+
+<Callout type="warn" title="Why the inbox's webhook URL must stay empty">
+  An API inbox can forward every reply to a URL. OpenBookings doesn't use that: it receives
+  events through the account webhook (Part 2, step 5) instead. If you fill something in here,
+  Chatwoot tries to deliver every reply your agents write to that URL, and marks the reply
+  **Failed to send** when it can't.
+</Callout>
+
+Now open the inbox's settings: **Settings → Inboxes → Business support** (the gear or **Settings**
+button next to it). Look at the address bar:
+
+```text
+https://chat.example.com/app/accounts/1/settings/inboxes/5
+                                                         ▲
+                                                         inbox ID
+```
+
+Write that number in the worksheet as **`CHATWOOT_BUSINESS_INBOX_ID`**.
+
+The inbox settings have several tabs. Go through them in this order.
+
+#### The Configuration tab
+
+1. Copy the **Inbox identifier**, a long string of letters and digits (not the number from the
+   address bar) → worksheet **`CHATWOOT_BUSINESS_INBOX_IDENTIFIER`**.
+2. Under **Identity validation**, turn it **on** and also turn on **enforcing** it.
+3. Copy the **HMAC token** shown there → worksheet **`CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN`**.
+
+Identity validation is what stops one host from posing as another: the host dashboard signs each
+host's ID with the HMAC token, and Chatwoot refuses contacts without a valid signature.
+
+<Callout title="No HMAC token on the screen?">
+  Read it straight from the database instead. Replace `5` with your inbox ID:
+
+  ```bash
+  docker compose exec rails bundle exec rails runner 'puts Inbox.find(5).channel.hmac_token'
+  ```
+</Callout>
+
+#### The Settings tab
+
+Turn these two options **off**, then click **Update**:
+
+- **Lock to single conversation**: every ticket must be its own conversation.
+- **Allow messages after conversation is resolved**: a solved ticket stays solved. A host who
+  needs more help opens a follow-up ticket, which links back to the old one.
+
+#### The Business Hours tab
+
+Turn on **Enable business availability for this inbox**, pick your **timezone**, and set your
+opening hours per day. Save.
+
+The panel reads these hours to tell hosts when to expect an answer: "The support team usually
+replies within a few hours" while you're open, or from what time you're back while you're
+closed.
+
+#### The Bot Configuration tab
+
+Leave this alone for now. You attach the bot here in Part 5, when you turn on the assistant.
+
+### Step 3. Add your agents
+
+Go to **Settings → Agents → Add agent** for each person who answers hosts, and give them access
+to the Business support inbox (in the inbox's **Collaborators** tab, or when creating the
+agent). With SMTP set up they get an invitation email; without it, set their password yourself
+from the agent's menu.
+
+### Step 4. Create the conversation custom attributes
+
+Each ticket carries some context for your team: the topic the host picked, which hotel and
+booking it's about, and the page they were on. Chatwoot shows these in the conversation's
+sidebar once you've defined them.
+
+Go to **Settings → Custom Attributes**, choose the **Conversation** tab, and click **Add custom
+attribute** once per row. **Applies to:** Conversation. The **Key** must match exactly; the
+display name and description are up to you.
+
+| Display name (suggestion) | Key | Type | Values (List type only) |
+| --- | --- | --- | --- |
+| Category | `category` | List | `bookings`, `payments`, `availability`, `listing`, `account`, `broken`, `other` |
+| Organization | `org_id` | Text | |
+| Property | `property_id` | Text | |
+| Linked item type | `linked_type` | List | `booking`, `listing` |
+| Linked item | `linked_id` | Text | |
+| Follow-up of | `follow_up_of` | Text | |
+| Page | `route` | Text | |
+| App version | `app_version` | Text | |
+| Session replay | `replay_url` | Link | |
+
+The IDs are OpenBookings IDs, never a guest's name or email: no guest personal data goes into
+these attributes.
+
+### Step 5. Add the account webhook (level 2 and up)
+
+Skip this step if you'll stop at level 1. You can come back to it.
+
+1. Go to **Settings → Integrations → Webhooks** and click **Configure**, then **Add new webhook**.
+2. **Webhook URL:** your support bot's address followed by `/webhooks/business-support`, such as
+   `https://support-bot.example.com/webhooks/business-support`.
+3. Tick exactly these three events:
+   - **Conversation Created**
+   - **Conversation Status Changed**
+   - **Message Created**
+4. Save. Open the webhook again (the edit button) and copy its **secret** → worksheet
+   **`CHATWOOT_ACCOUNT_WEBHOOK_SECRET`**.
+
+This is a different secret from the Agent Bot's webhook secret in step 1. Mixing them up is the
+most common cause of `401 invalid signature` in the support bot's log.
+
+<Callout title="Chatwoot won't accept a localhost address">
+  Chatwoot refuses webhook URLs on `localhost`, `127.0.0.1` or `host.docker.internal`. For
+  local testing, see [Part 4, step 3](#step-3-run-it-locally).
+</Callout>
+
+## Part 3: Connect the host dashboard
+
+### Step 1. Make sure the support tables exist
+
+The host dashboard keeps a small index of tickets (who opened which, unread markers) next to
+Chatwoot.
+
+- **Locally**, `bun run testing:setup` already created them. Nothing to do.
+- **On a shared or production database**, apply the two migration files once, from the
+  repository root:
+
+  ```bash
+  psql "$DATABASE_URL_DIRECT" -f packages/db/drizzle/0006_support_bot.sql
+  psql "$DATABASE_URL_DIRECT" -f packages/db/drizzle/0025_business_support.sql
+  ```
+
+  Both are safe to run again. See [Database and migrations](/self-hosted/explanation/database-and-migrations)
+  for why migrations are applied by hand.
+
+### Step 2. Set the host dashboard's variables
+
+Add these to `apps/business/.env.local` (locally) or to the host dashboard's runtime environment
+(production). The values come from your worksheet.
+
+```bash title="apps/business/.env.local"
+# Turns host support on. Only "true" or "1" count.
+SUPPORT_CHAT_ENABLED=true
+# Leave false until Part 5.
+SUPPORT_ASSISTANT_ENABLED=false
+
+# Where Chatwoot is. The browser uses NEXT_PUBLIC_…; the server uses CHATWOOT_BASE_URL,
+# or falls back to the public one when it's not set. No trailing slash.
+NEXT_PUBLIC_CHATWOOT_BASE_URL=https://chat.example.com
+# CHATWOOT_BASE_URL=http://chatwoot-rails:3000   # optional: a private address for the server
+
+CHATWOOT_ACCOUNT_ID=1
+CHATWOOT_BUSINESS_INBOX_IDENTIFIER=<Configuration → Inbox identifier>
+CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN=<Configuration → Identity validation → HMAC token>
+CHATWOOT_BOT_ACCESS_TOKEN=<Settings → Bots → your bot → Access token>
+```
+
+Locally, with Chatwoot on your own machine, use `http://localhost:3000` for
+`NEXT_PUBLIC_CHATWOOT_BASE_URL`.
+
+| Variable | Used for |
+| --- | --- |
+| `SUPPORT_CHAT_ENABLED` | The switch. Off (the default): the sidebar's Support item is a plain link and `/support` shows "Coming soon". |
+| `NEXT_PUBLIC_CHATWOOT_BASE_URL` | The browser's live-update websocket (`wss://…/cable`) and the page's security policy, which only lets the browser talk to this one Chatwoot address. |
+| `CHATWOOT_BASE_URL` | The server's calls to Chatwoot. Optional. |
+| `CHATWOOT_ACCOUNT_ID` | Which Chatwoot account the server acts in. |
+| `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` | Which inbox new tickets go to. |
+| `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN` | Signing each host's identity. Server only, never in the browser. |
+| `CHATWOOT_BOT_ACCESS_TOKEN` | Status changes and hand-offs, done as the Agent Bot. |
+
+<Callout type="warn" title="NEXT_PUBLIC_CHATWOOT_BASE_URL is baked in at build time">
+  Like every `NEXT_PUBLIC_` variable, it's compiled into the app, and the security policy is
+  computed from it when the app starts. Locally, **restart** `bun run dev` after changing it.
+  For a production image, pass it as a **build argument**, and rebuild when it changes:
+
+  ```bash
+  docker build -f apps/business/Dockerfile \
+    --build-arg NEXT_PUBLIC_CHATWOOT_BASE_URL=https://chat.example.com \
+    ... -t my-platform/business .
+  ```
+
+  Setting it only at runtime does nothing: the panel then can't open its websocket, and replies
+  only appear after reopening a ticket.
+</Callout>
+
+If you configured Chatwoot to store attachments in S3 or R2 instead of on its own disk (the
+`ACTIVE_STORAGE_SERVICE=local` from Part 1), add that storage host to `img-src` in
+`apps/business/next.config.ts`. Attachment links redirect there, and the browser blocks images
+from hosts the policy doesn't list.
+
+### Step 3. Check that the server can reach the inbox
+
+Before opening the app, test the address and identifier with one request. Replace both values:
+
+```bash
+curl -s https://chat.example.com/public/api/v1/inboxes/<inbox identifier>
+```
+
+You should get a small JSON object with `"name":"Business support"`, your `timezone` and your
+`working_hours`. A `404` means the identifier is wrong (or belongs to another Chatwoot); fix it
+before you go on.
+
+### Step 4. Restart and test the whole loop
+
+1. Restart the host dashboard (`bun run dev` locally, or redeploy).
+2. Sign in to the host dashboard. Locally, use `owner@openbookings.test` (see
+   [Test data](/self-hosted/reference/test-data)).
+3. Click **Support** in the sidebar. A panel opens on the right. If you set business hours, it
+   shows when you usually reply.
+4. Start a ticket: pick a category, write "Test ticket, please ignore", and send it.
+5. In Chatwoot, open **Conversations**. The ticket is there, in the Business support inbox,
+   from a contact with the host's name. Its sidebar shows the custom attributes, such as
+   **Category** and **Organization**.
+6. Reply to it in Chatwoot as an agent.
+7. Back in the host dashboard, the reply appears in the panel within a second or two, without
+   reloading.
+8. In Chatwoot, mark the conversation **Resolved**. In the host dashboard, open the ticket
+   again: it now reads **Resolved**. (At level 1 the `/support` list only catches up when a
+   ticket is opened; Part 4 makes it update by itself.)
+
+That's level 1. If a step failed, see [Troubleshooting](#troubleshooting).
+
+## Part 4: Run the support bot (level 2)
+
+At level 1, the host dashboard learns about a reply when the host has the ticket open. The
+support bot closes that gap: Chatwoot calls it on every new message and status change, and the
+bot updates the ticket list and emails hosts about replies they haven't seen.
+
+### Step 1. Get the accounts it needs
+
+| Service | What for | What to copy |
+| --- | --- | --- |
+| [Mistral](https://console.mistral.ai) | The assistant's language model. The bot checks for the key at start-up even while the assistant is off. | An API key → `MISTRAL_API_KEY`, and a model name such as `mistral-small-2603` → `MISTRAL_MODEL` |
+| [Lettermint](https://lettermint.co) | Reply emails to hosts | The project token → `LETTERMINT_PROJECT_TOKEN`. The sending domain must be verified there. |
+| [Upstash QStash](https://upstash.com) | Running slow work (reply emails 10 minutes later, assistant answers) in the background | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, and for an EU region also `QSTASH_URL` |
+
+QStash is only needed once the bot is deployed. Locally, the bot runs that work in-process.
+
+### Step 2. Set the support bot's variables
+
+```bash
+cp apps/support-bot/.env.example apps/support-bot/.env.local
+```
+
+Then fill in `apps/support-bot/.env.local` (or the bot's runtime environment in production):
+
+```bash title="apps/support-bot/.env.local"
+DATABASE_URL=<the same database as the host dashboard>
+STRIPE_SECRET_KEY=<the same Stripe key as the guest site>
+
+MISTRAL_API_KEY=<Mistral API key>
+MISTRAL_MODEL=mistral-small-2603
+
+CHATWOOT_BASE_URL=https://chat.example.com
+CHATWOOT_ACCOUNT_ID=1
+CHATWOOT_BOT_ACCESS_TOKEN=<Settings → Bots → your bot → Access token>
+CHATWOOT_BOT_WEBHOOK_SECRET=<Settings → Bots → your bot → Webhook secret>
+
+# The bot's own public address (locally: http://localhost:3003).
+SERVICE_BASE_URL=https://support-bot.example.com
+
+# Host support
+SUPPORT_CHAT_ENABLED=true
+SUPPORT_ASSISTANT_ENABLED=false
+CHATWOOT_BUSINESS_INBOX_ID=<the number from /inboxes/… in the address bar>
+CHATWOOT_ACCOUNT_WEBHOOK_SECRET=<Settings → Integrations → Webhooks → your webhook → secret>
+# The host dashboard's public address, for the links in reply emails.
+BUSINESS_APP_URL=https://business.example.com
+LETTERMINT_PROJECT_TOKEN=<Lettermint project token>
+# EMAIL_DOMAIN=example.com   # reply emails come from support@ this domain; default openbookings.co
+
+# Production: the task queue
+QSTASH_TOKEN=<…>
+QSTASH_CURRENT_SIGNING_KEY=<…>
+QSTASH_NEXT_SIGNING_KEY=<…>
+# QSTASH_URL=<only for a non-default region, as shown in the Upstash console>
+```
+
+Two values are easy to swap. **`CHATWOOT_BUSINESS_INBOX_ID`** is the short *number*;
+the host dashboard's `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` is the long *string*. And the bot has
+**two** webhook secrets: the Agent Bot's (`CHATWOOT_BOT_WEBHOOK_SECRET`) and the account
+webhook's (`CHATWOOT_ACCOUNT_WEBHOOK_SECRET`).
+
+The bot checks its configuration when it starts. If anything is missing it refuses to start and
+prints every missing variable at once, so read the first lines of its log.
+
+### Step 3. Run it locally
+
+Keep the two local-only switches from the example file:
+
+```bash
+TASKS_INLINE=true          # run background work in-process, no queue
+TASKS_AUTH_DISABLED=true   # only accepted with a localhost SERVICE_BASE_URL
+SERVICE_BASE_URL=http://localhost:3003
+```
+
+Start it:
+
+```bash
+bun run --cwd apps/support-bot dev   # http://localhost:3003
+```
+
+Chatwoot can't call `localhost`, so give the bot a temporary public address with a Cloudflare
+quick tunnel (install `cloudflared` first; no account needed):
+
+```bash
+cloudflared tunnel --url http://localhost:3003
+```
+
+It prints an address like `https://random-words.trycloudflare.com`. Put that address, followed
+by `/webhooks/business-support`, in the account webhook (Part 2, step 5), and followed by
+`/webhooks/chatwoot` in the Agent Bot (Part 2, step 1). The address changes every time you
+restart the tunnel, so update both when it does.
+
+### Step 4. Deploy it
+
+1. Build the image from the repository root:
+
+   ```bash
+   docker build -f apps/support-bot/Dockerfile -t my-platform/support-bot .
+   ```
+
+2. Run it with the variables from step 2, **without** `TASKS_INLINE` and `TASKS_AUTH_DISABLED`
+   (the bot refuses to start with them in production). The container listens on port 8080.
+3. Give it a public HTTPS address, and set that address as `SERVICE_BASE_URL`. QStash signs each
+   delivery for that exact address, so it must match. On platforms that assign the address on the
+   first deploy: deploy once, set the variable, deploy again.
+4. Check it's up: opening the address shows `OpenBookings support bot`.
+5. Put the real address in the account webhook and the Agent Bot in Chatwoot (Part 2, steps 1
+   and 5).
+
+### Step 5. Test it
+
+1. As a host, open a ticket, then close the panel.
+2. Reply in Chatwoot.
+3. In the host dashboard, open `/support` (without opening the ticket): it shows the new reply.
+4. About 10 minutes later, if the host still hasn't looked, they get an email saying there's a
+   reply, with a link to the ticket. The email doesn't contain the message itself. A host gets at
+   most one such email per ticket per hour.
+
+In the bot's log, every webhook shows up with its result. A `401 invalid signature` means the
+secret doesn't match the webhook it came from.
+
+## Part 5: Turn on the AI assistant (level 3)
+
+Only do this once level 2 works **and**, in production, QStash is set up. Without a working queue
+the assistant never answers, and every host waits 30 seconds before the panel offers a person.
+
+1. **Check the language model.** From the repository root:
+
+   ```bash
+   bun run --cwd apps/support-bot scripts/check-mistral.ts
+   ```
+
+   It checks the key, the model, and that the model can call the assistant's tools.
+
+2. **Attach the bot to the inbox.** In Chatwoot: **Settings → Inboxes → Business support → Bot
+   Configuration**, pick `OpenBookings assistant`, and save. From now on, new tickets start as
+   **pending**: the assistant has them. Without this step, tickets start **open** and the bot
+   never sees them.
+
+3. **Switch it on in both apps.** Set `SUPPORT_ASSISTANT_ENABLED=true` in the host dashboard
+   *and* the support bot, and restart both.
+
+4. **Test it.** Open a ticket with a simple question, such as "How do I change my check-in
+   time?". Before sending, the panel tells the host they'll start with the AI assistant. The
+   ticket reads **With assistant**, and the answer carries an **AI** badge. Click **Talk to a
+   person**: the ticket reads **With support team** (status **open** in Chatwoot, with a private
+   note explaining why) and the assistant stops replying to it.
+
+The assistant can only read bookings and payments of the hotels the host has access to. It hands
+over to a person by itself when it can't help.
+
+## Before you go live
+
+- **Privacy.** Chatwoot now stores your hosts' names, email addresses, messages and attachments.
+  Hosts will sometimes paste guest details into a ticket. Mention support in your privacy policy,
+  and set a retention period for conversations and attachments in Chatwoot.
+- **AI wording.** If you turn on the assistant, have the wording that tells hosts they're talking
+  to an AI (`apps/business/lib/support/copy.ts`) checked once.
+- **Backups.** Back up Chatwoot's database and its `storage_data` volume, like your main database.
+- **Pin the version.** Keep the image tag pinned, and re-test the whole loop after each upgrade.
+
+## Upgrading Chatwoot
+
+1. Change the image tag in `docker-compose.yaml` (for example `v4.18.0` → a newer version) and
+   read Chatwoot's release notes for breaking changes.
+2. Run:
+
+   ```bash
+   docker compose pull
+   docker compose run --rm rails bundle exec rails db:chatwoot_prepare
+   docker compose up -d
+   ```
+
+3. Repeat the test in [Part 3, step 4](#step-4-restart-and-test-the-whole-loop) (and Part 4,
+   step 5 if you run the bot).
+
+## Troubleshooting
+
+Look in three places: the host dashboard's server log (lines start with `[support]`), the
+support bot's log, and the browser's developer console on the host dashboard.
+
+| What you see | Likely cause | Fix |
+| --- | --- | --- |
+| The sidebar's **Support** item is a plain link; `/support` says "Coming soon" | `SUPPORT_CHAT_ENABLED` isn't `true` in the host dashboard, or the app wasn't restarted | Set it, restart. The signed-in user must also belong to a hotel organisation. |
+| "We couldn't start the chat" and a `404` in the server log | `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` or the Chatwoot address is wrong | Run the `curl` check from [Part 3, step 3](#step-3-check-that-the-server-can-reach-the-inbox) |
+| A `404` for a host who used support before, after you switched to a new Chatwoot instance | The dashboard remembers each host's Chatwoot contact (table `support_contacts`); the new Chatwoot doesn't know it | In a development database, delete that host's row from `support_contacts` (and their old `support_tickets`). It's recreated on the next ticket. |
+| A `500` from Chatwoot when a host opens their first ticket | The HMAC token is wrong: Chatwoot answers a bad identity signature with `500`, not `401` | Copy the token again from the inbox's Configuration tab |
+| Replies only appear after reopening the ticket | The websocket can't connect. The browser console shows "Refused to connect" (security policy) or a failed `wss://…/cable` | Set `NEXT_PUBLIC_CHATWOOT_BASE_URL` and restart or rebuild; behind Nginx, add the `Upgrade`/`Connection` headers |
+| Attachment images don't show in the panel | Chatwoot stores files in S3/R2, whose host the security policy doesn't allow | Add the storage host to `img-src` in `apps/business/next.config.ts` |
+| Your agents' replies show **Failed to send** in Chatwoot | The inbox has a webhook URL | Clear the inbox's webhook URL (Part 2, step 2) |
+| Chatwoot won't save a webhook URL | It's a `localhost` address | Use a tunnel (Part 4, step 3) |
+| Support bot log: `invalid signature` (`401`) | The two webhook secrets are swapped or outdated | `/webhooks/chatwoot` uses the Agent Bot's secret; `/webhooks/business-support` the account webhook's |
+| Support bot doesn't start | A variable is missing | Its log lists every missing variable |
+| `/support` only changes after opening a ticket | The account webhook is missing or failing | Part 2, step 5, and check the bot's log |
+| No reply emails | No account webhook, no working queue, or the host read the reply within 10 minutes | Check the bot's log; locally keep `TASKS_INLINE=true` |
+| Automatic answers appear as written by a person | `CHATWOOT_BOT_ACCESS_TOKEN` is a person's token | Use the Agent Bot's token (Part 2, step 1) |
+| Assistant on, but tickets start **open** and nobody answers | The bot isn't attached to the inbox | Part 5, step 2 |
+| Assistant on, but after 30 seconds the panel offers a person | The bot didn't answer: queue not working, or the model failed | Check the bot's log and run `check-mistral.ts` |
+| Chatwoot's `rails` container waits for the database forever | A hosted database URL without an explicit port | Add `:5432` to `DATABASE_URL` (Part 1, step 3) |
+
+## The worksheet
+
+<a href="/downloads/chatwoot-worksheet.env" download>Download the worksheet</a>: a `.env` file
+with one section each for the Chatwoot server, the host dashboard and the support bot, ready to
+copy once filled in. A short comment on each line says where the value comes from. Besides
+the rows below it has the values for Parts 1 and 4 (the Chatwoot server's own secrets, Mistral,
+Lettermint and QStash). Once it's filled in it holds passwords: keep it out of shared folders and
+version control, move the values into a password manager, and delete the file.
+
+| Value | Where you find it in Chatwoot | Variable | Goes into |
+| --- | --- | --- | --- |
+| Chatwoot address | Your `FRONTEND_URL` | `NEXT_PUBLIC_CHATWOOT_BASE_URL` (+ optional `CHATWOOT_BASE_URL`) | host dashboard |
+| | | `CHATWOOT_BASE_URL` | support bot |
+| Account ID | `/app/accounts/<id>/…` in the address bar | `CHATWOOT_ACCOUNT_ID` | both |
+| Agent Bot access token | Settings → Bots → your bot → Access token | `CHATWOOT_BOT_ACCESS_TOKEN` | both |
+| Agent Bot webhook secret | Settings → Bots → your bot → Webhook secret | `CHATWOOT_BOT_WEBHOOK_SECRET` | support bot |
+| Inbox ID (a number) | Business support settings → `/inboxes/<id>` in the address bar | `CHATWOOT_BUSINESS_INBOX_ID` | support bot |
+| Inbox identifier (a long string) | Business support → Configuration → Inbox identifier | `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` | host dashboard |
+| HMAC token | Business support → Configuration → Identity validation | `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN` | host dashboard |
+| Account webhook secret | Settings → Integrations → Webhooks → your webhook | `CHATWOOT_ACCOUNT_WEBHOOK_SECRET` | support bot |
+
+Every OpenBookings variable is named after the Chatwoot screen its value comes from. The full
+list, with the other apps' variables, is in the
+[environment variables reference](/self-hosted/reference/environment-variables).
