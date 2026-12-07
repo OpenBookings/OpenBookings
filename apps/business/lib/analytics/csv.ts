@@ -61,7 +61,7 @@ function body(data: AnyPageData): Row[] {
         ...stat("Sold of offered (%)", v.occupancy, decimal),
         ...stat("Nights sold", v.nightsSold, whole),
         ...stat("Nights offered", v.nightsAvailable, whole),
-        ...stat("Still open next 30 days", v.unsoldNext30, whole),
+        ...stat("Unsold next 30 days", v.unsoldNext30, whole),
         ...points("Sold of offered over time (%)", v.overTime, decimal),
         ...rowsFor("Next 90 days", v.next90, (cells) =>
           cells.map((c) => ["Next 90 days", c.date, c.sold, `of ${c.available} offered`]),

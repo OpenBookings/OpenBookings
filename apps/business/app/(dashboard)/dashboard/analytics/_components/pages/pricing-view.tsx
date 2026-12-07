@@ -104,7 +104,7 @@ export function PricingPageView({ data }: { data: PageData<"pricing"> }) {
                     .map((row) => (
                       <li key={row.weekday}>
                         {row.label}s: {formatPercent(row.occupancyPct, 0)} sold at {formatCents(row.adrCents)}
-                        {periodAdr !== null ? `, below your ${formatEuros(periodAdr)} average` : ""}.
+                        {periodAdr !== null ? `, below your ${formatCents(periodAdr)} average` : ""}.
                       </li>
                     ))}
                 </ul>

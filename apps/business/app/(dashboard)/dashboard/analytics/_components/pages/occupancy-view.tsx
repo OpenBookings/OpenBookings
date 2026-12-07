@@ -31,10 +31,10 @@ export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
           info="Room nights you offered on OpenBookings in this period, sold or not."
         />
         <Stat
-          label="Still open, next 30 days"
+          label="Unsold, next 30 days"
           widget={view.unsoldNext30}
           format={formatCount}
-          info="Nights you offer on OpenBookings over the next 30 days that nobody has booked yet, counted from today. The period does not change it."
+          info="Nights you offer on OpenBookings over the next 30 days that nobody has booked yet, counted from today. Dates you closed for sale count too, as they do in nights offered. The period does not change it."
         />
       </StatRow>
 
