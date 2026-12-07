@@ -18,10 +18,10 @@ export function BookingPatternsPageView({ data }: { data: PageData<"booking-patt
   return (
     <>
       <StatRow>
-        <Stat label="Bookings" widget={view.bookings} format={formatCount} info="Bookings made in this period, including ones later cancelled." />
+        <Stat label="Bookings made" widget={view.bookings} format={formatCount} info="Bookings made in this period, including ones later cancelled." />
         <Stat label="Median lead time" widget={view.medianLeadDays} format={formatDays} info="Half of your bookings are made at least this many days before check-in." />
         <Stat label="Median stay length" widget={view.medianStayNights} format={formatNights} info="Half of your stays are at least this long. Cancelled bookings are left out." />
-        <Stat label="Cancellation rate" widget={view.cancellationRate} format={formatPercent} info="Share of the bookings made in this period that have been cancelled." />
+        <Stat label="Cancellation rate" widget={view.cancellationRate} format={formatPercent} info="Share of the bookings made in this period that have been cancelled so far. Recent bookings can still be cancelled, so it can rise later." />
       </StatRow>
 
       <WidgetGrid>

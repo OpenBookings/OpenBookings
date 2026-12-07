@@ -47,6 +47,18 @@ describe("deriveGuests", () => {
     ]);
   });
 
+  test("party segments say who is in the booking, never a relationship", () => {
+    const f = facts([
+      ...from("NL", 6, { adults: 1 }),
+      ...from("NL", 6, { adults: 2 }),
+      ...from("NL", 6, { adults: 4 }),
+      ...from("NL", 6, { adults: 2, children: 1 }),
+    ]);
+    expect(ok(deriveGuests(ctx(f, SEPT)).groupTypes).map((r) => r.label).sort()).toEqual(
+      ["1 adult", "2 adults", "3+ adults", "With children"],
+    );
+  });
+
   test("Other itself is never backed by fewer than five guests", () => {
     const f = facts([...from("NL", 7), ...from("BE", 6), ...from("DE", 2)]);
     // DE alone would leave Other at 2 guests. BE joins it.

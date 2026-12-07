@@ -10,12 +10,12 @@ export interface PageMeta {
 export const PAGES: Record<PageId, PageMeta> = {
   revenue: {
     title: "Revenue",
-    description: "What you earned, and what OpenBookings takes.",
+    description: "Room revenue from your OpenBookings bookings, and the commission on it.",
     path: "/dashboard/analytics/revenue",
   },
   occupancy: {
-    title: "Occupancy",
-    description: "How full you are, and what is still unsold.",
+    title: "Nights sold",
+    description: "Nights sold of the nights you offer on OpenBookings, and what is still open.",
     path: "/dashboard/analytics/occupancy",
   },
   "booking-patterns": {
@@ -25,12 +25,12 @@ export const PAGES: Record<PageId, PageMeta> = {
   },
   pricing: {
     title: "Pricing",
-    description: "Whether your rates are working.",
+    description: "What guests paid per night, and the discounts from your pricing rules.",
     path: "/dashboard/analytics/pricing",
   },
   guests: {
     title: "Guests",
-    description: "Who is staying with you.",
+    description: "Where your bookers live, and who is in each booking.",
     path: "/dashboard/analytics/guests",
   },
 };
