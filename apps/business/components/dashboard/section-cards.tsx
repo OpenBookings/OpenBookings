@@ -70,7 +70,7 @@ export function SectionCards({ buckets, today }: { buckets: ReservationBuckets; 
                 </span>
                 <span
                   aria-hidden
-                  className="absolute -top-[9px] -right-[22px] grid size-[22px] place-items-center rounded-[7px] bg-[color-mix(in_oklch,var(--tone)_18%,var(--card))] text-(--tone) sm:-top-3 sm:-right-[30px] sm:size-[30px] sm:rounded-[9px]"
+                  className="absolute -top-[9px] -right-[22px] grid size-[22px] place-items-center rounded-md bg-[color-mix(in_oklch,var(--tone)_18%,var(--card))] text-(--tone) sm:-top-3 sm:-right-[30px] sm:size-[30px] sm:rounded-lg"
                 >
                   <cell.icon className="size-[13px] sm:size-[17px]" stroke={1.9} />
                 </span>
