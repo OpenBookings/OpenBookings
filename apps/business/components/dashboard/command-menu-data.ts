@@ -1,8 +1,3 @@
-import {
-  type MockReservation,
-  mockReservations,
-} from "@/components/dashboard/mock-reservations";
-
 /**
  * JSON-serializable command menu config.
  * Icons are referenced by name and resolved through the icon registry
@@ -174,27 +169,3 @@ export const commandMenuGroups: CommandMenuGroup[] = [
     ],
   },
 ];
-
-/**
- * Find reservations matching a query (reservation ID or guest name).
- *
- * Currently backed by the mock list; this is the seam to replace with a
- * SQL/API lookup later, e.g.:
- *   SELECT * FROM reservations
- *   WHERE id ILIKE '%' || $1 || '%' OR guest_name ILIKE '%' || $1 || '%'
- *   LIMIT 5
- */
-export function searchReservations(
-  query: string,
-  limit = 5
-): MockReservation[] {
-  const q = query.trim().toLowerCase();
-  if (q.length < 2) return [];
-  return mockReservations
-    .filter(
-      (r) =>
-        r.id.toLowerCase().includes(q) ||
-        r.guestName.toLowerCase().includes(q)
-    )
-    .slice(0, limit);
-}
