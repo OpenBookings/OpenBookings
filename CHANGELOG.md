@@ -40,6 +40,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   hands off instead of posting when the model fails, runs out of length, or states an amount none
   of its lookups returned.
 - Privacy Policy 2026-12-06: says what the support assistant keeps and for how long.
+- Business support chat: the AI assistant is shown the same way everywhere (one name and icon on
+  the intake, its messages, the status, the composer and the ticket list), and links in its replies
+  only open when they point to the OpenBookings docs or site.
 
 - **License:** OpenBookings is now licensed under the GNU Affero General Public License v3.0
   (`AGPL-3.0-only`), replacing the Mozilla Public License 2.0. Running a modified version as a
