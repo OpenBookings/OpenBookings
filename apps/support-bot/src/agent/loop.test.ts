@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import {
+  cachedTokensOf,
   MAX_TOOL_ITERATIONS,
+  promptCacheKey,
   runAgentLoop,
   type ChatFn,
   type ChatResponse,
@@ -160,5 +162,20 @@ describe("runAgentLoop", () => {
     expect(outcome.kind).toBe("reply");
     const toolMessage = calls[1]!.find((m) => m.role === "tool");
     expect(toolMessage && "content" in toolMessage ? toolMessage.content : "").toContain("Invalid arguments");
+  });
+});
+
+describe("prompt caching", () => {
+  it("keys the cache by conversation id alone: stable, and no personal data", () => {
+    expect(promptCacheKey(77)).toBe("support-77");
+    expect(promptCacheKey(77)).toBe(promptCacheKey(77));
+  });
+
+  it("reads cached prompt tokens however the usage block carries them", () => {
+    expect(cachedTokensOf({ promptTokens: 1200, prompt_tokens_details: { cached_tokens: 1024 } })).toBe(1024);
+    expect(cachedTokensOf({ promptTokensDetails: { cachedTokens: 64 } })).toBe(64);
+    expect(cachedTokensOf({ promptTokens: 1200 })).toBe(0);
+    expect(cachedTokensOf(undefined)).toBe(0);
+    expect(cachedTokensOf({ prompt_tokens_details: { cached_tokens: "lots" } })).toBe(0);
   });
 });

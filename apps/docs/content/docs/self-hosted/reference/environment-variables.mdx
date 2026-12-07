@@ -94,7 +94,7 @@ I = invoice job, R = root scripts.
 | `REALTIME_WORKER_URL` / `NEXT_PUBLIC_REALTIME_WORKER_URL` | W, B | no | The realtime worker that pushes new messages. Without it, messages save but don't push live. |
 | `REALTIME_TOKEN_SECRET` / `REALTIME_SERVICE_SECRET` | W, B | with realtime | Secrets shared with the realtime worker. |
 | `MESSAGE_RETENTION_DAYS` | W, B | no | How long message text is kept before it's redacted. |
-| `CRON_SECRET` | W, B | for jobs | Bearer token for `/api/cron/*`. See [Schedule the background jobs](/self-hosted/how-to/schedule-the-background-jobs). |
+| `CRON_SECRET` | W, B, S | for jobs | Bearer token for `/api/cron/*` and the support bot's `/cron/support-retention`. See [Schedule the background jobs](/self-hosted/how-to/schedule-the-background-jobs). |
 | `MISTRAL_API_KEY` / `MISTRAL_MODEL` | W, B, S | no | The language model. In W and B it checks review and reply texts before they publish. Without a key they can't be checked automatically: each one waits up to 72 hours, then publishes with only the automatic contact-detail finds masked. The support bot answers with it. |
 | `PII_RETENTION_MONTHS` | B | no | Months after a stay before guest notes are redacted. Default `18`. |
 
@@ -189,12 +189,17 @@ ROLE admin_reader;` (or `admin_writer`).
 | `SUPPORT_CHAT_ENABLED` / `SUPPORT_ASSISTANT_ENABLED` | no | Host support chat and its assistant (also read by the host dashboard). |
 | `CHATWOOT_BUSINESS_INBOX_ID` / `CHATWOOT_ACCOUNT_WEBHOOK_SECRET` / `BUSINESS_APP_URL` | with host support | The host-support inbox. With email tracking, `BUSINESS_APP_URL` must equal `NEXT_PUBLIC_BUSINESS_URL`, or the links in support replies are not tracked. |
 | `REFUND_ESCALATION_THRESHOLD_EUR` | no | Refunds above this amount go to a human. |
+| `DOCS_URL` | no | The help docs' public URL, for the links the bot gives (default `https://docs.openbookings.co`). Its legal links use `NEXT_PUBLIC_WEB_URL` and `BUSINESS_APP_URL`. |
+| `GUEST_ASSISTANT_ENABLED` | no | On unless `false`. Off: every guest message goes straight to the support team, with a message telling the guest a person will reply. |
+| `SUPPORT_BOT_DAILY_TOKEN_BUDGET` | no | Tokens the bot may use per UTC day, guest and host together (default 5,000,000). Once spent, new messages go to the support team until midnight UTC. |
 
 The bot's language model is `MISTRAL_API_KEY` / `MISTRAL_MODEL`, under
 [Messaging and jobs](#messaging-and-jobs).
 
 The host dashboard's chat widget also reads `NEXT_PUBLIC_CHATWOOT_BASE_URL`,
-`CHATWOOT_BUSINESS_INBOX_IDENTIFIER` and `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN`.
+`CHATWOOT_BUSINESS_INBOX_IDENTIFIER` and `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN`. It reads `DOCS_URL` and
+`NEXT_PUBLIC_WEB_URL` too: links in the assistant's replies are only clickable when they point at the
+help docs, the guest site or the dashboard itself. Set `DOCS_URL` to the same value in both apps.
 
 ## Observability
 

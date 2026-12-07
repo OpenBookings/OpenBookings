@@ -5,7 +5,7 @@ import { LifeBuoy } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
-import { BookingRef, RelativeTime, TicketStatusBadge, UnreadDot } from "@/components/support/ticket-bits";
+import { BookingRef, LastMessage, RelativeTime, TicketStatusBadge, UnreadDot } from "@/components/support/ticket-bits";
 import { useOptionalSupport } from "@/components/support/support-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -174,9 +174,7 @@ export function TicketsView({
                       />
                     </div>
                     {ticket.lastMessagePreview ? (
-                      <p className="truncate text-xs text-muted-foreground" title={ticket.lastMessagePreview}>
-                        {ticket.lastMessagePreview}
-                      </p>
+                      <LastMessage preview={ticket.lastMessagePreview} sender={ticket.lastMessageSender} />
                     ) : null}
                     <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground md:hidden">
                       <span className="tabular-nums">{ticketRef(ticket.reference)}</span>

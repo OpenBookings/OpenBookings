@@ -60,6 +60,14 @@
     # so this single copy brings source and production node_modules together.
     COPY --from=prod-deps --chown=hono:nodejs /app/ .
 
+    # The texts the assistants search (src/knowledge/sources.ts). Not
+    # workspace dependencies, so turbo prune leaves them out; copied from the
+    # full repo at the same paths, read at startup. A missing one fails the boot.
+    COPY --from=pruner --chown=hono:nodejs /app/apps/docs/content/docs/business ./apps/docs/content/docs/business
+    COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-agreement ./apps/business/content/legal/host-agreement
+    COPY --from=pruner --chown=hono:nodejs /app/apps/web/content/legal ./apps/web/content/legal
+    COPY --from=pruner --chown=hono:nodejs /app/apps/web/lib/legal/documents.ts ./apps/web/lib/legal/documents.ts
+
     USER hono
     # The platform may inject PORT; Bun's default export honours it, and 8080 is the
     # fallback used when running the image directly.

@@ -96,6 +96,7 @@ export function assertRequiredEnv(): void {
   // Parse the values whose format matters now, not on the first webhook.
   if (flag("SUPPORT_CHAT_ENABLED")) void env.businessInboxId;
   void env.verifiedGuestInboxIds;
+  void env.dailyTokenBudget;
 
   // The local-dev escape hatches disable webhook-to-task authentication
   // entirely. Refuse to boot rather than let a stray value in a production
@@ -196,6 +197,36 @@ export const env = {
   get supportChatEnabled() {
     return flag("SUPPORT_CHAT_ENABLED");
   },
+  /**
+   * The assistant answers guests. On unless set to false: switching it off
+   * hands every new guest message straight to the support team (with the
+   * public hand-off line), so nothing is left waiting on a bot that won't
+   * answer. The kill switch for a bad model day or a cost spike.
+   */
+  get guestAssistantEnabled() {
+    const value = process.env.GUEST_ASSISTANT_ENABLED?.trim().toLowerCase();
+    return !(value === "false" || value === "0");
+  },
+  /**
+   * Tokens (prompt + completion, all conversations, guest and host) the bot
+   * may use per UTC day. Once spent, new messages go straight to a person
+   * until midnight UTC. See src/limits.ts.
+   */
+  get dailyTokenBudget() {
+    return parseTokenBudget(process.env.SUPPORT_BOT_DAILY_TOKEN_BUDGET);
+  },
+  /**
+   * Public URLs the support knowledge links to (src/knowledge). Defaults are
+   * the production sites; a self-hosted install sets its own.
+   */
+  get knowledgeUrls() {
+    const url = (value: string | undefined, fallback: string) => (value?.trim() || fallback).replace(/\/$/, "");
+    return {
+      docs: url(process.env.DOCS_URL, "https://docs.openbookings.co"),
+      web: url(process.env.NEXT_PUBLIC_WEB_URL, "https://openbookings.co"),
+      business: url(process.env.BUSINESS_APP_URL, "https://business.openbookings.co"),
+    };
+  },
   /** The assistant answers host tickets. Off: host messages are left to people. */
   get supportAssistantEnabled() {
     return flag("SUPPORT_ASSISTANT_ENABLED");
@@ -263,6 +294,24 @@ export function parseRefundThreshold(raw: string | undefined): number {
     throw new Error(
       `REFUND_ESCALATION_THRESHOLD_EUR must be a non-negative number, got "${raw}"`,
     );
+  }
+  return parsed;
+}
+
+/**
+ * Default daily token budget. A typical turn is two model calls of a few
+ * thousand tokens; the worst case (five tool rounds) is around 25,000. Five
+ * million is room for several hundred ordinary conversations a day.
+ */
+export const DEFAULT_DAILY_TOKEN_BUDGET = 5_000_000;
+
+/** Blank means the default; anything that isn't a positive whole number is refused. */
+export function parseTokenBudget(raw: string | undefined): number {
+  const value = raw?.trim();
+  if (!value) return DEFAULT_DAILY_TOKEN_BUDGET;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`SUPPORT_BOT_DAILY_TOKEN_BUDGET must be a positive whole number, got "${raw}"`);
   }
   return parsed;
 }

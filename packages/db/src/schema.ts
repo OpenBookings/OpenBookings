@@ -1047,6 +1047,34 @@ export const supportContextCache = pgTable("support_context_cache", {
 });
 
 /**
+ * Support bot usage and rate limits (0063): one row per message the bot takes
+ * on. No message content. Mirrors drizzle/0063_support_bot_turns.sql.
+ */
+export const supportBotTurns = pgTable(
+  "support_bot_turns",
+  {
+    eventId: text("event_id").primaryKey(),
+    conversationId: bigint("conversation_id", { mode: "number" }).notNull(),
+    contactId: bigint("contact_id", { mode: "number" }),
+    audience: text("audience").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    outcome: text("outcome"),
+    modelCalls: integer("model_calls").notNull().default(0),
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    toolCalls: integer("tool_calls").notNull().default(0),
+    latencyMs: integer("latency_ms"),
+    cachedPromptTokens: integer("cached_prompt_tokens").notNull().default(0),
+    model: text("model"),
+  },
+  (t) => [
+    index("support_bot_turns_conversation_idx").on(t.conversationId, t.receivedAt),
+    index("support_bot_turns_received_idx").on(t.receivedAt),
+  ],
+);
+
+/**
  * Host support (apps/business): one Chatwoot contact per business user. The
  * `sourceId` is the Client API credential for that contact's conversations
  * and never leaves the server. FKs to Better Auth's `user` and

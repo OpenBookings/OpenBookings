@@ -1,8 +1,18 @@
 import { Hono } from 'hono'
-import { findGuestEmailByUserId, recordProcessedEvent } from '@openbookings/db'
+import {
+  finishSupportBotTurn,
+  findGuestEmailByUserId,
+  forgetProcessedEvent,
+  pruneSupportBotData,
+  recordProcessedEvent,
+  recordSupportBotTurn,
+} from '@openbookings/db'
+import { bearerAuthorized } from '@openbookings/messaging/cron-auth'
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { assertRequiredEnv, env } from './env'
+import { getKnowledge } from './knowledge'
+import { contactOverLimit } from './limits'
 import { processConversation } from './process'
 import { sendSupportReplyNotification } from './support/notify'
 import { handleSupportEvent, type SupportWebhookPayload } from './support/webhook'
@@ -16,7 +26,13 @@ import { trace } from './trace'
 
 // Only when this file is the entrypoint — importing it (tests) must not
 // require the production env set.
-if (import.meta.main) assertRequiredEnv()
+if (import.meta.main) {
+  assertRequiredEnv()
+  // Read and index the docs and legal texts now: a missing source fails the
+  // boot instead of leaving an assistant that knows nothing.
+  const { guest, host } = getKnowledge()
+  console.log('support knowledge: %d guest passages, %d host passages', guest.chunks.length, host.chunks.length)
+}
 
 const app = new Hono()
 
@@ -25,8 +41,9 @@ app.get('/', (c) => {
 })
 
 /**
- * Chatwoot webhook. Verifies the HMAC, dedupes by event id, enqueues a Cloud
- * Task, and acks immediately — no Mistral/DB work happens on this path.
+ * Chatwoot webhook. Verifies the HMAC, dedupes by event id, applies the
+ * per-contact limit, enqueues a QStash task and acks. No model call happens
+ * on this path.
  */
 app.post('/webhooks/chatwoot', async (c) => {
   const rawBody = await c.req.text()
@@ -50,14 +67,15 @@ app.post('/webhooks/chatwoot', async (c) => {
     private?: boolean
     // `sender` on an incoming message is the contact; `conversation.meta.sender`
     // is the same contact and is the field present on some Chatwoot versions.
-    sender?: { email?: string | null; identifier?: string | null }
+    sender?: { id?: number; email?: string | null; identifier?: string | null }
     inbox?: { id?: number }
     conversation?: {
       id?: number
       inbox_id?: number
       channel?: string
+      status?: string
       custom_attributes?: Record<string, unknown> | null
-      meta?: { sender?: { email?: string | null; identifier?: string | null } }
+      meta?: { sender?: { id?: number; email?: string | null; identifier?: string | null } }
     }
   }
   try {
@@ -85,6 +103,17 @@ app.post('/webhooks/chatwoot', async (c) => {
       messageType: payload.message_type,
       private: payload.private,
     })
+    return c.json({ ok: true, ignored: true })
+  }
+
+  // Only `pending` conversations are the assistant's. Once a person has it
+  // (`open`, after a hand-off or when an agent picks it up) or it's snoozed or
+  // resolved, the bot stays out, or the guest would get two answers. A payload
+  // without a status (older Chatwoot) goes through; the task re-checks the
+  // live status before it answers.
+  const conversationStatus = payload.conversation?.status
+  if (conversationStatus !== undefined && conversationStatus !== 'pending') {
+    trace('webhook', 'ignored: conversation is not with the assistant', { status: conversationStatus })
     return c.json({ ok: true, ignored: true })
   }
 
@@ -134,26 +163,52 @@ app.post('/webhooks/chatwoot', async (c) => {
     return c.json({ ok: true, duplicate: true })
   }
 
-  const attrs = payload.conversation?.custom_attributes ?? {}
-  const attr = (key: string) => (typeof attrs[key] === 'string' ? (attrs[key] as string) : null)
-  await enqueueProcessConversation({
-    eventId,
-    conversationId,
-    messageId: payload.id,
-    content: payload.content,
-    guestEmail,
-    guestEmailVerified,
-    ...(isHostTicket
-      ? {
-          audience: 'host' as const,
-          // The contact identifier is the business user id; Chatwoot only
-          // accepts it with our server's HMAC, so the chat can't forge it.
-          hostUserId:
-            payload.sender?.identifier?.trim() || payload.conversation?.meta?.sender?.identifier?.trim() || null,
-          ticket: { category: attr('category'), linkedType: attr('linked_type'), linkedId: attr('linked_id') },
-        }
-      : {}),
-  })
+  // From here until the task is queued, a failure must not leave the event
+  // marked as seen: Chatwoot's redelivery would be dropped as a duplicate and
+  // the message never answered. Release it and fail, so a retry starts over.
+  try {
+    // Usage row and the per-contact limit (src/limits.ts). Over the limit, the
+    // message is dropped here, before it costs a task or a model call.
+    const rawContactId = payload.sender?.id ?? payload.conversation?.meta?.sender?.id
+    const contactId = typeof rawContactId === 'number' && Number.isInteger(rawContactId) ? rawContactId : null
+    await recordSupportBotTurn({ eventId, conversationId, contactId, audience: isHostTicket ? 'host' : 'guest' })
+    if (await contactOverLimit(contactId)) {
+      trace('webhook', 'dropped: contact over its message limit', { contactId })
+      await finishSupportBotTurn(eventId, {
+        outcome: 'rate_limited',
+        modelCalls: 0,
+        promptTokens: 0,
+        completionTokens: 0,
+        toolCalls: 0,
+        latencyMs: 0,
+      })
+      return c.json({ ok: true, ignored: true })
+    }
+
+    const attrs = payload.conversation?.custom_attributes ?? {}
+    const attr = (key: string) => (typeof attrs[key] === 'string' ? (attrs[key] as string) : null)
+    await enqueueProcessConversation({
+      eventId,
+      conversationId,
+      messageId: payload.id,
+      content: payload.content,
+      guestEmail,
+      guestEmailVerified,
+      ...(isHostTicket
+        ? {
+            audience: 'host' as const,
+            // The contact identifier is the business user id; Chatwoot only
+            // accepts it with our server's HMAC, so the chat can't forge it.
+            hostUserId:
+              payload.sender?.identifier?.trim() || payload.conversation?.meta?.sender?.identifier?.trim() || null,
+            ticket: { category: attr('category'), linkedType: attr('linked_type'), linkedId: attr('linked_id') },
+          }
+        : {}),
+    })
+  } catch (err) {
+    await forgetProcessedEvent(eventId).catch((e) => console.error('Releasing event %s failed', eventId, e))
+    throw err
+  }
   trace('webhook', 'enqueued', { eventId })
   return c.json({ ok: true })
 })
@@ -245,6 +300,22 @@ app.post('/tasks/support-reply-notify', async (c) => {
   }
   await sendSupportReplyNotification(payload)
   return c.json({ ok: true })
+})
+
+/**
+ * Data retention for what the bot stores itself: the conversation cache
+ * after 24 hours, usage rows and webhook event ids after 90 days (the
+ * Privacy Policy states both). Same pattern as the other retention jobs: a
+ * daily POST with `Authorization: Bearer $CRON_SECRET`. No secret configured
+ * means it refuses everyone.
+ */
+app.post('/cron/support-retention', async (c) => {
+  if (!bearerAuthorized(c.req.raw, process.env.CRON_SECRET)) {
+    return c.json({ error: 'unauthorized' }, 401)
+  }
+  const deleted = await pruneSupportBotData()
+  trace('retention', 'pruned', deleted)
+  return c.json({ ok: true, deleted })
 })
 
 export default app

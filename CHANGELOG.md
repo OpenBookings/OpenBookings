@@ -23,8 +23,26 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - Business console: one login can work across several hotels, also in different organisations.
   Pick the hotel from the sidebar; every page and save stays on that hotel, menu items your role
   can't open are greyed out, and a tab left on another hotel tells you. Needs migration `0055`.
+- Support assistant: answers how-to and policy questions from the help docs, Terms, Privacy
+  Policy and Host Agreement, with a link to the exact version it read, and declines questions
+  outside OpenBookings in one sentence.
+- Support assistant: message limits per contact and per conversation, a daily token budget
+  (`SUPPORT_BOT_DAILY_TOKEN_BUDGET`), a token limit per conversation, a guest kill switch
+  (`GUEST_ASSISTANT_ENABLED`) and a usage record per message without its text, including the
+  model and cached prompt tokens. Needs migrations `0063` and `0064`.
+- Support bot: `POST /cron/support-retention` deletes the assistant's conversation copy after 24
+  hours and its usage records after 90 days. Needs `CRON_SECRET` on the bot.
 
 ### Changed
+
+- Support assistant: a guest handed to the team now gets a short fixed message saying a person
+  will reply, instead of silence. The bot stays out of conversations a person has taken over, and
+  hands off instead of posting when the model fails, runs out of length, or states an amount none
+  of its lookups returned.
+- Privacy Policy 2026-12-06: says what the support assistant keeps and for how long.
+- Business support chat: the AI assistant is shown the same way everywhere (one name and icon on
+  the intake, its messages, the status, the composer and the ticket list), and links in its replies
+  only open when they point to the OpenBookings docs or site.
 
 - **License:** OpenBookings is now licensed under the GNU Affero General Public License v3.0
   (`AGPL-3.0-only`), replacing the Mozilla Public License 2.0. Running a modified version as a

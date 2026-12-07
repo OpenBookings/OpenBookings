@@ -1,5 +1,6 @@
 import type { LinkedKind } from "./categories";
 import type { ChatMessage } from "./chat";
+import type { LastMessageSender } from "./copy";
 import type { TicketStatus } from "./status";
 import type { InboxHours } from "./working-hours";
 
@@ -13,6 +14,8 @@ export type TicketSummary = {
   status: TicketStatus;
   linked: { type: LinkedKind; id: string; label: string } | null;
   lastMessagePreview: string | null;
+  /** Who wrote it, so the list can name the AI assistant (EU AI Act Art. 50). */
+  lastMessageSender: LastMessageSender | null;
   /** ISO timestamp. */
   lastActivityAt: string;
   unread: boolean;
@@ -43,6 +46,8 @@ export type SupportBootstrap = {
   unreadCount: number;
   /** For telling app links from external ones in replies. */
   appOrigin: string | null;
+  /** The external sites the assistant's replies may link to: the help docs and the guest site. */
+  assistantLinkOrigins: string[];
 };
 
 export type LinkOption = {
