@@ -1,4 +1,5 @@
 import {
+  finishSupportBotTurn,
   findSupportTicketByConversation,
   getConversationCache,
   hasRepliedToEvent,
@@ -9,6 +10,7 @@ import {
 import type { PaymentSummary } from "@openbookings/stripe";
 import {
   getConversationMessages,
+  getConversationStatus,
   handOffToHuman,
   postReply,
   setTypingStatus,
@@ -16,14 +18,21 @@ import {
 import { env } from "./env";
 import { messageTriggersEscalation, paymentTriggersEscalation } from "./escalation";
 import {
+  AgentLoopError,
   GUEST_AGENT,
   mistralChat,
+  promptCacheKey,
   runAgentLoop,
   type AgentOutcome,
   type ChatFn,
+  type LoopUsage,
   type ToolCallLogEntry,
 } from "./agent/loop";
+import { turnBlockedBy } from "./limits";
+import { unsupportedAmount } from "./reply-check";
+import type { SupportBotOutcome } from "@openbookings/db";
 import { escalationNote } from "./escalation-note";
+import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
 import { HOST_AGENT } from "./host/tools";
 import type { ProcessConversationPayload } from "./tasks";
@@ -34,6 +43,35 @@ const CONTEXT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** How many prior turns to feed the model. */
 const MAX_CONTEXT_TURNS = 20;
+
+/**
+ * Longest message the model is shown, per turn. The business app caps host
+ * messages at the same length; the guest widget has no cap of its own, so
+ * without this one a single pasted wall of text is paid for on every model
+ * call of every later turn. Rule checks still read the full message.
+ */
+export const MAX_MESSAGE_CHARS = 2_000;
+
+function capTurn(turn: CachedTurn): CachedTurn {
+  if (turn.content.length <= MAX_MESSAGE_CHARS) return turn;
+  return { ...turn, content: `${turn.content.slice(0, MAX_MESSAGE_CHARS)} [message shortened]` };
+}
+
+/**
+ * Whether the conversation is still the assistant's. A person who picks it up
+ * in Chatwoot moves it out of `pending`; from then on the bot must stay quiet,
+ * or the guest gets two answers. Fails open: an unreadable status is no
+ * reason to leave a guest without an answer.
+ */
+async function stillWithAssistant(conversationId: number): Promise<boolean> {
+  try {
+    const status = await getConversationStatus(conversationId);
+    return status === null || status === "pending";
+  } catch (err) {
+    trace("process", "status check failed, answering anyway", { err: String(err).slice(0, 120) });
+    return true;
+  }
+}
 
 /**
  * Map Chatwoot history to model turns: public incoming ↔ user, public
@@ -81,18 +119,65 @@ export async function processConversation(
     return;
   }
 
-  const escalate = async (reason: string, toolLog: ToolCallLogEntry[]) => {
+  const isHost = payload.audience === "host";
+  const startedAt = Date.now();
+
+  /**
+   * Close the turn's usage row (support_bot_turns). Best effort: bookkeeping
+   * must never cost the guest their answer.
+   */
+  const finish = async (outcome: SupportBotOutcome, usage?: LoopUsage, toolCalls = 0) => {
+    await finishSupportBotTurn(eventId, {
+      outcome,
+      modelCalls: usage?.modelCalls ?? 0,
+      promptTokens: usage?.promptTokens ?? 0,
+      completionTokens: usage?.completionTokens ?? 0,
+      cachedPromptTokens: usage?.cachedTokens ?? 0,
+      model: usage?.model ?? null,
+      toolCalls,
+      latencyMs: Date.now() - startedAt,
+    }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
+  };
+
+  /**
+   * Hand off to a person: the internal note and status first (that is what
+   * puts the conversation in the team's queue), then a public line so a guest
+   * knows they were heard. Returns that line, if one was posted, for the cache.
+   */
+  const escalate = async (reason: string, toolLog: ToolCallLogEntry[], guestTexts: string[]) => {
     trace("process", "escalating", { conversationId, reason, toolCalls: toolLog.length });
     await handOffToHuman(conversationId, escalationNote(reason, toolLog));
+    let notice: string | null = null;
+    if (!isHost) {
+      notice = handoffMessage(guestTexts);
+      // Best effort: the hand-off itself already happened, and a retry would
+      // post the note a second time.
+      await postReply(conversationId, notice).catch((err) => {
+        notice = null;
+        console.error("Hand-off notice to conversation %d failed", conversationId, err);
+      });
+    }
     await markEventReplied(eventId);
+    return notice;
   };
+
+  // A person may already have the conversation (an agent picked it up after
+  // the webhook fired). Then the bot writes nothing at all, hand-offs
+  // included: a hand-off would reopen a conversation the person resolved.
+  if (!(await stillWithAssistant(conversationId))) {
+    trace("process", "a person has taken over, staying quiet", { conversationId });
+    await markEventReplied(eventId);
+    await finish("taken_over");
+    return;
+  }
 
   // Rule-driven safety net #1: dispute/chargeback language in the incoming
   // message escalates before the model is ever called.
   const preCheckReason = messageTriggersEscalation(content);
   if (preCheckReason) {
     trace("process", "pre-check escalation triggered", { reason: preCheckReason });
-    await escalate(preCheckReason, []);
+    await escalate(preCheckReason, [], [content]);
+    await finish("escalated");
     return;
   }
 
@@ -107,7 +192,31 @@ export async function processConversation(
   if (turns.at(-1)?.role !== "user" || turns.at(-1)?.content !== content) {
     turns = [...turns, { role: "user", content }];
   }
-  turns = turns.slice(-MAX_CONTEXT_TURNS);
+  turns = turns.slice(-MAX_CONTEXT_TURNS).map(capTurn);
+  // Newest first: the language of the latest messages is the one to answer in.
+  const guestTexts = turns.filter((t) => t.role === "user").map((t) => t.content).reverse();
+
+  /** Hand off before any model call (switched off, rate limit, budget). */
+  const handOffEarly = async (outcome: SupportBotOutcome, reason: string) => {
+    const notice = await escalate(reason, [], guestTexts);
+    await setConversationCache(conversationId, notice ? [...turns, { role: "assistant", content: notice }] : turns);
+    await finish(outcome);
+  };
+
+  // The guest kill switch. Host tickets have their own (SUPPORT_ASSISTANT_ENABLED,
+  // checked at the webhook).
+  if (!isHost && !env.guestAssistantEnabled) {
+    await handOffEarly("disabled", "The guest assistant is switched off (GUEST_ASSISTANT_ENABLED=false).");
+    return;
+  }
+
+  const blocked = await turnBlockedBy(conversationId, env.dailyTokenBudget);
+  if (blocked) {
+    trace("process", "limit reached, handing off", { conversationId, outcome: blocked.outcome });
+    if (blocked.outcome === "over_budget") console.error("Support bot daily token budget spent: %s", blocked.reason);
+    await handOffEarly(blocked.outcome, blocked.reason);
+    return;
+  }
 
   // Rule-driven safety net #2: payment lookups revealing a dispute or large
   // refund force escalation regardless of what the model would do. Same rule
@@ -124,17 +233,18 @@ export async function processConversation(
   await setTypingStatus(conversationId, true).catch((err) =>
     trace("process", "typing on failed", { err: String(err) }),
   );
+  // The ticket's organization is a server-side record (never chat content).
+  // No ticket row means no org, and the host booking tools then find nothing.
+  const organizationId = isHost
+    ? ((await findSupportTicketByConversation(conversationId))?.organization_id ?? null)
+    : null;
   let outcome: AgentOutcome;
   try {
-    // The ticket's organization is a server-side record (never chat content).
-    // No ticket row means no org, and the host booking tools then find nothing.
-    const organizationId =
-      payload.audience === "host" ? ((await findSupportTicketByConversation(conversationId))?.organization_id ?? null) : null;
     outcome =
       payload.audience === "host"
         ? await runAgentLoop({
             turns,
-            chat: deps.chat ?? mistralChat(HOST_AGENT),
+            chat: deps.chat ?? mistralChat(HOST_AGENT, { cacheKey: promptCacheKey(conversationId) }),
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
             toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId },
@@ -143,17 +253,67 @@ export async function processConversation(
           })
         : await runAgentLoop({
             turns,
-            chat: deps.chat ?? mistralChat(GUEST_AGENT),
+            chat: deps.chat ?? mistralChat(GUEST_AGENT, { cacheKey: promptCacheKey(conversationId) }),
             toolContext: { guestEmail, guestEmailVerified: guestEmail !== null && payload.guestEmailVerified === true },
             onToolResult,
           });
+  } catch (err) {
+    // The model (or the loop around it) failed after the SDK's own retries.
+    // Retrying the whole task would only run the same calls again; a person
+    // can answer now. Errors talking to Chatwoot or the database still throw
+    // below, so the queue retries those.
+    console.error("Agent loop failed for conversation %d", conversationId, err);
+    // Keep what the turn already spent and looked up: the budget sums it, and
+    // the note shows the team what the assistant found before it failed.
+    const partial = err instanceof AgentLoopError ? err : null;
+    outcome = {
+      kind: "escalate",
+      reason: "The assistant could not answer (the language model failed or timed out).",
+      toolLog: partial?.toolLog ?? [],
+      usage: partial?.usage ?? { modelCalls: 0, promptTokens: 0, completionTokens: 0 },
+    };
   } finally {
     await setTypingStatus(conversationId, false).catch(() => {});
   }
 
+  // Every euro amount in the answer must come from a lookup, a docs passage
+  // or the conversation itself (earlier replies passed this same check).
+  // Anything else is a figure the model made up or worked out; a person
+  // checks it instead (src/reply-check.ts).
+  if (outcome.kind === "reply") {
+    const amount = unsupportedAmount(
+      outcome.text,
+      outcome.toolLog,
+      turns.map((t) => t.content),
+    );
+    if (amount) {
+      trace("process", "reply held back: unsupported amount", { amount });
+      outcome = {
+        kind: "escalate",
+        reason: `The assistant's answer stated ${amount}, which none of its lookups returned, so it was not sent.`,
+        toolLog: outcome.toolLog,
+        usage: outcome.usage,
+      };
+    }
+  }
+
+  // The model took a few seconds; a person may have picked the conversation
+  // up, or resolved it, meanwhile. Then the bot writes nothing: no reply, and
+  // no hand-off either, which would reopen a resolved conversation.
+  if (!(await stillWithAssistant(conversationId))) {
+    trace("process", "a person took over while the model worked, staying quiet", { conversationId });
+    await markEventReplied(eventId);
+    await finish("taken_over", outcome.usage, outcome.toolLog.length);
+    return;
+  }
+
   if (outcome.kind === "escalate") {
-    await escalate(outcome.reason, outcome.toolLog);
-    await setConversationCache(conversationId, turns);
+    const notice = await escalate(outcome.reason, outcome.toolLog, guestTexts);
+    await setConversationCache(
+      conversationId,
+      notice ? [...turns, { role: "assistant", content: notice }] : turns,
+    );
+    await finish("escalated", outcome.usage, outcome.toolLog.length);
     return;
   }
 
@@ -164,5 +324,6 @@ export async function processConversation(
     ...turns,
     { role: "assistant", content: outcome.text },
   ]);
+  await finish("reply", outcome.usage, outcome.toolLog.length);
   trace("process", "done", { eventId });
 }

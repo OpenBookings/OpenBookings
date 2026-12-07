@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { chatwootCalls, reservations, resetMocks } from "./testing/mocks";
+import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
 
 /**
@@ -159,7 +160,8 @@ describe("unauthorized booking lookup", () => {
     );
 
     expect(everythingWritten()).not.toContain("Test Villa");
-    expect(chatwootCalls.some((c) => c.kind === "reply")).toBe(false);
+    // The only public line is the fixed hand-off notice, never model text.
+    expect(chatwootCalls.filter((c) => c.kind === "reply").map((c) => c.content)).toEqual([HANDOFF_MESSAGES.en]);
   });
 
   it("still serves the guest their own booking", async () => {

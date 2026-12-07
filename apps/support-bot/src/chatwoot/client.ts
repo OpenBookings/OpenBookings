@@ -5,6 +5,7 @@
  */
 export {
   getConversationMessages,
+  getConversationStatus,
   handOffToHuman,
   postReply,
   setTypingStatus,

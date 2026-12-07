@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@mistralai/mistralai": "^3.5.0",
+    "@mistralai/mistralai": "^4.1.0",
     "@openbookings/messaging": "workspace:*",
     "@openbookings/pricing": "workspace:*"
   },

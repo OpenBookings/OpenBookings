@@ -17,7 +17,7 @@
     "@openbookings/db": "workspace:*",
     "@openbookings/demo": "workspace:*",
     "@openbookings/pricing": "workspace:*",
-    "lettermint": "^3.3.0"
+    "lettermint": "^3.4.0"
   },
   "devDependencies": {
     "@openbookings/config": "workspace:*",

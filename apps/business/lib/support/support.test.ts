@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { activityLine, SILENT_ASSISTANT_MS } from "./activity";
 import { attachmentProblem } from "./attachments";
+import { AI_COPY, lastMessagePrefix } from "./copy";
 import { mapChatwootMessage, mergeMessages, timeline, type ChatMessage } from "./chat";
 import { parseInline, parseMarkdown, resolveHref } from "./markdown";
 import { isUuid, shortBookingRef, ticketRef } from "./references";
@@ -46,9 +47,24 @@ describe("ticketTitle", () => {
   });
 });
 
+describe("AI labelling", () => {
+  test("the ticket list names who wrote the last message, the AI by its one name", () => {
+    expect(lastMessagePrefix("agent_bot")).toBe(AI_COPY.name);
+    expect(lastMessagePrefix("contact")).toBe("You");
+    expect(lastMessagePrefix("user")).toBe(AI_COPY.teamLabel);
+    expect(lastMessagePrefix(null)).toBeNull();
+  });
+
+  test("every assistant-facing label uses the same name", () => {
+    expect(statusLabel("pending")).toContain(AI_COPY.name);
+    expect(AI_COPY.composerAssistant).toContain(AI_COPY.name);
+    expect(AI_COPY.intakeTitle).toContain(AI_COPY.name);
+  });
+});
+
 describe("status", () => {
   test("host words, snoozed hidden, no 'with assistant' when it's off", () => {
-    expect(statusLabel("pending")).toBe("With assistant");
+    expect(statusLabel("pending")).toBe("With AI assistant");
     expect(statusLabel("snoozed")).toBe("With support team");
     expect(statusLabel("pending", false)).toBe("With support team");
     expect(tabStatuses("open")).toEqual(["pending", "open", "snoozed"]);
@@ -218,6 +234,28 @@ describe("markdown", () => {
     });
     const bare = parseInline("See https://docs.test/a. Thanks");
     expect(bare[1]).toMatchObject({ type: "link", href: "https://docs.test/a" });
+  });
+
+  test("assistant replies only link to our own sites; other URLs stay text", () => {
+    const trusted = ["https://docs.openbookings.co", "https://openbookings.co"];
+    const app = "https://business.openbookings.co";
+    // A link that would carry booking data off in its URL is not clickable.
+    const exfil = parseInline("[Open](https://evil.test/?ref=OB-1234&total=207)", app, trusted);
+    expect(exfil.every((t) => t.type === "text")).toBe(true);
+    expect(parseInline("See https://evil.test/x for more", app, trusted).some((t) => t.type === "link")).toBe(false);
+    // Our sites still link.
+    expect(parseInline("[Payouts](https://docs.openbookings.co/business/payouts)", app, trusted)[0]).toMatchObject({
+      type: "link",
+      internal: false,
+    });
+    expect(resolveHref("https://business.openbookings.co/legal/host-agreement", app, trusted)).toEqual({
+      href: "/legal/host-agreement",
+      internal: true,
+    });
+    // A look-alike host is not ours.
+    expect(resolveHref("https://docs.openbookings.co.evil.test/a", app, trusted)).toBeNull();
+    // Without a list (people's messages), any http(s) link works as before.
+    expect(resolveHref("https://stripe.com/docs", app)).toMatchObject({ internal: false });
   });
 
   test("html is just text", () => {

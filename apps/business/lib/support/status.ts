@@ -3,10 +3,12 @@
  * support team and always reads as "With support team".
  */
 
+import { AI_COPY } from "./copy";
+
 export type TicketStatus = "pending" | "open" | "snoozed" | "resolved";
 
 const STATUS_LABELS: Record<TicketStatus, string> = {
-  pending: "With assistant",
+  pending: `With ${AI_COPY.name}`,
   open: "With support team",
   snoozed: "With support team",
   resolved: "Resolved",

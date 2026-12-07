@@ -5,6 +5,7 @@ import * as schema from "./schema";
 export { schema };
 export * from "./schema";
 export * from "./support";
+export * from "./support-bot-turns";
 export * from "./support-tickets";
 export * from "./consent";
 export * from "./booking-events";

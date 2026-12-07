@@ -5,7 +5,9 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { cn } from "@/lib/utils";
 import { formatRelativeTime } from "@/lib/format";
 import { shortBookingRef } from "@/lib/support/references";
+import { lastMessagePrefix, type LastMessageSender } from "@/lib/support/copy";
 import { statusLabel, type TicketStatus } from "@/lib/support/status";
+import { AiMarker } from "./ai-marker";
 
 /** Status always carries its label: never colour alone. */
 export function TicketStatusBadge({
@@ -21,6 +23,24 @@ export function TicketStatusBadge({
     <StatusBadge tone={status === "resolved" ? "positive" : "neutral"} className={className}>
       {statusLabel(status, assistantEnabled)}
     </StatusBadge>
+  );
+}
+
+/**
+ * A ticket's last message in a list, with who wrote it: an AI reply is
+ * marked as the AI assistant here too, not only inside the chat.
+ */
+export function LastMessage({ preview, sender }: { preview: string; sender: LastMessageSender | null }) {
+  const prefix = lastMessagePrefix(sender);
+  return (
+    <p className="truncate text-xs text-muted-foreground" title={prefix ? `${prefix}: ${preview}` : preview}>
+      {sender === "agent_bot" ? (
+        <AiMarker label={`${prefix}:`} className="mr-1 align-[-1px] text-foreground/80" />
+      ) : prefix ? (
+        <span className="text-foreground/80">{prefix}: </span>
+      ) : null}
+      {preview}
+    </p>
   );
 }
 
