@@ -11,7 +11,7 @@ import { confirmBookingPolicy, recordOutsideRefund } from "@openbookings/db";
 import { applyPendingMigrations } from "@/app/(dashboard)/dashboard/listings/_lib/pending-migrations";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { userOwnsProperty } from "@openbookings/authz";
-import { loadHostReservations } from "./query";
+import { loadHostReservations, loadPropertyTimezone } from "./query";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString && process.env.CI) {
@@ -136,6 +136,11 @@ describeWithDb("loadHostReservations against Postgres", () => {
   test("another host sees nothing", async () => {
     const list = await loadHostReservations(session(stranger), propertyId, propertyDb(session(stranger)));
     expect(list.find((r) => r.id === bookingId)).toBeUndefined();
+  });
+
+  test("the overview's today follows the hotel's timezone, which only its hosts can read", async () => {
+    expect(await loadPropertyTimezone(session(owner), propertyId, propertyDb(session(owner)), false)).toBe("Europe/Amsterdam");
+    expect(await loadPropertyTimezone(session(stranger), propertyId, propertyDb(session(stranger)), false)).toBeNull();
   });
 
   describe("a leftover demo membership", () => {

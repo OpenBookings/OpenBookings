@@ -40,6 +40,8 @@ Verified with the Agent Bot token: hand-off (private note + `open`), typing on/o
 
 ## Setup
 
+A beginner-friendly walkthrough of the same setup, including running Chatwoot itself, is in the self-hosting docs: `apps/docs/content/docs/self-hosted/how-to/connect-chatwoot-for-host-support.mdx`.
+
 ### 1. Database
 
 Apply `packages/db/drizzle/0025_business_support.sql`. CI does this on merge (`db:migrate:ci`); by hand it's `psql "$DATABASE_URL_DIRECT" -f packages/db/drizzle/0025_business_support.sql`. It's idempotent and only adds tables.

@@ -52,3 +52,22 @@ export function bucketReservations<T extends ReservationSummary>(
     inHouse: live.filter((r) => r.status === "checked_in"),
   };
 }
+
+/** How far ahead the overview's "Upcoming" figure looks. */
+export const UPCOMING_WINDOW_DAYS = 30;
+
+/**
+ * Upcoming bookings that check in within `days` days of today, today itself
+ * excluded (those are the day's check-ins). Dates are ISO days, compared as
+ * strings, on the same UTC "today" the buckets are cut on.
+ */
+export function arrivingWithin<T extends ReservationSummary>(
+  upcoming: T[],
+  days: number = UPCOMING_WINDOW_DAYS,
+  today: string = isoDate(new Date()),
+): T[] {
+  const end = new Date(`${today}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + days);
+  const last = isoDate(end);
+  return upcoming.filter((r) => r.checkInDate > today && r.checkInDate <= last);
+}

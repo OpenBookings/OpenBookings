@@ -8,6 +8,7 @@
     "refresh-the-schema-snapshot",
     "build-the-production-images",
     "run-the-admin-console",
-    "schedule-the-background-jobs"
+    "schedule-the-background-jobs",
+    "connect-chatwoot-for-host-support"
   ]
 }

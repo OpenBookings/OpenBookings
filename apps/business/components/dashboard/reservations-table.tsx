@@ -2,6 +2,7 @@
 
 import { formatCents } from "@openbookings/pricing/money";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -27,6 +28,7 @@ export function ReservationsTable({
   emptyAction,
   selectedId,
   onSelect,
+  hrefFor,
 }: {
   reservations: MockReservation[];
   emptyMessage: string;
@@ -34,7 +36,16 @@ export function ReservationsTable({
   emptyAction?: EmptyAction;
   selectedId?: string | null;
   onSelect?: (reservation: MockReservation) => void;
+  /** Where a row leads, for a table that opens bookings on another page. */
+  hrefFor?: (reservation: MockReservation) => string;
 }) {
+  const router = useRouter();
+  const open = (reservation: MockReservation) => {
+    if (onSelect) onSelect(reservation);
+    else if (hrefFor) router.push(hrefFor(reservation));
+  };
+  const clickable = Boolean(onSelect || hrefFor);
+
   return (
     <div className="overflow-hidden rounded-xl border">
       <Table>
@@ -71,10 +82,24 @@ export function ReservationsTable({
                 data-state={
                   selectedId === reservation.id ? "selected" : undefined
                 }
-                className={onSelect ? "cursor-pointer" : undefined}
-                onClick={onSelect ? () => onSelect(reservation) : undefined}
+                className={clickable ? "cursor-pointer" : undefined}
+                onClick={clickable ? () => open(reservation) : undefined}
               >
-                <TableCell className="font-medium">{reservation.reference}</TableCell>
+                <TableCell className="font-medium">
+                  {hrefFor && !onSelect ? (
+                    // The link is the row's keyboard and middle-click way in;
+                    // a plain click on the row goes to the same place.
+                    <Link
+                      href={hrefFor(reservation)}
+                      onClick={(event) => event.stopPropagation()}
+                      className="underline-offset-4 hover:underline focus-visible:underline"
+                    >
+                      {reservation.reference}
+                    </Link>
+                  ) : (
+                    reservation.reference
+                  )}
+                </TableCell>
                 <TableCell>{reservation.guestName}</TableCell>
                 <TableCell>{reservation.roomName}</TableCell>
                 <TableCell>

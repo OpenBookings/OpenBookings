@@ -6,49 +6,45 @@ import {
 } from "@tabler/icons-react";
 
 import { cn } from "@/lib/utils";
-import type { ReservationBuckets } from "@/components/dashboard/mock-reservations";
-
-function names(list: { guestName: string }[], none: string): string {
-  if (list.length === 0) return none;
-  if (list.length === 1) return list[0].guestName;
-  return `${list[0].guestName} and ${list.length - 1} more`;
-}
+import {
+  arrivingWithin,
+  type ReservationBuckets,
+  UPCOMING_WINDOW_DAYS,
+} from "@/components/dashboard/reservation-types";
 
 /**
- * The day at a glance: one raised strip with four figures, each with a line
- * that says who or how many. The spectrum hairline along the top is this
- * view's one bit of light; the tinted icon tiles carry each figure's state.
+ * The day at a glance: one raised strip of four figures. The number leads;
+ * the icon is a small tinted badge on its corner that carries the figure's
+ * state, with a short label underneath. The spectrum hairline along the top
+ * is this view's one bit of light.
  */
-export function SectionCards({ buckets }: { buckets: ReservationBuckets }) {
+export function SectionCards({ buckets, today }: { buckets: ReservationBuckets; today: string }) {
   const inHouseGuests = buckets.inHouse.reduce((sum, r) => sum + r.guests, 0);
-  const rooms = buckets.inHouse.length;
 
   const cells = [
     {
-      label: "Check-outs today",
       value: buckets.checkOuts.length,
-      note: names(buckets.checkOuts, "Nobody leaves today"),
+      label: "Departures",
       icon: IconDoorExit,
       tone: "[--tone:var(--state-attention)]",
     },
     {
-      label: "Check-ins today",
       value: buckets.checkIns.length,
-      note: names(buckets.checkIns, "Nobody arrives today"),
+      label: "Arrivals",
       icon: IconDoorEnter,
       tone: "[--tone:var(--state-positive)]",
     },
     {
-      label: "In house",
       value: inHouseGuests,
-      note: rooms === 1 ? "guests in 1 room" : `guests in ${rooms} rooms`,
+      label: "Inhouse guests",
+      /** A quarter of a phone is too narrow for the full label. */
+      shortLabel: "Inhouse",
       icon: IconUsers,
       tone: "[--tone:var(--state-onsite)]",
     },
     {
-      label: "Upcoming",
-      value: buckets.upcoming.length,
-      note: buckets.upcoming.length === 1 ? "arrival still to come" : "arrivals still to come",
+      value: arrivingWithin(buckets.upcoming, UPCOMING_WINDOW_DAYS, today).length,
+      label: `Next ${UPCOMING_WINDOW_DAYS} days`,
       icon: IconCalendarClock,
       tone: "[--tone:var(--state-neutral)]",
     },
@@ -56,31 +52,42 @@ export function SectionCards({ buckets }: { buckets: ReservationBuckets }) {
 
   return (
     <div className="px-4 lg:px-6">
-      <div className="relative grid grid-cols-2 overflow-hidden rounded-xl border bg-card @5xl/main:grid-cols-4">
+      <div className="relative overflow-hidden rounded-xl border bg-card">
         <div aria-hidden className="spectrum-hairline absolute inset-x-[8%] top-0" />
-        {cells.map((cell, i) => (
-          <div
-            key={cell.label}
-            className={cn(
-              "flex min-w-0 flex-col gap-2 px-5 pt-4 pb-5",
-              cell.tone,
-              i % 2 === 1 && "border-l",
-              i >= 2 && "border-t @5xl/main:border-t-0",
-              i === 2 && "@5xl/main:border-l",
-            )}
-          >
-            <span className="flex items-center gap-2 text-muted-foreground text-sm">
-              <span className="grid size-[26px] shrink-0 place-items-center rounded-md bg-[color-mix(in_oklch,var(--tone)_15%,transparent)] text-(--tone)">
-                <cell.icon aria-hidden className="size-4" />
+        <ul className="grid grid-cols-4">
+          {cells.map((cell, i) => (
+            <li
+              key={cell.label}
+              className={cn(
+                "flex min-w-0 flex-col items-center gap-2 px-1 pt-[22px] pb-3.5 sm:gap-2.5 sm:px-4 sm:pt-7 sm:pb-5",
+                cell.tone,
+                i > 0 && "@xl/main:border-l",
+              )}
+            >
+              <span className="relative">
+                <span className="font-semibold text-[32px] text-[color-mix(in_oklch,var(--tone)_35%,var(--foreground))] tabular-nums leading-none sm:text-5xl">
+                  {cell.value}
+                </span>
+                <span
+                  aria-hidden
+                  className="absolute -top-[9px] -right-[22px] grid size-[22px] place-items-center rounded-[7px] bg-[color-mix(in_oklch,var(--tone)_18%,var(--card))] text-(--tone) sm:-top-3 sm:-right-[30px] sm:size-[30px] sm:rounded-[9px]"
+                >
+                  <cell.icon className="size-[13px] sm:size-[17px]" stroke={1.9} />
+                </span>
               </span>
-              {cell.label}
-            </span>
-            <span className="font-semibold text-3xl text-[color-mix(in_oklch,var(--tone)_35%,var(--foreground))] tabular-nums leading-none">
-              {cell.value}
-            </span>
-            <span className="truncate text-muted-foreground text-xs">{cell.note}</span>
-          </div>
-        ))}
+              <span className="max-w-full truncate text-[11px] text-muted-foreground sm:text-[13px]">
+                {cell.shortLabel ? (
+                  <>
+                    <span className="sm:hidden">{cell.shortLabel}</span>
+                    <span className="hidden sm:inline">{cell.label}</span>
+                  </>
+                ) : (
+                  cell.label
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

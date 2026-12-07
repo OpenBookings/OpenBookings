@@ -111,3 +111,21 @@ export async function loadHostReservations(
     };
   });
 }
+
+/**
+ * The current hotel's timezone, so "today" on the overview is the hotel's
+ * day rather than the server's. Null without a current hotel the viewer may read.
+ */
+export async function loadPropertyTimezone(
+  session: SessionLike,
+  propertyId: string | null,
+  db?: Pick<ReturnType<typeof getPropertyScopedDb>, "query">,
+  testing: boolean = isTestingMode(),
+): Promise<string | null> {
+  if (!propertyId) return null;
+  const host = db ?? getPropertyScopedDb(session, propertyId);
+  const rows = await host.query<{ timezone: string }>(
+    `SELECT p.timezone FROM properties p WHERE ${currentPropertySql(testing)}`,
+  );
+  return rows[0]?.timezone ?? null;
+}
