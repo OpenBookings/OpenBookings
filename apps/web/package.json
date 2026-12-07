@@ -28,7 +28,7 @@
     "@openbookings/moderation": "workspace:*",
     "@openbookings/pricing": "workspace:*",
     "@openbookings/stripe": "workspace:*",
-    "@sentry/nextjs": "^11.19.0",
+    "@sentry/nextjs": "^11.23.0",
     "@shadcn/react": "^0.3.1",
     "@stripe/react-stripe-js": "^7",
     "@stripe/stripe-js": "^10",
