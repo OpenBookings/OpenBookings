@@ -11,7 +11,15 @@ import { confirmBookingPolicy, recordOutsideRefund } from "@openbookings/db";
 import { applyPendingMigrations } from "@/app/(dashboard)/dashboard/listings/_lib/pending-migrations";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { userOwnsProperty } from "@openbookings/authz";
-import { loadHostReservations, loadPropertyTimezone } from "./query";
+import { bookingReference } from "@openbookings/db/booking-reference";
+import {
+  findReservationsByReference,
+  loadHostReservation,
+  loadHostReservations,
+  loadPropertyTimezone,
+  loadUpcomingReservations,
+  searchHostReservations,
+} from "./query";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString && process.env.CI) {
@@ -25,6 +33,7 @@ describeWithDb("loadHostReservations against Postgres", () => {
   let stranger: string;
   let bookingId: string;
   let propertyId: string;
+  let guest: string;
 
   const session = (id: string): SessionLike => ({ user: { id, account_type: "business" } });
   /** getPropertyScopedDb's shape, bound to this transaction and the test property. */
@@ -55,7 +64,7 @@ describeWithDb("loadHostReservations against Postgres", () => {
     await applyPendingMigrations(db);
     owner = await createUser("business");
     stranger = await createUser("business");
-    const guest = await createUser("private");
+    guest = await createUser("private");
 
     const property = await one(
       `INSERT INTO properties (name, slug, address_line_1, city, country, timezone, location,
@@ -141,6 +150,97 @@ describeWithDb("loadHostReservations against Postgres", () => {
   test("the overview's today follows the hotel's timezone, which only its hosts can read", async () => {
     expect(await loadPropertyTimezone(session(owner), propertyId, propertyDb(session(owner)), false)).toBe("Europe/Amsterdam");
     expect(await loadPropertyTimezone(session(stranger), propertyId, propertyDb(session(stranger)), false)).toBeNull();
+  });
+
+  /** A paid booking for `guest` (or another guest) at the test hotel, `from`..`to` days from today. */
+  async function addBooking(from: number, to: number, status: string, guestId: string = guest) {
+    return (
+      await one(
+        `INSERT INTO bookings (hotel_id, user_id, check_in_date, check_out_date, status, rooms_total_cents, total_cents)
+         VALUES ($1, $2, CURRENT_DATE + $3::int, CURRENT_DATE + $4::int, $5, 10000, 10000) RETURNING id`,
+        [propertyId, guestId, from, to, status],
+      )
+    ).id;
+  }
+  const owners = () => [session(owner), propertyId, 12, propertyDb(session(owner))] as const;
+
+  describe("the next bookings (the Reservations page without a search)", () => {
+    test("lists the stays not over yet by check-in, and counts them all", async () => {
+      const staying = await addBooking(-2, 1, "checked_in");
+      const leavingToday = await addBooking(-3, 0, "checked_in");
+      const over = await addBooking(-5, -1, "completed");
+      const cancelled = await addBooking(3, 5, "cancelled");
+      const noShow = await addBooking(-1, 2, "no_show");
+
+      const { reservations, total } = await loadUpcomingReservations(...owners());
+      const ids = reservations.map((r) => r.id);
+      expect(ids).toEqual([leavingToday, staying, bookingId]);
+      expect(total).toBe(3);
+      for (const hidden of [over, cancelled, noShow]) expect(ids).not.toContain(hidden);
+    });
+
+    test("shows only as many as asked, and still counts the rest", async () => {
+      await addBooking(1, 2, "confirmed");
+      await addBooking(2, 3, "confirmed");
+      const { reservations, total } = await loadUpcomingReservations(session(owner), propertyId, 2, propertyDb(session(owner)));
+      expect(reservations).toHaveLength(2);
+      expect(total).toBe(3);
+    });
+
+    test("another host sees nothing", async () => {
+      const { reservations, total } = await loadUpcomingReservations(session(stranger), propertyId, 12, propertyDb(session(stranger)));
+      expect(reservations).toEqual([]);
+      expect(total).toBe(0);
+    });
+  });
+
+  describe("searching the Reservations page", () => {
+    test("finds a guest by first name, last name or both, past stays and cancelled ones included, newest first", async () => {
+      const past = await addBooking(-400, -398, "completed");
+      const cancelled = await addBooking(60, 62, "cancelled");
+      for (const text of ["emma", "TEST", "emma test", "  test   emma "]) {
+        const { reservations, total } = await searchHostReservations(session(owner), propertyId, text, 12, propertyDb(session(owner)));
+        expect(reservations.map((r) => r.id)).toEqual([cancelled, bookingId, past]);
+        expect(total).toBe(3);
+      }
+    });
+
+    test("every word must match, and wildcards are taken literally", async () => {
+      const search = (text: string) => searchHostReservations(session(owner), propertyId, text, 12, propertyDb(session(owner)));
+      expect((await search("emma jansen")).reservations).toEqual([]);
+      expect((await search("m_a")).reservations).toEqual([]);
+      expect((await search("%%")).reservations).toEqual([]);
+      expect((await search("e")).reservations).toEqual([]);
+    });
+
+    test("finds a booking by its reference however it is typed", async () => {
+      const ref = bookingReference(bookingId);
+      for (const text of [ref, ref.toLowerCase().replace(/-/g, " "), `#${bookingId.slice(0, 8)}`, bookingId]) {
+        const { reservations } = await searchHostReservations(session(owner), propertyId, text, 12, propertyDb(session(owner)));
+        expect(reservations.map((r) => r.id)).toEqual([bookingId]);
+      }
+    });
+
+    test("another host finds nothing", async () => {
+      const { reservations } = await searchHostReservations(session(stranger), propertyId, "emma", 12, propertyDb(session(stranger)));
+      expect(reservations).toEqual([]);
+    });
+  });
+
+  test("⌘K finds a booking from the first characters of its reference, and never by name", async () => {
+    const find = (s: SessionLike, raw: string) => findReservationsByReference(s, propertyId, raw, 5, propertyDb(s));
+    const head = bookingId.slice(0, 4).toUpperCase();
+    expect((await find(session(owner), `OB-${head}`)).map((r) => r.id)).toEqual([bookingId]);
+    expect((await find(session(owner), bookingReference(bookingId))).map((r) => r.id)).toEqual([bookingId]);
+    expect(await find(session(owner), "emma")).toEqual([]);
+    expect(await find(session(stranger), `OB-${head}`)).toEqual([]);
+  });
+
+  test("one booking by ID for the panel, past ones too, and only for its own hotel's hosts", async () => {
+    const past = await addBooking(-400, -398, "completed");
+    expect((await loadHostReservation(session(owner), propertyId, past, propertyDb(session(owner))))?.id).toBe(past);
+    expect(await loadHostReservation(session(stranger), propertyId, past, propertyDb(session(stranger)))).toBeNull();
+    expect(await loadHostReservation(session(owner), propertyId, "not-a-uuid", propertyDb(session(owner)))).toBeNull();
   });
 
   describe("a leftover demo membership", () => {
