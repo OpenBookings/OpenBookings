@@ -130,6 +130,27 @@ Idempotency is two-layered too: the webhook dedupes event ids on insert, and
 the task handler checks/sets `processed_events.replied_at` around the
 guest-facing post, so queue retries never double-reply.
 
+## Evals
+
+Two, both in `src/evals/`:
+
+- **Retrieval** (`retrieval.test.ts`, runs with `bun test` in CI): 43 host
+  questions labelled with the page that answers them, plus off-topic queries
+  that must find nothing. It reports Recall@3 (a right passage among the three
+  the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
+  0.86. A labelled page that moves fails the test too.
+- **Behaviour** (`bun run eval:live`, not in CI): about 25 host cases against
+  the live model: in-scope questions, off-topic requests, hand-offs, "am I
+  talking to a person?" in EN/NL/DE/FR, injection in the message and in a
+  tool result, and prompt extraction. Fake booking lookups, real docs
+  search. Each answer is checked for a wrong hand-off, forbidden text, a
+  repeated piece of the system prompt, a link no tool returned and an amount
+  no lookup returned. Run it before and after a prompt or model change
+  (`--repeat 3`, since answers vary) and read the answers it prints.
+
+Both sets were written by hand from the docs. Add real host questions,
+anonymised, as they come in.
+
 ## Layout
 
 - `src/index.ts` — Hono routes (webhook + task handler)
@@ -138,6 +159,7 @@ guest-facing post, so queue retries never double-reply.
   dispatch (`tools.ts`), Mistral loop (`loop.ts`)
 - `src/escalation.ts` — rule-driven escalation checks
 - `src/knowledge/` — docs and legal texts: MDX parsing, sources per audience, search
+- `src/evals/` — retrieval and behaviour evals; `scripts/eval-behaviour.ts` runs the live one
 - `src/limits.ts` — rate limits and the daily token budget
 - `src/handoff-message.ts` — the public hand-off line
 - `src/reply-check.ts` — the amount check before a reply is posted
