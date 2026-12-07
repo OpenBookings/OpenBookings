@@ -7,6 +7,7 @@ import {
 } from "@openbookings/db";
 import { getPaymentSummary } from "@openbookings/stripe";
 import { trace } from "../trace";
+import { getKnowledge, searchHelp } from "../knowledge";
 import { policyView } from "../policy-view";
 
 /**
@@ -166,6 +167,16 @@ const getCancellationPolicyArgs = z.object({
   booking_reference: z.string().describe("The booking reference, e.g. OB-B7B0-2A1C."),
 });
 
+/** Shared by the guest and host registries: one question, in the sources' language. */
+export const searchHelpArgs = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(2)
+    .max(200)
+    .describe("The question in a few English words, as the help text would phrase it, e.g. \"cancel booking refund\"."),
+});
+
 const escalateArgs = z.object({
   reason: z
     .string()
@@ -238,6 +249,12 @@ export const TOOLS = {
         })),
       };
     },
+  },
+  search_help: {
+    description:
+      "Search OpenBookings' Terms of Service and Privacy Policy: how booking through OpenBookings works, who the contract is with, payment, cancellations and refunds in general, problems with a stay, reviews, accounts, and what personal data is kept and for how long. Call it for any question about how OpenBookings works or its rules, before answering. Not for this guest's own booking: use the booking tools for that. Write the query in English.",
+    schema: searchHelpArgs,
+    execute: async (args: z.infer<typeof searchHelpArgs>) => searchHelp(getKnowledge().guest, args.query),
   },
   escalate_to_human: {
     description:

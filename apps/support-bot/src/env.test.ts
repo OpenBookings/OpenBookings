@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { DEFAULT_REFUND_ESCALATION_THRESHOLD_EUR, assertRequiredEnv, env, isLocalBaseUrl, parseRefundThreshold, requiredAtStartup } from "./env";
+import { DEFAULT_DAILY_TOKEN_BUDGET, DEFAULT_REFUND_ESCALATION_THRESHOLD_EUR, assertRequiredEnv, env, isLocalBaseUrl, parseRefundThreshold, parseTokenBudget, requiredAtStartup } from "./env";
 
 describe("parseRefundThreshold", () => {
   it("falls back to the default when unset", () => {
@@ -89,5 +89,35 @@ describe("TASKS_AUTH_DISABLED", () => {
     set({ SERVICE_BASE_URL: "http://localhost:8080" });
     delete process.env.TASKS_AUTH_DISABLED;
     expect(env.tasksAuthDisabled).toBe(false);
+  });
+});
+
+describe("parseTokenBudget", () => {
+  it("falls back to the default when unset or blank", () => {
+    expect(parseTokenBudget(undefined)).toBe(DEFAULT_DAILY_TOKEN_BUDGET);
+    expect(parseTokenBudget(" ")).toBe(DEFAULT_DAILY_TOKEN_BUDGET);
+  });
+
+  it("refuses zero, negatives and fractions rather than blocking or unblocking everything", () => {
+    for (const raw of ["0", "-5", "1.5", "lots"]) expect(() => parseTokenBudget(raw)).toThrow();
+  });
+
+  it("reads a whole number", () => {
+    expect(parseTokenBudget("250000")).toBe(250_000);
+  });
+});
+
+describe("guestAssistantEnabled", () => {
+  afterEach(() => {
+    delete process.env.GUEST_ASSISTANT_ENABLED;
+  });
+
+  it("is on unless switched off explicitly", () => {
+    delete process.env.GUEST_ASSISTANT_ENABLED;
+    expect(env.guestAssistantEnabled).toBe(true);
+    process.env.GUEST_ASSISTANT_ENABLED = "false";
+    expect(env.guestAssistantEnabled).toBe(false);
+    process.env.GUEST_ASSISTANT_ENABLED = "0";
+    expect(env.guestAssistantEnabled).toBe(false);
   });
 });

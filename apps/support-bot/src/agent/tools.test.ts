@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 
 describe("mistralToolSchemas", () => {
-  it("declares all four tools with object parameter schemas", () => {
+  it("declares all five tools with object parameter schemas", () => {
     const schemas = mistralToolSchemas();
     const names = schemas.map((s) => s.function.name).sort();
     expect(names).toEqual([
@@ -31,6 +31,7 @@ describe("mistralToolSchemas", () => {
       "get_cancellation_policy",
       "get_payment_status",
       "get_reservation",
+      "search_help",
     ]);
     for (const s of schemas) {
       expect((s.function.parameters as { type: string }).type).toBe("object");

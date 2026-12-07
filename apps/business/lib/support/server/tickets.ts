@@ -2,6 +2,7 @@ import { getOrgScopedDb, propertyReadAccessSql } from "@openbookings/authz";
 import { activeOrgId } from "@/lib/active-org";
 import { cachedCurrentPropertyFor } from "@/lib/current-property";
 import type { LinkedKind } from "../categories";
+import type { LastMessageSender } from "../copy";
 import { isUuid, shortBookingRef } from "../references";
 import { tabStatuses, type TicketStatus, type TicketTab } from "../status";
 import type { LinkOption, TicketDetail, TicketSummary } from "../types";
@@ -62,6 +63,7 @@ type TicketRow = {
   linked_id: string | null;
   linked_listing_name: string | null;
   last_message_preview: string | null;
+  last_message_sender: LastMessageSender | null;
   last_activity_at: string;
   opened_by_user_id: string | null;
   opened_by_name: string | null;
@@ -75,7 +77,7 @@ type TicketRow = {
 const TICKET_COLUMNS = `
   t.id, t.chatwoot_conversation_id::int AS reference, t.title, t.category, t.status,
   t.linked_type, t.linked_id, lp.name AS linked_listing_name,
-  t.last_message_preview, t.last_activity_at::text AS last_activity_at,
+  t.last_message_preview, t.last_message_sender, t.last_activity_at::text AS last_activity_at,
   t.opened_by_user_id, COALESCE(NULLIF(trim(u.name), ''), u.email) AS opened_by_name,
   (
     t.opened_by_user_id = $2
@@ -110,6 +112,7 @@ function toSummary(row: TicketRow, viewerId: string): TicketSummary {
     status: row.status,
     linked: linkedOf(row),
     lastMessagePreview: row.last_message_preview,
+    lastMessageSender: row.last_message_sender,
     lastActivityAt: new Date(row.last_activity_at).toISOString(),
     unread: row.unread === true,
     mine: row.opened_by_user_id === viewerId,

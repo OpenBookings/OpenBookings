@@ -7,13 +7,15 @@
     "start": "bun run src/index.ts",
     "build": "tsc --noEmit",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eval:live": "bun run scripts/eval-behaviour.ts"
   },
   "dependencies": {
     "@mistralai/mistralai": "^3.5.0",
     "@openbookings/authz": "workspace:*",
     "@openbookings/db": "workspace:*",
     "@openbookings/mailing": "workspace:*",
+    "@openbookings/messaging": "workspace:*",
     "@openbookings/pricing": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/support": "workspace:*",

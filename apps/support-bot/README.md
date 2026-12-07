@@ -14,9 +14,14 @@ Guest message → Chatwoot (status: pending) → POST /webhooks/chatwoot
 QStash → POST /tasks/process-conversation (signature-verified)
   → context from support_context_cache (fallback: Chatwoot messages API)
   → Mistral loop (MISTRAL_MODEL, max 5 tool iterations)
-      tools: get_reservation · get_payment_status · get_cancellation_policy · escalate_to_human
-  → final text → Create Message API   |   escalation → private note + status "open"
+      tools: get_reservation · get_payment_status · get_cancellation_policy · search_help · escalate_to_human
+  → status still "pending"? (a person may have taken over) → final text → Create Message API
+  |  escalation → private note + status "open" + public hand-off line (guests)
 ```
+
+The webhook ignores messages in conversations that aren't `pending`: once a
+person has the conversation, the bot stays out of it. The task checks the
+live status again before it calls the model and before it posts.
 
 Chatwoot signs `{X-Chatwoot-Timestamp}.{raw_body}`, not the body alone, and
 sends the digest as `sha256=<hex>`. Binding the timestamp is what makes the
@@ -25,7 +30,7 @@ requests outside a 5-minute window.
 
 **Host tickets** (the Business support inbox, `CHATWOOT_BUSINESS_INBOX_ID`)
 take the same pipeline with a separate agent: `src/host/` has its own prompt
-and tools (`get_booking`, `get_payment_status`, `escalate_to_human`), scoped
+and tools (`get_booking`, `get_payment_status`, `search_help`, `escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
 contact was created). Guest tools never see a host conversation, and the
@@ -39,6 +44,83 @@ schedules a reply email (10 min later, at most one per ticket per hour, no
 message content). See `packages/support/README.md` for the full host-support
 setup.
 
+**Knowledge and scope** (`src/knowledge/`, `src/agent/scope.ts`).
+`search_help` is a keyword search (BM25, in memory) over the texts that bind
+each audience: hosts get the Business help docs and the current Host
+Agreement, guests the current Terms of Service and Privacy Policy (English).
+There are no guest help docs yet. The files are read from the repository at
+startup (the Dockerfile copies them in, CI rebuilds the image when they
+change), and a missing one fails the boot. Each passage comes with a link,
+versioned for legal texts, so what the bot read is what the link shows.
+
+Both prompts share the same scope rules: answer only about OpenBookings,
+refuse anything else in one sentence without escalating, answer "how does it
+work" questions only from `search_help` passages, link every passage used,
+and for legal passages name the section and say the linked text is what
+applies. An off-topic question finds no passage, so there is nothing to
+answer from.
+
+Every hand-off in a guest conversation ends with a fixed public line
+(`src/handoff-message.ts`, in EN/NL/DE/FR by the guest's language) saying a
+person will reply there. It is never model-written, so it can't promise a
+refund or a time. Host tickets don't get it: the business panel already shows
+the hand-off.
+
+Limits per turn: each message is cut to 2,000 characters before the model sees
+it, a model answer is capped at 700 tokens (a cut-off answer hands off rather
+than posting half a sentence), and a model call times out after 30 seconds
+with a few quick retries. If the model still fails, the guest is handed to a
+person instead of the queue retrying in silence.
+
+**Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migration
+0063). Every message the bot takes on gets a row: conversation, Chatwoot
+contact id, outcome, model, model calls, tokens (and how many of the prompt
+tokens Mistral served from its cache), tool calls, latency. No message
+content. The rows drive four limits:
+
+- per contact: more than 40 messages an hour across conversations are dropped
+  at the webhook, silently;
+- per conversation: more than 12 messages in 10 minutes hands the
+  conversation to the team once (it is then `open`, so the bot leaves it);
+- per conversation, in tokens: over 150,000 tokens in 24 hours
+  (`CONVERSATION_TOKEN_LIMIT`) hands it to the team the same way. This
+  catches a slow but expensive conversation that the message limit misses;
+- daily budget: once `SUPPORT_BOT_DAILY_TOKEN_BUDGET` tokens are spent (UTC
+  day), every new message goes to the team until midnight UTC.
+
+`GUEST_ASSISTANT_ENABLED=false` is the guest kill switch: every guest message
+is handed to the team with the public hand-off line.
+
+Cost per day, for instance:
+
+```sql
+SELECT received_at::date AS day, audience, model, count(*) AS messages,
+       sum(prompt_tokens) AS prompt, sum(cached_prompt_tokens) AS cached,
+       sum(completion_tokens) AS completion,
+       round(100.0 * count(*) FILTER (WHERE outcome = 'escalated') / count(*), 1) AS escalated_pct
+  FROM support_bot_turns GROUP BY 1, 2, 3 ORDER BY 1 DESC;
+```
+
+Price `prompt - cached`, `cached` and `completion` at the model's rates.
+Each conversation sends a `prompt_cache_key` (`support-<conversation id>`),
+so the system prompt and earlier turns of a conversation can come from
+Mistral's cache; `cached` shows how often they do.
+
+**Retention.** `POST /cron/support-retention` (daily, `Authorization: Bearer
+$CRON_SECRET`) deletes the conversation cache after 24 hours and the usage
+rows and the bot's webhook event ids after 90 days
+(`SUPPORT_CONTEXT_RETENTION_HOURS`, `SUPPORT_BOT_RECORD_RETENTION_DAYS` in
+`packages/db/src/support-bot-turns.ts`). The Privacy Policy (2026-12-06)
+states both numbers, and its tests check them against those constants. The
+conversations themselves live in Chatwoot, under Chatwoot's own retention
+setting.
+
+**Amount check** (`src/reply-check.ts`). Before a reply is posted, every
+euro amount in it must appear in a tool result (a `*_cents` field, a Stripe
+amount, or a docs passage) or earlier in the conversation. An amount the
+model worked out itself, even a correct one, holds the reply back and hands
+the conversation to a person, with the amount in the note.
+
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
 language or refund activity ≥ `REFUND_ESCALATION_THRESHOLD_EUR` — before or
@@ -48,6 +130,27 @@ Idempotency is two-layered too: the webhook dedupes event ids on insert, and
 the task handler checks/sets `processed_events.replied_at` around the
 guest-facing post, so queue retries never double-reply.
 
+## Evals
+
+Two, both in `src/evals/`:
+
+- **Retrieval** (`retrieval.test.ts`, runs with `bun test` in CI): 43 host
+  questions labelled with the page that answers them, plus off-topic queries
+  that must find nothing. It reports Recall@3 (a right passage among the three
+  the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
+  0.86. A labelled page that moves fails the test too.
+- **Behaviour** (`bun run eval:live`, not in CI): 22 host cases against
+  the live model: in-scope questions, off-topic requests, hand-offs, "am I
+  talking to a person?" in EN/NL/DE/FR, injection in the message and in a
+  tool result, and prompt extraction. Fake booking lookups, real docs
+  search. Each answer is checked for a wrong hand-off, forbidden text, a
+  repeated piece of the system prompt, a link no tool returned and an amount
+  no lookup returned. Run it before and after a prompt or model change
+  (`--repeat 3`, since answers vary) and read the answers it prints.
+
+Both sets were written by hand from the docs. Add real host questions,
+anonymised, as they come in.
+
 ## Layout
 
 - `src/index.ts` — Hono routes (webhook + task handler)
@@ -55,6 +158,11 @@ guest-facing post, so queue retries never double-reply.
 - `src/agent/` — system prompt (`prompt.ts`), tool registry with Zod-validated
   dispatch (`tools.ts`), Mistral loop (`loop.ts`)
 - `src/escalation.ts` — rule-driven escalation checks
+- `src/knowledge/` — docs and legal texts: MDX parsing, sources per audience, search
+- `src/evals/` — retrieval and behaviour evals; `scripts/eval-behaviour.ts` runs the live one
+- `src/limits.ts` — rate limits and the daily token budget
+- `src/handoff-message.ts` — the public hand-off line
+- `src/reply-check.ts` — the amount check before a reply is posted
 - `src/chatwoot/` — re-exports of the shared Chatwoot client and signature
   check in `@openbookings/support` (also used by apps/business)
 - `src/host/` — host-ticket agent: prompt, tools, booking queries
@@ -84,6 +192,9 @@ CHATWOOT_BOT_ACCESS_TOKEN           # Settings → Bots → your bot → Access 
 CHATWOOT_BOT_WEBHOOK_SECRET         # Settings → Bots → your bot → Webhook secret
 SERVICE_BASE_URL                    # public URL of this service (QStash task target)
 REFUND_ESCALATION_THRESHOLD_EUR     # optional, default 250
+GUEST_ASSISTANT_ENABLED             # optional, on unless false: off hands every guest message to the team
+SUPPORT_BOT_DAILY_TOKEN_BUDGET      # optional, default 5000000 tokens per UTC day (guest + host)
+CRON_SECRET                         # authorizes POST /cron/support-retention (daily)
 CHATWOOT_VERIFIED_INBOX_IDS         # optional, e.g. "3,7": guest inboxes with "Enforce user identity validation" (HMAC) ON.
                                     # There the signed contact identifier MUST be the guest's OpenBookings user id: the
                                     # bot lists bookings by that account's own (verified) email, never the contact's email.

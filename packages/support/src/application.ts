@@ -45,6 +45,17 @@ export async function getConversationMessages(conversationId: number): Promise<C
   return data.payload ?? [];
 }
 
+/**
+ * The conversation's current status. Agent Bot tokens may call conversation
+ * show (verified on 4.18), so the bot can check, right before it posts, that
+ * a person hasn't taken the conversation over while the model was working.
+ */
+export async function getConversationStatus(conversationId: number): Promise<ChatwootStatus | null> {
+  const data = await applicationFetch<{ status?: string }>(`/conversations/${conversationId}`);
+  const status = data.status;
+  return status === "pending" || status === "open" || status === "snoozed" || status === "resolved" ? status : null;
+}
+
 /** Post a public (contact-visible) outgoing reply. */
 export async function postReply(conversationId: number, content: string): Promise<void> {
   await applicationFetch(`/conversations/${conversationId}/messages`, {

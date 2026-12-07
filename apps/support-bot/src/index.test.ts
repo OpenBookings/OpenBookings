@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { createHmac } from "node:crypto";
-import { backfills, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
+import { backfills, botTurns, pruneCalls, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
+import { CONTACT_LIMIT } from "./limits";
 import type { ProcessConversationPayload } from "./tasks";
 
 /**
@@ -17,8 +18,12 @@ const enqueued: ProcessConversationPayload[] = [];
 /** Generic task enqueues (the support webhook's reply-email checks). */
 export const enqueuedTasks: Array<{ name: string; payload: unknown; delaySeconds?: number }> = [];
 
+/** Set to make the next enqueue fail, as a QStash outage would. */
+let enqueueFails = false;
+
 mock.module("./tasks", () => ({
   enqueueProcessConversation: async (payload: ProcessConversationPayload) => {
+    if (enqueueFails) throw new Error("QStash publish failed: 503");
     enqueued.push(payload);
   },
   enqueueTask: async (name: string, payload: unknown, opts: { delaySeconds?: number } = {}) => {
@@ -70,6 +75,41 @@ beforeEach(() => {
 });
 
 describe("POST /webhooks/chatwoot", () => {
+  it("records a usage row per accepted message, with the contact id and no content", async () => {
+    await post(messageBody({ sender: { id: 5, email: "guest@example.com" } }))
+
+    expect(botTurns).toHaveLength(1)
+    expect(botTurns[0]).toMatchObject({ eventId: "message_created:4242", conversationId: 77, contactId: 5, audience: "guest" })
+    expect(JSON.stringify(botTurns[0])).not.toContain("check-in")
+  })
+
+  it("drops a message silently when the contact is over its limit", async () => {
+    for (let i = 0; i < CONTACT_LIMIT.messages; i++) {
+      botTurns.push({
+        eventId: `message_created:${i}`, conversationId: 1000 + i, contactId: 5, audience: "guest",
+        receivedAt: Date.now(), outcome: "reply", promptTokens: 0, completionTokens: 0, modelCalls: 0, toolCalls: 0,
+      })
+    }
+    const res = await post(messageBody({ sender: { id: 5, email: "guest@example.com" } }))
+
+    expect(await res.json()).toEqual({ ok: true, ignored: true })
+    expect(enqueued).toEqual([])
+    expect(botTurns.at(-1)?.outcome).toBe("rate_limited")
+  })
+
+  it.each(["open", "snoozed", "resolved"])("ignores a message in a %s conversation: a person has it", async (status) => {
+    const res = await post(messageBody({ conversation: { id: 77, status } }))
+
+    expect(await res.json()).toEqual({ ok: true, ignored: true })
+    expect(enqueued).toEqual([])
+  })
+
+  it("takes a message in a pending conversation", async () => {
+    await post(messageBody({ conversation: { id: 77, status: "pending" } }))
+
+    expect(enqueued).toHaveLength(1)
+  })
+
   it("accepts a signed guest message and enqueues exactly one task", async () => {
     const res = await post(messageBody());
 
@@ -188,6 +228,20 @@ describe("POST /webhooks/chatwoot", () => {
     // Chatwoot must still get a 2xx, or it keeps redelivering.
     expect(second.status).toBe(200);
     expect(await second.json()).toEqual({ ok: true, duplicate: true });
+    expect(enqueued).toHaveLength(1);
+  });
+
+  it("releases the event when the task can't be queued, so a redelivery is answered", async () => {
+    const body = messageBody();
+    enqueueFails = true;
+    const failed = await post(body);
+    enqueueFails = false;
+    expect(failed.status).toBe(500);
+    expect(processedEvents.has("message_created:4242")).toBe(false);
+
+    const retried = await post(body);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({ ok: true });
     expect(enqueued).toHaveLength(1);
   });
 
@@ -386,3 +440,27 @@ describe("POST /webhooks/business-support", () => {
     ]);
   });
 });
+
+describe("POST /cron/support-retention", () => {
+  const call = (auth?: string) =>
+    app.request("/cron/support-retention", { method: "POST", headers: auth ? { Authorization: auth } : {} })
+
+  it("refuses everyone while no CRON_SECRET is set", async () => {
+    delete process.env.CRON_SECRET
+    expect((await call("Bearer anything")).status).toBe(401)
+    expect(pruneCalls).toEqual([])
+  })
+
+  it("refuses a wrong secret and prunes with the right one", async () => {
+    process.env.CRON_SECRET = "cron-secret"
+    try {
+      expect((await call("Bearer nope")).status).toBe(401)
+      const res = await call("Bearer cron-secret")
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ ok: true, deleted: { contexts: 1, turns: 2, events: 3 } })
+      expect(pruneCalls).toHaveLength(1)
+    } finally {
+      delete process.env.CRON_SECRET
+    }
+  })
+})

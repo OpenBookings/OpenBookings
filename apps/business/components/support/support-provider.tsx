@@ -68,6 +68,7 @@ type SupportContextValue = {
   assistantEnabled: boolean;
   hours: SupportBootstrap["hours"];
   appOrigin: string | null;
+  assistantLinkOrigins: readonly string[];
   open: boolean;
   view: PanelView;
   openTickets: TicketSummary[];
@@ -583,6 +584,7 @@ export function SupportProvider({
       assistantEnabled: bootstrap.assistantEnabled,
       hours: bootstrap.hours,
       appOrigin: bootstrap.appOrigin,
+      assistantLinkOrigins: bootstrap.assistantLinkOrigins,
       open,
       view,
       openTickets,
@@ -610,6 +612,7 @@ export function SupportProvider({
       bootstrap.assistantEnabled,
       bootstrap.hours,
       bootstrap.appOrigin,
+      bootstrap.assistantLinkOrigins,
       open,
       view,
       openTickets,
