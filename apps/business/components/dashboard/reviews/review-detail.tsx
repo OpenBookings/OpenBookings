@@ -135,6 +135,8 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
     : null;
   // A removed reply can't be edited, and stays in the thread (it keeps its turn).
   const removed = reply.status === "removed";
+  // The server edits a reply only while its review is live or being checked; delete works either way.
+  const canEdit = review.status === "published" || review.status === "pending";
   const [text, setText] = React.useState(reply.body);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, startTransition] = React.useTransition();
@@ -174,9 +176,11 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
         ) : null}
         {isHost && !editing && !removed ? (
           <span className="flex gap-1">
-            <Button variant="ghost" size="xs" onClick={() => setEditing(true)} disabled={busy}>
-              Edit
-            </Button>
+            {canEdit ? (
+              <Button variant="ghost" size="xs" onClick={() => setEditing(true)} disabled={busy}>
+                Edit
+              </Button>
+            ) : null}
             {isLast ? (
               <Button variant="ghost" size="xs" onClick={remove} disabled={busy}>
                 Delete

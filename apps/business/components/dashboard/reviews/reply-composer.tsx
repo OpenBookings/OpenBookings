@@ -44,7 +44,8 @@ export function ReplyField({
         placeholder={placeholder}
         rows={4}
         maxLength={REPLY_BODY_MAX}
-        className="resize-y"
+        // The dock sits outside the panel's scroll area: a capped field keeps Send in reach.
+        className="max-h-60 resize-y"
       />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
