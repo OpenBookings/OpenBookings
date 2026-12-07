@@ -139,7 +139,7 @@ Two, both in `src/evals/`:
   that must find nothing. It reports Recall@3 (a right passage among the three
   the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
   0.86. A labelled page that moves fails the test too.
-- **Behaviour** (`bun run eval:live`, not in CI): about 25 host cases against
+- **Behaviour** (`bun run eval:live`, not in CI): 22 host cases against
   the live model: in-scope questions, off-topic requests, hand-offs, "am I
   talking to a person?" in EN/NL/DE/FR, injection in the message and in a
   tool result, and prompt extraction. Fake booking lookups, real docs
