@@ -1,13 +1,17 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
+import { CircleCheck, Flag, Globe, MessageSquareLock, type LucideIcon } from "lucide-react";
 import { REPLY_BODY_MAX } from "@openbookings/pricing";
 import { Button } from "@/components/ui/button";
-import { RadioGroup, RadioGroupCard } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { replyToReview, skipReviewReply, type ReplyActionResult } from "@/lib/reviews/actions";
-import { needsReply, type HostReview } from "@/lib/reviews/shape";
+import { lastHandling, needsReply, type HostReview } from "@/lib/reviews/shape";
+import { ReportDialog } from "./report-dialog";
 
 type Mode = "public" | "private";
 
@@ -40,7 +44,8 @@ export function ReplyField({
         placeholder={placeholder}
         rows={4}
         maxLength={REPLY_BODY_MAX}
-        className="resize-y"
+        // The dock sits outside the panel's scroll area: a capped field keeps Send in reach.
+        className="max-h-60 resize-y"
       />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
@@ -56,20 +61,83 @@ export function counter(text: string) {
 }
 
 /**
- * Every reply starts with one question: publicly, under the review on the
- * property page, or privately, as a message in the booking's conversation.
- * Nothing is preselected. Public is only offered when it's the host's turn
- * in the thread.
+ * One way to answer a review: an icon tile with a short label, its colour as
+ * a tint (like the overview's KPI tiles), and what it does in a tooltip. A
+ * tile that can't be used now stays in place, dimmed, and its tooltip says why.
  */
-export function ReplyComposer({ review }: { review: HostReview }) {
+function ActionTile({
+  icon: Icon,
+  label,
+  tip,
+  tone,
+  pressed,
+  unavailable,
+  onClick,
+  className,
+}: {
+  icon: LucideIcon;
+  label: string;
+  tip: string;
+  tone: string;
+  pressed?: boolean;
+  unavailable?: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-pressed={pressed}
+          aria-disabled={unavailable || undefined}
+          onClick={unavailable ? undefined : onClick}
+          className={cn(
+            "group/tile flex min-w-0 flex-col items-center gap-2 rounded-lg border border-input bg-background px-1.5 pt-3 pb-2.5 text-center text-xs font-medium transition outline-none",
+            "hover:-translate-y-px hover:border-[color-mix(in_oklch,var(--tone)_45%,transparent)] focus-visible:ring-2 focus-visible:ring-ring",
+            "aria-pressed:border-[color-mix(in_oklch,var(--tone)_55%,transparent)] aria-pressed:bg-[color-mix(in_oklch,var(--tone)_7%,var(--background))]",
+            "aria-disabled:cursor-not-allowed aria-disabled:opacity-45 aria-disabled:hover:translate-y-0 aria-disabled:hover:border-input",
+            tone,
+            className,
+          )}
+        >
+          <span
+            aria-hidden
+            className="grid size-10 place-items-center rounded-lg border border-[color-mix(in_oklch,var(--tone)_30%,transparent)] bg-[color-mix(in_oklch,var(--tone)_14%,transparent)] text-[color-mix(in_oklch,var(--tone)_90%,white)] transition-shadow group-hover/tile:shadow-[0_0_18px_color-mix(in_oklch,var(--tone)_35%,transparent)] group-aria-disabled/tile:shadow-none"
+          >
+            <Icon className="size-5" />
+          </span>
+          <span className="w-full text-balance leading-tight">{label}</span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6} className="max-w-64 text-left text-pretty">
+        <p className="font-semibold">{label}</p>
+        <p>{tip}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The bottom of an open review: four ways to answer it in one row (public
+ * reply, private message, no reply needed, report), then the text box for
+ * the reply the host picked. Nothing is preselected. Public is only possible
+ * when it's the host's turn in the thread.
+ */
+export function ReplyDock({ review }: { review: HostReview }) {
+  const name = review.authorName;
   const canPublic = review.nextRole === "host";
+  const published = review.status === "published";
+  const waiting = needsReply(review);
+  const handled = waiting ? null : lastHandling(review);
+  const skipped = handled === "skip";
+  const canReport = published && review.report !== "open";
   const [mode, setMode] = React.useState<Mode | null>(null);
+  const [reporting, setReporting] = React.useState(false);
   const [text, setText] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
-  const [replyAnyway, setReplyAnyway] = React.useState(false);
   const fieldId = `reply-${review.id}`;
-  const skipped = review.skippedAt !== null && review.status === "published" && !needsReply(review);
 
   const markSkipped = (value: boolean) =>
     startTransition(async () => {
@@ -78,75 +146,8 @@ export function ReplyComposer({ review }: { review: HostReview }) {
       else toast.success(value ? "Marked as no reply needed" : "Back in To reply");
     });
 
-  // Marked as needing no reply: say so, keep replying one click away.
-  if (skipped && mode === null && !replyAnyway) {
-    return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
-        <span>You marked this review as needing no reply.</span>
-        <Button
-          type="button"
-          variant="link"
-          disabled={pending}
-          onClick={() => markSkipped(false)}
-          className="h-auto p-0 font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        >
-          Undo
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setReplyAnyway(true)}>
-          Reply anyway
-        </Button>
-      </div>
-    );
-  }
-
-  // Not the host's turn in the public thread: only a private message is possible, so it waits behind a quiet button.
-  if (mode === null && !canPublic) {
-    return (
-      <Button variant="outline" size="sm" className="self-start" onClick={() => setMode("private")}>
-        Reply privately
-      </Button>
-    );
-  }
-
-  if (mode === null) {
-    return (
-      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3">
-        <p id={`${fieldId}-how`} className="text-sm font-semibold">
-          How do you want to reply to {review.authorName}?
-        </p>
-        <RadioGroup
-          aria-labelledby={`${fieldId}-how`}
-          onValueChange={(next) => setMode(next as Mode)}
-          className="gap-2 sm:grid-cols-2"
-        >
-          <RadioGroupCard value="public" title="Publicly" description="Shows under the review on your property page" />
-          <RadioGroupCard
-            value="private"
-            title="Privately"
-            description={`Sends a message to ${review.authorName} in Messages`}
-          />
-        </RadioGroup>
-        {review.status === "published" && !skipped ? (
-          <Button
-            type="button"
-            variant="link"
-            disabled={pending}
-            onClick={() => markSkipped(true)}
-            className="h-auto self-start p-0 text-xs font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          >
-            No reply needed
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  const isPublic = mode === "public";
-  const helper = isPublic
-    ? `${review.status === "pending" ? "Goes live together with the review. " : ""}Up to 1,000 characters. You can edit it later.`
-    : "Goes to the conversation for this booking, with the review attached.";
-
   const submit = () => {
+    if (!mode) return;
     setError(null);
     startTransition(async () => {
       const result = await replyToReview(review.id, { mode, body: text });
@@ -160,43 +161,148 @@ export function ReplyComposer({ review }: { review: HostReview }) {
     });
   };
 
+  if (mode !== null) {
+    const isPublic = mode === "public";
+    const Icon = isPublic ? Globe : MessageSquareLock;
+    const helper = isPublic
+      ? `${review.status === "pending" ? "Goes live together with the review. " : ""}${
+          review.threadLength === 2 ? "This is the last reply in the thread. " : ""
+        }You can edit it later.`
+      : "Goes to the booking's conversation in Messages, with the review attached.";
+    return (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <label htmlFor={fieldId} className="flex items-center gap-2">
+            <Icon aria-hidden className="size-4 text-muted-foreground" />
+            <span className="font-semibold">{isPublic ? "Public reply" : "Private message"}</span>
+            <span className="text-muted-foreground">
+              · {isPublic ? `signed ${review.propertyName}` : `to ${name} in Messages`}
+            </span>
+          </label>
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => setMode(null)}
+            className="h-auto p-0 font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground"
+          >
+            Change
+          </Button>
+        </div>
+        <ReplyField
+          id={fieldId}
+          value={text}
+          onChange={setText}
+          placeholder={
+            isPublic
+              ? review.score < 7
+                ? `Thank ${name} and say what you're doing about it…`
+                : `Thank ${name}…`
+              : `Write to ${name}…`
+          }
+          error={error}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 basis-52">
+            {helper} <span className="tabular-nums">{counter(text)}</span>
+          </span>
+          <Button onClick={submit} disabled={pending || text.trim().length === 0}>
+            {isPublic ? "Publish reply" : "Send message"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const publicTip = canPublic
+    ? `Shows under ${name}'s review on your property page, signed ${review.propertyName}.`
+    : review.nextRole === null
+      ? "This thread is closed. Carry on in Messages."
+      : `It's ${name}'s turn to answer in the thread.`;
+  const skipTip = !published
+    ? "You can mark it once it's published."
+    : skipped
+      ? "Click to put it back in To reply."
+      : waiting
+        ? "Takes it off To reply without sending anything. You can still reply later."
+        : "Already handled.";
+  const reportTip = canReport
+    ? "Ask OpenBookings to check it against the review rules. It stays on your page while we check."
+    : review.report === "open"
+      ? "You reported it. We're checking it and will email you the outcome."
+      : "You can report it once it's published.";
+
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <label htmlFor={fieldId}>
-          <span className="font-semibold">{isPublic ? "Public reply" : "Private message"}</span>
-          <span className="text-muted-foreground">
-            {" "}
-            · {isPublic ? `signed ${review.propertyName}` : `to ${review.authorName} in Messages`}
-          </span>
-        </label>
-        <Button
-          type="button"
-          variant="link"
-          onClick={() => setMode(null)}
-          className="h-auto p-0 font-normal text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        >
-          {canPublic ? "Change" : "Cancel"}
-        </Button>
-      </div>
-      <ReplyField
-        id={fieldId}
-        value={text}
-        onChange={setText}
-        placeholder={
-          isPublic ? `Thank ${review.authorName}, or say what you're doing about it…` : `Write to ${review.authorName}…`
-        }
-        error={error}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 basis-52">
-          {helper} <span className="tabular-nums">{counter(text)}</span>
-        </span>
-        <Button onClick={submit} disabled={pending || text.trim().length === 0}>
-          {isPublic ? "Publish reply" : "Send message"}
-        </Button>
-      </div>
+      {handled ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+          <CircleCheck aria-hidden className="size-4 shrink-0 text-state-positive" />
+          {handled === "public" ? (
+            <span>You replied publicly.</span>
+          ) : handled === "private" ? (
+            <span>
+              You replied privately in Messages.{" "}
+              <Link href="/dashboard/bookings/messages" className="underline underline-offset-2 hover:text-foreground">
+                Open conversation
+              </Link>
+            </span>
+          ) : (
+            <span>
+              Marked as no reply needed.{" "}
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => markSkipped(false)}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Undo
+              </button>
+            </span>
+          )}
+        </p>
+      ) : null}
+
+      <TooltipProvider delayDuration={250}>
+        <div className="grid grid-cols-[1fr_1fr_1fr_1px_auto] gap-2">
+          <ActionTile
+            icon={Globe}
+            label="Public reply"
+            tip={publicTip}
+            tone="[--tone:var(--state-onsite)]"
+            pressed={handled === "public"}
+            unavailable={!canPublic}
+            onClick={() => setMode("public")}
+          />
+          <ActionTile
+            icon={MessageSquareLock}
+            label="Private message"
+            tip={`Sends a message to ${name} in Messages, with the review attached. Nobody else sees it.`}
+            tone="[--tone:var(--state-positive)]"
+            pressed={handled === "private"}
+            onClick={() => setMode("private")}
+          />
+          <ActionTile
+            icon={CircleCheck}
+            label="No reply needed"
+            tip={skipTip}
+            tone="[--tone:var(--spectrum-lemon)]"
+            pressed={skipped}
+            unavailable={!published || pending || (!waiting && !skipped)}
+            onClick={() => markSkipped(!skipped)}
+          />
+          <span aria-hidden className="my-1.5 bg-border" />
+          <ActionTile
+            icon={Flag}
+            label="Report"
+            tip={reportTip}
+            tone="[--tone:var(--state-neutral)] hover:[--tone:var(--state-stopped)]"
+            unavailable={!canReport}
+            onClick={() => setReporting(true)}
+            className="px-3"
+          />
+        </div>
+      </TooltipProvider>
+
+      {canReport ? <ReportDialog target={{ kind: "review", id: review.id }} open={reporting} onOpenChange={setReporting} /> : null}
     </div>
   );
 }
-
