@@ -75,6 +75,7 @@ export default async function ReservationsPage({ searchParams }: PageProps) {
           total={total}
           search={searching ? search : ""}
           shown={shown}
+          maxShown={RESERVATIONS_MAX_SHOWN}
           selected={selected}
         />
       </Suspense>

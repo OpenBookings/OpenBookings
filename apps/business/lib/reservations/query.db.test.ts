@@ -179,6 +179,17 @@ describeWithDb("loadHostReservations against Postgres", () => {
       for (const hidden of [over, cancelled, noShow]) expect(ids).not.toContain(hidden);
     });
 
+    test("a guest who left early drops off once they've gone", async () => {
+      const goneYesterday = await addBooking(-3, 3, "checked_in");
+      await db.query(`UPDATE bookings SET departed_early_on = CURRENT_DATE - 2 WHERE id = $1`, [goneYesterday]);
+      const leavingToday = await addBooking(-3, 3, "checked_in");
+      await db.query(`UPDATE bookings SET departed_early_on = CURRENT_DATE - 1 WHERE id = $1`, [leavingToday]);
+
+      const ids = (await loadUpcomingReservations(...owners())).reservations.map((r) => r.id);
+      expect(ids).toContain(leavingToday);
+      expect(ids).not.toContain(goneYesterday);
+    });
+
     test("shows only as many as asked, and still counts the rest", async () => {
       await addBooking(1, 2, "confirmed");
       await addBooking(2, 3, "confirmed");
@@ -211,6 +222,23 @@ describeWithDb("loadHostReservations against Postgres", () => {
       expect((await search("m_a")).reservations).toEqual([]);
       expect((await search("%%")).reservations).toEqual([]);
       expect((await search("e")).reservations).toEqual([]);
+    });
+
+    test("a name that also reads as a reference is still found by name", async () => {
+      const adelaide = `test-private-${crypto.randomUUID()}`;
+      await db.query(
+        `INSERT INTO "user" (id, name, email, "emailVerified", account_type) VALUES ($1, 'Adelaide Brown', $2, true, 'private')`,
+        [adelaide, `${adelaide}@example.test`],
+      );
+      const hers = await addBooking(5, 7, "confirmed", adelaide);
+      const { reservations } = await searchHostReservations(session(owner), propertyId, "Adelaide", 12, propertyDb(session(owner)));
+      expect(reservations.map((r) => r.id)).toEqual([hers]);
+    });
+
+    test("every word typed counts, however many there are", async () => {
+      const search = (text: string) => searchHostReservations(session(owner), propertyId, text, 12, propertyDb(session(owner)));
+      expect((await search("e m m a t e s t")).reservations.map((r) => r.id)).toEqual([bookingId]);
+      expect((await search("e m m a t e s t z")).reservations).toEqual([]);
     });
 
     test("finds a booking by its reference however it is typed", async () => {

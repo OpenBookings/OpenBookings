@@ -51,6 +51,7 @@ export function ReservationsView({
   total,
   search,
   shown,
+  maxShown,
   selected,
 }: {
   /** The rows in view: the next bookings, or a search's matches. */
@@ -61,6 +62,8 @@ export function ReservationsView({
   search: string;
   /** How many rows were asked for (12, 24, …). */
   shown: number;
+  /** The most rows "Show more" can reach. */
+  maxShown: number;
   /** The booking open in the panel when it isn't one of the rows. */
   selected: HostReservation | null;
 }) {
@@ -131,6 +134,8 @@ export function ReservationsView({
 
   const showMore = () => setParams({ show: String(shown + PAGE_SIZE) });
   const hasMore = reservations.length < total;
+  // "Show more" goes as far as the page will load; past that, a search narrows it.
+  const atLimit = shown >= maxShown;
   const searching = search.length > 0;
 
   // Break the glass: the booking whose contact details are open, with the
@@ -247,11 +252,14 @@ export function ReservationsView({
           />
           {hasMore ? (
             <div className="flex flex-wrap items-center gap-3 pt-3">
-              <Button type="button" variant="outline" size="sm" onClick={showMore} disabled={navigating}>
-                Show more
-              </Button>
+              {atLimit ? null : (
+                <Button type="button" variant="outline" size="sm" onClick={showMore} disabled={navigating}>
+                  Show more
+                </Button>
+              )}
               <span className="text-muted-foreground text-xs tabular-nums">
                 {reservations.length} of {total}
+                {atLimit ? " · search by name or reference to find the rest" : null}
               </span>
             </div>
           ) : null}

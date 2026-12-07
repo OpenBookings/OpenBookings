@@ -154,7 +154,8 @@ async function page(host: ScopedDb, sql: string, values: unknown[], now: Date): 
 /**
  * The bookings that aren't over yet, by check-in: guests staying now, those
  * arriving today and everyone after. A booking checking out today still
- * counts; cancelled ones and no-shows don't. "Today" is the hotel's own day.
+ * counts, and so does a guest who left early, until the day they left;
+ * cancelled ones and no-shows don't. "Today" is the hotel's own day.
  * `total` is how many there are in all, so the page can offer more.
  */
 export async function loadUpcomingReservations(
@@ -169,7 +170,10 @@ export async function loadUpcomingReservations(
   const host = db ?? getPropertyScopedDb(session, propertyId);
   const sql = `${hostBookingsSql(testing, true)}
     AND b.status NOT IN ('cancelled', 'no_show')
-    AND b.check_out_date >= (now() AT TIME ZONE p.timezone)::date
+    -- The day the guest leaves: the booked check-out, or the morning after
+    -- the last night stayed when they left early (the overview's leavesOn).
+    AND LEAST(b.check_out_date, COALESCE(b.departed_early_on + 1, b.check_out_date))
+        >= (now() AT TIME ZONE p.timezone)::date
   ORDER BY b.check_in_date, b.created_at, b.id
   LIMIT $3
 `;
@@ -207,11 +211,19 @@ export async function searchHostReservations(
   ORDER BY b.check_in_date DESC, b.created_at DESC, b.id
   LIMIT $4
 `;
+  // The text is capped at 100 characters by the page, so the words stay few.
+  const words = text.split(/\s+/).filter(Boolean).map(likePattern);
+  // Some names also read as a reference ("Adelaide" is ade1a1de), so a
+  // reference never stops the name search: either may match.
   const reference = parseBookingReference(text);
   if (reference) {
-    return page(host, `${base} AND ${bookingReferenceMatchSql("b.id", "$3")}${order}`, [reference, clampLimit(limit)], now);
+    return page(
+      host,
+      `${base} AND (u.name ILIKE ALL($3::text[]) OR ${bookingReferenceMatchSql("b.id", "$5")})${order}`,
+      [words, clampLimit(limit), reference],
+      now,
+    );
   }
-  const words = text.split(/\s+/).filter(Boolean).slice(0, 5).map(likePattern);
   return page(host, `${base} AND u.name ILIKE ALL($3::text[])${order}`, [words, clampLimit(limit)], now);
 }
 

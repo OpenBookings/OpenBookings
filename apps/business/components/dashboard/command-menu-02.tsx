@@ -136,9 +136,13 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
   // the Reservations page, which searches names.
   const typed = inputValue.trim();
   const isReference = parseReferencePrefix(typed) !== null;
-  const handOff = !isReference && typed.length >= 2 && /\p{L}/u.test(typed) ? typed : null;
+  // Some names also read as a reference ("Alice" is a11ce), so the hand-off
+  // shows for anything with a letter and no digit, alongside any lookup.
+  const handOff = typed.length >= 2 && /\p{L}/u.test(typed) && !/\d/.test(typed) ? typed : null;
 
-  const [matches, setMatches] = useState<BookingMatch[]>([]);
+  // Results are kept with the text they answer, so a lookup still on screen
+  // from an earlier reference can never be opened for a newer one.
+  const [lookup, setLookup] = useState<{ query: string; matches: BookingMatch[] }>({ query: "", matches: [] });
   const lookupRef = useRef(0);
   useEffect(() => {
     const request = ++lookupRef.current;
@@ -146,16 +150,15 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
     const timer = setTimeout(() => {
       findBookingsByReference(typed)
         .then((found) => {
-          if (request === lookupRef.current) setMatches(found);
+          if (request === lookupRef.current) setLookup({ query: typed, matches: found });
         })
         .catch(() => {
-          if (request === lookupRef.current) setMatches([]);
+          if (request === lookupRef.current) setLookup({ query: typed, matches: [] });
         });
     }, 150);
     return () => clearTimeout(timer);
   }, [typed, isReference]);
-  // A lookup still on screen from the last reference is dropped once the input stops being one.
-  const shownMatches = isReference ? matches : [];
+  const shownMatches = isReference && lookup.query === typed ? lookup.matches : [];
 
   const runAction = useCallback((action: CommandMenuAction) => {
     setOpen(false);
