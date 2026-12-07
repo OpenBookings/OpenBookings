@@ -19,6 +19,39 @@ const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
 });
+const dateWithYearFormatter = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** "7 Dec", or "2 Jun 2025" for a day outside this year (search reaches back years). */
+function formatStayDate(iso: string): string {
+  const date = new Date(iso);
+  return date.getFullYear() === new Date().getFullYear()
+    ? dateFormatter.format(date)
+    : dateWithYearFormatter.format(date);
+}
+
+/** The guest's name with each searched word marked, so a host sees why a row matched. */
+function Highlighted({ text, words }: { text: string; words: string[] }) {
+  if (words.length === 0) return <>{text}</>;
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = text.split(new RegExp(`(${escaped.join("|")})`, "gi"));
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <mark key={i} className="rounded-xs bg-accent-foreground/15 px-px text-inherit">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
 
 export type EmptyAction = { label: string; href: string };
 
@@ -29,6 +62,7 @@ export function ReservationsTable({
   selectedId,
   onSelect,
   hrefFor,
+  highlight,
 }: {
   reservations: MockReservation[];
   emptyMessage: string;
@@ -38,7 +72,10 @@ export function ReservationsTable({
   onSelect?: (reservation: MockReservation) => void;
   /** Where a row leads, for a table that opens bookings on another page. */
   hrefFor?: (reservation: MockReservation) => string;
+  /** A name search: its words are marked in the guest column. */
+  highlight?: string;
 }) {
+  const words = (highlight ?? "").trim().split(/\s+/).filter((w) => w.length > 0);
   const router = useRouter();
   const open = (reservation: MockReservation) => {
     if (onSelect) onSelect(reservation);
@@ -100,13 +137,15 @@ export function ReservationsTable({
                     reservation.reference
                   )}
                 </TableCell>
-                <TableCell>{reservation.guestName}</TableCell>
+                <TableCell>
+                  <Highlighted text={reservation.guestName} words={words} />
+                </TableCell>
                 <TableCell>{reservation.roomName}</TableCell>
                 <TableCell>
-                  {dateFormatter.format(new Date(reservation.checkInDate))}
+                  {formatStayDate(reservation.checkInDate)}
                 </TableCell>
                 <TableCell>
-                  {dateFormatter.format(new Date(reservation.checkOutDate))}
+                  {formatStayDate(reservation.checkOutDate)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {reservation.guests}
