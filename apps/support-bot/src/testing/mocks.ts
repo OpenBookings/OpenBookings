@@ -225,6 +225,10 @@ mock.module("@openbookings/db", () => ({
     botTurns.filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs).length,
   countSupportBotTurnsByContact: async (contactId: number, windowMs: number) =>
     botTurns.filter((r) => r.contactId === contactId && r.receivedAt > Date.now() - windowMs).length,
+  supportBotTokensInConversation: async (conversationId: number, windowMs: number) =>
+    botTurns
+      .filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs)
+      .reduce((sum, r) => sum + r.promptTokens + r.completionTokens, 0),
   supportBotTokensSince: async (since: Date) =>
     botTurns
       .filter((r) => r.receivedAt >= since.getTime())

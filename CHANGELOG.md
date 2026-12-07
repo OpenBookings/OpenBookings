@@ -27,8 +27,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   Policy and Host Agreement, with a link to the exact version it read, and declines questions
   outside OpenBookings in one sentence.
 - Support assistant: message limits per contact and per conversation, a daily token budget
-  (`SUPPORT_BOT_DAILY_TOKEN_BUDGET`), a guest kill switch (`GUEST_ASSISTANT_ENABLED`) and a usage
-  record per message without its text. Needs migration `0063`.
+  (`SUPPORT_BOT_DAILY_TOKEN_BUDGET`), a token limit per conversation, a guest kill switch
+  (`GUEST_ASSISTANT_ENABLED`) and a usage record per message without its text, including the
+  model and cached prompt tokens. Needs migrations `0063` and `0064`.
 - Support bot: `POST /cron/support-retention` deletes the assistant's conversation copy after 24
   hours and its usage records after 90 days. Needs `CRON_SECRET` on the bot.
 

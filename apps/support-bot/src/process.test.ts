@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { botTurns, chatwootCalls, conversationStatuses, processedEvents, reservations, resetMocks, typingCalls } from "./testing/mocks";
-import { CONVERSATION_LIMIT } from "./limits";
+import { CONVERSATION_LIMIT, CONVERSATION_TOKEN_LIMIT } from "./limits";
 import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
 
@@ -364,6 +364,29 @@ describe("limits and usage", () => {
     expect(chat.callCount()).toBe(0);
     expect(handoffState()).toEqual(ESCALATED);
     expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("rate_limited");
+  });
+
+  it("hands off a conversation that used its own token limit, without the model", async () => {
+    const half = CONVERSATION_TOKEN_LIMIT.tokens / 2;
+    seedTurn("message_created:60", { promptTokens: half, completionTokens: half });
+    seedTurn(EVENT_ID);
+    const chat = scriptedChat([]);
+    await processConversation(payload(), { chat });
+
+    expect(chat.callCount()).toBe(0);
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("This conversation used");
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("over_budget");
+  });
+
+  it("doesn't count another conversation's tokens against this one", async () => {
+    seedTurn("message_created:61", { conversationId: 12, promptTokens: CONVERSATION_TOKEN_LIMIT.tokens, completionTokens: 0 });
+    seedTurn(EVENT_ID);
+    const chat = scriptedChat([{ content: "Hallo!" }]);
+    await processConversation(payload(), { chat });
+
+    expect(chat.callCount()).toBe(1);
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).not.toBe("over_budget");
   });
 
   it("hands off once today's token budget is spent", async () => {

@@ -1,6 +1,7 @@
 import {
   countSupportBotTurnsByContact,
   countSupportBotTurnsInConversation,
+  supportBotTokensInConversation,
   supportBotTokensSince,
 } from "@openbookings/db";
 
@@ -10,7 +11,7 @@ import {
  * rather than Redis on purpose: support traffic is low, the row is written
  * anyway for usage, and a Redis would be one more vendor holding chat metadata.
  *
- * Three layers, cheapest first:
+ * Four layers, cheapest first:
  *
  *  1. Per contact, at the webhook: a flood from one Chatwoot contact across
  *     conversations is dropped silently, before a task or a model call exists.
@@ -18,7 +19,12 @@ import {
  *  2. Per conversation, in the task: a conversation going faster than a person
  *     types is handed to the support team once. After that the conversation is
  *     `open`, so the webhook ignores it: one note for the team, not fifty.
- *  3. A daily token budget over everything: once spent, every new message goes
+ *  3. Per conversation, tokens over 24 hours: a conversation slow enough to
+ *     pass layer 2 but long or heavy enough to cost a lot (big messages, many
+ *     lookups) is handed to the team before it eats a real share of the day.
+ *     A rolling window, not a lifetime cap: when a person hands the
+ *     conversation back to the assistant later, it isn't bounced straight back.
+ *  4. A daily token budget over everything: once spent, every new message goes
  *     to a person until midnight UTC. A real guest still gets a person; only
  *     the spending stops.
  *
@@ -31,6 +37,13 @@ export const CONTACT_LIMIT = { messages: 40, windowMs: 60 * 60 * 1000 } as const
 
 /** One conversation. A guest splitting a question over several messages stays well under. */
 export const CONVERSATION_LIMIT = { messages: 12, windowMs: 10 * 60 * 1000 } as const;
+
+/**
+ * Tokens one conversation may use in 24 hours: about 3% of the default daily
+ * budget. A long real conversation (some twenty questions with lookups) stays
+ * under it.
+ */
+export const CONVERSATION_TOKEN_LIMIT = { tokens: 150_000, windowMs: 24 * 60 * 60 * 1000 } as const;
 
 /** Midnight UTC of `now`'s day: when the daily budget starts over. */
 export function budgetDayStart(now: Date): Date {
@@ -54,6 +67,13 @@ export async function turnBlockedBy(
     return {
       outcome: "rate_limited",
       reason: `More than ${CONVERSATION_LIMIT.messages} messages in ${CONVERSATION_LIMIT.windowMs / 60_000} minutes; the assistant stopped answering this conversation.`,
+    };
+  }
+  const spent = await supportBotTokensInConversation(conversationId, CONVERSATION_TOKEN_LIMIT.windowMs);
+  if (spent >= CONVERSATION_TOKEN_LIMIT.tokens) {
+    return {
+      outcome: "over_budget",
+      reason: `This conversation used ${spent} tokens in 24 hours, over its limit of ${CONVERSATION_TOKEN_LIMIT.tokens}; the assistant stopped answering it.`,
     };
   }
   const used = await supportBotTokensSince(budgetDayStart(now));

@@ -51,6 +51,17 @@ export async function countSupportBotTurnsByContact(contactId: number, windowMs:
   return rows[0]?.n ?? 0;
 }
 
+/** Tokens (prompt + completion) this conversation's turns used in the last `windowMs`. */
+export async function supportBotTokensInConversation(conversationId: number, windowMs: number): Promise<number> {
+  const rows = await query<{ n: string | number | null }>(
+    `SELECT COALESCE(sum(prompt_tokens + completion_tokens), 0)::bigint AS n
+       FROM support_bot_turns
+      WHERE conversation_id = $1 AND received_at > now() - make_interval(secs => $2)`,
+    [conversationId, windowMs / 1000],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
 /** Tokens (prompt + completion) all turns used since `since`. */
 export async function supportBotTokensSince(since: Date): Promise<number> {
   const rows = await query<{ n: string | number | null }>(

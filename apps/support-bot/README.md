@@ -74,13 +74,17 @@ person instead of the queue retrying in silence.
 
 **Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migration
 0063). Every message the bot takes on gets a row: conversation, Chatwoot
-contact id, outcome, model calls, tokens, tool calls, latency. No message
-content. The rows drive three limits:
+contact id, outcome, model, model calls, tokens (and how many of the prompt
+tokens Mistral served from its cache), tool calls, latency. No message
+content. The rows drive four limits:
 
 - per contact: more than 40 messages an hour across conversations are dropped
   at the webhook, silently;
 - per conversation: more than 12 messages in 10 minutes hands the
   conversation to the team once (it is then `open`, so the bot leaves it);
+- per conversation, in tokens: over 150,000 tokens in 24 hours
+  (`CONVERSATION_TOKEN_LIMIT`) hands it to the team the same way. This
+  catches a slow but expensive conversation that the message limit misses;
 - daily budget: once `SUPPORT_BOT_DAILY_TOKEN_BUDGET` tokens are spent (UTC
   day), every new message goes to the team until midnight UTC.
 
@@ -90,11 +94,17 @@ is handed to the team with the public hand-off line.
 Cost per day, for instance:
 
 ```sql
-SELECT received_at::date AS day, audience, count(*) AS messages,
-       sum(prompt_tokens + completion_tokens) AS tokens,
+SELECT received_at::date AS day, audience, model, count(*) AS messages,
+       sum(prompt_tokens) AS prompt, sum(cached_prompt_tokens) AS cached,
+       sum(completion_tokens) AS completion,
        round(100.0 * count(*) FILTER (WHERE outcome = 'escalated') / count(*), 1) AS escalated_pct
-  FROM support_bot_turns GROUP BY 1, 2 ORDER BY 1 DESC;
+  FROM support_bot_turns GROUP BY 1, 2, 3 ORDER BY 1 DESC;
 ```
+
+Price `prompt - cached`, `cached` and `completion` at the model's rates.
+Each conversation sends a `prompt_cache_key` (`support-<conversation id>`),
+so the system prompt and earlier turns of a conversation can come from
+Mistral's cache; `cached` shows how often they do.
 
 **Retention.** `POST /cron/support-retention` (daily, `Authorization: Bearer
 $CRON_SECRET`) deletes the conversation cache after 24 hours and the usage
