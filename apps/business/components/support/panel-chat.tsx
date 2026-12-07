@@ -20,6 +20,7 @@ import { AI_COPY } from "@/lib/support/copy";
 import { ticketRef } from "@/lib/support/references";
 import type { TicketDetail } from "@/lib/support/types";
 import { waitEstimate } from "@/lib/support/working-hours";
+import { AiMarker } from "./ai-marker";
 import { AssistantActivity } from "./assistant-activity";
 import { AttachButton, AttachmentChips, sendableFiles, type PickedFile } from "./attach-files";
 import { ChatMessages } from "./chat-messages";
@@ -133,7 +134,7 @@ function Composer({
       <div className="flex items-center gap-1 px-1 pt-1.5 text-[11px] text-muted-foreground">
         {assistantActive ? (
           <>
-            <span>{AI_COPY.composerAssistant}</span>
+            <AiMarker label={AI_COPY.composerAssistant} />
             <span aria-hidden>·</span>
             <Button
               variant="link"
@@ -296,6 +297,7 @@ export function PanelChat({
           items={items}
           loading={!creating && (!chat || (chat.loading && chat.messages.length === 0))}
           appOrigin={support.appOrigin}
+          assistantLinkOrigins={support.assistantLinkOrigins}
           onRetry={(key) => ticketId && support.retryMessage(ticketId, key)}
           answerCheck={
             latestAssistant && ticketId

@@ -42,9 +42,23 @@ function Inline({ tokens }: { tokens: InlineToken[] }) {
   });
 }
 
-/** Replies rendered from parsed tokens — never as HTML. */
-export function SupportMarkdown({ text, appOrigin }: { text: string; appOrigin: string | null }) {
-  const blocks = React.useMemo(() => parseMarkdown(text, appOrigin ?? undefined), [text, appOrigin]);
+/**
+ * Replies rendered from parsed tokens — never as HTML. `trustedOrigins`
+ * limits external links to those sites (the assistant's replies).
+ */
+export function SupportMarkdown({
+  text,
+  appOrigin,
+  trustedOrigins,
+}: {
+  text: string;
+  appOrigin: string | null;
+  trustedOrigins?: readonly string[];
+}) {
+  const blocks = React.useMemo(
+    () => parseMarkdown(text, appOrigin ?? undefined, trustedOrigins),
+    [text, appOrigin, trustedOrigins],
+  );
   return (
     <div className="flex flex-col gap-2 whitespace-pre-wrap">
       {blocks.map((block, i) =>

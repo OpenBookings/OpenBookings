@@ -197,7 +197,9 @@ The bot's language model is `MISTRAL_API_KEY` / `MISTRAL_MODEL`, under
 [Messaging and jobs](#messaging-and-jobs).
 
 The host dashboard's chat widget also reads `NEXT_PUBLIC_CHATWOOT_BASE_URL`,
-`CHATWOOT_BUSINESS_INBOX_IDENTIFIER` and `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN`.
+`CHATWOOT_BUSINESS_INBOX_IDENTIFIER` and `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN`. It reads `DOCS_URL` and
+`NEXT_PUBLIC_WEB_URL` too: links in the assistant's replies are only clickable when they point at the
+help docs, the guest site or the dashboard itself. Set `DOCS_URL` to the same value in both apps.
 
 ## Observability
 
