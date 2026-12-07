@@ -329,8 +329,18 @@ describe("limits and usage", () => {
     seedTurn(EVENT_ID);
     await processConversation(payload(), {
       chat: scriptedChat([
-        { content: null, toolCalls: [toolCall("get_reservation", {})], usage: { promptTokens: 1000, completionTokens: 20 } },
-        { content: "You have no bookings yet.", usage: { promptTokens: 1100, completionTokens: 30 } },
+        {
+          content: null,
+          toolCalls: [toolCall("get_reservation", {})],
+          usage: { promptTokens: 1000, completionTokens: 20 },
+          model: "mistral-medium-2508",
+        },
+        {
+          content: "You have no bookings yet.",
+          // The second round repeats the first round's prompt: mostly cached.
+          usage: { promptTokens: 1100, completionTokens: 30, cachedTokens: 960 },
+          model: "mistral-medium-2508",
+        },
       ]),
     });
 
@@ -339,6 +349,8 @@ describe("limits and usage", () => {
       modelCalls: 2,
       promptTokens: 2100,
       completionTokens: 50,
+      cachedPromptTokens: 960,
+      model: "mistral-medium-2508",
       toolCalls: 1,
     });
   });

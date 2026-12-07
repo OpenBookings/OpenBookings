@@ -37,6 +37,8 @@ export type FakeTurn = {
   completionTokens: number;
   modelCalls: number;
   toolCalls: number;
+  cachedPromptTokens?: number;
+  model?: string | null;
 };
 export const botTurns: FakeTurn[] = [];
 /** Times pruneSupportBotData ran. */
@@ -229,7 +231,15 @@ mock.module("@openbookings/db", () => ({
       .reduce((sum, r) => sum + r.promptTokens + r.completionTokens, 0),
   finishSupportBotTurn: async (
     eventId: string,
-    f: { outcome: string; promptTokens: number; completionTokens: number; modelCalls: number; toolCalls: number },
+    f: {
+      outcome: string;
+      promptTokens: number;
+      completionTokens: number;
+      modelCalls: number;
+      toolCalls: number;
+      cachedPromptTokens?: number;
+      model?: string | null;
+    },
   ) => {
     const row = botTurns.find((r) => r.eventId === eventId);
     if (!row || row.outcome !== null) return;

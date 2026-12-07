@@ -21,6 +21,7 @@ import {
   AgentLoopError,
   GUEST_AGENT,
   mistralChat,
+  promptCacheKey,
   runAgentLoop,
   type AgentOutcome,
   type ChatFn,
@@ -131,6 +132,8 @@ export async function processConversation(
       modelCalls: usage?.modelCalls ?? 0,
       promptTokens: usage?.promptTokens ?? 0,
       completionTokens: usage?.completionTokens ?? 0,
+      cachedPromptTokens: usage?.cachedTokens ?? 0,
+      model: usage?.model ?? null,
       toolCalls,
       latencyMs: Date.now() - startedAt,
     }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
@@ -241,7 +244,7 @@ export async function processConversation(
       payload.audience === "host"
         ? await runAgentLoop({
             turns,
-            chat: deps.chat ?? mistralChat(HOST_AGENT),
+            chat: deps.chat ?? mistralChat(HOST_AGENT, { cacheKey: promptCacheKey(conversationId) }),
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
             toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId },
@@ -250,7 +253,7 @@ export async function processConversation(
           })
         : await runAgentLoop({
             turns,
-            chat: deps.chat ?? mistralChat(GUEST_AGENT),
+            chat: deps.chat ?? mistralChat(GUEST_AGENT, { cacheKey: promptCacheKey(conversationId) }),
             toolContext: { guestEmail, guestEmailVerified: guestEmail !== null && payload.guestEmailVerified === true },
             onToolResult,
           });

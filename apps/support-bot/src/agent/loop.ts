@@ -36,13 +36,19 @@ type LoopToolCall = {
   function: { name: string; arguments: string | Record<string, unknown> };
 };
 
-/** Tokens one model call used, as the provider reports them. */
-export type TokenUsage = { promptTokens: number; completionTokens: number };
+/**
+ * Tokens one model call used, as the provider reports them. `cachedTokens` is
+ * the part of the prompt served from Mistral's prompt cache (billed at a
+ * fraction); it is included in `promptTokens`, not on top of it.
+ */
+export type TokenUsage = { promptTokens: number; completionTokens: number; cachedTokens?: number };
 
 export type ChatResponse = {
   content: string | null;
   toolCalls?: LoopToolCall[];
   usage?: TokenUsage;
+  /** The model that actually answered, as the provider names it. */
+  model?: string;
   /** The answer hit MAX_REPLY_TOKENS and stops mid-sentence. */
   truncated?: boolean;
 };
@@ -72,8 +78,8 @@ export const GUEST_AGENT: AgentProfile<ToolContext> = {
   executeTool,
 };
 
-/** What one turn cost: model calls made and the tokens they used. */
-export type LoopUsage = TokenUsage & { modelCalls: number };
+/** What one turn cost: model calls made, the tokens they used, and the model that served them. */
+export type LoopUsage = TokenUsage & { modelCalls: number; model?: string | null };
 
 export type AgentOutcome =
   | { kind: "reply"; text: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage }
@@ -136,6 +142,8 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
     usage.modelCalls++;
     usage.promptTokens += response.usage?.promptTokens ?? 0;
     usage.completionTokens += response.usage?.completionTokens ?? 0;
+    usage.cachedTokens = (usage.cachedTokens ?? 0) + (response.usage?.cachedTokens ?? 0);
+    if (response.model) usage.model = response.model;
     const toolCalls = response.toolCalls ?? [];
 
     if (toolCalls.length === 0) {
@@ -214,8 +222,33 @@ export class AgentLoopError extends Error {
   }
 }
 
+/**
+ * Mistral's prompt-cache key for a conversation: requests with the same key
+ * reuse the cached start of the prompt (system prompt, tools, earlier turns),
+ * billed at a fraction. A stable id with no personal data in it, as Mistral
+ * asks. Within one turn every tool round repeats the whole prompt, so even a
+ * single question gets cache hits.
+ */
+export function promptCacheKey(conversationId: number): string {
+  return `support-${conversationId}`;
+}
+
+/**
+ * Cached prompt tokens from a Mistral usage block. The SDK doesn't type the
+ * field yet but keeps unknown keys, so it arrives as the API sends it.
+ */
+export function cachedTokensOf(usage: unknown): number {
+  const u = usage as Record<string, unknown> | null | undefined;
+  const details = (u?.prompt_tokens_details ?? u?.promptTokensDetails) as Record<string, unknown> | null | undefined;
+  const n = details?.cached_tokens ?? details?.cachedTokens;
+  return typeof n === "number" && Number.isFinite(n) ? n : 0;
+}
+
 /** Production ChatFn backed by the Mistral SDK. */
-export function mistralChat<Ctx>(profile: AgentProfile<Ctx> = GUEST_AGENT as unknown as AgentProfile<Ctx>): ChatFn {
+export function mistralChat<Ctx>(
+  profile: AgentProfile<Ctx> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
+  opts: { cacheKey?: string } = {},
+): ChatFn {
   const client = new Mistral({ apiKey: env.mistralApiKey });
   const model = env.mistralModel;
   const tools = profile.toolSchemas();
@@ -228,6 +261,7 @@ export function mistralChat<Ctx>(profile: AgentProfile<Ctx> = GUEST_AGENT as unk
         toolChoice: "auto",
         maxTokens: MAX_REPLY_TOKENS,
         temperature: MODEL_TEMPERATURE,
+        ...(opts.cacheKey ? { promptCacheKey: opts.cacheKey } : {}),
       },
       {
         timeoutMs: MODEL_TIMEOUT_MS,
@@ -259,9 +293,11 @@ export function mistralChat<Ctx>(profile: AgentProfile<Ctx> = GUEST_AGENT as unk
       content,
       toolCalls,
       truncated: choice?.finishReason === "length",
+      model: response.model,
       usage: {
         promptTokens: response.usage?.promptTokens ?? 0,
         completionTokens: response.usage?.completionTokens ?? 0,
+        cachedTokens: cachedTokensOf(response.usage),
       },
     };
   };
