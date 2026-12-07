@@ -96,8 +96,10 @@ export default async function DashboardPage() {
     roomName: r.roomName,
     checkInDate: r.checkInDate,
     checkOutDate: r.checkOutDate,
-    guests: r.guests,
+    // Who is actually staying: cancelled rooms' guests are not counted in house.
+    guests: r.activeGuests,
     status: r.status,
+    departedEarlyOn: r.departedEarlyOn,
     totalCents: r.totalCents,
     extrasLabel: r.extrasLabel,
     atHotelCents: r.atHotelCents,

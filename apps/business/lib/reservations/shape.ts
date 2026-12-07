@@ -64,6 +64,8 @@ export type HostReservationRow = {
   guest_name: string | null;
   /** Adults and children: the places taken. */
   guests: number;
+  /** `guests` without the rooms cancelled since booking. */
+  active_guests: number;
   adults: number;
   children: number;
   /** Under 2: no place, no fee (0042). */
@@ -147,6 +149,8 @@ export type HostReservation = ReservationSummary & {
   outsideRefunds: OutsideRefund[];
   refundIssue: boolean;
   departedEarlyOn: string | null;
+  /** Adults and children in the rooms not cancelled: who is actually staying. */
+  activeGuests: number;
   rooms: HostReservationRoom[];
   actions: BookingAction[];
   /** Whether the viewer may retry a refund that didn't go through. */
@@ -243,6 +247,7 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     })),
     refundIssue: Number(row.unsettled_refunds) > 0,
     departedEarlyOn: row.departed_early_on,
+    activeGuests: row.active_guests,
     rooms,
     actions,
     // Narrowed to the viewer's role by loadHostReservations.

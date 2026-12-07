@@ -28,6 +28,11 @@ export type ReservationSummary = {
   extrasLabel?: string | null;
   /** Collected at the hotel for cots and extra beds in cents, outside `totalCents`. */
   atHotelCents?: number;
+  /**
+   * The last night stayed, when the guest left before `checkOutDate`. The
+   * booking stays `checked_in`; they leave the morning after this night.
+   */
+  departedEarlyOn?: string | null;
 };
 
 export type ReservationBuckets<T extends ReservationSummary = ReservationSummary> = {
@@ -48,9 +53,19 @@ export function bucketReservations<T extends ReservationSummary>(
   return {
     upcoming: live.filter((r) => r.checkInDate > today),
     checkIns: live.filter((r) => r.checkInDate === today),
-    checkOuts: live.filter((r) => r.checkOutDate === today),
-    inHouse: live.filter((r) => r.status === "checked_in"),
+    checkOuts: live.filter((r) => leavesOn(r) === today),
+    // An early departure keeps the booking checked in, but the guest has gone.
+    inHouse: live.filter((r) => r.status === "checked_in" && !(r.departedEarlyOn && leavesOn(r) <= today)),
   };
+}
+
+/** The day the guest leaves: the morning after the last night stayed, or the booked check-out. */
+function leavesOn(r: ReservationSummary): string {
+  if (!r.departedEarlyOn) return r.checkOutDate;
+  const day = new Date(`${r.departedEarlyOn}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 1);
+  const next = isoDate(day);
+  return next < r.checkOutDate ? next : r.checkOutDate;
 }
 
 /** How far ahead the overview's "Upcoming" figure looks. */

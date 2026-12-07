@@ -22,6 +22,9 @@ const hostReservationsSql = (testing: boolean = isTestingMode()) => `
     -- No guest contact details here: they are behind break-the-glass
     -- (./break-glass.ts), fetched per booking and logged.
     COALESCE((SELECT SUM(r.adults + r.children) FROM reservations r WHERE r.booking_id = b.id), 0)::int AS guests,
+    -- The places still taken: a cancelled room's guests are not coming (the overview's in-house count).
+    COALESCE((SELECT SUM(r.adults + r.children) FROM reservations r
+              WHERE r.booking_id = b.id AND r.cancelled_at IS NULL), 0)::int AS active_guests,
     COALESCE((SELECT SUM(r.adults) FROM reservations r WHERE r.booking_id = b.id), 0)::int AS adults,
     COALESCE((SELECT SUM(r.children) FROM reservations r WHERE r.booking_id = b.id), 0)::int AS children,
     -- Infants take no place; cots and extra beds are paid at the hotel (0042).
