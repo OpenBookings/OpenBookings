@@ -1,5 +1,9 @@
 import { isTestingMode } from "@openbookings/mode";
 import { currentPropertySql, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
+import { bookingReferenceMatchSql, parseBookingReference } from "@openbookings/db/booking-reference";
+import { parseReferencePrefix } from "./reference-prefix";
+
+export { parseReferencePrefix };
 import { toHostReservation, type HostReservation, type HostReservationRow } from "./shape";
 import { actionsForViewer, viewerCanRetryRefunds } from "./permissions";
 
@@ -7,13 +11,18 @@ import { actionsForViewer, viewerCanRetryRefunds } from "./permissions";
 const PAST_DAYS = 30;
 
 /**
- * Every paid booking at the current hotel, from a month ago onwards. Pending
- * rows are checkout intents, not bookings, and are left out.
+ * The columns the screens need for each paid booking at the current hotel,
+ * and the clause that scopes them. Pending rows are checkout intents, not
+ * bookings, and are left out. Each query below adds its own filter, order
+ * and limit.
  *
- * `$1` is the host, `$2` the current hotel (getPropertyScopedDb binds both).
+ * `$1` is the host, `$2` the current hotel (getPropertyScopedDb binds both);
+ * a query's own values start at `$3`.
  */
-const hostReservationsSql = (testing: boolean = isTestingMode()) => `
-  SELECT
+const hostBookingsSql = (testing: boolean, counted = false) => `
+  SELECT${counted ? `
+    -- How many match in all, before the LIMIT, so the page can offer more.
+    COUNT(*) OVER ()::int AS total_count,` : ""}
     b.id AS booking_id,
     b.status,
     b.check_in_date::text AS check_in_date,
@@ -87,6 +96,11 @@ const hostReservationsSql = (testing: boolean = isTestingMode()) => `
   LEFT JOIN "user" u ON u.id = b.user_id
   WHERE ${currentPropertySql(testing)}
     AND b.status <> 'pending'
+`;
+
+/** Every paid booking at the current hotel, from a month ago onwards (the overview). */
+const hostReservationsSql = (testing: boolean = isTestingMode()) => `
+  ${hostBookingsSql(testing)}
     AND b.check_out_date >= CURRENT_DATE - ${PAST_DAYS}
   ORDER BY b.check_in_date, b.created_at
 `;
@@ -101,9 +115,14 @@ export async function loadHostReservations(
 ): Promise<HostReservation[]> {
   if (!propertyId) return [];
   const host = db ?? getPropertyScopedDb(session, propertyId);
-  const rows = await host.query<HostReservationRow & { viewer_role: string | null; viewer_has_access: boolean }>(
-    hostReservationsSql(testing),
-  );
+  return forViewer(await host.query<ViewerRow>(hostReservationsSql(testing)), now);
+}
+
+type ViewerRow = HostReservationRow & { viewer_role: string | null; viewer_has_access: boolean };
+type ScopedDb = Pick<ReturnType<typeof getPropertyScopedDb>, "query">;
+
+/** Each booking with only the actions this viewer may take. */
+function forViewer(rows: ViewerRow[], now: Date): HostReservation[] {
   return rows.map((row) => {
     const reservation = toHostReservation(row, now);
     const viewer = { role: row.viewer_role, hasPropertyAccess: row.viewer_has_access === true };
@@ -114,6 +133,147 @@ export async function loadHostReservations(
     };
   });
 }
+
+/** How many rows the Reservations page shows at a time, and how far "Show more" may go. */
+export const RESERVATIONS_PAGE_SIZE = 12;
+export const RESERVATIONS_MAX_SHOWN = 240;
+
+/** One page of a list, and how many there are in all. */
+export type ReservationsPage = { reservations: HostReservation[]; total: number };
+
+function clampLimit(limit: number): number {
+  if (!Number.isFinite(limit)) return RESERVATIONS_PAGE_SIZE;
+  return Math.min(Math.max(Math.trunc(limit), 1), RESERVATIONS_MAX_SHOWN);
+}
+
+async function page(host: ScopedDb, sql: string, values: unknown[], now: Date): Promise<ReservationsPage> {
+  const rows = await host.query<ViewerRow & { total_count: number }>(sql, values);
+  return { reservations: forViewer(rows, now), total: rows[0]?.total_count ?? 0 };
+}
+
+/**
+ * The bookings that aren't over yet, by check-in: guests staying now, those
+ * arriving today and everyone after. A booking checking out today still
+ * counts, and so does a guest who left early, until the day they left;
+ * cancelled ones and no-shows don't. "Today" is the hotel's own day.
+ * `total` is how many there are in all, so the page can offer more.
+ */
+export async function loadUpcomingReservations(
+  session: SessionLike,
+  propertyId: string | null,
+  limit: number = RESERVATIONS_PAGE_SIZE,
+  db?: ScopedDb,
+  now: Date = new Date(),
+  testing: boolean = isTestingMode(),
+): Promise<ReservationsPage> {
+  if (!propertyId) return { reservations: [], total: 0 };
+  const host = db ?? getPropertyScopedDb(session, propertyId);
+  const sql = `${hostBookingsSql(testing, true)}
+    AND b.status NOT IN ('cancelled', 'no_show')
+    -- The day the guest leaves: the booked check-out, or the morning after
+    -- the last night stayed when they left early (the overview's leavesOn).
+    AND LEAST(b.check_out_date, COALESCE(b.departed_early_on + 1, b.check_out_date))
+        >= (now() AT TIME ZONE p.timezone)::date
+  ORDER BY b.check_in_date, b.created_at, b.id
+  LIMIT $3
+`;
+  return page(host, sql, [clampLimit(limit)], now);
+}
+
+/** `%`, `_` and `\` are LIKE wildcards; a guest name is matched as typed. */
+function likePattern(word: string): string {
+  return `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** The shortest search the page runs; one letter matches half the guest book. */
+export const MIN_SEARCH_LENGTH = 2;
+
+/**
+ * Bookings at the current hotel, past and future, found by a booking
+ * reference (OB-58AF-27D1, ob 58af27d1, the full ID) or by the guest's name.
+ * Each word typed must appear in the name, so "emma" and "emma jansen" both
+ * find Emma Jansen. Newest stay first; cancelled stays and no-shows included.
+ */
+export async function searchHostReservations(
+  session: SessionLike,
+  propertyId: string | null,
+  search: string,
+  limit: number = RESERVATIONS_PAGE_SIZE,
+  db?: ScopedDb,
+  now: Date = new Date(),
+  testing: boolean = isTestingMode(),
+): Promise<ReservationsPage> {
+  const text = search.trim();
+  if (!propertyId || text.length < MIN_SEARCH_LENGTH) return { reservations: [], total: 0 };
+  const host = db ?? getPropertyScopedDb(session, propertyId);
+  const base = hostBookingsSql(testing, true);
+  const order = `
+  ORDER BY b.check_in_date DESC, b.created_at DESC, b.id
+  LIMIT $4
+`;
+  // The text is capped at 100 characters by the page, so the words stay few.
+  const words = text.split(/\s+/).filter(Boolean).map(likePattern);
+  // Some names also read as a reference ("Adelaide" is ade1a1de), so a
+  // reference never stops the name search: either may match.
+  const reference = parseBookingReference(text);
+  if (reference) {
+    return page(
+      host,
+      `${base} AND (u.name ILIKE ALL($3::text[]) OR ${bookingReferenceMatchSql("b.id", "$5")})${order}`,
+      [words, clampLimit(limit), reference],
+      now,
+    );
+  }
+  return page(host, `${base} AND u.name ILIKE ALL($3::text[])${order}`, [words, clampLimit(limit)], now);
+}
+
+/**
+ * Bookings at the current hotel whose reference starts with what was typed
+ * (⌘K). References only: a name finds nothing here; the Reservations page
+ * searches names. Newest stay first.
+ */
+export async function findReservationsByReference(
+  session: SessionLike,
+  propertyId: string | null,
+  raw: string,
+  limit = 5,
+  db?: ScopedDb,
+  now: Date = new Date(),
+  testing: boolean = isTestingMode(),
+): Promise<HostReservation[]> {
+  const prefix = parseReferencePrefix(raw);
+  if (!propertyId || !prefix) return [];
+  const host = db ?? getPropertyScopedDb(session, propertyId);
+  const match = prefix.length > 8 ? bookingReferenceMatchSql("b.id", "$3") : "starts_with(b.id::text, $3)";
+  const rows = await host.query<ViewerRow>(
+    `${hostBookingsSql(testing)} AND ${match}
+  ORDER BY b.check_in_date DESC, b.created_at DESC, b.id
+  LIMIT $4`,
+    [prefix, Math.min(Math.max(Math.trunc(limit), 1), 20)],
+  );
+  return forViewer(rows, now);
+}
+
+/**
+ * One booking at the current hotel by its ID, for the panel when the booking
+ * isn't on the list in view (an older stay opened from ⌘K or a link). Null
+ * when it isn't this hotel's, or isn't there.
+ */
+export async function loadHostReservation(
+  session: SessionLike,
+  propertyId: string | null,
+  bookingId: string,
+  db?: ScopedDb,
+  now: Date = new Date(),
+  testing: boolean = isTestingMode(),
+): Promise<HostReservation | null> {
+  if (!propertyId || !UUID_RE.test(bookingId)) return null;
+  const host = db ?? getPropertyScopedDb(session, propertyId);
+  const rows = await host.query<ViewerRow>(`${hostBookingsSql(testing)} AND b.id = $3::uuid`, [bookingId]);
+  return forViewer(rows, now)[0] ?? null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The current hotel's timezone, so "today" on the overview is the hotel's

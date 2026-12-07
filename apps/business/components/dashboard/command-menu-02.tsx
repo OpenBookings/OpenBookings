@@ -11,16 +11,19 @@ import {
   IconLogout,
   IconMessage,
   IconPlus,
+  IconSearch,
   IconSettings,
 } from "@tabler/icons-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { defaultFilter } from "cmdk";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type CommandMenuAction,
   commandMenuGroups,
-  searchReservations,
 } from "@/components/dashboard/command-menu-data";
-import type { MockReservationStatus } from "@/components/dashboard/mock-reservations";
+import type { ReservationStatus } from "@/components/dashboard/reservation-types";
+import { type BookingMatch, findBookingsByReference } from "@/lib/reservations/find-booking";
+import { parseReferencePrefix } from "@/lib/reservations/reference-prefix";
 import {
   Command,
   CommandEmpty,
@@ -53,7 +56,7 @@ const iconRegistry: Record<string, React.ComponentType<{ className?: string }>> 
   settings: IconSettings,
 };
 
-const statusLabels: Record<MockReservationStatus, string> = {
+const statusLabels: Record<ReservationStatus, string> = {
   confirmed: "Confirmed",
   checked_in: "In house",
   checked_out: "Checked out",
@@ -62,7 +65,7 @@ const statusLabels: Record<MockReservationStatus, string> = {
   no_show: "No-show",
 };
 
-const statusDotClasses: Record<MockReservationStatus, string> = {
+const statusDotClasses: Record<ReservationStatus, string> = {
   confirmed: "bg-state-positive",
   checked_in: "bg-state-onsite",
   checked_out: "bg-muted-foreground",
@@ -70,6 +73,32 @@ const statusDotClasses: Record<MockReservationStatus, string> = {
   cancelled: "bg-muted-foreground",
   no_show: "bg-state-stopped",
 };
+
+const RESERVATIONS_PATH = "/dashboard/bookings/reservations";
+/** Values of the items cmdk doesn't match itself: looked-up bookings and the name hand-off. */
+const LOOKUP = "lookup:";
+const HAND_OFF = "hand-off:";
+
+const stayDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const stayDayWithYear = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+function formatStay(checkIn: string, checkOut: string): string {
+  const day = (iso: string) => {
+    const date = new Date(iso);
+    return (date.getFullYear() === new Date().getFullYear() ? stayDay : stayDayWithYear).format(date);
+  };
+  return `${day(checkIn)} → ${day(checkOut)}`;
+}
+
+/**
+ * Bookings first, the name hand-off last, everything else as cmdk would
+ * match it. The looked-up bookings already match what was typed (the
+ * server found them), so cmdk must not filter them out again.
+ */
+function filterItems(value: string, search: string, keywords?: string[]): number {
+  if (value.startsWith(LOOKUP)) return 1;
+  if (value.startsWith(HAND_OFF)) return 0.0001;
+  return defaultFilter(value, search, keywords);
+}
 
 type CommandMenu02Props = {
   open?: boolean;
@@ -103,10 +132,33 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
     return () => document.removeEventListener("keydown", down);
   }, [open, setOpen]);
 
-  const reservationResults = useMemo(
-    () => searchReservations(inputValue),
-    [inputValue]
-  );
+  // ⌘K finds bookings by reference only. A name gets one row handing it to
+  // the Reservations page, which searches names.
+  const typed = inputValue.trim();
+  const isReference = parseReferencePrefix(typed) !== null;
+  // Some names also read as a reference ("Alice" is a11ce), so the hand-off
+  // shows for anything with a letter and no digit, alongside any lookup.
+  const handOff = typed.length >= 2 && /\p{L}/u.test(typed) && !/\d/.test(typed) ? typed : null;
+
+  // Results are kept with the text they answer, so a lookup still on screen
+  // from an earlier reference can never be opened for a newer one.
+  const [lookup, setLookup] = useState<{ query: string; matches: BookingMatch[] }>({ query: "", matches: [] });
+  const lookupRef = useRef(0);
+  useEffect(() => {
+    const request = ++lookupRef.current;
+    if (!isReference) return;
+    const timer = setTimeout(() => {
+      findBookingsByReference(typed)
+        .then((found) => {
+          if (request === lookupRef.current) setLookup({ query: typed, matches: found });
+        })
+        .catch(() => {
+          if (request === lookupRef.current) setLookup({ query: typed, matches: [] });
+        });
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [typed, isReference]);
+  const shownMatches = isReference && lookup.query === typed ? lookup.matches : [];
 
   const runAction = useCallback((action: CommandMenuAction) => {
     setOpen(false);
@@ -129,12 +181,12 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
           className="gap-0 overflow-hidden rounded-xl border-border/50 p-0 shadow-lg sm:max-w-lg"
           showCloseButton={false}
         >
-          <Command className="flex h-full w-full flex-col overflow-hidden bg-popover **:data-[slot=command-input-wrapper]:h-auto **:data-[slot=command-input-wrapper]:grow **:data-[slot=command-input-wrapper]:border-0 **:data-[slot=command-input-wrapper]:px-0">
+          <Command filter={filterItems} className="flex h-full w-full flex-col overflow-hidden bg-popover **:data-[slot=command-input-wrapper]:h-auto **:data-[slot=command-input-wrapper]:grow **:data-[slot=command-input-wrapper]:border-0 **:data-[slot=command-input-wrapper]:px-0">
             <div className="flex h-12 items-center gap-2 border-border/50 border-b px-4">
               <CommandInput
                 className="h-10 text-[15px]"
                 onValueChange={setInputValue}
-                placeholder="Search reservations or type a command..."
+                placeholder="Booking reference, or type a command…"
                 value={inputValue}
               />
               <button
@@ -149,33 +201,32 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
             <CommandList className="max-h-100 py-2">
               <CommandEmpty>No results found.</CommandEmpty>
 
-              {reservationResults.length > 0 && (
-                <CommandGroup heading="Reservations">
-                  {reservationResults.map((reservation) => (
+              {shownMatches.length > 0 && (
+                <CommandGroup heading={shownMatches.length === 1 ? "Booking" : "Bookings"}>
+                  {shownMatches.map((booking) => (
                     <CommandItem
                       className="mx-2 rounded-lg py-2.5"
-                      key={reservation.id}
+                      key={booking.id}
                       onSelect={() =>
                         runAction({
                           type: "navigate",
-                          href: `/dashboard/bookings/reservations?id=${reservation.id}`,
+                          href: `${RESERVATIONS_PATH}?id=${encodeURIComponent(booking.id)}`,
                         })
                       }
-                      value={`${reservation.id} ${reservation.guestName}`}
+                      value={`${LOOKUP}${booking.id}`}
                     >
                       <IconCalendarEvent aria-hidden />
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate">
                           <strong className="font-semibold">
-                            {reservation.guestName}
+                            {booking.guestName}
                           </strong>
                           <span className="text-muted-foreground">
-                            &nbsp;· {reservation.id}
+                            &nbsp;· {booking.reference}
                           </span>
                         </span>
                         <span className="truncate text-muted-foreground text-xs">
-                          {reservation.roomName} · {reservation.checkInDate} →{" "}
-                          {reservation.checkOutDate}
+                          {booking.roomName} · {formatStay(booking.checkInDate, booking.checkOutDate)}
                         </span>
                       </span>
                       <span className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
@@ -183,10 +234,10 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
                           aria-hidden
                           className={cn(
                             "size-1.5 rounded-full",
-                            statusDotClasses[reservation.status]
+                            statusDotClasses[booking.status]
                           )}
                         />
-                        {statusLabels[reservation.status]}
+                        {statusLabels[booking.status]}
                       </span>
                     </CommandItem>
                   ))}
@@ -230,6 +281,25 @@ export function CommandMenu02({ open: controlledOpen, onOpenChange }: CommandMen
                   })}
                 </CommandGroup>
               ))}
+              {handOff && (
+                <CommandGroup heading="⌘K finds bookings by reference">
+                  <CommandItem
+                    className="mx-2 rounded-lg py-2.5"
+                    onSelect={() =>
+                      runAction({
+                        type: "navigate",
+                        href: `${RESERVATIONS_PATH}?q=${encodeURIComponent(handOff)}`,
+                      })
+                    }
+                    value={`${HAND_OFF}${handOff}`}
+                  >
+                    <IconSearch aria-hidden />
+                    <span className="truncate">
+                      Search “<strong className="font-semibold">{handOff}</strong>” in Reservations
+                    </span>
+                  </CommandItem>
+                </CommandGroup>
+              )}
             </CommandList>
           </Command>
         </DialogContent>
