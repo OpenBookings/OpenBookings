@@ -13,6 +13,7 @@ import {
   KeyRound,
   MessageCircleQuestion,
   Send,
+  Sparkles,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -242,7 +243,16 @@ function IntakeContent({ intake }: { intake: IntakeState }) {
           <footer className="flex shrink-0 flex-col gap-3 border-t bg-muted/30 px-6 py-4">
             {step === 2 ? (
               <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <p>{support.assistantEnabled ? AI_COPY.intakeDisclosure : TEAM_ONLY_DISCLOSURE}</p>
+                {support.assistantEnabled ? (
+                  <div className="flex gap-2 rounded-md border bg-background px-3 py-2">
+                    <Sparkles aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground" />
+                    <p>
+                      <span className="font-medium text-foreground">{AI_COPY.intakeTitle}.</span> {AI_COPY.intakeBody}
+                    </p>
+                  </div>
+                ) : (
+                  <p>{TEAM_ONLY_DISCLOSURE}</p>
+                )}
                 <p>{responseLine(support.hours)}</p>
               </div>
             ) : null}

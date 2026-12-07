@@ -25,6 +25,24 @@ export type FakeReservation = { bookingId: string; guestEmail: string | null };
 
 /** In-memory stand-in for the processed_events table. */
 export const processedEvents = new Map<string, { repliedAt: boolean }>();
+/** In-memory stand-in for support_bot_turns, in insertion order. */
+export type FakeTurn = {
+  eventId: string;
+  conversationId: number;
+  contactId: number | null;
+  audience: string;
+  receivedAt: number;
+  outcome: string | null;
+  promptTokens: number;
+  completionTokens: number;
+  modelCalls: number;
+  toolCalls: number;
+  cachedPromptTokens?: number;
+  model?: string | null;
+};
+export const botTurns: FakeTurn[] = [];
+/** Times pruneSupportBotData ran. */
+export const pruneCalls: number[] = [];
 /** In-memory stand-in for support_context_cache. */
 const contextCache = new Map<number, CachedTurn[]>();
 /** In-memory stand-in for the bookings a reservation lookup can reach, by reference. */
@@ -37,6 +55,11 @@ export const reservations = new Map<string, FakeReservation>();
 export const guestUsers = new Map<string, string>();
 /** Every write the pipeline made to Chatwoot, in order. */
 export const chatwootCalls: ChatwootCall[] = [];
+/**
+ * Live Chatwoot status per conversation, as getConversationStatus reads it.
+ * Unset means `pending` (with the assistant); an Error makes the call throw.
+ */
+export const conversationStatuses = new Map<number, "pending" | "open" | "snoozed" | "resolved" | Error>();
 /** Typing indicator toggles, kept apart so call-order assertions above stay readable. */
 export const typingCalls: Array<{ conversationId: number; on: boolean }> = [];
 
@@ -69,6 +92,9 @@ export function resetMocks(): void {
   guestUsers.clear();
   chatwootCalls.length = 0;
   typingCalls.length = 0;
+  conversationStatuses.clear();
+  botTurns.length = 0;
+  pruneCalls.length = 0;
   sqlCalls.length = 0;
   sqlResults.length = 0;
   supportTickets.clear();
@@ -183,9 +209,50 @@ mock.module("@openbookings/db", () => ({
     processedEvents.set(eventId, { repliedAt: false });
     return true;
   },
+  forgetProcessedEvent: async (eventId: string) => {
+    if (processedEvents.get(eventId)?.repliedAt === false) processedEvents.delete(eventId);
+  },
   hasRepliedToEvent: async (eventId: string) => processedEvents.get(eventId)?.repliedAt === true,
   markEventReplied: async (eventId: string) => {
     processedEvents.set(eventId, { repliedAt: true });
+  },
+
+  recordSupportBotTurn: async (t: { eventId: string; conversationId: number; contactId: number | null; audience: string }) => {
+    if (botTurns.some((r) => r.eventId === t.eventId)) return;
+    botTurns.push({ ...t, receivedAt: Date.now(), outcome: null, promptTokens: 0, completionTokens: 0, modelCalls: 0, toolCalls: 0 });
+  },
+  countSupportBotTurnsInConversation: async (conversationId: number, windowMs: number) =>
+    botTurns.filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs).length,
+  countSupportBotTurnsByContact: async (contactId: number, windowMs: number) =>
+    botTurns.filter((r) => r.contactId === contactId && r.receivedAt > Date.now() - windowMs).length,
+  supportBotTokensInConversation: async (conversationId: number, windowMs: number) =>
+    botTurns
+      .filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs)
+      .reduce((sum, r) => sum + r.promptTokens + r.completionTokens, 0),
+  supportBotTokensSince: async (since: Date) =>
+    botTurns
+      .filter((r) => r.receivedAt >= since.getTime())
+      .reduce((sum, r) => sum + r.promptTokens + r.completionTokens, 0),
+  finishSupportBotTurn: async (
+    eventId: string,
+    f: {
+      outcome: string;
+      promptTokens: number;
+      completionTokens: number;
+      modelCalls: number;
+      toolCalls: number;
+      cachedPromptTokens?: number;
+      model?: string | null;
+    },
+  ) => {
+    const row = botTurns.find((r) => r.eventId === eventId);
+    if (!row || row.outcome !== null) return;
+    Object.assign(row, f);
+  },
+
+  pruneSupportBotData: async () => {
+    pruneCalls.push(Date.now());
+    return { contexts: 1, turns: 2, events: 3 };
   },
 
   getConversationCache: async (conversationId: number) => contextCache.get(conversationId) ?? null,
@@ -215,6 +282,11 @@ let nextIncomingId = 9000;
 
 mock.module("../chatwoot/client", () => ({
   getConversationMessages: async () => [],
+  getConversationStatus: async (conversationId: number) => {
+    const status = conversationStatuses.get(conversationId) ?? "pending";
+    if (status instanceof Error) throw status;
+    return status;
+  },
   // Only the dev console calls this; the bot never posts as the guest.
   postIncomingMessage: async (conversationId: number, content: string) => {
     chatwootCalls.push({ kind: "incoming", conversationId, content });

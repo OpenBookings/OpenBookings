@@ -12,6 +12,7 @@ export * from "./types";
 export * as applicationApi from "./application";
 export {
   getConversationMessages,
+  getConversationStatus,
   postPrivateNote,
   postReply,
   setConversationCustomAttributes,

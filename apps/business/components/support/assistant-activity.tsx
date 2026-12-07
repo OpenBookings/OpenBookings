@@ -19,7 +19,8 @@ export function AssistantActivity({
 }) {
   // A polite live region whose text only changes with the state: announced
   // once per change, never per frame. The orb carries the same label.
-  const label = line?.kind === "orb" ? line.label : line?.kind === "text" ? line.text : "";
+  // The orb is the AI's activity, so its announcement names the AI.
+  const label = line?.kind === "orb" ? `${AI_COPY.name}: ${line.label}` : line?.kind === "text" ? line.text : "";
 
   return (
     <>
@@ -28,7 +29,7 @@ export function AssistantActivity({
       </span>
       {line?.kind === "orb" ? (
         <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
-          <ThinkingOrb state={line.state} size={20} aria-label={line.label} className="shrink-0" />
+          <ThinkingOrb state={line.state} size={20} aria-label={`${AI_COPY.name}: ${line.label}`} className="shrink-0" />
           <span aria-hidden>{line.label}</span>
           {line.offerPerson && onTalkToPerson ? (
             <Button variant="link" size="xs" className="h-auto px-0 text-xs" onClick={onTalkToPerson}>

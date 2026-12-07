@@ -3,7 +3,6 @@
 import { FileText, RotateCcw } from "lucide-react";
 import * as React from "react";
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle } from "@/components/ui/attachment";
-import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
@@ -20,6 +19,7 @@ import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { formatMessageTimestamp } from "@/lib/format";
 import type { ChatAttachment, ChatMessage, TimelineItem } from "@/lib/support/chat";
 import { AI_COPY } from "@/lib/support/copy";
+import { AiMarker } from "./ai-marker";
 import { SupportMarkdown } from "./support-markdown";
 
 function formatSize(bytes: number | null): string | null {
@@ -74,11 +74,8 @@ function Attachments({ items }: { items: ChatAttachment[] }) {
 function GroupHeader({ kind, senderName }: { kind: ChatMessage["kind"]; senderName: string | null }) {
   if (kind === "assistant") {
     return (
-      <MessageHeader className="gap-1.5 px-0">
-        <span>{AI_COPY.assistantName}</span>
-        <Badge variant="outline" className="px-1.5 py-0 text-[10px] leading-4">
-          {AI_COPY.assistantBadge}
-        </Badge>
+      <MessageHeader className="px-0">
+        <AiMarker />
       </MessageHeader>
     );
   }
@@ -97,6 +94,7 @@ export function ChatMessages({
   items,
   loading,
   appOrigin,
+  assistantLinkOrigins,
   onRetry,
   answerCheck,
   footer,
@@ -104,6 +102,8 @@ export function ChatMessages({
   items: TimelineItem[];
   loading: boolean;
   appOrigin: string | null;
+  /** The only external sites the assistant's replies may link to. */
+  assistantLinkOrigins: readonly string[];
   onRetry: (key: string) => void;
   /** Rendered under the latest assistant message only. */
   answerCheck?: { messageKey: string; node: React.ReactNode };
@@ -154,7 +154,11 @@ export function ChatMessages({
                                   {isHost ? (
                                     <span className="whitespace-pre-wrap">{m.content}</span>
                                   ) : (
-                                    <SupportMarkdown text={m.content} appOrigin={appOrigin} />
+                                    <SupportMarkdown
+                                      text={m.content}
+                                      appOrigin={appOrigin}
+                                      trustedOrigins={item.kind === "assistant" ? assistantLinkOrigins : undefined}
+                                    />
                                   )}
                                 </BubbleContent>
                               </Bubble>

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { getPaymentSummary } from "@openbookings/stripe";
 import type { AgentProfile } from "../agent/loop";
-import { buildToolSchemas, escalateArgs, runTool, type ToolDefinition } from "../agent/tools";
+import { buildToolSchemas, escalateArgs, runTool, searchHelpArgs, type ToolDefinition } from "../agent/tools";
+import { getKnowledge, searchHelp } from "../knowledge";
 import { HOST_SYSTEM_PROMPT } from "./prompt";
 import { findHostBooking, listHostBookings, type HostBooking } from "./queries";
 import { policyView } from "../policy-view";
@@ -117,6 +118,12 @@ export const HOST_TOOLS = {
       const summary = await getPaymentSummary(b.stripe_payment_intent_id, b.stripe_account_id);
       return summary ?? { found: false, note: "No payment found for that booking." };
     },
+  },
+  search_help: {
+    description:
+      "Search the OpenBookings Business help docs and the Host Agreement: how to use the app (rates, availability, rooms, bookings, reviews, users), getting paid and commission, disputes, limits, and the host's contractual rights and duties. Call it for any question about how the app or OpenBookings works, before answering. Not for a specific booking: use the booking tools for that. Write the query in English.",
+    schema: searchHelpArgs,
+    execute: async (args: z.infer<typeof searchHelpArgs>) => searchHelp(getKnowledge().host, args.query),
   },
   escalate_to_human: {
     description:
