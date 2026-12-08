@@ -1,4 +1,5 @@
 import { getOrgScopedDb, propertyReadAccessSql } from "@openbookings/authz";
+import { guestNameSql } from "@openbookings/db/deleted-users";
 import { activeOrgId } from "@/lib/active-org";
 import { cachedCurrentPropertyFor } from "@/lib/current-property";
 import type { LinkedKind } from "../categories";
@@ -258,7 +259,7 @@ export async function searchLinkables(
     check_out_date: string;
     property_name: string;
   }>(
-    `SELECT b.id::text AS id, u.name AS guest_name, b.check_in_date::text AS check_in_date,
+    `SELECT b.id::text AS id, ${guestNameSql("u")} AS guest_name, b.check_in_date::text AS check_in_date,
             b.check_out_date::text AS check_out_date, p.name AS property_name
        FROM bookings b
        JOIN properties p ON p.id = b.hotel_id

@@ -323,15 +323,23 @@ export function buildAccountTypeHooks(
   };
 }
 
+/** Refused at sign-in for a deleted account (see accountTypeHooksForPool). */
+export const DELETED_ACCOUNT_MESSAGE = "This account has been deleted.";
+
 /** account_type hooks wired to a live pg pool. */
 export function accountTypeHooksForPool(pool: Pool, accountType: string) {
   return buildAccountTypeHooks(
     accountType,
     async (userId) => {
-      const result = await pool.query<{ account_type: string | null }>(
-        `SELECT account_type FROM "user" WHERE id = $1`,
+      const result = await pool.query<{ account_type: string | null; deleted: boolean }>(
+        `SELECT account_type, deleted_at IS NOT NULL AS deleted FROM "user" WHERE id = $1`,
         [userId],
       );
+      // A deleted guest's tombstone (0065) never gets a session. It has no
+      // sign-in method and an undeliverable address; this is the backstop.
+      if (result.rows[0]?.deleted) {
+        throw new APIError("FORBIDDEN", { message: DELETED_ACCOUNT_MESSAGE });
+      }
       return result.rows[0]?.account_type;
     },
     async (email) => {

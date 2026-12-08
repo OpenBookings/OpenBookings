@@ -137,6 +137,7 @@
       },
       "devDependencies": {
         "@openbookings/config": "workspace:*",
+        "@openbookings/db": "workspace:*",
         "@openbookings/pricing": "workspace:*",
         "@openbookings/stripe": "workspace:*",
         "@tailwindcss/postcss": "^4.3.5",

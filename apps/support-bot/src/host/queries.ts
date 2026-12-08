@@ -1,5 +1,6 @@
 import { propertyReadAccessSql } from "@openbookings/authz";
 import { parseBookingReference } from "@openbookings/db/booking-reference";
+import { guestNameSql } from "@openbookings/db/deleted-users";
 import { BOOKING_CENTS_COLUMNS, query, ROOM_CENTS_JSON, ROOM_POLICY_JSON, type SupportRoomPolicy } from "@openbookings/db";
 
 /**
@@ -63,7 +64,7 @@ const SELECT = `
     b.cancellation_reason,
     b.cancelled_at::text AS cancelled_at,
     b.created_at::text AS created_at,
-    u.name AS guest_name,
+    ${guestNameSql("u")} AS guest_name,
     p.name AS property_name,
     p.timezone,
     b.confirmed_at::text AS confirmed_at,

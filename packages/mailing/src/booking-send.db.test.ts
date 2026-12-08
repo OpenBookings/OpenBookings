@@ -217,6 +217,22 @@ describeWithDb("booking emails against Postgres", () => {
     expect(sent[0].html).toContain("€3.00");
   });
 
+  test("a deleted guest (0065) is never mailed; hosts still are, about a Former guest", async () => {
+    await db.query(
+      `UPDATE "user" SET first_name = '', last_name = '', email = 'deleted+' || id || '@invalid', deleted_at = now()
+        WHERE id = (SELECT user_id FROM bookings WHERE id = $1)`,
+      [bookingId],
+    );
+    await sendRefundIssued(bookingId, { reason: "goodwill", refunds: [{ amountCents: 5_000, status: "succeeded" }] }, undefined, deps());
+    expect(sent).toHaveLength(0);
+    await sendBookingCancelled(bookingId, { reservationIds: [reservationIds[0]], refundTotalCents: 0, cancelsBooking: false }, undefined, deps());
+    expect(to()).toEqual([...ownerEmails].sort());
+    for (const m of sent) {
+      expect(m.html).toContain("Former guest");
+      expect(m.html).not.toContain("@invalid");
+    }
+  });
+
   test("a retry mails only the refunds that went through, and nothing when none did", async () => {
     await sendRefundIssued(bookingId, { reason: "retry", refunds: [{ amountCents: 5_000, status: "failed" }] }, undefined, deps());
     expect(sent).toHaveLength(0);

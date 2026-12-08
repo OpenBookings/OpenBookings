@@ -590,6 +590,18 @@ export async function convertIntentToBooking(
     const { rows } = await tx.query(INTENT_SQL(`bi.id = $1::uuid`), [i.intentId]);
     const intent = toIntent(rows[0] as IntentRow);
 
+    // The guest deleted their account while this checkout was still payable,
+    // so the intent now belongs to a tombstone (0065). No booking for nobody:
+    // it goes the oversold way, and the caller refunds the payment in full.
+    const { rows: owner } = await tx.query(`SELECT deleted_at IS NOT NULL AS deleted FROM "user" WHERE id = $1`, [intent.userId]);
+    if ((owner[0] as { deleted: boolean } | undefined)?.deleted) {
+      await tx.query(
+        `UPDATE booking_intents SET status = 'oversold', payment_reference = $2, updated_at = now() WHERE id = $1`,
+        [intent.id, i.paymentIntentId],
+      );
+      return oversold(true, i.paymentIntentId);
+    }
+
     const wanted = new Map<string, number>();
     for (const r of intent.rooms) wanted.set(r.roomId, (wanted.get(r.roomId) ?? 0) + 1);
     await tx.query(`SELECT id FROM rooms WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[...wanted.keys()]]);

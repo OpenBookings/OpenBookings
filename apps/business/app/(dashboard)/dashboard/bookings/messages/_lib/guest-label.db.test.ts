@@ -13,11 +13,12 @@ describeWithDb("guest label in the thread list", () => {
     await db.end();
   });
 
-  const label = async (first: string, last: string, name: string) =>
+  const label = async (first: string, last: string, name: string, deletedAt: Date | null = null) =>
     (
       await db.query(
-        `SELECT ${guestLabelSql("g")} AS label FROM (SELECT $1::text AS first_name, $2::text AS last_name, $3::text AS name) g`,
-        [first, last, name],
+        `SELECT ${guestLabelSql("g")} AS label
+           FROM (SELECT $1::text AS first_name, $2::text AS last_name, $3::text AS name, $4::timestamptz AS deleted_at) g`,
+        [first, last, name, deletedAt],
       )
     ).rows[0].label;
 
@@ -33,5 +34,9 @@ describeWithDb("guest label in the thread list", () => {
 
   test("with no first name the last name stands alone", async () => {
     expect(await label("", "Vries", "Vries")).toBe("Vries");
+  });
+
+  test("a deleted guest (0065) is Former guest", async () => {
+    expect(await label("", "", "", new Date())).toBe("Former guest");
   });
 });

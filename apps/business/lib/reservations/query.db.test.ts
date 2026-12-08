@@ -147,6 +147,20 @@ describeWithDb("loadHostReservations against Postgres", () => {
     expect(list.find((r) => r.id === bookingId)).toBeUndefined();
   });
 
+  test("a deleted guest's stay stays listed, as Former guest, and their old name no longer finds it", async () => {
+    // What deleting the account leaves (0065, apps/web/lib/account/deletion.ts): a tombstone holds the booking.
+    await db.query(
+      `UPDATE "user" SET first_name = '', last_name = '', email = 'deleted+' || id || '@invalid', deleted_at = now() WHERE id = $1`,
+      [guest],
+    );
+    const booking = (await loadHostReservations(session(owner), propertyId, propertyDb(session(owner)))).find((r) => r.id === bookingId);
+    expect(booking?.guestName).toBe("Former guest");
+    const byName = await searchHostReservations(session(owner), propertyId, "emma", 12, propertyDb(session(owner)));
+    expect(byName.reservations).toEqual([]);
+    const byRef = await searchHostReservations(session(owner), propertyId, bookingReference(bookingId), 12, propertyDb(session(owner)));
+    expect(byRef.reservations.map((r) => r.guestName)).toEqual(["Former guest"]);
+  });
+
   test("the overview's today follows the hotel's timezone, which only its hosts can read", async () => {
     expect(await loadPropertyTimezone(session(owner), propertyId, propertyDb(session(owner)), false)).toBe("Europe/Amsterdam");
     expect(await loadPropertyTimezone(session(stranger), propertyId, propertyDb(session(stranger)), false)).toBeNull();

@@ -28,6 +28,7 @@ import {
   REVIEW_WINDOW_DAYS,
   type BookingStatus,
 } from "@openbookings/pricing";
+import { guestEmailSql, guestNameSql } from "../deleted-users";
 import type { Queryable } from "../reservation-policy";
 import { authorFirstName, createReviewToken, deleteReviewToken } from "./shared";
 
@@ -111,7 +112,7 @@ async function candidates(db: Queryable, now: Date, testing: boolean): Promise<C
             b.check_in_date::text AS check_in_date, b.check_out_date::text AS check_out_date,
             to_char(p.check_out_time, 'HH24:MI') AS check_out_time, p.timezone,
             p.id AS property_id, p.name AS property_name,
-            u.email AS guest_email, u.name AS guest_name, u.first_name AS guest_first_name,
+            ${guestEmailSql("u")} AS guest_email, ${guestNameSql("u")} AS guest_name, u.first_name AS guest_first_name,
             (gp.review_emails_opt_out_at IS NOT NULL) AS opted_out,
             ri.host_warned_at, ri.sent_at, ri.reminder_sent_at, ri.claimed_at,
             COALESCE(ri.attempts, 0)::int AS attempts
@@ -148,6 +149,15 @@ async function claimInvitation(db: Queryable, bookingId: string, now: Date): Pro
     [bookingId, now, new Date(now.getTime() - STALE_CLAIM_MS), MAX_SEND_ATTEMPTS],
   );
   return rows.length > 0;
+}
+
+/** The guest's address at this moment; null once they deleted their account. */
+async function liveGuestEmail(db: Queryable, bookingId: string): Promise<string | null> {
+  const { rows } = await db.query(
+    `SELECT ${guestEmailSql("u")} AS email FROM bookings b JOIN "user" u ON u.id = b.user_id WHERE b.id = $1::uuid`,
+    [bookingId],
+  );
+  return (rows[0] as { email: string | null } | undefined)?.email ?? null;
 }
 
 async function claimReminder(db: Queryable, bookingId: string, now: Date): Promise<boolean> {
@@ -258,13 +268,20 @@ export async function runReviewInvitations(deps: ReviewInvitationDeps): Promise<
 
     const claimed = kind === "invitation" ? await claimInvitation(db, row.booking_id, now) : await claimReminder(db, row.booking_id, now);
     if (!claimed) continue;
+    // Read again now that it's ours: the guest may have deleted their account
+    // since the candidates were read, and the stay moved to a tombstone (0065).
+    const to = await liveGuestEmail(db, row.booking_id);
+    if (!to) {
+      await db.query(`UPDATE review_invitations SET claimed_at = NULL WHERE booking_id = $1::uuid`, [row.booking_id]);
+      continue;
+    }
 
     const token = await createReviewToken(db, row.booking_id, eligibility.closesAt);
     try {
       await deps.send({
         kind,
         bookingId: row.booking_id,
-        to: row.guest_email,
+        to,
         guestFirstName: authorFirstName(row.guest_first_name),
         propertyName: row.property_name,
         checkOutDate: row.check_out_date,
