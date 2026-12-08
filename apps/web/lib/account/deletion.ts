@@ -114,8 +114,10 @@ export async function deleteGuestAccount(userId: string, run: Run, today: string
     await run(`UPDATE refunds SET created_by = $2 WHERE created_by = $1`, [userId, tombstoneId]);
   }
 
-  // Unused sign-in and change-email links still name the address (a JSON value).
-  await run(`DELETE FROM verification WHERE value LIKE '%' || to_json($1::text)::text || '%'`, [user.email]);
+  // Unused sign-in and change-email links still name the address (a JSON
+  // value). A literal substring test: in LIKE, the `_` or `%` an address may
+  // hold would match other people's links too.
+  await run(`DELETE FROM verification WHERE strpos(value, to_json($1::text)::text) > 0`, [user.email]);
   // Sessions, sign-in accounts, passkeys, guest_profile, likes and support contact go with it (CASCADE).
   await run(`DELETE FROM "user" WHERE id = $1`, [userId]);
   return { tombstoneId };

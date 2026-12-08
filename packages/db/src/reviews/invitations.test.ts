@@ -28,6 +28,8 @@ describe("runReviewInvitations", () => {
     ];
     const db = {
       async query(sql: string) {
+        // The address read again after claiming (a guest may have deleted their account).
+        if (sql.includes("AS email FROM bookings b")) return { rows: [{ email: "g@example.com" }] };
         if (sql.includes("FROM bookings b")) return { rows };
         if (sql.includes("INSERT INTO review_invitations (booking_id, claimed_at)")) return { rows: [{ booking_id: "goodZone" }] };
         return { rows: [] };

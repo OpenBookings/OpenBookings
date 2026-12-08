@@ -151,6 +151,15 @@ async function claimInvitation(db: Queryable, bookingId: string, now: Date): Pro
   return rows.length > 0;
 }
 
+/** The guest's address at this moment; null once they deleted their account. */
+async function liveGuestEmail(db: Queryable, bookingId: string): Promise<string | null> {
+  const { rows } = await db.query(
+    `SELECT ${guestEmailSql("u")} AS email FROM bookings b JOIN "user" u ON u.id = b.user_id WHERE b.id = $1::uuid`,
+    [bookingId],
+  );
+  return (rows[0] as { email: string | null } | undefined)?.email ?? null;
+}
+
 async function claimReminder(db: Queryable, bookingId: string, now: Date): Promise<boolean> {
   const { rows } = await db.query(
     `UPDATE review_invitations SET claimed_at = $2
@@ -259,13 +268,20 @@ export async function runReviewInvitations(deps: ReviewInvitationDeps): Promise<
 
     const claimed = kind === "invitation" ? await claimInvitation(db, row.booking_id, now) : await claimReminder(db, row.booking_id, now);
     if (!claimed) continue;
+    // Read again now that it's ours: the guest may have deleted their account
+    // since the candidates were read, and the stay moved to a tombstone (0065).
+    const to = await liveGuestEmail(db, row.booking_id);
+    if (!to) {
+      await db.query(`UPDATE review_invitations SET claimed_at = NULL WHERE booking_id = $1::uuid`, [row.booking_id]);
+      continue;
+    }
 
     const token = await createReviewToken(db, row.booking_id, eligibility.closesAt);
     try {
       await deps.send({
         kind,
         bookingId: row.booking_id,
-        to: row.guest_email,
+        to,
         guestFirstName: authorFirstName(row.guest_first_name),
         propertyName: row.property_name,
         checkOutDate: row.check_out_date,

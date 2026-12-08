@@ -56,12 +56,17 @@ BEGIN
 END
 $$;
 
--- ob_app reads "user" through a column list (0049); the guest and host apps
--- check the marker when they show a guest.
+-- The roles that read "user" through a column list (0049, 0054) check the
+-- marker wherever they show or mail a guest: the apps, and the admin console
+-- (its lifecycle actions send the booking emails). ob_auth and ob_system have
+-- the whole table already.
 DO $$
+DECLARE r text;
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ob_app') THEN
-    GRANT SELECT (deleted_at) ON "user" TO ob_app;
-  END IF;
+  FOREACH r IN ARRAY ARRAY['ob_app', 'ob_admin_read', 'ob_admin_write'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('GRANT SELECT (deleted_at) ON "user" TO %I', r);
+    END IF;
+  END LOOP;
 END
 $$;

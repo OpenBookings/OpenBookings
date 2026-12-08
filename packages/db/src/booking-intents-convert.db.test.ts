@@ -479,6 +479,19 @@ describeWithDb("converting a paid booking intent", () => {
     expect(await bookingsFor("pi_convert")).toHaveLength(0);
   });
 
+  test("a payment that lands after the guest deleted their account makes no booking and is refunded", async () => {
+    const { intentId } = await intent();
+    await attach(intentId);
+    // What account deletion left (0065): the open checkout now belongs to a tombstone.
+    await db.query(`UPDATE "user" SET deleted_at = now() WHERE id = $1`, [guest]);
+
+    const result = await convert(intentId);
+
+    expect(result).toMatchObject({ outcome: "oversold", firstTime: true, paymentIntentId: "pi_convert" });
+    expect(await bookingsFor("pi_convert")).toHaveLength(0);
+    expect(await intentRow(intentId)).toMatchObject({ status: "oversold", booking_id: null, payment_reference: "pi_convert" });
+  });
+
   test("expire after paid is a no-op", async () => {
     const { intentId } = await intent();
     await convert(intentId);

@@ -112,6 +112,12 @@ describeWithDb("guest reviews against Postgres", () => {
     expect(await bookingForReviewToken(db, token, at(2 * DAY))).toBeNull();
   });
 
+  test("a token for a stay whose guest deleted their account no longer opens it (0065)", async () => {
+    const token = await createReviewToken(db, bookingId, at(30 * DAY));
+    await db.query(`UPDATE "user" SET deleted_at = now() WHERE id = $1`, [guestId]);
+    expect(await bookingForReviewToken(db, token, at(2 * DAY))).toBeNull();
+  });
+
   test("the author can delete a review, and the booking stays reviewed", async () => {
     await submit(at(2 * DAY));
     expect(await deleteGuestReview(db, { bookingId, guestUserId: "someone-else", now: at(3 * DAY) })).toBe(false);
@@ -184,6 +190,26 @@ describeWithDb("guest reviews against Postgres", () => {
       if (warning?.kind !== "host_warning") throw new Error("no host warning");
       expect(warning.stays.map((s) => s.guestName)).toEqual(["Former guest"]);
       expect(await run(at(DAY))).toMatchObject({ invitations: 0 });
+    });
+
+    test("a guest deleted between reading the candidates and sending is not mailed (0065)", async () => {
+      // The deletion lands after the job read its candidates, just before it claims the stay.
+      let deletedMidRun = false;
+      const racing = {
+        query: async (text: string, values?: unknown[]) => {
+          if (!deletedMidRun && text.includes("INSERT INTO review_invitations (booking_id, claimed_at)")) {
+            deletedMidRun = true;
+            await db.query(`UPDATE "user" SET email = 'deleted+' || id || '@invalid', deleted_at = now() WHERE id = $1`, [guestId]);
+          }
+          return db.query(text, values);
+        },
+      };
+      const summary = await runReviewInvitations({ db: racing as never, now: at(DAY), testing: true, send: async (m) => void sent.push(m) });
+      expect(deletedMidRun).toBe(true);
+      expect(summary).toMatchObject({ invitations: 0 });
+      expect(sent.filter((m) => m.kind === "invitation")).toEqual([]);
+      const claim = (await db.query(`SELECT claimed_at FROM review_invitations WHERE booking_id = $1`, [bookingId])).rows[0];
+      expect(claim?.claimed_at ?? null).toBeNull();
     });
 
     test("does not warn about stays that were marked as arrived", async () => {

@@ -49,11 +49,15 @@ export async function deleteReviewToken(db: Queryable, token: string): Promise<v
  */
 export async function bookingForReviewToken(db: Queryable, token: string, now: Date): Promise<string | null> {
   if (!TOKEN.test(token)) return null;
+  // Not for a stay whose guest deleted their account (0065): it now belongs to a tombstone.
   const row = (
-    await db.query(`SELECT booking_id FROM review_tokens WHERE token_hash = $1 AND expires_at > $2`, [
-      hashReviewToken(token),
-      now,
-    ])
+    await db.query(
+      `SELECT t.booking_id FROM review_tokens t
+         JOIN bookings b ON b.id = t.booking_id
+         JOIN "user" u ON u.id = b.user_id
+        WHERE t.token_hash = $1 AND t.expires_at > $2 AND u.deleted_at IS NULL`,
+      [hashReviewToken(token), now],
+    )
   ).rows[0] as { booking_id: string } | undefined;
   return row?.booking_id ?? null;
 }

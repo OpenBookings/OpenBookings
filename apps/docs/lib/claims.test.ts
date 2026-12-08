@@ -20,6 +20,7 @@ import {
   formatCancellationWindow,
   nonRefundableQualifies,
 } from "@openbookings/pricing";
+import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 
 const ROOT = join(import.meta.dir, "../content/docs");
@@ -172,5 +173,19 @@ describe("review moderation", () => {
     const stated = sweep(/(?:moderation records|reports?)[^.|\n]*?\b(\d+) months\b/gi);
     const wrong = stated.filter((s) => Number(s.groups[0]) !== MODERATION_RECORD_RETENTION_MONTHS);
     expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("a guest who deletes their account", () => {
+  // What apps/web/lib/account/deletion.ts and the "Former guest" fragments
+  // (packages/db/src/deleted-users.ts) do to the records a host keeps.
+  test("the privacy page says what hosts then see, under the label the code shows", () => {
+    const text = page("business/account-and-access/your-data-and-privacy.mdx");
+    expect(text).toContain("A guest can delete their account once they have no upcoming stays.");
+    expect(text).toContain(`Reservations** still lists their stays, under **${FORMER_GUEST_LABEL}**`);
+    expect(text).toContain("searching for their old name no longer finds the stays. You can still find a stay by its booking reference.");
+    expect(text).toContain(`Messages** keeps the conversation, closed, under **${FORMER_GUEST_LABEL}**`);
+    expect(text).toContain(`Reviews** they wrote stay on your property page as **${FORMER_GUEST_LABEL}**, without their name or country.`);
+    expect(text).toContain(`are no longer sent to the guest. Your own notification emails name them **${FORMER_GUEST_LABEL}**.`);
   });
 });
