@@ -174,6 +174,18 @@ describeWithDb("guest reviews against Postgres", () => {
       expect(await run(at(2 * HOUR))).toMatchObject({ hostWarnings: 0 });
     });
 
+    test("a deleted guest (0065) is never invited; the host warning names them Former guest", async () => {
+      await db.query(
+        `UPDATE "user" SET first_name = '', last_name = '', email = 'deleted+' || id || '@invalid', deleted_at = now() WHERE id = $1`,
+        [guestId],
+      );
+      expect(await run(at(HOUR))).toMatchObject({ hostWarnings: 1 });
+      const warning = sent.find((m) => m.kind === "host_warning");
+      if (warning?.kind !== "host_warning") throw new Error("no host warning");
+      expect(warning.stays.map((s) => s.guestName)).toEqual(["Former guest"]);
+      expect(await run(at(DAY))).toMatchObject({ invitations: 0 });
+    });
+
     test("does not warn about stays that were marked as arrived", async () => {
       await db.query(`UPDATE bookings SET status = 'checked_in' WHERE id = $1`, [bookingId]);
       expect(await run(at(HOUR))).toMatchObject({ hostWarnings: 0 });

@@ -1,6 +1,7 @@
 import { isTestingMode } from "@openbookings/mode";
 import { currentPropertySql, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
 import { bookingReferenceMatchSql, parseBookingReference } from "@openbookings/db/booking-reference";
+import { guestNameSql } from "@openbookings/db/deleted-users";
 import { parseReferencePrefix } from "./reference-prefix";
 
 export { parseReferencePrefix };
@@ -27,7 +28,7 @@ const hostBookingsSql = (testing: boolean, counted = false) => `
     b.status,
     b.check_in_date::text AS check_in_date,
     b.check_out_date::text AS check_out_date,
-    u.name AS guest_name,
+    ${guestNameSql("u")} AS guest_name,
     -- No guest contact details here: they are behind break-the-glass
     -- (./break-glass.ts), fetched per booking and logged.
     COALESCE((SELECT SUM(r.adults + r.children) FROM reservations r WHERE r.booking_id = b.id), 0)::int AS guests,

@@ -1,5 +1,6 @@
 import { getPool } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
+import { guestEmailSql, guestNameSql } from "@openbookings/db/deleted-users";
 import { hostRecipients, isTestingMode } from "@openbookings/demo";
 import { getEmailClient } from "./client";
 import { sender } from "./senders";
@@ -68,9 +69,10 @@ async function rowsOf<T>(db: Db, text: string, values: unknown[]): Promise<T[]> 
  * With a `kind` each address is tracked on its own: the tracked html is what is sent, and
  * `onSent` runs only once the transport resolved for that address.
  */
-async function deliver(c: Ctx, to: string[], mail: ActionMail, kind?: EmailKind): Promise<void> {
+async function deliver(c: Ctx, to: (string | null)[], mail: ActionMail, kind?: EmailKind): Promise<void> {
   const results = await Promise.allSettled(
-    [...new Set(to)].map(async (address) => {
+    // A deleted guest has no address (guestEmailSql): their mail is simply not sent.
+    [...new Set(to)].filter((address): address is string => !!address).map(async (address) => {
       const t = kind ? await c.track({ kind, to: address, html: mail.html }) : null;
       await c.transport({ to: address, subject: mail.subject, html: t ? t.html : mail.html });
       await t?.onSent();
@@ -91,8 +93,8 @@ async function deliverAll(branches: (() => Promise<void>)[]): Promise<void> {
   if (failed) throw failed.reason;
 }
 
-const hostsOf = (c: Ctx, propertyId: string, guestEmail: string) =>
-  hostRecipients(c.db, { propertyId, guestEmail, testing: c.testing });
+const hostsOf = (c: Ctx, propertyId: string, guestEmail: string | null) =>
+  hostRecipients(c.db, { propertyId, guestEmail: guestEmail ?? "", testing: c.testing });
 
 type BookingRow = {
   property_id: string;
@@ -131,7 +133,7 @@ async function loadBooking(c: Ctx, bookingId: string): Promise<BookingRow | null
     `SELECT p.id AS property_id, p.name AS property_name,
             pc.legal_company_name AS legal_name, pc.vat_number,
             b.check_in_date::text AS check_in_date, b.check_out_date::text AS check_out_date,
-            u.email AS "guestEmail", COALESCE(u.name, u.email) AS "guestName",
+            ${guestEmailSql("u")} AS "guestEmail", COALESCE(${guestNameSql("u")}, u.email) AS "guestName",
             b.rooms_total_cents::float8 AS rooms_total_cents, b.tourist_tax_cents::float8 AS tourist_tax_cents,
             b.total_cents::float8 AS total_cents, b.commission_cents::float8 AS commission_cents,
             (SELECT COALESCE(SUM(r.pay_at_property_cents), 0)::float8
@@ -232,7 +234,7 @@ export async function sendOversoldRefunded(intentId: string, deps: SendDeps = {}
   const row = (
     await rowsOf<{ guestEmail: string; property_name: string; total_cents: number }>(
       c.db,
-      `SELECT u.email AS "guestEmail", p.name AS property_name,
+      `SELECT ${guestEmailSql("u")} AS "guestEmail", p.name AS property_name,
               i.total_cents::float8 AS total_cents -- what was charged and refunded; includes tourist tax
          FROM booking_intents i
          JOIN properties p ON p.id = i.property_id
@@ -285,7 +287,7 @@ export async function sendBookingCancelled(
       await rowsOf<{ property_id: string; property_name: string; guestEmail: string; guestName: string; rooms: string[] }>(
         c.db,
         `SELECT p.id AS property_id, p.name AS property_name,
-                u.email AS "guestEmail", COALESCE(u.name, u.email) AS "guestName",
+                ${guestEmailSql("u")} AS "guestEmail", COALESCE(${guestNameSql("u")}, u.email) AS "guestName",
                 COALESCE((
                   SELECT json_agg(rm.name ORDER BY r.created_at, r.id)
                     FROM reservations r JOIN rooms rm ON rm.id = r.room_id
@@ -365,7 +367,7 @@ export async function sendRefundIssued(
     const row = (
       await rowsOf<{ property_name: string; guestEmail: string }>(
         c.db,
-        `SELECT p.name AS property_name, u.email AS "guestEmail"
+        `SELECT p.name AS property_name, ${guestEmailSql("u")} AS "guestEmail"
            FROM bookings b
            JOIN properties p ON p.id = b.hotel_id
            JOIN "user" u ON u.id = b.user_id

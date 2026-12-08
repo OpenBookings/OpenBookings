@@ -28,6 +28,7 @@ import {
   REVIEW_WINDOW_DAYS,
   type BookingStatus,
 } from "@openbookings/pricing";
+import { guestEmailSql, guestNameSql } from "../deleted-users";
 import type { Queryable } from "../reservation-policy";
 import { authorFirstName, createReviewToken, deleteReviewToken } from "./shared";
 
@@ -111,7 +112,7 @@ async function candidates(db: Queryable, now: Date, testing: boolean): Promise<C
             b.check_in_date::text AS check_in_date, b.check_out_date::text AS check_out_date,
             to_char(p.check_out_time, 'HH24:MI') AS check_out_time, p.timezone,
             p.id AS property_id, p.name AS property_name,
-            u.email AS guest_email, u.name AS guest_name, u.first_name AS guest_first_name,
+            ${guestEmailSql("u")} AS guest_email, ${guestNameSql("u")} AS guest_name, u.first_name AS guest_first_name,
             (gp.review_emails_opt_out_at IS NOT NULL) AS opted_out,
             ri.host_warned_at, ri.sent_at, ri.reminder_sent_at, ri.claimed_at,
             COALESCE(ri.attempts, 0)::int AS attempts
