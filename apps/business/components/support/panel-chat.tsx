@@ -335,7 +335,7 @@ export function PanelChat({
               {canResolve ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="size-[38px] rounded-[11px]" aria-label="Ticket actions">
+                    <Button variant="ghost" size="icon" className="size-9.5 rounded-lg" aria-label="Ticket actions">
                       <Ellipsis />
                     </Button>
                   </DropdownMenuTrigger>
@@ -347,7 +347,7 @@ export function PanelChat({
                 </DropdownMenu>
               ) : null}
               <FloatingPanelClose asChild>
-                <Button variant="ghost" size="icon" className="size-[38px] rounded-[11px]" aria-label="Close support">
+                <Button variant="ghost" size="icon" className="size-9.5 rounded-lg" aria-label="Close support">
                   <X />
                 </Button>
               </FloatingPanelClose>
