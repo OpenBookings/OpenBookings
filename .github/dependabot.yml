@@ -83,7 +83,7 @@ updates:
           - "posthog-node"
           - "@sentry/*"
     ignore:
-      # @types/node follows the Node runtime (22: engines.node and the
+      # @types/node follows the Node runtime (26: engines.node and the
       # Dockerfiles), not the newest Node. Raise it together with the runtime.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
@@ -114,6 +114,7 @@ updates:
     directories:
       - "/apps/web"
       - "/apps/business"
+      - "/apps/admin"
       - "/apps/docs"
       - "/apps/support-bot"
       - "/apps/invoice-job"
@@ -145,6 +146,8 @@ updates:
     directory: "/testing"
     schedule:
       interval: "monthly"
+    cooldown:
+      default-days: 3
     labels: ["dependencies"]
     commit-message:
       prefix: "chore(testing)"
