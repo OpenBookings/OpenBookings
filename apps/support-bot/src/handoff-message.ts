@@ -9,8 +9,9 @@
  * an outcome (a refund, a change, a reply time). It also has to work when the
  * model was never called (the dispute pre-check) or is down.
  *
- * Host tickets don't get it: the business panel already shows the hand-off
- * ("With the support team") and emails the host when a person replies.
+ * Host tickets don't get it: they get a hand-off line with a fixed reason
+ * code instead (@openbookings/support/handoff-reason), which the support
+ * panel draws as "Roy passed this on" with the reason under it.
  */
 
 export type HandoffLanguage = "en" | "nl" | "de" | "fr";

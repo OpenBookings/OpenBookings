@@ -181,6 +181,12 @@ const escalateArgs = z.object({
   reason: z
     .string()
     .describe("Short summary for the human agent: what the guest needs and why the bot is handing off."),
+  why: z
+    .enum(["asked_for_person", "needs_action", "dispute", "cant_answer"])
+    .optional()
+    .describe(
+      "Which case this is: asked_for_person (they asked for a human), needs_action (they need something changed or refunded), dispute (a dispute or chargeback), cant_answer (anything else: your tools or the help text don't have the answer).",
+    ),
 });
 
 export type ToolDefinition<Ctx = ToolContext> = {
@@ -288,7 +294,8 @@ export function mistralToolSchemas() {
 
 export type ToolExecutionResult =
   | { ok: true; result: unknown }
-  | { ok: false; error: string };
+  /** `failed`: the tool itself broke (not the model's call to it). */
+  | { ok: false; error: string; failed?: true };
 
 /**
  * Validate and run a tool call coming back from the model against a registry.
@@ -320,7 +327,11 @@ export async function runTool<Ctx>(
   } catch (err) {
     console.error("Tool %s failed", name, err);
     trace("tools", `${name} threw`, { err: String(err) });
-    return { ok: false, error: `Tool ${name} failed to execute. Do not retry more than once; escalate if this blocks you.` };
+    return {
+      ok: false,
+      error: `Tool ${name} failed to execute. Do not retry more than once; escalate if this blocks you.`,
+      failed: true,
+    };
   }
 }
 

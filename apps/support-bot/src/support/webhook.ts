@@ -9,6 +9,7 @@ import {
   type SupportSenderType,
   type SupportTicketStatus,
 } from "@openbookings/db";
+import { readHandoff } from "@openbookings/support/handoff-reason";
 import { env } from "../env";
 import { enqueueTask } from "../tasks";
 import { trace } from "../trace";
@@ -40,6 +41,7 @@ export type SupportWebhookPayload = Conversation & {
   content?: string | null;
   message_type?: string | number;
   private?: boolean;
+  content_attributes?: unknown;
   sender?: { type?: string | null; identifier?: string | null } | null;
   inbox?: { id?: number } | null;
   conversation?: Conversation | null;
@@ -138,8 +140,10 @@ export async function handleSupportEvent(payload: SupportWebhookPayload): Promis
 
       // A reply from the assistant or a person: email the host later if they
       // haven't seen it by then. Deduped per message, because a webhook retry
-      // must not queue a second check.
-      if (changed && sender !== "contact") {
+      // must not queue a second check. The assistant's hand-off line is not a
+      // reply: the host hears from the person who picks the ticket up.
+      const handoffLine = sender === "agent_bot" && readHandoff(payload.content_attributes) !== null;
+      if (changed && sender !== "contact" && !handoffLine) {
         const first = await recordProcessedEvent(`support_message_created:${payload.id}`);
         if (first) {
           await enqueueTask(

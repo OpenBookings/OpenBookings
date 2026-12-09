@@ -22,6 +22,9 @@ export const MAGIC_LINK_VERIFY_PATH = "/magic-link/verify";
 export const GUEST_MAGIC_LINK_CONFIRM_PATH = "/auth/confirm";
 export const HOST_MAGIC_LINK_CONFIRM_PATH = "/login/confirm";
 
+/** How long a sign-in link works. The confirm pages say this number, so it lives here. */
+export const MAGIC_LINK_EXPIRES_IN_MINUTES = 15;
+
 /** The query parameters the verify endpoint reads; nothing else is passed on. */
 const VERIFY_PARAMS = ["token", "callbackURL", "newUserCallbackURL", "errorCallbackURL"] as const;
 

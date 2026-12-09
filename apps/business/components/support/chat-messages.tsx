@@ -19,7 +19,7 @@ import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { formatMessageTimestamp } from "@/lib/format";
 import type { ChatAttachment, ChatMessage, TimelineItem } from "@/lib/support/chat";
 import { AI_COPY } from "@/lib/support/copy";
-import { AiMarker } from "./ai-marker";
+import { cn } from "@/lib/utils";
 import { SupportMarkdown } from "./support-markdown";
 
 function formatSize(bytes: number | null): string | null {
@@ -74,16 +74,17 @@ function Attachments({ items }: { items: ChatAttachment[] }) {
 function GroupHeader({ kind, senderName }: { kind: ChatMessage["kind"]; senderName: string | null }) {
   if (kind === "assistant") {
     return (
-      <MessageHeader className="px-0">
-        <AiMarker />
+      <MessageHeader className="gap-1 px-0">
+        <span className="font-medium text-foreground">{AI_COPY.name}</span>
+        <span>· {AI_COPY.role}</span>
       </MessageHeader>
     );
   }
   if (kind === "person") {
     return (
       <MessageHeader className="gap-1">
+        {/* Just the name: the pill at the top already says they're the support team. */}
         <span className="text-foreground">{senderName ?? "OpenBookings"}</span>
-        <span>· {AI_COPY.teamLabel}</span>
       </MessageHeader>
     );
   }
@@ -97,7 +98,9 @@ export function ChatMessages({
   assistantLinkOrigins,
   onRetry,
   answerCheck,
-  footer,
+  contentClassName,
+  scrollMargin,
+  lead,
 }: {
   items: TimelineItem[];
   loading: boolean;
@@ -107,20 +110,25 @@ export function ChatMessages({
   onRetry: (key: string) => void;
   /** Rendered under the latest assistant message only. */
   answerCheck?: { messageKey: string; node: React.ReactNode };
-  /** The activity line (orb / typing / waiting), at the bottom. */
-  footer?: React.ReactNode;
+  /** Extra classes for the scrolling content, e.g. room for what floats over it. */
+  contentClassName?: string;
+  /** Pixels at the top that something floats over: anchored messages stop below it. */
+  scrollMargin?: number;
+  /** The first line of the conversation (what the ticket is about). */
+  lead?: React.ReactNode;
 }) {
   return (
-    <MessageScrollerProvider>
+    <MessageScrollerProvider scrollMargin={scrollMargin}>
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport>
           <MessageScrollerContent
-            className="justify-end gap-4 p-3"
+            className={cn("justify-end gap-4 p-3", contentClassName)}
             role="log"
             aria-live="polite"
             aria-relevant="additions"
             aria-label="Conversation"
           >
+            {!loading && lead ? <MessageScrollerItem>{lead}</MessageScrollerItem> : null}
             {loading ? (
               <InlineLoader label="Loading conversation" />
             ) : (
@@ -132,6 +140,9 @@ export function ChatMessages({
                       <Marker variant="separator" className="text-xs">
                         <MarkerContent>{item.text}</MarkerContent>
                       </Marker>
+                      {item.detail ? (
+                        <p className="mt-1 text-center text-xs text-muted-foreground text-balance">{item.detail}</p>
+                      ) : null}
                     </MessageScrollerItem>
                   );
                 }
@@ -187,7 +198,6 @@ export function ChatMessages({
                 );
               })
             )}
-            {footer ? <MessageScrollerItem scrollAnchor>{footer}</MessageScrollerItem> : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

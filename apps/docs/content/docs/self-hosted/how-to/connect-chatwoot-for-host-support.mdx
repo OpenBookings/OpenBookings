@@ -750,13 +750,19 @@ the assistant never answers, and every host waits 30 seconds before the panel of
    *and* the support bot, and restart both.
 
 4. **Test it.** Open a ticket with a simple question, such as "How do I change my check-in
-   time?". Before sending, the panel tells the host they'll start with the AI assistant. The
-   ticket reads **With assistant**, and the answer carries an **AI** badge. Click **Talk to a
-   person**: the ticket reads **With support team** (status **open** in Chatwoot, with a private
+   time?". Before sending, the panel tells the host they'll start with Roy, the AI assistant.
+   Roy, a small front-desk bell, sits at the top of the chat with a name pill that reads
+   **Roy · AI** and says what he is doing ("Looking into it…", "Writing a reply…"). The ticket
+   reads **With Roy**, and his answer is labelled **Roy · AI assistant**. Click **Talk to a
+   person**: the chat shows **Roy passed this on** with the reason under it ("You asked for a
+   person."), the ticket reads **With support team** (status **open** in Chatwoot, with a private
    note explaining why) and the assistant stops replying to it.
 
 The assistant can only read bookings and payments of the hotels the host has access to. It hands
-over to a person by itself when it can't help.
+over to a person by itself when it can't help, with the same line and a fixed reason, such as "One
+of his lookups didn't work, so a person will check it." The reason is one of a short fixed list,
+never the assistant's own words; those stay in the private note for your team. In Chatwoot the line
+is a message from the bot that starts with "Roy passed this on to the support team."
 
 ## Before you go live
 

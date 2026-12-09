@@ -177,11 +177,31 @@ describe("hand-off notice", () => {
     expect(handoffState().publicReplies).toEqual([HANDOFF_MESSAGES.de]);
   });
 
-  it("does not post a notice on host tickets: the business panel shows the hand-off", async () => {
+  it("posts no guest notice on host tickets, but the hand-off line with its reason", async () => {
     await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1", content: "I need a person" }), {
-      chat: scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked" })] }]),
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", why: "asked_for_person" })] },
+      ]),
     });
     expect(handoffState()).toMatchObject({ publicReplies: [], postedPrivateNote: true, status: "open" });
+    expect(chatwootCalls.filter((c) => c.kind === "handoff").map((c) => c.content)).toEqual(["asked_for_person"]);
+  });
+
+  it("gives a host the rule's reason when the dispute pre-check hands off", async () => {
+    const chat = scriptedChat([]);
+    await processConversation(
+      payload({ audience: "host", guestEmail: null, hostUserId: "u1", content: "The guest filed a chargeback with their bank" }),
+      { chat },
+    );
+    expect(chat.callCount()).toBe(0);
+    expect(chatwootCalls.filter((c) => c.kind === "handoff").map((c) => c.content)).toEqual(["dispute"]);
+  });
+
+  it("never posts the hand-off line on guest conversations", async () => {
+    await processConversation(payload({ content: "I want to talk to a human" }), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked" })] }]),
+    });
+    expect(chatwootCalls.some((c) => c.kind === "handoff")).toBe(false);
   });
 });
 

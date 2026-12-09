@@ -130,6 +130,7 @@ function toDetail(row: TicketRow, viewerId: string): TicketDetail {
     handedOffAt: iso(row.handed_off_at),
     resolvedAt: iso(row.resolved_at),
     followUpOf: row.follow_up_of,
+    assignee: null,
     readOnly: row.opened_by_user_id !== viewerId,
   };
 }

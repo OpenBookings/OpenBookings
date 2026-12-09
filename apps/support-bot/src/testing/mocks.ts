@@ -18,7 +18,8 @@ export type ChatwootCall =
   | { kind: "reply"; conversationId: number; content: string }
   | { kind: "note"; conversationId: number; content: string }
   | { kind: "status"; conversationId: number; status: string }
-  | { kind: "incoming"; conversationId: number; content: string };
+  | { kind: "incoming"; conversationId: number; content: string }
+  | { kind: "handoff"; conversationId: number; content: string };
 
 /** The two fields a test actually varies; the rest of the row is filled in. */
 export type FakeReservation = { bookingId: string; guestEmail: string | null };
@@ -302,9 +303,10 @@ mock.module("../chatwoot/client", () => ({
     chatwootCalls.push({ kind: "status", conversationId, status });
   },
   // Same two writes as the real @openbookings/support implementation.
-  handOffToHuman: async (conversationId: number, note: string) => {
+  handOffToHuman: async (conversationId: number, note: string, hostReason?: string) => {
     chatwootCalls.push({ kind: "note", conversationId, content: note });
     chatwootCalls.push({ kind: "status", conversationId, status: "open" });
+    if (hostReason) chatwootCalls.push({ kind: "handoff", conversationId, content: hostReason });
   },
   setTypingStatus: async (conversationId: number, on: boolean) => {
     typingCalls.push({ conversationId, on });

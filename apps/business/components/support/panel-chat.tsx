@@ -1,9 +1,8 @@
 "use client";
 
-import { ArrowLeft, Ellipsis, SendHorizonal, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Ellipsis, X } from "lucide-react";
 import * as React from "react";
 import { ConsoleLink } from "@/components/dashboard/console-link";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,41 +10,53 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FloatingPanelClose, FloatingPanelHeader, FloatingPanelTitle } from "@/components/ui/floating-panel";
+import { FloatingPanelClose, FloatingPanelTitle } from "@/components/ui/floating-panel";
 import { Textarea } from "@/components/ui/textarea";
-import { activityLine } from "@/lib/support/activity";
+import { presence } from "@/lib/support/activity";
 import { categoryLabel, SUPPORT_MESSAGE_MAX } from "@/lib/support/categories";
 import { lastAssistantMessage, timeline, type ChatMessage } from "@/lib/support/chat";
 import { AI_COPY } from "@/lib/support/copy";
 import { ticketRef } from "@/lib/support/references";
 import type { TicketDetail } from "@/lib/support/types";
 import { waitEstimate } from "@/lib/support/working-hours";
-import { AiMarker } from "./ai-marker";
-import { AssistantActivity } from "./assistant-activity";
+import { cn } from "@/lib/utils";
 import { AttachButton, AttachmentChips, sendableFiles, type PickedFile } from "./attach-files";
 import { ChatMessages } from "./chat-messages";
+import { RoyStage } from "./roy-stage";
 import { useSupport, type ChatState } from "./support-provider";
-import { BookingRef, TicketStatusBadge } from "./ticket-bits";
+import { BookingRef } from "./ticket-bits";
 
-function ContextStrip({ ticket }: { ticket: TicketDetail }) {
+/** How far Roy's stage reaches down over the conversation, in pixels. */
+const STAGE_HEIGHT = 152;
+
+/** The floating buttons in the panel's top corners. */
+const FLOATING = "size-10 rounded-xl border bg-popover shadow-md hover:bg-accent";
+
+/**
+ * What the ticket is about, as the first line of the conversation: it scrolls
+ * away under Roy like the messages do.
+ */
+function TicketChip({ ticket }: { ticket: TicketDetail }) {
   const linked = ticket.linked;
   return (
-    <div className="flex shrink-0 items-start gap-2 border-b bg-muted/40 px-3 py-2 text-xs">
-      <Badge variant="outline" className="shrink-0">
-        {categoryLabel(ticket.category)}
-      </Badge>
+    <div className="flex max-w-full items-center gap-1.5 self-center rounded-md border px-2.5 py-1 text-[11px] text-muted-foreground">
+      <span className="font-medium text-foreground">{categoryLabel(ticket.category)}</span>
+      <span className="tabular-nums">{ticketRef(ticket.reference)}</span>
       {linked ? (
-        // A listing link switches to that hotel: ConsoleLink makes it a full page load.
-        <ConsoleLink
-          href={
-            linked.type === "booking"
-              ? `/dashboard/bookings/reservations?id=${encodeURIComponent(linked.id)}`
-              : `/dashboard/listings/property?property=${encodeURIComponent(linked.id)}`
-          }
-          className="min-w-0 hover:underline"
-        >
-          {linked.type === "booking" ? <BookingRef bookingId={linked.id} stacked /> : <span className="font-medium">{linked.label}</span>}
-        </ConsoleLink>
+        <>
+          <span aria-hidden>·</span>
+          {/* A listing link switches to that hotel: ConsoleLink makes it a full page load. */}
+          <ConsoleLink
+            href={
+              linked.type === "booking"
+                ? `/dashboard/bookings/reservations?id=${encodeURIComponent(linked.id)}`
+                : `/dashboard/listings/property?property=${encodeURIComponent(linked.id)}`
+            }
+            className="min-w-0 truncate text-foreground hover:underline"
+          >
+            {linked.type === "booking" ? <BookingRef bookingId={linked.id} /> : <span className="font-medium">{linked.label}</span>}
+          </ConsoleLink>
+        </>
       ) : null}
     </div>
   );
@@ -77,6 +88,17 @@ function AnswerCheck({ onNo, onResolve }: { onNo: () => void; onResolve: () => v
   );
 }
 
+/** The floating pill at the bottom; the conversation fades out above it. */
+function ComposerShell({ children, below }: { children: React.ReactNode; below?: React.ReactNode }) {
+  return (
+    <div className="relative shrink-0 px-3 pt-1 pb-2">
+      <div aria-hidden className="support-composer-fade pointer-events-none absolute inset-x-0 -top-6 h-6" />
+      {children}
+      {below}
+    </div>
+  );
+}
+
 function Composer({
   ticketId,
   assistantActive,
@@ -90,6 +112,7 @@ function Composer({
   const [text, setText] = React.useState("");
   const [files, setFiles] = React.useState<PickedFile[]>([]);
   const ready = text.trim().length > 0 || sendableFiles(files).length > 0;
+  const nearLimit = text.length > SUPPORT_MESSAGE_MAX * 0.9;
 
   // The composer mounts once the ticket has loaded: take focus then.
   React.useEffect(() => {
@@ -103,11 +126,37 @@ function Composer({
     setFiles([]);
   };
 
+  // Roy's disclosure must stay; with people there is nothing to add under the composer.
+  const below =
+    assistantActive || nearLimit ? (
+      <div className="flex flex-wrap items-center justify-center gap-x-1 px-1 pt-1.5 text-center text-[11px] text-muted-foreground">
+        {assistantActive ? (
+          <>
+            <span>{AI_COPY.composerAssistant}</span>
+            <span aria-hidden>·</span>
+            <Button
+              variant="link"
+              size="xs"
+              className="h-auto px-0 text-[11px]"
+              onClick={() => void support.requestPerson(ticketId, "asked")}
+            >
+              {AI_COPY.talkToPerson}
+            </Button>
+          </>
+        ) : null}
+        {nearLimit ? (
+          <span className="ml-1 tabular-nums" aria-live="polite">
+            {text.length}/{SUPPORT_MESSAGE_MAX}
+          </span>
+        ) : null}
+      </div>
+    ) : null;
+
   return (
-    <div className="shrink-0 border-t p-2">
+    <ComposerShell below={below}>
       <AttachmentChips files={files} onRemove={(id) => setFiles((prev) => prev.filter((f) => f.id !== id))} />
-      <div className="flex items-end gap-1 pt-1">
-        <AttachButton files={files} onChange={setFiles} />
+      <div className="flex items-end gap-1 rounded-xl border bg-popover p-1.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+        <AttachButton files={files} onChange={setFiles} className="size-9 rounded-lg" />
         <Textarea
           ref={autoFocusRef}
           value={text}
@@ -115,7 +164,7 @@ function Composer({
           maxLength={SUPPORT_MESSAGE_MAX}
           aria-label="Message"
           placeholder="Write a message…"
-          className="max-h-32 min-h-9 resize-none py-1.5"
+          className="max-h-32 min-h-9 resize-none border-0 bg-transparent px-1.5 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
           onChange={(event) => {
             setText(event.target.value);
             if (event.target.value.trim()) support.notifyTyping(ticketId);
@@ -127,34 +176,11 @@ function Composer({
             }
           }}
         />
-        <Button size="icon-sm" aria-label="Send message" disabled={!ready} onClick={send}>
-          <SendHorizonal />
+        <Button size="icon" className="size-9 rounded-lg" aria-label="Send message" disabled={!ready} onClick={send}>
+          <ArrowUp />
         </Button>
       </div>
-      <div className="flex items-center gap-1 px-1 pt-1.5 text-[11px] text-muted-foreground">
-        {assistantActive ? (
-          <>
-            <AiMarker label={AI_COPY.composerAssistant} />
-            <span aria-hidden>·</span>
-            <Button
-              variant="link"
-              size="xs"
-              className="h-auto px-0 text-[11px]"
-              onClick={() => void support.requestPerson(ticketId, "asked")}
-            >
-              {AI_COPY.talkToPerson}
-            </Button>
-          </>
-        ) : (
-          <span>{AI_COPY.composerTeam}</span>
-        )}
-        {text.length > SUPPORT_MESSAGE_MAX * 0.9 ? (
-          <span className="ml-auto tabular-nums" aria-live="polite">
-            {text.length}/{SUPPORT_MESSAGE_MAX}
-          </span>
-        ) : null}
-      </div>
-    </div>
+    </ComposerShell>
   );
 }
 
@@ -209,18 +235,18 @@ export function PanelChat({
   const status = ticket?.status ?? "pending";
   const assistantActive = support.assistantEnabled && status === "pending";
   const now = useNow(5000, assistantActive && messages.at(-1)?.kind === "host");
-  const line = ticket?.readOnly
-    ? null
-    : activityLine({
-        assistantEnabled: support.assistantEnabled,
-        status,
-        messages,
-        botTyping: chat?.botTyping ?? false,
-        personTyping: chat?.personTyping ?? null,
-        lastHostAt: creating ? creating.message.createdAt : (chat?.lastHostAt ?? null),
-        waitEstimate: waitEstimate(support.hours),
-        now,
-      });
+  const who = presence({
+    assistantEnabled: support.assistantEnabled,
+    status,
+    messages,
+    botTyping: chat?.botTyping ?? false,
+    personTyping: chat?.personTyping ?? null,
+    assignee: ticket?.assignee ?? null,
+    handedOff: Boolean(ticket?.handedOffAt),
+    lastHostAt: creating ? creating.message.createdAt : (chat?.lastHostAt ?? null),
+    waitEstimate: waitEstimate(support.hours),
+    now,
+  });
 
   const items = timeline(messages, {
     handedOffAt: ticket?.handedOffAt ? Date.parse(ticket.handedOffAt) : null,
@@ -229,6 +255,7 @@ export function PanelChat({
   });
   const latestAssistant = assistantActive && !ticket?.readOnly ? lastAssistantMessage(messages) : null;
   const canResolve = Boolean(ticket && !ticket.readOnly && status !== "resolved");
+  const title = ticket?.title ?? creating?.title ?? "Ticket";
 
   const followUp = () => {
     if (!ticket) return;
@@ -239,108 +266,122 @@ export function PanelChat({
     });
   };
 
-  return (
-    <>
-      <FloatingPanelHeader>
-        <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={onBack}>
-          <ArrowLeft />
-        </Button>
-        <FloatingPanelTitle className="flex items-center gap-1.5">
-          <span className="truncate" title={ticket?.title ?? creating?.title}>
-            {ticket?.title ?? creating?.title ?? "Ticket"}
-          </span>
-          {ticket ? <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">{ticketRef(ticket.reference)}</span> : null}
-        </FloatingPanelTitle>
-        {ticket ? <TicketStatusBadge status={status} assistantEnabled={support.assistantEnabled} /> : null}
-        {canResolve ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Ticket actions">
-                <Ellipsis />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => ticketId && void support.resolveTicket(ticketId)}>
-                Mark as resolved
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-        <FloatingPanelClose asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="Close support">
-            <X />
-          </Button>
-        </FloatingPanelClose>
-      </FloatingPanelHeader>
-
-      {ticket ? <ContextStrip ticket={ticket} /> : null}
+  const lead = (
+    <div className="flex flex-col items-center gap-1.5">
+      {ticket ? <TicketChip ticket={ticket} /> : null}
+      {ticket?.readOnly ? (
+        <p className="text-[11px] text-muted-foreground">Opened by {ticket.openedBy?.name ?? "a former member"} · view only</p>
+      ) : null}
       {support.connection === "reconnecting" && !ticket?.readOnly ? (
-        <p className="shrink-0 border-b px-3 py-1 text-center text-[11px] text-muted-foreground" role="status">
+        <p className="text-[11px] text-muted-foreground" role="status">
           Reconnecting…
         </p>
       ) : null}
-      {ticket?.readOnly ? (
-        <p className="shrink-0 border-b px-3 py-1.5 text-xs text-muted-foreground">
-          Opened by {ticket.openedBy?.name ?? "a former member"} · view only
-        </p>
-      ) : null}
+    </div>
+  );
 
-      {chat?.error && !ticket ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-          <p role="alert">{chat.error}</p>
-          <Button variant="outline" size="sm" onClick={() => ticketId && void loadChat(ticketId)}>
-            Try again
-          </Button>
-        </div>
-      ) : (
-        <ChatMessages
-          items={items}
-          loading={!creating && (!chat || (chat.loading && chat.messages.length === 0))}
-          appOrigin={support.appOrigin}
-          assistantLinkOrigins={support.assistantLinkOrigins}
-          onRetry={(key) => ticketId && support.retryMessage(ticketId, key)}
-          answerCheck={
-            latestAssistant && ticketId
-              ? {
-                  messageKey: latestAssistant.key,
-                  node: (
-                    <AnswerCheck
-                      key={latestAssistant.key}
-                      onNo={() => void support.requestPerson(ticketId, "not_answered")}
-                      onResolve={() => void support.resolveTicket(ticketId)}
-                    />
-                  ),
-                }
-              : undefined
+  return (
+    <>
+      <FloatingPanelTitle className="sr-only">
+        {title}
+        {ticket ? ` ${ticketRef(ticket.reference)}` : ""}
+      </FloatingPanelTitle>
+
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {chat?.error && !ticket ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 pt-40 text-center text-sm text-muted-foreground">
+            <p role="alert">{chat.error}</p>
+            <Button variant="outline" size="sm" onClick={() => ticketId && void loadChat(ticketId)}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <ChatMessages
+            items={items}
+            loading={!creating && (!chat || (chat.loading && chat.messages.length === 0))}
+            appOrigin={support.appOrigin}
+            assistantLinkOrigins={support.assistantLinkOrigins}
+            onRetry={(key) => ticketId && support.retryMessage(ticketId, key)}
+            contentClassName="pt-40"
+            scrollMargin={STAGE_HEIGHT}
+            lead={lead}
+            answerCheck={
+              latestAssistant && ticketId
+                ? {
+                    messageKey: latestAssistant.key,
+                    node: (
+                      <AnswerCheck
+                        key={latestAssistant.key}
+                        onNo={() => void support.requestPerson(ticketId, "not_answered")}
+                        onResolve={() => void support.resolveTicket(ticketId)}
+                      />
+                    ),
+                  }
+                : undefined
+            }
+          />
+        )}
+
+        <RoyStage
+          presence={who}
+          onTalkToPerson={ticketId && !ticket?.readOnly ? () => void support.requestPerson(ticketId, "asked") : undefined}
+          leading={
+            <Button variant="ghost" size="icon" className={FLOATING} aria-label="Back" disabled={Boolean(creating)} onClick={onBack}>
+              <ArrowLeft />
+            </Button>
           }
-          footer={
-            line ? (
-              <AssistantActivity
-                line={line}
-                onTalkToPerson={ticketId ? () => void support.requestPerson(ticketId, "asked") : undefined}
-              />
-            ) : null
+          trailing={
+            <div className="flex h-10 items-center rounded-xl border bg-popover shadow-md">
+              {canResolve ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="size-[38px] rounded-[11px]" aria-label="Ticket actions">
+                      <Ellipsis />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => ticketId && void support.resolveTicket(ticketId)}>
+                      Mark as resolved
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+              <FloatingPanelClose asChild>
+                <Button variant="ghost" size="icon" className="size-[38px] rounded-[11px]" aria-label="Close support">
+                  <X />
+                </Button>
+              </FloatingPanelClose>
+            </div>
           }
         />
-      )}
+      </div>
 
       {chat?.error && ticket ? (
-        <p className="shrink-0 px-3 pb-1 text-xs text-destructive" role="alert">
+        <p className="shrink-0 px-4 pb-1 text-center text-xs text-destructive" role="alert">
           {chat.error}
         </p>
       ) : null}
 
       {creating ? (
-        <div className="shrink-0 border-t p-3 text-xs text-muted-foreground">Starting your chat…</div>
+        <ComposerShell>
+          <p className="rounded-xl border bg-popover px-4 py-3 text-center text-xs text-muted-foreground shadow-lg">Starting your chat…</p>
+        </ComposerShell>
       ) : ticket && status === "resolved" ? (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t p-3 text-sm">
-          <span className="text-muted-foreground">This ticket is resolved. Still need help?</span>
-          {!ticket.readOnly ? (
-            <Button size="sm" onClick={followUp}>
-              Open a new ticket
-            </Button>
-          ) : null}
-        </div>
+        <ComposerShell>
+          <div
+            className={cn(
+              "flex items-center gap-2 rounded-xl border bg-popover py-2 pr-2 pl-4 text-sm shadow-lg",
+              ticket.readOnly && "justify-center pr-4",
+            )}
+          >
+            <span className="flex-1 text-muted-foreground">This ticket is resolved. Still need help?</span>
+            {!ticket.readOnly ? (
+              <Button size="sm" onClick={followUp}>
+                Open a new ticket
+              </Button>
+            ) : null}
+          </div>
+        </ComposerShell>
       ) : ticket && !ticket.readOnly && ticketId ? (
         <Composer ticketId={ticketId} assistantActive={assistantActive} autoFocusRef={composerRef} />
       ) : null}

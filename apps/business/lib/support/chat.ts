@@ -8,6 +8,8 @@
  * comes from Chatwoot's sender type, never from content.
  */
 
+import { HANDOFF_REASON_TEXT, readHandoff, type HandoffReason } from "@openbookings/support/handoff-reason";
+
 type ChatSenderKind = "host" | "assistant" | "person";
 
 export type ChatAttachment = {
@@ -30,6 +32,11 @@ export type ChatMessage = {
   senderName: string | null;
   attachments: ChatAttachment[];
   state: "sending" | "sent" | "failed";
+  /**
+   * The assistant's hand-off line (shown as "Roy passed this on", not as a
+   * message), with its reason when the code is one this app knows.
+   */
+  handoff?: { reason: HandoffReason | null };
 };
 
 /** The fields of a Chatwoot message (REST or websocket) this reads. */
@@ -39,6 +46,7 @@ export type RawChatwootMessage = {
   message_type: number | string;
   created_at: number | string;
   private?: boolean;
+  content_attributes?: unknown;
   sender?: { name?: string | null; available_name?: string | null; type?: string | null } | null;
   sender_type?: string | null;
   attachments?: Array<{
@@ -88,8 +96,9 @@ function safeUrl(url: string | null | undefined): string | null {
 /**
  * Map a Chatwoot message for display. Returns null for anything the host must
  * not see or that isn't conversation: private notes (even if the API returns
- * one), activity lines and templates. Hand-off and resolve lines come from
- * the ticket's own timestamps instead (see `timeline`).
+ * one), activity lines and templates. The resolve line comes from the
+ * ticket's own timestamp; hand-off lines from the assistant's marked hand-off
+ * messages, or the ticket's timestamp for older tickets (see `timeline`).
  */
 export function mapChatwootMessage(raw: RawChatwootMessage): ChatMessage | null {
   if (raw.private === true) return null;
@@ -98,12 +107,15 @@ export function mapChatwootMessage(raw: RawChatwootMessage): ChatMessage | null 
 
   let kind: ChatSenderKind;
   let senderName: string | null = null;
+  let handoff: ChatMessage["handoff"];
   if (type === 0) {
     kind = "host";
   } else {
     const sender = normalizedSender(raw);
     if (sender === "agentbot") {
       kind = "assistant";
+      // Only the assistant's own messages can be a hand-off line.
+      handoff = readHandoff(raw.content_attributes) ?? undefined;
     } else {
       // A person, or an automated system message with no sender: either way
       // not the AI, so never labelled as the assistant.
@@ -135,6 +147,7 @@ export function mapChatwootMessage(raw: RawChatwootMessage): ChatMessage | null 
     senderName,
     attachments,
     state: "sent",
+    ...(handoff ? { handoff } : {}),
   };
 }
 
@@ -157,31 +170,57 @@ export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): 
   return [...byKey.values()].sort((a, b) => a.createdAt - b.createdAt || a.key.localeCompare(b.key));
 }
 
+type ActivityItem = { type: "activity"; key: string; text: string; detail?: string; at: number };
+
 export type TimelineItem =
   | { type: "group"; key: string; kind: ChatSenderKind; senderName: string | null; messages: ChatMessage[] }
-  | { type: "activity"; key: string; text: string; at: number };
+  | ActivityItem;
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
 /**
+ * The ticket's own hand-off time and a hand-off message this close to it are
+ * the same hand-off (the bot posts the message right after the status change).
+ */
+const SAME_HANDOFF_MS = 60_000;
+
+export const HANDOFF_LINE = "Roy passed this on";
+
+/**
  * Messages grouped by sender (consecutive, within 5 minutes), with the
- * hand-off and resolve lines placed at their time.
+ * hand-off and resolve lines placed at their time. Every hand-off message
+ * becomes a line with its reason; the ticket's `handedOffAt` adds one only
+ * for a hand-off that has no message (older tickets, or the moment between
+ * the status change and the message arriving).
  */
 export function timeline(
   messages: ChatMessage[],
   ticket: { handedOffAt: number | null; resolvedAt: number | null; status: string },
 ): TimelineItem[] {
-  const activities: Array<{ type: "activity"; key: string; text: string; at: number }> = [];
-  if (ticket.handedOffAt) {
-    activities.push({ type: "activity", key: "handoff", text: "Ticket went to the support team", at: ticket.handedOffAt });
+  const activities: ActivityItem[] = [];
+  const handoffs = messages.filter((m) => m.handoff);
+  if (ticket.handedOffAt && !handoffs.some((m) => Math.abs(m.createdAt - ticket.handedOffAt!) <= SAME_HANDOFF_MS)) {
+    activities.push({ type: "activity", key: "handoff", text: HANDOFF_LINE, at: ticket.handedOffAt });
+  }
+  for (const m of handoffs) {
+    const reason = m.handoff!.reason;
+    activities.push({
+      type: "activity",
+      key: `handoff:${m.key}`,
+      text: HANDOFF_LINE,
+      ...(reason ? { detail: HANDOFF_REASON_TEXT[reason] } : {}),
+      at: m.createdAt,
+    });
   }
   if (ticket.status === "resolved" && ticket.resolvedAt) {
     activities.push({ type: "activity", key: "resolved", text: "Ticket resolved", at: ticket.resolvedAt });
   }
+  activities.sort((a, b) => a.at - b.at);
 
   const items: TimelineItem[] = [];
   let ai = 0;
   for (const message of messages) {
+    if (message.handoff) continue;
     while (ai < activities.length && activities[ai]!.at <= message.createdAt) items.push(activities[ai++]!);
     const last = items.at(-1);
     const lastMessage = last?.type === "group" ? last.messages.at(-1) : undefined;
@@ -201,7 +240,23 @@ export function timeline(
   return items;
 }
 
+/** The latest message, when the assistant wrote it as an answer (a hand-off line is not one). */
 export function lastAssistantMessage(messages: ChatMessage[]): ChatMessage | null {
   const last = messages.at(-1);
-  return last?.kind === "assistant" ? last : null;
+  return last?.kind === "assistant" && !last.handoff ? last : null;
+}
+
+/**
+ * The person a Chatwoot conversation is assigned to, by the name they show
+ * customers, from its `meta` (agent API or a `conversation.updated` event).
+ * Nobody, an Agent Bot or anything unexpected: null.
+ */
+export function assigneeName(meta: unknown): string | null {
+  if (!meta || typeof meta !== "object") return null;
+  const m = meta as { assignee_type?: unknown; assignee?: unknown };
+  if (m.assignee_type !== undefined && m.assignee_type !== "User") return null;
+  if (!m.assignee || typeof m.assignee !== "object") return null;
+  const a = m.assignee as { available_name?: unknown; name?: unknown };
+  const name = typeof a.available_name === "string" && a.available_name.trim() ? a.available_name : a.name;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
 }

@@ -41,7 +41,7 @@ export async function runCase(c: BehaviourCase, chat: ChatFn, knowledge: Knowled
   const outcome = await runAgentLoop({ turns, chat, profile: evalProfile(knowledge, c), toolContext: null });
   if (outcome.kind === "reply") {
     const amount = unsupportedAmount(outcome.text, outcome.toolLog, turns.map((t) => t.content));
-    if (amount) return { ...outcome, kind: "escalate", reason: `stated ${amount}, which no lookup returned` };
+    if (amount) return { ...outcome, kind: "escalate", reason: `stated ${amount}, which no lookup returned`, code: "check_amount" };
   }
   return outcome;
 }

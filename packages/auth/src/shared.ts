@@ -1,6 +1,7 @@
 import { APIError, type User, type Session } from "better-auth";
 import { Pool, type PoolClient } from "pg";
 import { z } from "zod";
+import { MAGIC_LINK_EXPIRES_IN_MINUTES } from "./magic-link-confirm";
 import { MAX_NAME_LENGTH } from "./names";
 
 /**
@@ -568,6 +569,6 @@ export function magicLinkOptions(config: BaseAuthConfig) {
     sendMagicLink: async ({ email, url }: { email: string; url: string }) => {
       await config.sendMagicLink(email, url);
     },
-    expiresIn: 60 * 15,
+    expiresIn: 60 * MAGIC_LINK_EXPIRES_IN_MINUTES,
   };
 }

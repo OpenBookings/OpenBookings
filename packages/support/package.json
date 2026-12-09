@@ -3,7 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./handoff-reason": "./src/handoff-reason.ts"
   },
   "scripts": {
     "test": "bun test",

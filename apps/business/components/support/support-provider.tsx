@@ -12,7 +12,7 @@ import {
   setTypingAction,
 } from "@/lib/support/actions";
 import { findCategory } from "@/lib/support/categories";
-import { mapChatwootMessage, mergeMessages, type ChatMessage, type RawChatwootMessage } from "@/lib/support/chat";
+import { assigneeName, mapChatwootMessage, mergeMessages, type ChatMessage, type RawChatwootMessage } from "@/lib/support/chat";
 import { connectRealtime, eventConversationId, type RealtimeEvent, type RealtimeStatus } from "@/lib/support/realtime";
 import { ticketRef } from "@/lib/support/references";
 import type { TicketStatus } from "@/lib/support/status";
@@ -321,6 +321,8 @@ export function SupportProvider({
         pendingSends.current.delete(message.key);
         updateChat(ticketId, (chat) => ({
           ...chat,
+          // The wait for a reply starts once the message is stored, not on click.
+          lastHostAt: Date.now(),
           messages: mergeMessages(
             chat.messages.filter((m) => m.key !== message.key),
             [result.data],
@@ -540,6 +542,13 @@ export function SupportProvider({
             }));
           }
           refreshPanel();
+          return;
+        }
+        case "conversation.updated": {
+          // Sent on (re)assignment among other changes; only the assignee is read here.
+          if (!ticketId || !("meta" in event.data)) return;
+          const assignee = assigneeName(event.data.meta);
+          updateChat(ticketId, (chat) => (chat.ticket ? { ...chat, ticket: { ...chat.ticket, assignee } } : chat));
           return;
         }
         case "conversation.typing_on":
