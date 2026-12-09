@@ -102,10 +102,11 @@ jobs:
       - name: Check the image exists
         env:
           IMAGE: ${{ steps.target.outputs.image }}
+          APP: ${{ inputs.app }}
         run: |
           set -euo pipefail
           if ! docker manifest inspect "$IMAGE" > /dev/null 2>&1; then
-            echo "::error::${IMAGE} is not in the registry. That SHA may not have rebuilt ${{ inputs.app }} -- only apps whose paths changed are built -- or it has been pruned: only the three most recent images per app are kept."
+            echo "::error::${IMAGE} is not in the registry. That SHA may not have rebuilt ${APP} -- only apps whose paths changed are built -- or it has been pruned: only the three most recent images per app are kept."
             exit 1
           fi
           echo "found ${IMAGE}"
@@ -132,6 +133,7 @@ jobs:
           APP: ${{ inputs.app }}
           OB_PROBE_TOKEN: ${{ secrets.OB_PROBE_TOKEN }}
           SHA: ${{ inputs.sha }}
+          CONTAINER_ID_VAR: ${{ steps.target.outputs.container_id_var }}
         run: |
           set -euo pipefail
 
@@ -143,7 +145,7 @@ jobs:
           esac
 
           if [ -z "$container_id" ]; then
-            echo "::error::repository variable ${{ steps.target.outputs.container_id_var }} is not set"
+            echo "::error::repository variable ${CONTAINER_ID_VAR} is not set"
             exit 1
           fi
 
