@@ -1,12 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { magicLinkEmail, magicLinkVerifyHref } from '@openbookings/auth/magic-link-confirm';
+import { ArrowLeftRight } from 'lucide-react';
+import { MAGIC_LINK_EXPIRES_IN_MINUTES, magicLinkEmail, magicLinkVerifyHref } from '@openbookings/auth/magic-link-confirm';
 import { Button } from '@/components/ui/button';
 import { auth, getServerSession } from '@/lib/auth';
-import { ReviewShell } from '../../review/_components/ReviewShell';
+import { ConfirmShell } from './_components/ConfirmShell';
 
 // The token is in this page's URL: keep it out of Referer headers and search engines.
 export const metadata: Metadata = { title: 'Sign in', robots: { index: false, follow: false }, referrer: 'no-referrer' };
+
+const BUTTON = 'peephole-yes mt-6 h-12 w-full rounded-xl bg-white text-[15px] font-semibold text-black hover:bg-white/90';
 
 /**
  * Where a sign-in link opened from outside the site lands (GHSA-574j): it
@@ -25,41 +28,40 @@ export default async function ConfirmSignInPage({
 
   if (!email || !href) {
     return (
-      <ReviewShell title="This sign-in link has expired">
-        <div className="flex flex-col gap-5">
-          <p className="text-[15px] text-white/75">
-            Sign-in links work once and for 15 minutes. Ask for a new one and use the latest email.
-          </p>
-          <Button asChild className="h-11 self-start bg-white text-black hover:bg-white/90">
-            <Link href="/account">Sign in</Link>
-          </Button>
-        </div>
-      </ReviewShell>
+      <ConfirmShell vacant>
+        <h1 className="font-serif text-4xl leading-[1.05]">This link has expired</h1>
+        <p className="mt-3 text-[15px] text-white/70">Links work once, for {MAGIC_LINK_EXPIRES_IN_MINUTES} minutes.</p>
+        <Button asChild className={BUTTON}>
+          <Link href="/account">Get a new link</Link>
+        </Button>
+      </ConfirmShell>
     );
   }
 
   const otherAccount = session?.user.email && session.user.email.toLowerCase() !== email.toLowerCase() ? session.user.email : null;
 
   return (
-    <ReviewShell title="Sign in to OpenBookings?">
-      <div className="flex flex-col gap-5">
-        <p className="text-[15px] text-white/75">
-          This link signs you in as <span className="font-medium text-white break-all">{email}</span>.
+    <ConfirmShell>
+      <h1 className="font-serif text-4xl leading-[1.05] sm:text-[40px]">Is this you?</h1>
+      <p className="mt-4 inline-flex max-w-full items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.07] py-1.5 pr-4 pl-1.5 text-[15px] font-medium">
+        <span aria-hidden className="peephole-initial grid size-7 shrink-0 place-items-center rounded-full bg-[#1c1c20] text-[13px] font-semibold">
+          {email.charAt(0).toUpperCase()}
+        </span>
+        <span className="text-left break-all">{email}</span>
+      </p>
+      {otherAccount ? (
+        <p className="mt-3.5 flex items-center justify-center gap-2 text-[13.5px] text-amber-100">
+          <ArrowLeftRight aria-hidden className="size-4 shrink-0" />
+          <span>
+            Switches you from <span className="font-medium break-all">{otherAccount}</span>
+          </span>
         </p>
-        {otherAccount ? (
-          <p className="rounded-xl border border-amber-300/30 bg-amber-300/10 px-4 py-3 text-[15px] text-amber-100">
-            You&apos;re signed in as <span className="font-medium break-all">{otherAccount}</span>. Continuing signs you out of that
-            account.
-          </p>
-        ) : null}
-        <p className="text-[15px] text-white/75">
-          If this isn&apos;t your email address, or you didn&apos;t ask for a sign-in link, close this page.
-        </p>
-        {/* A plain link, not next/link: no prefetch, and the browser sends it as same-origin. */}
-        <Button asChild className="h-11 self-start bg-white text-black hover:bg-white/90">
-          <a href={href}>Continue as {email}</a>
-        </Button>
-      </div>
-    </ReviewShell>
+      ) : null}
+      {/* A plain link, not next/link: no prefetch, and the browser sends it as same-origin. */}
+      <Button asChild className={BUTTON}>
+        <a href={href}>Yes, sign me in</a>
+      </Button>
+      <p className="mt-4 text-[13.5px] text-white/55">Not you? Just close this page.</p>
+    </ConfirmShell>
   );
 }

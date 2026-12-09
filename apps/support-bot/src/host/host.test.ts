@@ -198,7 +198,9 @@ describe("host pipeline", () => {
       { ...payload, eventId: "message_created:9", content: "The guest opened a chargeback" },
       { chat: chat([]) },
     );
-    expect(chatwootCalls.map((c) => c.kind)).toEqual(["note", "status"]);
+    // The note and status, then the line the support panel shows, with its reason.
+    expect(chatwootCalls.map((c) => c.kind)).toEqual(["note", "status", "handoff"]);
+    expect(chatwootCalls.at(-1)).toMatchObject({ content: "dispute" });
   });
 });
 

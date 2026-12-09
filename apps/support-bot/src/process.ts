@@ -31,6 +31,7 @@ import {
 import { turnBlockedBy } from "./limits";
 import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
+import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { escalationNote } from "./escalation-note";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
@@ -143,10 +144,13 @@ export async function processConversation(
    * Hand off to a person: the internal note and status first (that is what
    * puts the conversation in the team's queue), then a public line so a guest
    * knows they were heard. Returns that line, if one was posted, for the cache.
+   *
+   * A host gets the hand-off line with its reason `code` instead (the support
+   * panel draws it as "Roy passed this on"); `reason` stays in the note.
    */
-  const escalate = async (reason: string, toolLog: ToolCallLogEntry[], guestTexts: string[]) => {
-    trace("process", "escalating", { conversationId, reason, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote(reason, toolLog));
+  const escalate = async (reason: string, code: HandoffReason, toolLog: ToolCallLogEntry[], guestTexts: string[]) => {
+    trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
+    await handOffToHuman(conversationId, escalationNote(reason, toolLog), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);
@@ -176,7 +180,7 @@ export async function processConversation(
   const preCheckReason = messageTriggersEscalation(content);
   if (preCheckReason) {
     trace("process", "pre-check escalation triggered", { reason: preCheckReason });
-    await escalate(preCheckReason, [], [content]);
+    await escalate(preCheckReason, "dispute", [], [content]);
     await finish("escalated");
     return;
   }
@@ -198,7 +202,7 @@ export async function processConversation(
 
   /** Hand off before any model call (switched off, rate limit, budget). */
   const handOffEarly = async (outcome: SupportBotOutcome, reason: string) => {
-    const notice = await escalate(reason, [], guestTexts);
+    const notice = await escalate(reason, "unavailable", [], guestTexts);
     await setConversationCache(conversationId, notice ? [...turns, { role: "assistant", content: notice }] : turns);
     await finish(outcome);
   };
@@ -269,6 +273,7 @@ export async function processConversation(
     outcome = {
       kind: "escalate",
       reason: "The assistant could not answer (the language model failed or timed out).",
+      code: "unavailable",
       toolLog: partial?.toolLog ?? [],
       usage: partial?.usage ?? { modelCalls: 0, promptTokens: 0, completionTokens: 0 },
     };
@@ -291,6 +296,7 @@ export async function processConversation(
       outcome = {
         kind: "escalate",
         reason: `The assistant's answer stated ${amount}, which none of its lookups returned, so it was not sent.`,
+        code: "check_amount",
         toolLog: outcome.toolLog,
         usage: outcome.usage,
       };
@@ -308,7 +314,7 @@ export async function processConversation(
   }
 
   if (outcome.kind === "escalate") {
-    const notice = await escalate(outcome.reason, outcome.toolLog, guestTexts);
+    const notice = await escalate(outcome.reason, outcome.code, outcome.toolLog, guestTexts);
     await setConversationCache(
       conversationId,
       notice ? [...turns, { role: "assistant", content: notice }] : turns,

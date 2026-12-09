@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   cachedTokensOf,
+  GUEST_AGENT,
   MAX_TOOL_ITERATIONS,
   promptCacheKey,
   runAgentLoop,
@@ -79,6 +80,47 @@ describe("runAgentLoop", () => {
     });
 
     expect(outcome).toMatchObject({ kind: "escalate", reason: "Guest wants a person" });
+  });
+
+  it("passes the model's hand-off case through as the host-facing code", async () => {
+    const { chat } = scriptedChat([
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Wants a refund", why: "needs_action" })] },
+    ]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Refund me" }], chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "escalate", code: "needs_action" });
+  });
+
+  it("defaults to cant_answer when the model names no case", async () => {
+    const { chat } = scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Unsure" })] }]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hmm" }], chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "escalate", code: "cant_answer" });
+  });
+
+  it("names a broken lookup as the reason when the model then gives up", async () => {
+    const { chat } = scriptedChat([
+      { content: null, toolCalls: [toolCall("get_payment_status", { booking_reference: "REF-1" })] },
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Tool failed" }, "call_2")] },
+    ]);
+    const outcome = await runAgentLoop({
+      turns: [{ role: "user", content: "Was the guest charged?" }],
+      chat,
+      toolContext: GUEST,
+      profile: {
+        ...GUEST_AGENT,
+        executeTool: async (name) => ({ ok: false, error: `Tool ${name} failed to execute.`, failed: true }),
+      },
+    });
+    expect(outcome).toMatchObject({ kind: "escalate", code: "lookup_failed" });
+    if (outcome.kind === "escalate") expect(outcome.toolLog[0]?.failed).toBe(true);
+  });
+
+  it("does not blame a lookup the model merely called wrongly", async () => {
+    const { chat } = scriptedChat([
+      { content: null, toolCalls: [toolCall("get_payment_status", {})] },
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Gave up" }, "call_2")] },
+    ]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Payment?" }], chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "escalate", code: "cant_answer" });
   });
 
   it("auto-escalates after the max tool-call iterations", async () => {

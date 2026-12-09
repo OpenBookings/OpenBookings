@@ -5,14 +5,18 @@
  *
  * What lives here is Chatwoot plumbing only. Product decisions — ticket
  * categories, status labels, copy, who may see which ticket — stay in the
- * app that owns them.
+ * app that owns them. One exception: the hand-off reasons
+ * (`./handoff-reason`), because the bot and the business app both post the
+ * same hand-off line and the panel reads it back.
  */
 export { chatwootConfig, envFlag, supportFlags } from "./config";
 export * from "./types";
 export * as applicationApi from "./application";
 export {
   getConversationMessages,
+  getConversationMeta,
   getConversationStatus,
+  postHandoffMessage,
   postPrivateNote,
   postReply,
   setConversationCustomAttributes,
@@ -22,5 +26,6 @@ export {
 export * as clientApi from "./client-api";
 export { ClientApiError } from "./client-api";
 export { handOffToHuman } from "./handoff";
+export * from "./handoff-reason";
 export { identifierHash } from "./identity";
 export { SIGNATURE_TOLERANCE_SECONDS, verifyChatwootSignature } from "./signature";

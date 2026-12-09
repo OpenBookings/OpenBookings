@@ -1,5 +1,6 @@
 import { Mistral } from "@mistralai/mistralai";
 import type { CachedTurn } from "@openbookings/db";
+import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { env } from "../env";
 import { SYSTEM_PROMPT } from "./prompt";
 import {
@@ -56,7 +57,8 @@ export type ChatResponse = {
 /** One Mistral chat completion. Injectable so the loop is unit-testable. */
 export type ChatFn = (messages: LoopMessage[]) => Promise<ChatResponse>;
 
-export type ToolCallLogEntry = { name: string; args: unknown; result: unknown };
+/** `failed`: the tool itself broke, so a lookup the answer needed is missing. */
+export type ToolCallLogEntry = { name: string; args: unknown; result: unknown; failed?: true };
 
 /**
  * Who the agent is talking to: its system prompt and its tools. The guest
@@ -83,7 +85,23 @@ export type LoopUsage = TokenUsage & { modelCalls: number; model?: string | null
 
 export type AgentOutcome =
   | { kind: "reply"; text: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage }
-  | { kind: "escalate"; reason: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage };
+  | {
+      kind: "escalate";
+      /** For the team: the private note. */
+      reason: string;
+      /** For the host: the fixed reason under "Roy passed this on". */
+      code: HandoffReason;
+      toolLog: ToolCallLogEntry[];
+      usage: LoopUsage;
+    };
+
+/**
+ * The host-facing code for a hand-off. When the assistant gives up (or picks
+ * no case) after a lookup broke, that broken lookup is the reason.
+ */
+export function handoffCode(code: HandoffReason, toolLog: ToolCallLogEntry[]): HandoffReason {
+  return code === "cant_answer" && toolLog.some((e) => e.failed) ? "lookup_failed" : code;
+}
 
 function parseArgs(raw: string | Record<string, unknown>): unknown {
   if (typeof raw !== "string") return raw;
@@ -151,19 +169,37 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       if (text && response.truncated) {
         // Half a sentence about someone's money is worse than a hand-off.
         trace("loop", "reply cut off at the token cap → escalate");
-        return { kind: "escalate", reason: "The assistant's answer ran over its length limit.", toolLog, usage };
+        return {
+          kind: "escalate",
+          reason: "The assistant's answer ran over its length limit.",
+          code: handoffCode("cant_answer", toolLog),
+          toolLog,
+          usage,
+        };
       }
       if (text) {
         trace("loop", "final reply", { length: text.length });
         return { kind: "reply", text, toolLog, usage };
       }
       trace("loop", "empty response from model → escalate");
-      return { kind: "escalate", reason: "Model returned an empty response.", toolLog, usage };
+      return {
+        kind: "escalate",
+        reason: "Model returned an empty response.",
+        code: handoffCode("cant_answer", toolLog),
+        toolLog,
+        usage,
+      };
     }
 
     if (iteration === maxIterations) {
       trace("loop", "max iterations reached → escalate");
-      return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog, usage };
+      return {
+        kind: "escalate",
+        reason: "Unable to resolve after max tool calls.",
+        code: handoffCode("cant_answer", toolLog),
+        toolLog,
+        usage,
+      };
     }
 
     messages.push({ role: "assistant", content: response.content ?? "", toolCalls });
@@ -176,20 +212,21 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       if (name === "escalate_to_human") {
         const parsed = escalateArgs.safeParse(args);
         const reason = parsed.success ? parsed.data.reason : "Model requested escalation.";
-        trace("loop", "escalate_to_human called by model", { reason });
-        return { kind: "escalate", reason, toolLog, usage };
+        const code = handoffCode((parsed.success && parsed.data.why) || "cant_answer", toolLog);
+        trace("loop", "escalate_to_human called by model", { reason, code });
+        return { kind: "escalate", reason, code, toolLog, usage };
       }
 
       const execution = await profile.executeTool(name, args, opts.toolContext);
       const result = execution.ok ? execution.result : { error: execution.error };
-      toolLog.push({ name, args, result });
+      toolLog.push(!execution.ok && execution.failed ? { name, args, result, failed: true } : { name, args, result });
       trace("loop", `tool result: ${name}`, execution.ok ? { ok: true, result } : { ok: false, error: execution.error });
 
       if (execution.ok && opts.onToolResult) {
         const forcedReason = opts.onToolResult(name, execution.result);
         if (forcedReason) {
           trace("loop", "rule-driven escalation forced", { name, reason: forcedReason });
-          return { kind: "escalate", reason: forcedReason, toolLog, usage };
+          return { kind: "escalate", reason: forcedReason, code: "dispute", toolLog, usage };
         }
       }
 
@@ -203,7 +240,13 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
   }
 
   // Unreachable: the cap check above returns first. Kept for type totality.
-  return { kind: "escalate", reason: "Unable to resolve after max tool calls.", toolLog, usage };
+  return {
+    kind: "escalate",
+    reason: "Unable to resolve after max tool calls.",
+    code: handoffCode("cant_answer", toolLog),
+    toolLog,
+    usage,
+  };
 }
 
 /**

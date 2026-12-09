@@ -712,3 +712,119 @@ html[data-nav-hint="in"] .nav-hint-in::after {
 html[data-nav-hint="in"] .nav-hint-out {
   display: none;
 }
+
+/*
+ * Sign-in confirm: the peephole door (app/auth/confirm/_components/PeepholeDoor.tsx).
+ * At rest it shows the last frame: the little face in the lens, smiling.
+ * With motion allowed it plays once, about 4.6s, then blinks now and then:
+ * the light comes on behind the door, the face peeks up until only its eyes
+ * show, looks both ways, rises, smiles and blinks. Vacant, the hanger swings
+ * and comes to rest on the handle. Transform and opacity only.
+ */
+.peephole-door .peephole-eyes,
+.peephole-door .peephole-lid {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.peephole-door .peephole-light {
+  opacity: 0.9;
+}
+.peephole-door .peephole-smile {
+  opacity: 0;
+}
+.peephole-door .peephole-hanger {
+  transform-box: view-box;
+  transform-origin: 83px 64px;
+}
+
+/* Pointing at (or tabbing to) the button: the eyes turn into happy arcs, because that is you. */
+.peephole-card:has(.peephole-yes:hover, .peephole-yes:focus-visible) .peephole-open {
+  opacity: 0;
+}
+.peephole-card:has(.peephole-yes:hover, .peephole-yes:focus-visible) .peephole-smile {
+  opacity: 1;
+}
+
+/* The initial in the email pill: a spectrum hairline ring. */
+.peephole-initial {
+  position: relative;
+}
+.peephole-initial::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  padding: 1.5px;
+  background: conic-gradient(#ed705c, #eea15b, #f3d25f, #c8dc5f, #82c387, #64b2c4, #5799de, #6d75ba, #8e5696, #ed705c);
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .peephole-door .peephole-open,
+  .peephole-door .peephole-smile {
+    transition: opacity 150ms;
+  }
+  .peephole-door .peephole-light {
+    animation: peephole-light 4.6s ease-out both;
+  }
+  .peephole-door .peephole-face {
+    animation: peephole-peek 4.6s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  }
+  .peephole-door .peephole-eyes {
+    animation: peephole-look 4.6s ease-in-out both;
+  }
+  .peephole-door .peephole-lid {
+    animation:
+      peephole-blink-once 4.6s ease-in-out both,
+      peephole-blink 5.6s 4.6s ease-in-out infinite;
+  }
+  .peephole-door .peephole-mouth {
+    animation: peephole-mouth 4.6s ease-out both;
+  }
+  .peephole-door .peephole-hanger {
+    animation: peephole-swing 2.6s cubic-bezier(0.3, 0.6, 0.3, 1) both;
+  }
+  /* Smiling holds the blink, so it does not blink mid-smile. */
+  .peephole-card:has(.peephole-yes:hover, .peephole-yes:focus-visible) .peephole-lid {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes peephole-light {
+  0%, 14% { opacity: 0; }
+  24%, 100% { opacity: 0.9; }
+}
+@keyframes peephole-peek {
+  0%, 18% { transform: translateY(17px); }
+  28%, 52% { transform: translateY(7.5px); }
+  61%, 100% { transform: translateY(0); }
+}
+@keyframes peephole-look {
+  0%, 30% { transform: translateX(0); }
+  35%, 41% { transform: translateX(-1.8px); }
+  45%, 51% { transform: translateX(1.8px); }
+  57%, 100% { transform: translateX(0); }
+}
+@keyframes peephole-blink-once {
+  0%, 72% { transform: scaleY(1); }
+  75% { transform: scaleY(0.1); }
+  78%, 100% { transform: scaleY(1); }
+}
+@keyframes peephole-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.1); }
+}
+@keyframes peephole-mouth {
+  0%, 58% { opacity: 0; }
+  64%, 100% { opacity: 1; }
+}
+@keyframes peephole-swing {
+  0% { transform: rotate(14deg); }
+  30% { transform: rotate(-8deg); }
+  55% { transform: rotate(4deg); }
+  78% { transform: rotate(-1.5deg); }
+  100% { transform: rotate(0); }
+}

@@ -972,3 +972,124 @@
   mask-composite: exclude;
   pointer-events: none;
 }
+
+/*
+ * Roy, the support assistant (components/support/roy-bell.tsx). Motion only
+ * reports work: eyes scan while he looks, the button bobs while he writes,
+ * one ding when an answer lands. Lengths are in the drawing's own units.
+ */
+.roy-bell {
+  --roy-d: 5px;
+  --roy-k: 4px;
+}
+
+.roy-bell .roy-eyes,
+.roy-bell .roy-knob {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.roy-bell .roy-ding {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.roy-bell[data-mood="rest"] .roy-eyes {
+  animation: roy-blink 4.6s infinite;
+}
+
+.roy-bell[data-mood="search"] .roy-eyes {
+  animation: roy-scan 2.8s ease-in-out infinite;
+}
+
+.roy-bell[data-mood="write"] .roy-eyes {
+  animation: roy-write 1.2s ease-in-out infinite;
+}
+
+.roy-bell[data-mood="write"] .roy-knob {
+  animation: roy-press 0.55s ease-in-out infinite;
+}
+
+.roy-bell[data-mood="stall"] .roy-eyes {
+  animation: roy-stall 6s ease-in-out infinite;
+}
+
+/* The answer lands once: one press, one ding, one slow blink, then rest. */
+.roy-bell[data-mood="answer"] .roy-knob {
+  animation: roy-press 0.5s ease-in-out 1;
+}
+
+.roy-bell[data-mood="answer"] .roy-ding {
+  animation: roy-ding 1.4s ease-out 0.15s 1;
+}
+
+.roy-bell[data-mood="answer"] .roy-eyes {
+  animation:
+    roy-blink-once 1.2s ease-in-out 0.4s 1,
+    roy-blink 4.6s 1.6s infinite;
+}
+
+@keyframes roy-blink {
+  0%, 93%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.1); }
+}
+
+@keyframes roy-blink-once {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.1); }
+}
+
+@keyframes roy-scan {
+  0%, 10%, 100% { transform: translateX(0); }
+  28%, 44% { transform: translateX(calc(var(--roy-d) * -1)); }
+  62%, 80% { transform: translateX(var(--roy-d)); }
+}
+
+@keyframes roy-write {
+  0%, 100% { transform: translate(calc(var(--roy-d) * -0.5), var(--roy-d)); }
+  50% { transform: translate(calc(var(--roy-d) * 0.5), var(--roy-d)); }
+}
+
+@keyframes roy-stall {
+  0%, 46%, 54%, 100% { transform: translate(var(--roy-d), calc(var(--roy-d) * -0.4)) scaleY(1); }
+  50% { transform: translate(var(--roy-d), calc(var(--roy-d) * -0.4)) scaleY(0.1); }
+}
+
+@keyframes roy-press {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(var(--roy-k)); }
+}
+
+@keyframes roy-ding {
+  0% { opacity: 0; transform: scale(0.7); }
+  20% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roy-bell * {
+    animation: none !important;
+  }
+}
+
+/*
+ * The support panel's floating top and bottom (components/support/roy-stage.tsx,
+ * panel-chat.tsx): the conversation scrolls under Roy into a soft veil, and
+ * fades out above the composer.
+ */
+.support-veil {
+  background: linear-gradient(
+    var(--background) 40%,
+    color-mix(in oklch, var(--background) 60%, transparent) 75%,
+    transparent
+  );
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  -webkit-mask-image: linear-gradient(#000 62%, transparent);
+  mask-image: linear-gradient(#000 62%, transparent);
+}
+
+.support-composer-fade {
+  background: linear-gradient(transparent, var(--background));
+}

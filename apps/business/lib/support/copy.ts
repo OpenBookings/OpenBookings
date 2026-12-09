@@ -3,27 +3,31 @@
  * (EU AI Act Article 50 transparency). Get the wording checked once and keep
  * it here; components import these instead of writing their own.
  *
- * One name, "AI assistant", everywhere the assistant appears, always with
- * the same sparkle icon (components/support/ai-marker.tsx):
+ * The assistant is called Roy, and his name never appears without saying he
+ * is an AI (EU AI Act Art. 50; the Commission's guidelines name support
+ * chatbots, and a character or picture never discloses on its own):
  *  - before the first message: the intake callout;
- *  - on every message it writes: the group header;
- *  - while it has the ticket: the status badge and the line under the composer;
+ *  - at the top of the chat: his name pill with an "AI" tag;
+ *  - on every message he writes: the group header;
+ *  - while he has the ticket: the status badge and the line under the composer;
  *  - in the ticket list: the sender of the last message;
- *  - for screen readers: its activity announcements.
+ *  - for screen readers: his status announcements.
  * People on the team are always shown by name with "Support team".
  */
 export const AI_COPY = {
   /** The assistant's name, wherever it appears. */
-  name: "AI assistant",
+  name: "Roy",
+  /** What he is, said next to his name. */
+  role: "AI assistant",
+  /** Name and role together: message headers and announcements. */
+  label: "Roy · AI assistant",
   /** Intake callout, shown before the ticket is sent. */
-  intakeTitle: "You'll start with our AI assistant",
+  intakeTitle: "You'll start with Roy, our AI assistant",
   intakeBody:
-    "It looks up your bookings and payments and our help pages, and it can make mistakes. You can ask for a person at any time.",
+    "He looks up your bookings and payments and our help pages, and he can make mistakes. You can ask for a person at any time.",
   /** Line under the composer while the assistant handles the ticket. */
-  composerAssistant: "AI assistant · can make mistakes",
+  composerAssistant: "Roy · AI assistant · can make mistakes",
   talkToPerson: "Talk to a person",
-  /** Line under the composer once people have the ticket. */
-  composerTeam: "With the support team",
   /** Label for messages from people on the support team. */
   teamLabel: "Support team",
 } as const;
@@ -31,18 +35,29 @@ export const AI_COPY = {
 /** Intake footer when the assistant is switched off. */
 export const TEAM_ONLY_DISCLOSURE = "Our support team will reply here.";
 
-export const ORB_LABELS = {
+/** The status line under Roy's name: what he is doing right now. */
+export const ROY_STATUS = {
+  ready: "Here to help",
+  waiting: "Waiting for your message",
   searching: "Looking into it…",
   composing: "Writing a reply…",
   stalled: "Still working on it…",
+  answered: "Answered",
+  /** Under a person's name in the pill when nothing is waiting on them: what they are. */
+  team: "Business support team",
+  /** The team has it but nobody is named yet (the pill's top line already says "Business support team"). */
+  teamOnIt: "Looking after your ticket",
+  /** A person is typing (their name is the line above). */
+  personTyping: "Typing…",
+  resolved: "Ticket resolved",
 } as const;
 
 /** Who wrote a ticket's last message, as support_tickets.last_message_sender stores it. */
 export type LastMessageSender = "contact" | "agent_bot" | "user";
 
-/** "AI assistant: …", "You: …", "Support team: …" in front of a ticket's last message. */
+/** "Roy (AI): …", "You: …", "Support team: …" in front of a ticket's last message. */
 export function lastMessagePrefix(sender: LastMessageSender | null): string | null {
-  if (sender === "agent_bot") return AI_COPY.name;
+  if (sender === "agent_bot") return `${AI_COPY.name} (AI)`;
   if (sender === "contact") return "You";
   if (sender === "user") return AI_COPY.teamLabel;
   return null;

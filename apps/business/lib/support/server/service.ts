@@ -11,13 +11,14 @@ import {
 import {
   ClientApiError,
   clientApi,
+  getConversationMeta,
   handOffToHuman,
   setConversationStatus,
   supportFlags,
 } from "@openbookings/support";
 import { ATTACHMENT_LIMITS, attachmentProblem } from "../attachments";
 import { findCategory, SUPPORT_MESSAGE_MAX, type LinkedKind } from "../categories";
-import { mapChatwootMessage, type ChatMessage } from "../chat";
+import { assigneeName, mapChatwootMessage, type ChatMessage } from "../chat";
 import { safeReplayUrl, safeRoute } from "../safe-attributes";
 import { structuredOpener, ticketTitle } from "../title";
 import type { TicketWithMessages } from "../types";
@@ -202,9 +203,11 @@ export async function loadTicket(scope: SupportScope, ticketId: string): Promise
   if (!access.openerSourceId) {
     return { ticket: access.ticket, messages: [] };
   }
-  const [raw, conversation] = await Promise.all([
+  const [raw, conversation, meta] = await Promise.all([
     clientApi.listMessages(access.openerSourceId, access.conversationId),
     clientApi.getConversation(access.openerSourceId, access.conversationId),
+    // Best effort: without it the panel names whoever replied last.
+    getConversationMeta(access.conversationId).catch(() => null),
   ]);
   const messages = raw.map(mapChatwootMessage).filter((m): m is ChatMessage => m !== null);
 
@@ -222,7 +225,7 @@ export async function loadTicket(scope: SupportScope, ticketId: string): Promise
       })) !== null || changed;
   }
   const ticket = changed ? ((await getTicketAccess(scope, ticketId))?.ticket ?? access.ticket) : access.ticket;
-  return { ticket, messages };
+  return { ticket: { ...ticket, assignee: assigneeName(meta) }, messages };
 }
 
 async function writableTicket(scope: SupportScope, ticketId: string) {
@@ -286,7 +289,7 @@ export async function requestPerson(scope: SupportScope, ticketId: string, reaso
     reason === "asked"
       ? "**Hand-off from the support panel**\n\nThe host pressed “Talk to a person”."
       : "**Hand-off from the support panel**\n\nThe host said the assistant's answer didn't help.";
-  await handOffToHuman(access.conversationId, note);
+  await handOffToHuman(access.conversationId, note, reason === "asked" ? "asked_for_person" : "not_answered");
   await applySupportTicketStatus(access.conversationId, "open");
 }
 

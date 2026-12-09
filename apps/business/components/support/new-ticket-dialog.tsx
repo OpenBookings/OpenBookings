@@ -13,7 +13,6 @@ import {
   KeyRound,
   MessageCircleQuestion,
   Send,
-  Sparkles,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -28,6 +27,7 @@ import { AI_COPY, TEAM_ONLY_DISCLOSURE } from "@/lib/support/copy";
 import type { LinkOption } from "@/lib/support/types";
 import { responseLine } from "@/lib/support/working-hours";
 import { cn } from "@/lib/utils";
+import { RoyBell } from "./roy-bell";
 import { AttachButton, AttachmentChips, sendableFiles, toPicked, type PickedFile } from "./attach-files";
 import { LinkedItemPicker } from "./linked-item-picker";
 import { useSupport, type IntakeState } from "./support-provider";
@@ -244,8 +244,8 @@ function IntakeContent({ intake }: { intake: IntakeState }) {
             {step === 2 ? (
               <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                 {support.assistantEnabled ? (
-                  <div className="flex gap-2 rounded-md border bg-background px-3 py-2">
-                    <Sparkles aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground" />
+                  <div className="flex items-center gap-3 rounded-md border bg-background py-2 pr-3 pl-2">
+                    <RoyBell mood="rest" size={56} className="shrink-0" />
                     <p>
                       <span className="font-medium text-foreground">{AI_COPY.intakeTitle}.</span> {AI_COPY.intakeBody}
                     </p>

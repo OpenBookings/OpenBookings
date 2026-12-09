@@ -1,5 +1,6 @@
 import { chatwootConfig } from "./config";
 import { trace } from "./trace";
+import { handoffAttributes, handoffText, type HandoffReason } from "./handoff-reason";
 import type { ChatwootMessage, ChatwootStatus } from "./types";
 
 /**
@@ -56,11 +57,36 @@ export async function getConversationStatus(conversationId: number): Promise<Cha
   return status === "pending" || status === "open" || status === "snoozed" || status === "resolved" ? status : null;
 }
 
+/**
+ * The conversation's `meta` (sender, assignee, team), as conversation show
+ * returns it. The host panel reads who the ticket is assigned to from it.
+ */
+export async function getConversationMeta(conversationId: number): Promise<Record<string, unknown> | null> {
+  const data = await applicationFetch<{ meta?: Record<string, unknown> }>(`/conversations/${conversationId}`);
+  return data.meta ?? null;
+}
+
 /** Post a public (contact-visible) outgoing reply. */
 export async function postReply(conversationId: number, content: string): Promise<void> {
   await applicationFetch(`/conversations/${conversationId}/messages`, {
     method: "POST",
     body: JSON.stringify({ content, message_type: "outgoing", private: false }),
+  });
+}
+
+/**
+ * The public hand-off line on a host ticket: the reason as a fixed code in
+ * `content_attributes`, which the support panel draws as "Roy passed this on".
+ */
+export async function postHandoffMessage(conversationId: number, reason: HandoffReason): Promise<void> {
+  await applicationFetch(`/conversations/${conversationId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({
+      content: handoffText(reason),
+      message_type: "outgoing",
+      private: false,
+      content_attributes: handoffAttributes(reason),
+    }),
   });
 }
 

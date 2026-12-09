@@ -417,6 +417,24 @@ describe("POST /webhooks/business-support", () => {
     expect(supportTickets.get(88)?.last_message_sender).toBe("contact");
   });
 
+  it("records the assistant's hand-off line but sends no reply email for it", async () => {
+    await postSupport({
+      event: "message_created",
+      id: 701,
+      content: "Roy passed this on to the support team. One of his lookups didn't work, so a person will check it.",
+      content_attributes: { openbookings_handoff: { reason: "lookup_failed" } },
+      message_type: "outgoing",
+      private: false,
+      created_at: "2026-10-19T09:00:00Z",
+      sender: { type: "agent_bot" },
+      inbox: { id: 9 },
+      conversation: { id: 88, inbox_id: 9 },
+    });
+
+    expect(supportTickets.get(88)).toMatchObject({ last_message_sender: "agent_bot" });
+    expect(enqueuedTasks).toHaveLength(0);
+  });
+
   it("backfills a missing ticket from the conversation's attributes", async () => {
     supportTickets.clear();
     await postSupport({

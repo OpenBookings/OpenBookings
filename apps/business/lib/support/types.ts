@@ -28,6 +28,8 @@ export type TicketDetail = TicketSummary & {
   handedOffAt: string | null;
   resolvedAt: string | null;
   followUpOf: string | null;
+  /** Who the ticket is assigned to in Chatwoot, by display name; null when nobody (or a bot). */
+  assignee: string | null;
   /** Someone else's ticket, viewed by an owner/admin: no composer, no realtime. */
   readOnly: boolean;
 };

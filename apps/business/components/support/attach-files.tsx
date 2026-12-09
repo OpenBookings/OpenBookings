@@ -31,11 +31,13 @@ export function AttachButton({
   onChange,
   disabled,
   variant = "ghost",
+  className,
 }: {
   files: PickedFile[];
   onChange: (files: PickedFile[]) => void;
   disabled?: boolean;
   variant?: "ghost" | "outline";
+  className?: string;
 }) {
   const input = React.useRef<HTMLInputElement>(null);
   const full = sendableFiles(files).length >= ATTACHMENT_LIMITS.maxFiles;
@@ -45,6 +47,7 @@ export function AttachButton({
         type="button"
         variant={variant}
         size={variant === "ghost" ? "icon-sm" : "sm"}
+        className={className}
         aria-label="Attach files"
         disabled={disabled || full}
         onClick={() => input.current?.click()}

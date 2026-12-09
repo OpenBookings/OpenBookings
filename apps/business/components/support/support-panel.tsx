@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, LifeBuoy, Plus, X } from "lucide-react";
+import { ChevronRight, Plus, X } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,9 @@ import {
   FloatingPanelTitle,
 } from "@/components/ui/floating-panel";
 import { findCategory } from "@/lib/support/categories";
+import { AI_COPY } from "@/lib/support/copy";
 import { PanelChat } from "./panel-chat";
+import { RoyBell } from "./roy-bell";
 import { NewTicketDialog } from "./new-ticket-dialog";
 import { useSupport } from "./support-provider";
 import { TicketStatusBadge, UnreadDot } from "./ticket-bits";
@@ -22,10 +24,10 @@ function PanelHome() {
   const support = useSupport();
   return (
     <>
-      <FloatingPanelHeader>
-        <FloatingPanelTitle>Support</FloatingPanelTitle>
+      <FloatingPanelHeader className="h-16 border-b-0 px-3">
+        <FloatingPanelTitle className="text-base">Support</FloatingPanelTitle>
         <FloatingPanelClose asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="Close support">
+          <Button variant="ghost" size="icon" aria-label="Close support" className="size-10 rounded-xl border bg-popover shadow-md hover:bg-accent">
             <X />
           </Button>
         </FloatingPanelClose>
@@ -36,7 +38,7 @@ function PanelHome() {
             <h3 id="support-open-tickets" className="text-xs font-medium text-muted-foreground">
               Your open tickets
             </h3>
-            <ul className="flex flex-col divide-y rounded-lg border">
+            <ul className="flex flex-col divide-y overflow-hidden rounded-lg border">
               {support.openTickets.map((ticket) => (
                 <li key={ticket.id}>
                   <button
@@ -57,15 +59,14 @@ function PanelHome() {
           </section>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
-            <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <LifeBuoy className="size-5" />
-            </div>
+            <RoyBell mood="rest" size={88} />
+            <p className="text-xs text-muted-foreground">{AI_COPY.label}</p>
             <p className="text-sm font-medium">No open tickets</p>
             <p className="text-xs text-muted-foreground">Questions about bookings, payouts or your listing? Start one here.</p>
           </div>
         )}
       </div>
-      <div className="flex shrink-0 flex-col gap-2 border-t p-4">
+      <div className="flex shrink-0 flex-col gap-2 p-4">
         <Button onClick={() => support.openIntake()} className="w-full">
           <Plus />
           New ticket
