@@ -1,17 +1,9 @@
 import { claimSupportReplyNotification } from "@openbookings/db";
-import { getEmailClient, sender } from "@openbookings/mailing";
+import { escapeHtml, getEmailClient, sender } from "@openbookings/mailing";
 import { trackMail } from "@openbookings/mailing/tracking";
 import { env } from "../env";
 import type { SupportReplyNotifyPayload } from "../tasks";
 import { trace } from "../trace";
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 
 /**
  * The reply-notification email. Deliberately carries **no message content**

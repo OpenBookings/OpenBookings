@@ -31,7 +31,7 @@ A [Turborepo](https://turborepo.com) monorepo, run with [Bun](https://bun.sh).
 
 ## Quick start
 
-You need [Bun](https://bun.sh) 1.3, Node.js 22.20 or newer, and Docker.
+You need [Bun](https://bun.sh) 1.3, Node.js 26.12 or newer, and Docker.
 
 ```bash
 git clone https://github.com/OpenBookings/OpenBookings.git

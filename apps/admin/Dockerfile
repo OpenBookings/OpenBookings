@@ -27,7 +27,9 @@ RUN bun install --frozen-lockfile
 # Node, not Bun, runs `next build`: Bun 1.3.14 on musl segfaults while tearing
 # down Next's build workers (see apps/business/Dockerfile). Keep the major line
 # in step with `engines.node` in the root package.json.
-FROM node:22-alpine AS builder
+# Pinned to a release, not a floating tag: 26.12.1 fixed the Brotli decoder
+# RCE (CVE-2026-111497). Dependabot raises the patch and minor.
+FROM node:26.14.0-alpine AS builder
 WORKDIR /app
 
 # The only NEXT_PUBLIC_* values the admin reads are the two origins the

@@ -27,7 +27,9 @@
     # still resolves and installs the deps, and still runs the server in
     # production; only this step needs Node. Keep the major line in step with
     # `engines.node` in the root package.json.
-    FROM node:22-alpine AS builder
+    # Pinned to a release, not a floating tag: 26.12.1 fixed the Brotli decoder
+    # RCE (CVE-2026-111497). Dependabot raises the patch and minor.
+    FROM node:26.14.0-alpine AS builder
     WORKDIR /app
 
     # Bun's isolated linker keeps each workspace's deps (and its .bin) in

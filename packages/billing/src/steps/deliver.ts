@@ -1,4 +1,5 @@
 import type { Queryable } from "@openbookings/db";
+import { escapeHtml } from "@openbookings/mailing";
 import type { Period } from "../period";
 import { formatMonth } from "../render/document";
 import type { ObjectStore } from "./store";
@@ -16,9 +17,6 @@ export type InvoiceMail = {
 
 /** Sends one invoice email and returns the provider's message id. The real one is `lettermintInvoiceMailer`. */
 export type InvoiceMailer = (m: InvoiceMail) => Promise<{ messageId: string }>;
-
-const escapeHtml = (value: string) =>
-  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 /**
  * The wording of the email for one invoice or credit note. It says what the

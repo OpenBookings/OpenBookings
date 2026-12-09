@@ -1,4 +1,4 @@
-import { getEmailClient, sender } from "@openbookings/mailing"
+import { escapeHtml, getEmailClient, sender } from "@openbookings/mailing"
 
 export type PayoutChange = {
   organisationName: string
@@ -12,14 +12,6 @@ const VERB: Record<PayoutChange["change"], string> = {
   created: "was added",
   updated: "was changed",
   deleted: "was removed",
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
 }
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" })

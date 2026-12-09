@@ -16,7 +16,7 @@ Security problems are the exception: please report them privately, as described 
 
 ## Getting set up
 
-You need Bun 1.3, Node.js 22.20 or newer, and Docker.
+You need Bun 1.3, Node.js 26.12 or newer, and Docker.
 
 ```bash
 bun install
