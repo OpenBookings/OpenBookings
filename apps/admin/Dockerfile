@@ -4,7 +4,7 @@
 #   docker build -f apps/admin/Dockerfile -t openbookings-admin .
 
 # ---------- Pruner ----------
-FROM oven/bun:1.3-alpine AS pruner
+FROM oven/bun:1.4-alpine AS pruner
 WORKDIR /app
 COPY . .
 # Pinned: the pruner has no node_modules, so an unpinned `bunx turbo` would
@@ -12,7 +12,7 @@ COPY . .
 RUN bunx turbo@2.11.10 prune @openbookings/admin --docker
 
 # ---------- Installer ----------
-FROM oven/bun:1.3-alpine AS installer
+FROM oven/bun:1.4-alpine AS installer
 # Floor, not an exact pin: Alpine drops old -rN revisions when the repo
 # rotates, which turns an exact pin into a sudden 404 on an unrelated day.
 RUN apk add --no-cache 'openssl>=3.5.7'
@@ -49,7 +49,7 @@ RUN cd apps/admin && npm run build
 # A pinned release with its SHA-256 checked, like `scw` in ci.yml. To upgrade:
 # take the new tag and the digests of its linux-amd64 and linux-arm64 assets
 # from https://github.com/cloudflare/cloudflared/releases (the asset's sha256).
-FROM alpine:3.22 AS cloudflared
+FROM alpine:3.25 AS cloudflared
 ARG TARGETARCH
 ARG CLOUDFLARED_VERSION=2026.11.2
 ARG CLOUDFLARED_SHA256_AMD64=56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf
@@ -66,7 +66,7 @@ RUN set -eu; \
     chmod +x /cloudflared
 
 # ---------- Production ----------
-FROM oven/bun:1.3-alpine
+FROM oven/bun:1.4-alpine
 RUN apk add --no-cache 'openssl>=3.5.7'
 WORKDIR /app
 ENV NODE_ENV=production
