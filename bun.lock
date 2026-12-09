@@ -91,7 +91,7 @@
         "next-themes": "^0.4.6",
         "pg": "^8.23.1",
         "postcss": "^8.5.34",
-        "posthog-js": "^1.457.8",
+        "posthog-js": "^1.457.11",
         "radix-ui": "^1.8.1",
         "react": "^19.3.1",
         "react-day-picker": "^10.0.2",
@@ -227,7 +227,7 @@
         "next": "^16.5.0",
         "next-themes": "^0.4.6",
         "postcss": "^8.5.34",
-        "posthog-js": "^1.457.8",
+        "posthog-js": "^1.457.11",
         "radix-ui": "^1.8.1",
         "react": "^19.3.1",
         "react-day-picker": "^10.0.2",
@@ -259,8 +259,8 @@
       "name": "@openbookings/analytics",
       "version": "0.0.0",
       "dependencies": {
-        "posthog-js": "^1.457.8",
-        "posthog-node": "^6.4.2",
+        "posthog-js": "^1.457.11",
+        "posthog-node": "^6.7.0",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -2487,9 +2487,9 @@
 
     "postgres-interval": ["postgres-interval@1.2.0", "", { "dependencies": { "xtend": "^4.0.0" } }, "sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ=="],
 
-    "posthog-js": ["posthog-js@1.457.8", "", { "dependencies": { "@posthog/browser-common": "^0.15.5", "@posthog/core": "^1.71.2", "@posthog/types": "^1.428.1", "core-js": "^3.49.0", "dompurify": "^3.4.18", "fflate": "^0.4.8", "preact": "^10.29.3", "query-selector-shadow-dom": "^1.0.1", "web-vitals": "^6.2.1", "web-vitals-soft-navs": "npm:web-vitals@6.2.1" }, "peerDependencies": { "@types/react": ">=16.8.0", "react": ">=16.8.0" }, "optionalPeers": ["@types/react", "react"] }, "sha512-3J8WRiS4MMw3H9PShUOHXte/yiaFcZA+Ml4H5EKBJ8IgeggR9zVdTOpuYTbjAtbzTTweFRCduumPD4FrdT3bUw=="],
+    "posthog-js": ["posthog-js@1.457.11", "", { "dependencies": { "@posthog/browser-common": "^0.15.5", "@posthog/core": "^1.71.5", "@posthog/types": "^1.428.1", "core-js": "^3.49.0", "dompurify": "^3.4.18", "fflate": "^0.4.8", "preact": "^10.29.3", "query-selector-shadow-dom": "^1.0.1", "web-vitals": "^6.2.1", "web-vitals-soft-navs": "npm:web-vitals@6.2.1" }, "peerDependencies": { "@types/react": ">=16.8.0", "react": ">=16.8.0" }, "optionalPeers": ["@types/react", "react"] }, "sha512-HaNIvdm4eVt1DYwQ7HsBcPNncLqR/w+yzL9RorWSGzxQI/cQ+09x91tacTSNK9idpQdIPS5CO08R6dMxXC10wg=="],
 
-    "posthog-node": ["posthog-node@6.4.2", "", { "dependencies": { "@posthog/core": "^1.71.0" }, "peerDependencies": { "@opentelemetry/api": "^1.2.0", "@react-email/render": "^2.1.0", "rxjs": "^7.0.0" }, "optionalPeers": ["@opentelemetry/api", "@react-email/render", "rxjs"] }, "sha512-2aYiqvMDlP49D34qZBSVIv0PaEywFFjm3VIeuAs9t75XpaPz28vmS/y3KriHSFRA0FeKC7SDYPAiNyde+TehQQ=="],
+    "posthog-node": ["posthog-node@6.7.0", "", { "dependencies": { "@posthog/core": "^1.71.5" }, "peerDependencies": { "@opentelemetry/api": "^1.2.0", "@react-email/render": "^2.1.0", "rxjs": "^7.0.0" }, "optionalPeers": ["@opentelemetry/api", "@react-email/render", "rxjs"] }, "sha512-EK+VhBgOcM1pb0N3nTAgLq5ApA0X/GsnQKjvzvF6MMdg16IJiHmyfEI0aCMZ17eyMeuDSnbYizDc8PnSWzO6UA=="],
 
     "potpack": ["potpack@2.1.0", "", {}, "sha512-pcaShQc1Shq0y+E7GqJqvZj8DTthWV1KeHGdi0Z6IAin2Oi3JnLCOfwnCo84qc+HAp52wT9nK9H7FAJp5a44GQ=="],
 
