@@ -69,6 +69,12 @@ export type ToolCallLogEntry = { name: string; args: unknown; result: unknown; f
 export type AgentProfile<Ctx> = {
   name: string;
   systemPrompt: string;
+  /**
+   * Standing reference the model gets as a second system message, right after
+   * the prompt: the same on every turn, so Mistral's prompt cache keeps it.
+   * The host profile gives the help docs' contents (src/knowledge).
+   */
+  reference?: () => string | undefined;
   toolSchemas: () => ReturnType<typeof mistralToolSchemas>;
   executeTool: (name: string, args: unknown, ctx: Ctx) => Promise<ToolExecutionResult>;
 };
@@ -141,8 +147,10 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
 }): Promise<AgentOutcome> {
   const maxIterations = opts.maxIterations ?? MAX_TOOL_ITERATIONS;
   const profile = opts.profile ?? (GUEST_AGENT as unknown as AgentProfile<Ctx>);
+  const reference = profile.reference?.();
   const messages: LoopMessage[] = [
     { role: "system", content: profile.systemPrompt },
+    ...(reference ? [{ role: "system" as const, content: reference }] : []),
     ...(opts.contextNote ? [{ role: "system" as const, content: opts.contextNote }] : []),
     ...opts.turns.map((t): LoopMessage => ({ role: t.role, content: t.content })),
   ];

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { FREE_CANCELLATION_HOURS, formatCancellationWindow, NO_SHOW_LINE, TIER_SUMMARIES } from "@openbookings/pricing";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { REPO_ROOT } from "../knowledge/sources";
 import { SYSTEM_PROMPT } from "./prompt";
 
 describe("guest system prompt", () => {
@@ -32,6 +35,29 @@ describe("scope rules", () => {
       expect(prompt).toContain("Never claim or imply that you are a human");
       expect(prompt).toContain("only write links that a tool gave you");
     }
+  });
+
+  it("tell both assistants to search again with other words before giving up", async () => {
+    const { HOST_SYSTEM_PROMPT } = await import("../host/prompt");
+    for (const prompt of [SYSTEM_PROMPT, HOST_SYSTEM_PROMPT]) {
+      expect(prompt).toContain("search again once or twice with other words");
+      expect(prompt).toContain("answer that part");
+      // "You are unsure" let the model hand off anything; the cases are named instead.
+      expect(prompt).not.toContain("you are unsure");
+    }
+  });
+
+  it("has the host assistant explain changes the host can make, not hand them off", async () => {
+    const { HOST_SYSTEM_PROMPT } = await import("../host/prompt");
+    expect(HOST_SYSTEM_PROMPT).toContain("walk them through the steps; do not hand it off");
+    expect(HOST_SYSTEM_PROMPT).toContain("Something's not right");
+  });
+
+  it("names the panel's hand-off button as the business app labels it", async () => {
+    const { HOST_SYSTEM_PROMPT, HOST_TALK_TO_PERSON } = await import("../host/prompt");
+    const copy = readFileSync(join(REPO_ROOT, "apps/business/lib/support/copy.ts"), "utf8");
+    expect(copy).toContain(`talkToPerson: "${HOST_TALK_TO_PERSON}"`);
+    expect(HOST_SYSTEM_PROMPT).toContain(`"${HOST_TALK_TO_PERSON}"`);
   });
 
   it("no longer invites the host assistant to explain the app from memory", async () => {

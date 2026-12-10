@@ -35,7 +35,7 @@ export function searchHelp(index: KnowledgeIndex, query: string): SearchHelpResu
   if (hits.length === 0) {
     return {
       found: false,
-      note: "Nothing in the help docs or terms covers this. Do not answer from general knowledge. If it is about OpenBookings, say you don't have that information and offer to bring in a person; if it is not about OpenBookings, say it is outside what you can help with here.",
+      note: "Nothing matched this query. If you haven't yet, search once or twice more with other words (fewer words, or the terms the docs use) before deciding the docs don't cover it. Do not answer from general knowledge. If nothing matches after that and it is about OpenBookings, say you don't have that information and offer to bring in a person; if it is not about OpenBookings, say it is outside what you can help with here.",
     };
   }
   return {
