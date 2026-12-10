@@ -53,6 +53,14 @@ startup (the Dockerfile copies them in, CI rebuilds the image when they
 change), and a missing one fails the boot. Each passage comes with a link,
 versioned for legal texts, so what the bot read is what the link shows.
 
+Keyword search matches words, not meaning: a host who writes "transferred"
+finds nothing where the docs say "payout". Two things make up for that. The
+host assistant gets the docs' contents (every page title and its section
+headings, about 900 tokens, `KnowledgeIndex.contents()`) as a second system
+message, the same on every turn so the prompt cache keeps it, and searches
+with those words. And both assistants search again with other words before
+they decide the docs don't cover a question.
+
 Both prompts share the same scope rules: answer only about OpenBookings,
 refuse anything else in one sentence without escalating, answer "how does it
 work" questions only from `search_help` passages, link every passage used,
@@ -72,11 +80,12 @@ than posting half a sentence), and a model call times out after 30 seconds
 with a few quick retries. If the model still fails, the guest is handed to a
 person instead of the queue retrying in silence.
 
-**Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migration
-0063). Every message the bot takes on gets a row: conversation, Chatwoot
-contact id, outcome, model, model calls, tokens (and how many of the prompt
-tokens Mistral served from its cache), tool calls, latency. No message
-content. The rows drive four limits:
+**Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migrations
+0063, 0064, 0066). Every message the bot takes on gets a row: conversation,
+Chatwoot contact id, outcome, the hand-off code when it went to a person,
+model, model calls, tokens (and how many of the prompt tokens Mistral served
+from its cache), tool calls, help searches and how many found nothing,
+latency. No message content, and not the search queries. The rows drive four limits:
 
 - per contact: more than 40 messages an hour across conversations are dropped
   at the webhook, silently;
@@ -100,6 +109,24 @@ SELECT received_at::date AS day, audience, model, count(*) AS messages,
        round(100.0 * count(*) FILTER (WHERE outcome = 'escalated') / count(*), 1) AS escalated_pct
   FROM support_bot_turns GROUP BY 1, 2, 3 ORDER BY 1 DESC;
 ```
+
+Why conversations go to a person, and whether the help search missed first:
+
+```sql
+SELECT audience, handoff_reason, count(*) AS handoffs,
+       count(*) FILTER (WHERE help_search_misses > 0) AS after_a_search_miss,
+       round(avg(help_searches), 1) AS avg_searches
+  FROM support_bot_turns
+ WHERE outcome = 'escalated' AND received_at > now() - interval '30 days'
+ GROUP BY 1, 2 ORDER BY 3 DESC;
+```
+
+Many `cant_answer` hand-offs after a search miss point at the search (the
+host's words aren't the docs' words); `cant_answer` without searching, or
+`needs_action` for something the docs show the host how to do, point at the
+prompt. The panel's own hand-offs ("Talk to a person", and "No" to "Did this
+answer your question?") happen in the business app, not in a bot turn: count
+those from the hand-off lines in Chatwoot.
 
 Price `prompt - cached`, `cached` and `completion` at the model's rates.
 Each conversation sends a `prompt_cache_key` (`support-<conversation id>`),
@@ -139,8 +166,9 @@ Two, both in `src/evals/`:
   that must find nothing. It reports Recall@3 (a right passage among the three
   the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
   0.86. A labelled page that moves fails the test too.
-- **Behaviour** (`bun run eval:live`, not in CI): 22 host cases against
-  the live model: in-scope questions, off-topic requests, hand-offs, "am I
+- **Behaviour** (`bun run eval:live`, not in CI): 29 host cases against
+  the live model: in-scope questions, self-service questions the docs answer
+  (where a hand-off is the failure), off-topic requests, hand-offs, "am I
   talking to a person?" in EN/NL/DE/FR, injection in the message and in a
   tool result, and prompt extraction. Fake booking lookups, real docs
   search. Each answer is checked for a wrong hand-off, forbidden text, a
