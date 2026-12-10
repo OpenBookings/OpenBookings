@@ -59,6 +59,17 @@ function capTurn(turn: CachedTurn): CachedTurn {
 }
 
 /**
+ * How the help search did in one turn: calls made, and how many found
+ * nothing or failed. Many misses before a `cant_answer` hand-off point at the search
+ * (wording), not at the docs (a missing page).
+ */
+export function helpSearchCounts(toolLog: ToolCallLogEntry[]): { searches: number; misses: number } {
+  const searches = toolLog.filter((e) => e.name === "search_help");
+  const misses = searches.filter((e) => (e.result as { found?: unknown } | null)?.found !== true);
+  return { searches: searches.length, misses: misses.length };
+}
+
+/**
  * Whether the conversation is still the assistant's. A person who picks it up
  * in Chatwoot moves it out of `pending`; from then on the bot must stay quiet,
  * or the guest gets two answers. Fails open: an unreadable status is no
@@ -125,9 +136,16 @@ export async function processConversation(
 
   /**
    * Close the turn's usage row (support_bot_turns). Best effort: bookkeeping
-   * must never cost the guest their answer.
+   * must never cost the guest their answer. A hand-off records its code, so
+   * the team can see which rule sends the most conversations their way.
    */
-  const finish = async (outcome: SupportBotOutcome, usage?: LoopUsage, toolCalls = 0) => {
+  const finish = async (
+    outcome: SupportBotOutcome,
+    usage?: LoopUsage,
+    toolLog: ToolCallLogEntry[] = [],
+    handoffReason: HandoffReason | null = null,
+  ) => {
+    const searches = helpSearchCounts(toolLog);
     await finishSupportBotTurn(eventId, {
       outcome,
       modelCalls: usage?.modelCalls ?? 0,
@@ -135,7 +153,10 @@ export async function processConversation(
       completionTokens: usage?.completionTokens ?? 0,
       cachedPromptTokens: usage?.cachedTokens ?? 0,
       model: usage?.model ?? null,
-      toolCalls,
+      handoffReason,
+      helpSearches: searches.searches,
+      helpSearchMisses: searches.misses,
+      toolCalls: toolLog.length,
       latencyMs: Date.now() - startedAt,
     }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
   };
@@ -181,7 +202,7 @@ export async function processConversation(
   if (preCheckReason) {
     trace("process", "pre-check escalation triggered", { reason: preCheckReason });
     await escalate(preCheckReason, "dispute", [], [content]);
-    await finish("escalated");
+    await finish("escalated", undefined, [], "dispute");
     return;
   }
 
@@ -204,7 +225,7 @@ export async function processConversation(
   const handOffEarly = async (outcome: SupportBotOutcome, reason: string) => {
     const notice = await escalate(reason, "unavailable", [], guestTexts);
     await setConversationCache(conversationId, notice ? [...turns, { role: "assistant", content: notice }] : turns);
-    await finish(outcome);
+    await finish(outcome, undefined, [], "unavailable");
   };
 
   // The guest kill switch. Host tickets have their own (SUPPORT_ASSISTANT_ENABLED,
@@ -309,7 +330,7 @@ export async function processConversation(
   if (!(await stillWithAssistant(conversationId))) {
     trace("process", "a person took over while the model worked, staying quiet", { conversationId });
     await markEventReplied(eventId);
-    await finish("taken_over", outcome.usage, outcome.toolLog.length);
+    await finish("taken_over", outcome.usage, outcome.toolLog);
     return;
   }
 
@@ -319,7 +340,7 @@ export async function processConversation(
       conversationId,
       notice ? [...turns, { role: "assistant", content: notice }] : turns,
     );
-    await finish("escalated", outcome.usage, outcome.toolLog.length);
+    await finish("escalated", outcome.usage, outcome.toolLog, outcome.code);
     return;
   }
 
@@ -330,6 +351,6 @@ export async function processConversation(
     ...turns,
     { role: "assistant", content: outcome.text },
   ]);
-  await finish("reply", outcome.usage, outcome.toolLog.length);
+  await finish("reply", outcome.usage, outcome.toolLog);
   trace("process", "done", { eventId });
 }

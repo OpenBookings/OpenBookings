@@ -1048,7 +1048,7 @@ export const supportContextCache = pgTable("support_context_cache", {
 
 /**
  * Support bot usage and rate limits (0063): one row per message the bot takes
- * on. No message content. Mirrors drizzle/0063_support_bot_turns.sql.
+ * on. No message content. Mirrors drizzle/0063_support_bot_turns.sql, 0064 and 0066.
  */
 export const supportBotTurns = pgTable(
   "support_bot_turns",
@@ -1067,6 +1067,9 @@ export const supportBotTurns = pgTable(
     latencyMs: integer("latency_ms"),
     cachedPromptTokens: integer("cached_prompt_tokens").notNull().default(0),
     model: text("model"),
+    handoffReason: text("handoff_reason"),
+    helpSearches: integer("help_searches").notNull().default(0),
+    helpSearchMisses: integer("help_search_misses").notNull().default(0),
   },
   (t) => [
     index("support_bot_turns_conversation_idx").on(t.conversationId, t.receivedAt),

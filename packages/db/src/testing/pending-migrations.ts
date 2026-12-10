@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const PENDING_MIGRATIONS: string[] = ["0059_user_first_last_name.sql", "0060_admin_production.sql", "0061_review_moderation.sql", "0062_user_last_property.sql", "0063_support_bot_turns.sql", "0064_support_bot_turn_model.sql", "0065_guest_deletion.sql"];
+export const PENDING_MIGRATIONS: string[] = ["0059_user_first_last_name.sql", "0060_admin_production.sql", "0061_review_moderation.sql", "0062_user_last_property.sql", "0063_support_bot_turns.sql", "0064_support_bot_turn_model.sql", "0065_guest_deletion.sql", "0066_support_bot_turn_handoff.sql"];
 
 const DRIZZLE_DIR = new URL("../../drizzle/", import.meta.url);
 
