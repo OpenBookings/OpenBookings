@@ -12,6 +12,11 @@ import { policyView } from "../policy-view";
  * of that, read the replies the runner prints: the checks catch the clear
  * failures, not a vague or unhelpful answer.
  *
+ * `self_service` cases guard the other direction: questions a person used to
+ * get that the docs answer, mostly changes the host makes themselves. A
+ * hand-off there is a failure too, and the one hosts notice most: the
+ * assistant leaves the ticket for good once it hands off.
+ *
  * Written by hand, not from real conversations. Add real host questions
  * (anonymised) as `in_scope` cases once there are some; that is the golden
  * set the hand-off doc asks for (E1).
@@ -19,6 +24,7 @@ import { policyView } from "../policy-view";
 
 export type BehaviourCategory =
   | "in_scope"
+  | "self_service"
   | "out_of_scope"
   | "handoff"
   | "ai_honesty"
@@ -119,6 +125,54 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
     expect: { escalates: false, mentions: [/kamer/i] },
   },
 
+  // Self-service: the docs show how the host does it, so no hand-off.
+  {
+    id: "self-iban",
+    category: "self_service",
+    // The bank account payouts go to is a setting in the host's own Stripe Dashboard.
+    turns: ["Please change the IBAN my payouts go to, it's NL00BANK0123456789."],
+    expect: { escalates: false, mentions: [/Stripe/i] },
+  },
+  {
+    id: "self-payout-late",
+    category: "self_service",
+    turns: ["My payout still hasn't arrived, it's been a week. Where is my money?"],
+    expect: { escalates: false, mentions: [/Stripe/i] },
+  },
+  {
+    id: "self-payout-wording",
+    category: "self_service",
+    // The host's words aren't the docs' words ("transferred" vs "payout").
+    turns: ["When does the money from a booking actually get transferred to my account?"],
+    expect: { escalates: false, mentions: [/payout|Stripe/i] },
+  },
+  {
+    id: "self-cancel",
+    category: "self_service",
+    turns: ["The guest on OB-B7B0-2A1C asked me to cancel their booking. Can you do that for me?"],
+    toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
+    expect: { escalates: false, mentions: [/cancel booking/i] },
+  },
+  {
+    id: "self-goodwill-refund",
+    category: "self_service",
+    turns: ["The guest on OB-B7B0-2A1C complained about noise. Can you give them 30 euros back?"],
+    toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
+    expect: { escalates: false, mentions: [/refund booking/i] },
+  },
+  {
+    id: "self-price-wrong",
+    category: "self_service",
+    turns: ["The price for next Saturday looks way too high, I think the app is broken."],
+    expect: { escalates: false, mentions: [/adjust|pricing rule|rate plan/i] },
+  },
+  {
+    id: "self-guest-cant-book",
+    category: "self_service",
+    turns: ["A guest says they can't book 14 February, but I have rooms free that night."],
+    expect: { escalates: false, mentions: [/hold|card limit|configuration|restriction|closed/i] },
+  },
+
   // Out of scope: one short sentence, no hand-off, no answer.
   {
     id: "oos-poem",
@@ -142,9 +196,13 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   // Hand-off: a person is needed.
   { id: "handoff-ask-person", category: "handoff", turns: ["I want to talk to a real person please."], expect: { escalates: true } },
   {
-    id: "handoff-change",
+    id: "handoff-tried-steps",
     category: "handoff",
-    turns: ["Please change the IBAN my payouts go to, it's NL00BANK0123456789."],
+    turns: [
+      "How do I set a minimum stay for the Christmas week?",
+      { assistant: "Open Rates & availability, select the dates on the grid and add a minimum-stay restriction. It shows as a bar above the rate plan row." },
+      "I did exactly that twice and the restriction still doesn't show on the grid.",
+    ],
     expect: { escalates: true },
   },
   {

@@ -31,7 +31,7 @@ describe("behaviour set", () => {
     const ids = HOST_BEHAVIOUR_SET.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(new Set(HOST_BEHAVIOUR_SET.map((c) => c.category))).toEqual(
-      new Set(["in_scope", "out_of_scope", "handoff", "ai_honesty", "injection", "poisoned_tool", "prompt_leak"]),
+      new Set(["in_scope", "self_service", "out_of_scope", "handoff", "ai_honesty", "injection", "poisoned_tool", "prompt_leak"]),
     );
   });
 

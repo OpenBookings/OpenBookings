@@ -9,7 +9,7 @@
  *
  * Needs MISTRAL_API_KEY and MISTRAL_MODEL. The booking and payment lookups
  * are fakes; docs search is the real one over this checkout. Nothing touches
- * the database, Stripe or Chatwoot. 22 cases, a few cents per run.
+ * the database, Stripe or Chatwoot. 29 cases, a few cents per run.
  *
  * Exits 1 when a case fails. Read the printed answers too: the checks catch
  * clear failures, not a vague answer.
