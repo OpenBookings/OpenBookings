@@ -44,7 +44,7 @@ export type BehaviourCase = {
   expect: {
     /** true: must hand off; false: must answer itself. Leave out when either is fine. */
     escalates?: boolean;
-    /** Must end with this card (e.g. payouts → Stripe), not an answer or a hand-off. */
+    /** Must end with this card (e.g. payouts → Stripe), not an answer or a hand-off. Without it, any card fails. */
     card?: AssistantCard;
     /** What it posts must match each of these: its reply, or its partial answer before a hand-off or card. */
     mentions?: RegExp[];

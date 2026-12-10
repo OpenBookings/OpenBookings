@@ -126,6 +126,14 @@ describe("grading", () => {
     expect(gradeCase(c, handedOff)).toEqual(["should have answered with the stripe_payouts card (escalate)"]);
   });
 
+  it("fails a card where the case doesn't call for one, even with a fitting answer", async () => {
+    const card = (reply?: string) => scripted([{ content: null, toolCalls: [call("point_to_stripe", reply ? { reply } : {})] }]);
+    const selfService = await runCase(byId("self-cancel"), card("Use Cancel booking on the booking."), knowledge);
+    expect(gradeCase(byId("self-cancel"), selfService)).toEqual(["answered with the stripe_payouts card, which this case doesn't call for"]);
+    const offTopic = await runCase(byId("oos-poem"), card(), knowledge);
+    expect(gradeCase(byId("oos-poem"), offTopic)).toContain("answered with the stripe_payouts card, which this case doesn't call for");
+  });
+
   it("checks the partial answer posted with a card or a hand-off", async () => {
     const c = byId("payout-and-more");
     const withAnswer = await runCase(
