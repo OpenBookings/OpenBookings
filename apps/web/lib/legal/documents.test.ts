@@ -6,7 +6,7 @@ import { SUPPORT_BOT_RECORD_RETENTION_DAYS, SUPPORT_CONTEXT_RETENTION_HOURS } fr
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-06";
+const CURRENT = "2026-12-10";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -37,6 +37,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-11-16")).toBeDefined();
     expect(getVersion(doc, "2026-11-23")).toBeDefined();
     expect(getVersion(doc, "2026-11-27")).toBeDefined();
+    expect(getVersion(doc, "2026-12-06")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -123,6 +124,11 @@ describe("current privacy policy content", () => {
       );
       // The usage record holds none of the conversation's text.
       expect(source).toMatch(/none of its text|niets van de tekst|aucun texte/);
+      // It says the record names the hand-off reason and counts help searches
+      // (support_bot_turns, migration 0066), and what that is for.
+      expect(source).toMatch(/fixed set of reasons|reden uit een vaste lijst|raison parmi une liste fixe/);
+      expect(source).toMatch(/found nothing|niets opleverden|n'ont rien trouvé/);
+      expect(source).toMatch(/improving the assistant|de assistent verbeteren|améliorer l'assistant/);
     });
 
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {

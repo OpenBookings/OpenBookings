@@ -12,7 +12,7 @@ import type { ChatFn, ChatResponse } from "./agent/loop";
  * the same state.
  */
 
-const { processConversation, MAX_MESSAGE_CHARS } = await import("./process");
+const { processConversation, MAX_MESSAGE_CHARS, helpSearchCounts } = await import("./process");
 
 /** A chat fn that replays a fixed script and counts how often it was called. */
 function scriptedChat(responses: ChatResponse[]) {
@@ -372,7 +372,26 @@ describe("limits and usage", () => {
       cachedPromptTokens: 960,
       model: "mistral-medium-2508",
       toolCalls: 1,
+      handoffReason: null,
+      helpSearches: 0,
+      helpSearchMisses: 0,
     });
+  });
+
+  it("records why a turn went to a person", async () => {
+    seedTurn(EVENT_ID);
+    await processConversation(payload({ content: "Please move my booking to next week." }), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Wants dates moved", why: "needs_action" })] },
+      ]),
+    });
+    expect(botTurns[0]).toMatchObject({ outcome: "escalated", handoffReason: "needs_action" });
+  });
+
+  it("records a rule-driven hand-off with its code too", async () => {
+    seedTurn(EVENT_ID);
+    await processConversation(payload({ content: "I will file a chargeback with my bank." }), { chat: scriptedChat([]) });
+    expect(botTurns[0]).toMatchObject({ outcome: "escalated", handoffReason: "dispute", modelCalls: 0 });
   });
 
   it("hands a conversation going faster than a person types to the team, without the model", async () => {
@@ -461,5 +480,17 @@ describe("amount check", () => {
     expect(handoffState()).toEqual(ESCALATED);
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("150.00");
     expect(chatwootCalls.some((c) => c.kind === "reply" && c.content.includes("150"))).toBe(false);
+  });
+});
+
+describe("helpSearchCounts", () => {
+  it("counts help searches and the ones that found nothing or failed", () => {
+    const counts = helpSearchCounts([
+      { name: "search_help", args: { query: "transfer" }, result: { found: false, note: "Nothing matched." } },
+      { name: "search_help", args: { query: "payout" }, result: { found: true, passages: [] } },
+      { name: "search_help", args: { query: "payout timeline" }, result: { error: "boom" }, failed: true },
+      { name: "get_reservation", args: {}, result: { found: false } },
+    ]);
+    expect(counts).toEqual({ searches: 3, misses: 2 });
   });
 });

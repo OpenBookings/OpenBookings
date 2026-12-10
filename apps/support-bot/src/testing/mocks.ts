@@ -40,6 +40,9 @@ export type FakeTurn = {
   toolCalls: number;
   cachedPromptTokens?: number;
   model?: string | null;
+  handoffReason?: string | null;
+  helpSearches?: number;
+  helpSearchMisses?: number;
 };
 export const botTurns: FakeTurn[] = [];
 /** Times pruneSupportBotData ran. */
@@ -244,6 +247,9 @@ mock.module("@openbookings/db", () => ({
       toolCalls: number;
       cachedPromptTokens?: number;
       model?: string | null;
+      handoffReason?: string | null;
+      helpSearches?: number;
+      helpSearchMisses?: number;
     },
   ) => {
     const row = botTurns.find((r) => r.eventId === eventId);
