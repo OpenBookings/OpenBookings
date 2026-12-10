@@ -26,8 +26,8 @@
   "devDependencies": {
     "@openbookings/config": "workspace:*",
     "@openbookings/db": "workspace:*",
-    "knip": "6.51.0",
-    "turbo": "2.11.13"
+    "knip": "6.53.0",
+    "turbo": "2.11.14"
   },
   "overrides": {
     "@types/react": "19.3.0",
