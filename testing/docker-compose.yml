@@ -10,7 +10,7 @@ name: openbookings-testing
 
 services:
   postgres:
-    image: postgis/postgis:17-3.7@sha256:1f0d64ef12bfb344d3569ab6419aca183258b146951daec83f0585d01e6c9cc9
+    image: postgis/postgis:17-3.7@sha256:d13c1e99e114865fa4194129f5f0631abb192eba184d697b1da5277b287831e6
     # postgis/postgis is published for amd64 only. On Apple Silicon, Docker
     # Desktop runs it under emulation (Rosetta): slower, but the same image as CI.
     platform: linux/amd64
