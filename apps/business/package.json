@@ -32,7 +32,7 @@
     "@openbookings/pricing": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/support": "workspace:*",
-    "@sentry/nextjs": "^11.23.0",
+    "@sentry/nextjs": "^11.24.0",
     "@shadcn/react": "^0.3.1",
     "@tabler/icons-react": "^3.55.0",
     "better-auth": "1.7.29",
