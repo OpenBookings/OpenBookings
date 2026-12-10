@@ -1,12 +1,21 @@
-import { Mistral } from "@mistralai/mistralai";
+import {
+  generateText,
+  isFailoverError,
+  jsonSchema,
+  promptCacheOptions,
+  tool,
+  withFailover,
+  type LanguageModel,
+  type ModelMessage,
+  type ToolSet,
+} from "@openbookings/ai";
 import type { CachedTurn } from "@openbookings/db";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
-import { env } from "../env";
 import { SYSTEM_PROMPT } from "./prompt";
 import {
   escalateArgs,
   executeTool,
-  mistralToolSchemas,
+  guestToolSchemas,
   type ToolContext,
   type ToolExecutionResult,
 } from "./tools";
@@ -23,8 +32,14 @@ export const MAX_REPLY_TOKENS = 700;
 /** Low, so answers stay close to the tool results and the docs. */
 export const MODEL_TEMPERATURE = 0.2;
 
-/** One model call may take this long before it counts as failed. */
+/** One model call, retries included, may take this long before it counts as failed. */
 export const MODEL_TIMEOUT_MS = 30_000;
+
+/**
+ * Quick retries on the same model (429, 5xx, a dropped connection), with the
+ * SDK's backoff, before the turn moves to the next configured model.
+ */
+export const MODEL_RETRIES = 2;
 
 /** Structural message type shared by the loop and the injectable chat fn. */
 export type LoopMessage =
@@ -39,7 +54,7 @@ type LoopToolCall = {
 
 /**
  * Tokens one model call used, as the provider reports them. `cachedTokens` is
- * the part of the prompt served from Mistral's prompt cache (billed at a
+ * the part of the prompt served from the provider's prompt cache (billed at a
  * fraction); it is included in `promptTokens`, not on top of it.
  */
 export type TokenUsage = { promptTokens: number; completionTokens: number; cachedTokens?: number };
@@ -54,7 +69,7 @@ export type ChatResponse = {
   truncated?: boolean;
 };
 
-/** One Mistral chat completion. Injectable so the loop is unit-testable. */
+/** One model call. Injectable so the loop is unit-testable. */
 export type ChatFn = (messages: LoopMessage[]) => Promise<ChatResponse>;
 
 /** `failed`: the tool itself broke, so a lookup the answer needed is missing. */
@@ -69,19 +84,23 @@ export type ToolCallLogEntry = { name: string; args: unknown; result: unknown; f
 export type AgentProfile<Ctx> = {
   name: string;
   systemPrompt: string;
-  toolSchemas: () => ReturnType<typeof mistralToolSchemas>;
+  toolSchemas: () => ReturnType<typeof guestToolSchemas>;
   executeTool: (name: string, args: unknown, ctx: Ctx) => Promise<ToolExecutionResult>;
 };
 
 export const GUEST_AGENT: AgentProfile<ToolContext> = {
   name: "guest",
   systemPrompt: SYSTEM_PROMPT,
-  toolSchemas: mistralToolSchemas,
+  toolSchemas: guestToolSchemas,
   executeTool,
 };
 
-/** What one turn cost: model calls made, the tokens they used, and the model that served them. */
-export type LoopUsage = TokenUsage & { modelCalls: number; model?: string | null };
+/**
+ * What one turn cost: model calls made, the tokens they used, and the model
+ * that served them: `model` as the provider named it, `modelRef` as configured
+ * in AI_MODELS (`<provider>:<model id>`).
+ */
+export type LoopUsage = TokenUsage & { modelCalls: number; model?: string | null; modelRef?: string | null };
 
 export type AgentOutcome =
   | { kind: "reply"; text: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage }
@@ -103,14 +122,6 @@ export function handoffCode(code: HandoffReason, toolLog: ToolCallLogEntry[]): H
   return code === "cant_answer" && toolLog.some((e) => e.failed) ? "lookup_failed" : code;
 }
 
-function parseArgs(raw: string | Record<string, unknown>): unknown {
-  if (typeof raw !== "string") return raw;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
-  }
-}
 
 /**
  * The function-calling loop: conversation + tool schemas → execute returned
@@ -266,82 +277,179 @@ export class AgentLoopError extends Error {
 }
 
 /**
- * Mistral's prompt-cache key for a conversation: requests with the same key
- * reuse the cached start of the prompt (system prompt, tools, earlier turns),
- * billed at a fraction. A stable id with no personal data in it, as Mistral
- * asks. Within one turn every tool round repeats the whole prompt, so even a
- * single question gets cache hits.
+ * The prompt-cache key for a conversation: requests with the same key reuse
+ * the cached start of the prompt (system prompt, tools, earlier turns), billed
+ * at a fraction. Mistral supports it; other providers ignore it. A stable id
+ * with no personal data in it, as Mistral asks. Within one turn every tool
+ * round repeats the whole prompt, so even a single question gets cache hits.
  */
 export function promptCacheKey(conversationId: number): string {
   return `support-${conversationId}`;
 }
 
-/**
- * Cached prompt tokens from a Mistral usage block. The SDK doesn't type the
- * field yet but keeps unknown keys, so it arrives as the API sends it.
- */
-export function cachedTokensOf(usage: unknown): number {
-  const u = usage as Record<string, unknown> | null | undefined;
-  const details = (u?.prompt_tokens_details ?? u?.promptTokensDetails) as Record<string, unknown> | null | undefined;
-  const n = details?.cached_tokens ?? details?.cachedTokens;
-  return typeof n === "number" && Number.isFinite(n) ? n : 0;
+function parseArgs(raw: string | Record<string, unknown>): unknown {
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
 }
 
-/** Production ChatFn backed by the Mistral SDK. */
-export function mistralChat<Ctx>(
+/**
+ * The loop's messages in the AI SDK's shape. System messages become the
+ * call's instructions (the SDK refuses them inside `messages`); a tool result
+ * is sent as the JSON text the tool returned.
+ */
+export function toModelMessages(messages: LoopMessage[]): { instructions: string[]; messages: ModelMessage[] } {
+  const instructions: string[] = [];
+  const out: ModelMessage[] = [];
+  const toolNames = new Map<string, string>();
+  for (const m of messages) {
+    if (m.role === "system") {
+      instructions.push(m.content);
+    } else if (m.role === "user") {
+      out.push({ role: "user", content: m.content });
+    } else if (m.role === "assistant") {
+      const calls = m.toolCalls ?? [];
+      if (calls.length === 0) {
+        out.push({ role: "assistant", content: m.content });
+        continue;
+      }
+      for (const c of calls) toolNames.set(c.id, c.function.name);
+      out.push({
+        role: "assistant",
+        content: [
+          ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
+          ...calls.map((c) => ({
+            type: "tool-call" as const,
+            toolCallId: c.id,
+            toolName: c.function.name,
+            input: parseArgs(c.function.arguments),
+          })),
+        ],
+      });
+    } else if (m.role === "tool") {
+      out.push({
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: m.toolCallId,
+            toolName: toolNames.get(m.toolCallId) ?? m.name,
+            output: { type: "text", value: m.content },
+          },
+        ],
+      });
+    }
+  }
+  return { instructions, messages: out };
+}
+
+/** A profile's tool declarations as AI SDK tools. No `execute`: the loop runs them. */
+function sdkTools(schemas: ReturnType<typeof guestToolSchemas>): ToolSet {
+  return Object.fromEntries(
+    schemas.map((s) => [s.function.name, tool({ description: s.function.description, inputSchema: jsonSchema(s.function.parameters) })]),
+  );
+}
+
+/**
+ * The production ChatFn: one call to `model` through the AI SDK. The model
+ * comes from @openbookings/ai (AI_MODELS), never from a string.
+ */
+export function modelChat<Ctx>(
+  model: LanguageModel,
   profile: AgentProfile<Ctx> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
   opts: { cacheKey?: string } = {},
 ): ChatFn {
-  const client = new Mistral({ apiKey: env.mistralApiKey });
-  const model = env.mistralModel;
-  const tools = profile.toolSchemas();
-  return async (messages) => {
-    const response = await client.chat.complete(
-      {
-        model,
-        messages: messages as never,
-        tools: tools as never,
-        toolChoice: "auto",
-        maxTokens: MAX_REPLY_TOKENS,
-        temperature: MODEL_TEMPERATURE,
-        ...(opts.cacheKey ? { promptCacheKey: opts.cacheKey } : {}),
-      },
-      {
-        timeoutMs: MODEL_TIMEOUT_MS,
-        // Rides out a short blip (429, 5xx, a dropped connection); anything
-        // longer fails the turn, and process.ts hands the guest to a person.
-        retries: {
-          strategy: "backoff",
-          backoff: { initialInterval: 500, maxInterval: 4_000, exponent: 2, maxElapsedTime: 15_000 },
-          retryConnectionErrors: true,
-        },
-      },
-    );
-    const choice = response.choices?.[0];
-    const message = choice?.message;
-    const content =
-      typeof message?.content === "string"
-        ? message.content
-        : (message?.content ?? [])
-            .map((chunk) => (chunk.type === "text" ? chunk.text : ""))
-            .join("");
-    const toolCalls = (message?.toolCalls ?? []).map((tc, i) => ({
-      id: tc.id ?? `call_${i}`,
-      function: {
-        name: tc.function.name,
-        arguments: tc.function.arguments as string | Record<string, unknown>,
-      },
-    }));
+  const tools = sdkTools(profile.toolSchemas());
+  return async (loopMessages) => {
+    const { instructions, messages } = toModelMessages(loopMessages);
+    const result = await generateText({
+      model,
+      instructions: instructions.map((content) => ({ role: "system" as const, content })),
+      messages,
+      tools,
+      toolChoice: "auto",
+      maxOutputTokens: MAX_REPLY_TOKENS,
+      temperature: MODEL_TEMPERATURE,
+      maxRetries: MODEL_RETRIES,
+      abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      providerOptions: promptCacheOptions(opts.cacheKey),
+    });
     return {
-      content,
-      toolCalls,
-      truncated: choice?.finishReason === "length",
-      model: response.model,
+      content: result.text,
+      toolCalls: result.toolCalls.map((tc) => ({
+        id: tc.toolCallId,
+        function: { name: tc.toolName, arguments: (tc.input ?? {}) as Record<string, unknown> },
+      })),
+      truncated: result.finishReason === "length",
+      model: result.response.modelId,
       usage: {
-        promptTokens: response.usage?.promptTokens ?? 0,
-        completionTokens: response.usage?.completionTokens ?? 0,
-        cachedTokens: cachedTokensOf(response.usage),
+        promptTokens: result.usage.inputTokens ?? 0,
+        completionTokens: result.usage.outputTokens ?? 0,
+        cachedTokens: result.usage.inputTokenDetails.cacheReadTokens ?? 0,
       },
     };
   };
+}
+
+const NO_USAGE = (): LoopUsage => ({ modelCalls: 0, promptTokens: 0, completionTokens: 0 });
+
+function addUsage(into: LoopUsage, from: LoopUsage): void {
+  into.modelCalls += from.modelCalls;
+  into.promptTokens += from.promptTokens;
+  into.completionTokens += from.completionTokens;
+  into.cachedTokens = (into.cachedTokens ?? 0) + (from.cachedTokens ?? 0);
+}
+
+/**
+ * One turn on one model, with failover between turns' worth of work.
+ *
+ * Every call in a turn goes to the same model: models don't accept each
+ * other's tool-call ids (Mistral wants exactly 9 letters and digits), so a
+ * turn never mixes them. The conversation's model (`preferred`, the model its
+ * last turn used) goes first; when it fails with a provider error (429, 5xx,
+ * a timeout, a refused key), the whole turn runs again on the next model.
+ * That is safe because every tool is a read-only lookup. The tokens spent on
+ * the failed attempt still count toward the budgets.
+ */
+export async function runTurn<Ctx>(
+  opts: Omit<Parameters<typeof runAgentLoop<Ctx>>[0], "chat"> & {
+    /** The configured models, in order, each with its ChatFn. */
+    models: Array<{ ref: string; chat: ChatFn }>;
+    /** The model this conversation is on (its last turn's model_ref). */
+    preferred?: string | null;
+  },
+): Promise<AgentOutcome> {
+  const { models, preferred, ...loopOpts } = opts;
+  const spent = NO_USAGE();
+  let lastTried: string | null = null;
+  try {
+    const { value: outcome, entry } = await withFailover(
+      models,
+      async (m) => {
+        lastTried = m.ref;
+        try {
+          return await runAgentLoop({ ...loopOpts, chat: m.chat });
+        } catch (err) {
+          if (err instanceof AgentLoopError) addUsage(spent, err.usage);
+          throw err;
+        }
+      },
+      {
+        preferred,
+        shouldFailOver: (err) => err instanceof AgentLoopError && isFailoverError(err.cause),
+        causeOf: (err) => (err instanceof AgentLoopError ? err.cause : err),
+      },
+    );
+    addUsage(outcome.usage, spent);
+    outcome.usage.modelRef = entry.ref;
+    return outcome;
+  } catch (err) {
+    if (!(err instanceof AgentLoopError)) throw err;
+    // Every model failed, or one failed in a way the next would too. `spent`
+    // already holds this attempt's usage.
+    throw new AgentLoopError(err.cause, { ...spent, model: err.usage.model, modelRef: lastTried }, err.toolLog);
+  }
 }

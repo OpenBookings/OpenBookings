@@ -80,10 +80,12 @@ export async function finishSupportBotTurn(
     modelCalls: number;
     promptTokens: number;
     completionTokens: number;
-    /** Of promptTokens, how many Mistral served from its prompt cache (0064). */
+    /** Of promptTokens, how many the provider served from its prompt cache (0064). */
     cachedPromptTokens?: number;
-    /** The model that served the turn, as Mistral names it; null when no model was called (0064). */
+    /** The model that served the turn, as the provider names it; null when no model was called (0064). */
     model?: string | null;
+    /** The configured model that served it, `<provider>:<model id>` from AI_MODELS (0066). */
+    modelRef?: string | null;
     toolCalls: number;
     latencyMs: number;
   },
@@ -91,7 +93,8 @@ export async function finishSupportBotTurn(
   await query(
     `UPDATE support_bot_turns
         SET outcome = $2, model_calls = $3, prompt_tokens = $4, completion_tokens = $5,
-            tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9, finished_at = now()
+            tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9, model_ref = $10,
+            finished_at = now()
       WHERE event_id = $1 AND finished_at IS NULL`,
     [
       eventId,
@@ -103,8 +106,24 @@ export async function finishSupportBotTurn(
       Math.round(f.latencyMs),
       f.cachedPromptTokens ?? 0,
       f.model ?? null,
+      f.modelRef ?? null,
     ],
   );
+}
+
+/** The newest model_ref in a conversation. Exported for its database test. */
+export const LAST_MODEL_REF_SQL = `SELECT model_ref FROM support_bot_turns
+  WHERE conversation_id = $1 AND model_ref IS NOT NULL
+  ORDER BY received_at DESC LIMIT 1`;
+
+/**
+ * The model this conversation is on: the configured model (`model_ref`) of
+ * its latest turn that called one. Null for a new conversation. One
+ * conversation stays on one model until that model fails.
+ */
+export async function lastSupportBotModelRef(conversationId: number): Promise<string | null> {
+  const rows = await query<{ model_ref: string }>(LAST_MODEL_REF_SQL, [conversationId]);
+  return rows[0]?.model_ref ?? null;
 }
 
 /**

@@ -7,8 +7,8 @@
 #
 # Nothing is auto-merged. Next/React, Better Auth, PostHog and Sentry each get
 # their own group, majors included, so they never fall behind. Drizzle, Stripe,
-# Hono, Mistral and TypeScript share a group, because they need a human to read
-# the release notes.
+# Hono, Mistral, the AI SDK and TypeScript share a group, because they need a
+# human to read the release notes.
 version: 2
 
 updates:
@@ -49,6 +49,8 @@ updates:
           - "stripe"
           - "hono"
           - "@mistralai/mistralai"
+          - "ai"
+          - "@ai-sdk/*"
           - "typescript"
       # Analytics and error tracking: kept current, majors included, one PR
       # each. All @sentry/* packages move together (they share a version line).
@@ -78,6 +80,8 @@ updates:
           - "stripe"
           - "hono"
           - "@mistralai/mistralai"
+          - "ai"
+          - "@ai-sdk/*"
           - "typescript"
           - "posthog-js"
           - "posthog-node"

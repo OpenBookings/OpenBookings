@@ -3,6 +3,7 @@ import {
   findSupportTicketByConversation,
   getConversationCache,
   hasRepliedToEvent,
+  lastSupportBotModelRef,
   markEventReplied,
   setConversationCache,
   type CachedTurn,
@@ -20,9 +21,10 @@ import { messageTriggersEscalation, paymentTriggersEscalation } from "./escalati
 import {
   AgentLoopError,
   GUEST_AGENT,
-  mistralChat,
+  modelChat,
   promptCacheKey,
-  runAgentLoop,
+  runTurn,
+  type AgentProfile,
   type AgentOutcome,
   type ChatFn,
   type LoopUsage,
@@ -103,6 +105,7 @@ async function fetchTurnsFromChatwoot(conversationId: number): Promise<CachedTur
  */
 export async function processConversation(
   payload: ProcessConversationPayload,
+  /** `chat`: every model call of the turn answers through it (tests). */
   deps: { chat?: ChatFn } = {},
 ): Promise<void> {
   const { eventId, conversationId, content } = payload;
@@ -135,6 +138,7 @@ export async function processConversation(
       completionTokens: usage?.completionTokens ?? 0,
       cachedPromptTokens: usage?.cachedTokens ?? 0,
       model: usage?.model ?? null,
+      modelRef: usage?.modelRef ?? null,
       toolCalls,
       latencyMs: Date.now() - startedAt,
     }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
@@ -232,6 +236,10 @@ export async function processConversation(
     return paymentTriggersEscalation(summary as PaymentSummary, env.refundEscalationThresholdEur);
   };
 
+  // The model this conversation is on. Read before the typing indicator goes
+  // on: a database error throws, so the queue retries, as below.
+  const preferred = await lastSupportBotModelRef(conversationId);
+
   // The contact sees "Writing a reply…" while the model works. Best effort:
   // a failed indicator must never cost the reply.
   await setTypingStatus(conversationId, true).catch((err) =>
@@ -242,27 +250,37 @@ export async function processConversation(
   const organizationId = isHost
     ? ((await findSupportTicketByConversation(conversationId))?.organization_id ?? null)
     : null;
+  // One conversation, one model: the turn goes to the model the last turn
+  // used, and to the next configured one only when that one fails.
+  const cacheKey = promptCacheKey(conversationId);
+  const modelsFor = <Ctx>(profile: AgentProfile<Ctx>) =>
+    deps.chat
+      ? [{ ref: "injected", chat: deps.chat }]
+      : env.models.map((m) => ({ ref: m.ref, chat: modelChat(m.model, profile, { cacheKey }) }));
   let outcome: AgentOutcome;
   try {
     outcome =
       payload.audience === "host"
-        ? await runAgentLoop({
+        ? await runTurn({
             turns,
-            chat: deps.chat ?? mistralChat(HOST_AGENT, { cacheKey: promptCacheKey(conversationId) }),
+            models: modelsFor(HOST_AGENT),
+            preferred,
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
             toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId },
             contextNote: payload.ticket ? hostTicketNote(payload.ticket) : undefined,
             onToolResult,
           })
-        : await runAgentLoop({
+        : await runTurn({
             turns,
-            chat: deps.chat ?? mistralChat(GUEST_AGENT, { cacheKey: promptCacheKey(conversationId) }),
+            models: modelsFor(GUEST_AGENT),
+            preferred,
             toolContext: { guestEmail, guestEmailVerified: guestEmail !== null && payload.guestEmailVerified === true },
             onToolResult,
           });
   } catch (err) {
-    // The model (or the loop around it) failed after the SDK's own retries.
+    // Every configured model failed (after the SDK's own retries on each), or
+    // the loop around them did.
     // Retrying the whole task would only run the same calls again; a person
     // can answer now. Errors talking to Chatwoot or the database still throw
     // below, so the queue retries those.

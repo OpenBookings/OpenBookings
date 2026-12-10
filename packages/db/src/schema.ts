@@ -1067,6 +1067,8 @@ export const supportBotTurns = pgTable(
     latencyMs: integer("latency_ms"),
     cachedPromptTokens: integer("cached_prompt_tokens").notNull().default(0),
     model: text("model"),
+    /** `<provider>:<model id>` from AI_MODELS (0066). */
+    modelRef: text("model_ref"),
   },
   (t) => [
     index("support_bot_turns_conversation_idx").on(t.conversationId, t.receivedAt),

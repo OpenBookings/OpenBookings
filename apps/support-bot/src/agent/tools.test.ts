@@ -4,7 +4,7 @@ import type { ToolContext } from "./tools";
 
 // Dynamic, like the other suites: the db doubles above must be registered
 // before tools.ts binds its imports.
-const { executeTool, mistralToolSchemas, TOOLS } = await import("./tools");
+const { executeTool, guestToolSchemas, TOOLS } = await import("./tools");
 
 const GUEST: ToolContext = { guestEmail: "guest@example.com", guestEmailVerified: true };
 /** An email the visitor merely typed: usable with a booking reference, never to list bookings. */
@@ -22,9 +22,9 @@ beforeEach(() => {
   reservations.set(OTHER_REF, { bookingId: OTHER_REF, guestEmail: "victim@example.com" });
 });
 
-describe("mistralToolSchemas", () => {
+describe("guestToolSchemas", () => {
   it("declares all five tools with object parameter schemas", () => {
-    const schemas = mistralToolSchemas();
+    const schemas = guestToolSchemas();
     const names = schemas.map((s) => s.function.name).sort();
     expect(names).toEqual([
       "escalate_to_human",
@@ -43,7 +43,7 @@ describe("mistralToolSchemas", () => {
     // absent from the argument surface. Re-adding a guest_email or a raw
     // payment_intent_id parameter would reopen the unauthorized-lookup hole.
     const forbidden = ["guest_email", "email", "payment_intent_id", "customer_id", "user_id"];
-    for (const schema of mistralToolSchemas()) {
+    for (const schema of guestToolSchemas()) {
       const params = schema.function.parameters as { properties?: Record<string, unknown> };
       for (const name of Object.keys(params.properties ?? {})) {
         expect(forbidden).not.toContain(name);

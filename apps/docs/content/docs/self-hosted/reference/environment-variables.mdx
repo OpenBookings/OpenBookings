@@ -95,7 +95,7 @@ I = invoice job, R = root scripts.
 | `REALTIME_TOKEN_SECRET` / `REALTIME_SERVICE_SECRET` | W, B | with realtime | Secrets shared with the realtime worker. |
 | `MESSAGE_RETENTION_DAYS` | W, B | no | How long message text is kept before it's redacted. |
 | `CRON_SECRET` | W, B, S | for jobs | Bearer token for `/api/cron/*` and the support bot's `/cron/support-retention`. See [Schedule the background jobs](/self-hosted/how-to/schedule-the-background-jobs). |
-| `MISTRAL_API_KEY` / `MISTRAL_MODEL` | W, B, S | no | The language model. In W and B it checks review and reply texts before they publish. Without a key they can't be checked automatically: each one waits up to 72 hours, then publishes with only the automatic contact-detail finds masked. The support bot answers with it. |
+| `MISTRAL_API_KEY` / `MISTRAL_MODEL` | W, B, S | no | Mistral. In W and B it checks review and reply texts before they publish. Without a key they can't be checked automatically: each one waits up to 72 hours, then publishes with only the automatic contact-detail finds masked. The support bot uses the key for every `mistral:` model in `AI_MODELS`, and answers with `MISTRAL_MODEL` when `AI_MODELS` is not set. |
 | `PII_RETENTION_MONTHS` | B | no | Months after a stay before guest notes are redacted. Default `18`. |
 
 ## Billing and invoices
@@ -193,8 +193,27 @@ ROLE admin_reader;` (or `admin_writer`).
 | `GUEST_ASSISTANT_ENABLED` | no | On unless `false`. Off: every guest message goes straight to the support team, with a message telling the guest a person will reply. |
 | `SUPPORT_BOT_DAILY_TOKEN_BUDGET` | no | Tokens the bot may use per UTC day, guest and host together (default 5,000,000). Once spent, new messages go to the support team until midnight UTC. |
 
-The bot's language model is `MISTRAL_API_KEY` / `MISTRAL_MODEL`, under
-[Messaging and jobs](#messaging-and-jobs).
+### The support bot's language models
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `AI_MODELS` | yes | The models the bot answers with, in the order to try them: `<provider>:<model>`, separated by commas, such as `mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct`. The providers are `mistral`, `scaleway` and `openai-compatible`. Not set: the bot uses `mistral:` with `MISTRAL_MODEL`. |
+| `MISTRAL_API_KEY` | with a `mistral:` model | See [Messaging and jobs](#messaging-and-jobs). |
+| `SCALEWAY_AI_API_KEY` / `SCALEWAY_AI_BASE_URL` | with a `scaleway:` model | Scaleway Generative APIs: an IAM secret key, and optionally your project's own endpoint (default `https://api.scaleway.ai/v1`). |
+| `OPENAI_COMPATIBLE_BASE_URL` / `OPENAI_COMPATIBLE_API_KEY` | with an `openai-compatible:` model | Any server with an OpenAI-compatible chat API, such as Ollama (`http://localhost:11434/v1`) or vLLM. The key is optional. |
+
+A conversation stays on one model. It moves to the next model in the list only when its model
+can't answer: a rate limit, a server error, a timeout, or a refused key. A model that fails is
+skipped for a minute. The usage table (`support_bot_turns.model_ref`) records which model
+answered each message.
+
+<Callout type="warn">
+Every model in `AI_MODELS` receives the support conversations and the booking details the bot
+looks up. Each provider is a processor of that personal data: list it in your privacy policy, with
+where it processes the data. Before you add a model, check that it can call the bot's tools and
+hand off to a person: `bun run scripts/check-models.ts --model <provider>:<model>` and
+`bun run eval:live --model <provider>:<model>` in `apps/support-bot`.
+</Callout>
 
 The host dashboard's chat widget also reads `NEXT_PUBLIC_CHATWOOT_BASE_URL`,
 `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` and `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN`. It reads `DOCS_URL` and

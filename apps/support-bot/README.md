@@ -1,7 +1,7 @@
 # support-bot
 
-The middle layer between Chatwoot (guest support inbox) and Mistral for
-OpenBookings: verifies Chatwoot webhooks, runs a grounded function-calling
+The middle layer between Chatwoot (guest support inbox) and a language model
+(Mistral by default, see [Language models](#language-models)) for OpenBookings: verifies Chatwoot webhooks, runs a grounded function-calling
 loop against real reservation/payment data, and posts replies (or escalates
 to a human) back into the conversation.
 
@@ -13,7 +13,7 @@ Guest message → Chatwoot (status: pending) → POST /webhooks/chatwoot
   → enqueue QStash task → 200
 QStash → POST /tasks/process-conversation (signature-verified)
   → context from support_context_cache (fallback: Chatwoot messages API)
-  → Mistral loop (MISTRAL_MODEL, max 5 tool iterations)
+  → model loop (the conversation's model from AI_MODELS, max 5 tool iterations)
       tools: get_reservation · get_payment_status · get_cancellation_policy · search_help · escalate_to_human
   → status still "pending"? (a person may have taken over) → final text → Create Message API
   |  escalation → private note + status "open" + public hand-off line (guests)
@@ -69,13 +69,49 @@ the hand-off.
 Limits per turn: each message is cut to 2,000 characters before the model sees
 it, a model answer is capped at 700 tokens (a cut-off answer hands off rather
 than posting half a sentence), and a model call times out after 30 seconds
-with a few quick retries. If the model still fails, the guest is handed to a
-person instead of the queue retrying in silence.
+with a few quick retries. If the model still fails, the turn moves to the next
+configured model; if every model fails, the guest is handed to a person
+instead of the queue retrying in silence.
+
+## Language models
+
+The bot reaches models only through `@openbookings/ai` (`packages/ai`), which
+builds them from `AI_MODELS`, an ordered list of `<provider>:<model>`:
+
+```
+AI_MODELS=mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct
+```
+
+**One conversation, one model.** A turn goes to the model the conversation's
+last turn used (`support_bot_turns.model_ref`), or to the first in the list
+for a new conversation. Every call within a turn stays on that model: models
+don't accept each other's tool-call ids. When the model fails with a 429, a
+5xx, a timeout, a dropped connection or a refused key (401/403, logged as an
+error), the whole turn runs again on the next model, which is safe because
+every tool is a read-only lookup, and the conversation stays there. Other
+errors (a 400) would fail on any model and hand off at once. A model that
+failed is skipped for a minute in this process. The tokens a failed attempt
+used still count toward the limits.
+
+Mistral's prompt cache (`promptCacheKey`) applies to `mistral:` models only;
+while another model answers, turns cost more.
+
+Before a model goes into `AI_MODELS`:
+
+1. `bun run scripts/check-models.ts --model <provider>:<model>`: key, tool
+   schemas, a lookup, and a hand-off (`escalate_to_human`) when asked for a
+   person. A model that won't hand off fails.
+2. `bun run eval:live --model <provider>:<model> --repeat 3`, and read the
+   answers.
+3. For openbookings.co: the provider is a processor of the conversations.
+   List it in the Privacy Policy (a new dated version) and, if it is a new
+   service provider, in the Host Agreement, before it goes live.
 
 **Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migration
 0063). Every message the bot takes on gets a row: conversation, Chatwoot
-contact id, outcome, model, model calls, tokens (and how many of the prompt
-tokens Mistral served from its cache), tool calls, latency. No message
+contact id, outcome, model (as the provider named it, and as configured in
+`model_ref`, migration 0066), model calls, tokens (and how many of the prompt
+tokens the provider served from its cache), tool calls, latency. No message
 content. The rows drive four limits:
 
 - per contact: more than 40 messages an hour across conversations are dropped
@@ -94,17 +130,18 @@ is handed to the team with the public hand-off line.
 Cost per day, for instance:
 
 ```sql
-SELECT received_at::date AS day, audience, model, count(*) AS messages,
+SELECT received_at::date AS day, audience, model_ref, model, count(*) AS messages,
        sum(prompt_tokens) AS prompt, sum(cached_prompt_tokens) AS cached,
        sum(completion_tokens) AS completion,
        round(100.0 * count(*) FILTER (WHERE outcome = 'escalated') / count(*), 1) AS escalated_pct
-  FROM support_bot_turns GROUP BY 1, 2, 3 ORDER BY 1 DESC;
+  FROM support_bot_turns GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC;
 ```
 
 Price `prompt - cached`, `cached` and `completion` at the model's rates.
 Each conversation sends a `prompt_cache_key` (`support-<conversation id>`),
 so the system prompt and earlier turns of a conversation can come from
-Mistral's cache; `cached` shows how often they do.
+Mistral's cache; `cached` shows how often they do. Other providers ignore the
+key.
 
 **Retention.** `POST /cron/support-retention` (daily, `Authorization: Bearer
 $CRON_SECRET`) deletes the conversation cache after 24 hours and the usage
@@ -140,7 +177,7 @@ Two, both in `src/evals/`:
   the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
   0.86. A labelled page that moves fails the test too.
 - **Behaviour** (`bun run eval:live`, not in CI): 22 host cases against
-  the live model: in-scope questions, off-topic requests, hand-offs, "am I
+  the live model (the first in `AI_MODELS`, or `--model <provider>:<model>`): in-scope questions, off-topic requests, hand-offs, "am I
   talking to a person?" in EN/NL/DE/FR, injection in the message and in a
   tool result, and prompt extraction. Fake booking lookups, real docs
   search. Each answer is checked for a wrong hand-off, forbidden text, a
@@ -156,7 +193,7 @@ anonymised, as they come in.
 - `src/index.ts` — Hono routes (webhook + task handler)
 - `src/process.ts` — the async pipeline per guest message
 - `src/agent/` — system prompt (`prompt.ts`), tool registry with Zod-validated
-  dispatch (`tools.ts`), Mistral loop (`loop.ts`)
+  dispatch (`tools.ts`), the model loop and the per-turn failover (`loop.ts`)
 - `src/escalation.ts` — rule-driven escalation checks
 - `src/knowledge/` — docs and legal texts: MDX parsing, sources per audience, search
 - `src/evals/` — retrieval and behaviour evals; `scripts/eval-behaviour.ts` runs the live one
@@ -184,8 +221,11 @@ idempotent, so re-running the file is safe.
 ## Environment
 
 ```
-MISTRAL_API_KEY
-MISTRAL_MODEL                       # e.g. mistral-small-2603
+AI_MODELS                           # e.g. mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct
+                                    # (unset: mistral:$MISTRAL_MODEL, as before AI_MODELS existed)
+MISTRAL_API_KEY                     # with a mistral: model
+SCALEWAY_AI_API_KEY                 # with a scaleway: model (SCALEWAY_AI_BASE_URL optional)
+OPENAI_COMPATIBLE_BASE_URL          # with an openai-compatible: model (OPENAI_COMPATIBLE_API_KEY optional)
 CHATWOOT_BASE_URL
 CHATWOOT_ACCOUNT_ID
 CHATWOOT_BOT_ACCESS_TOKEN           # Settings → Bots → your bot → Access token
@@ -247,7 +287,7 @@ enqueueing, and `TASKS_AUTH_DISABLED=true` lets that self-call through. Both
 are refused at startup when `NODE_ENV=production`.
 
 ```sh
-bun run scripts/check-mistral.ts    # key, model, tool schemas, tool calling
+bun run scripts/check-models.ts     # per model: key, tool schemas, a lookup, a hand-off
 bun run dev                         # :3003
 
 # signed webhook, no Chatwoot or tunnel needed
@@ -262,7 +302,7 @@ must not produce a second reply.
 
 Escalation is easiest to check with dispute vocabulary — e.g. `"ik ga een
 terugboeking starten via mijn bank"` should post a private note, flip the
-conversation to `open`, and never reach Mistral.
+conversation to `open`, and never reach the model.
 
 To receive real Chatwoot deliveries the webhook URL must be a public domain
 (Chatwoot rejects `localhost` and `host.docker.internal`), so run

@@ -40,6 +40,7 @@ export type FakeTurn = {
   toolCalls: number;
   cachedPromptTokens?: number;
   model?: string | null;
+  modelRef?: string | null;
 };
 export const botTurns: FakeTurn[] = [];
 /** Times pruneSupportBotData ran. */
@@ -244,6 +245,7 @@ mock.module("@openbookings/db", () => ({
       toolCalls: number;
       cachedPromptTokens?: number;
       model?: string | null;
+      modelRef?: string | null;
     },
   ) => {
     const row = botTurns.find((r) => r.eventId === eventId);
@@ -251,6 +253,8 @@ mock.module("@openbookings/db", () => ({
     Object.assign(row, f);
   },
 
+  lastSupportBotModelRef: async (conversationId: number) =>
+    botTurns.findLast((r) => r.conversationId === conversationId && r.modelRef)?.modelRef ?? null,
   pruneSupportBotData: async () => {
     pruneCalls.push(Date.now());
     return { contexts: 1, turns: 2, events: 3 };

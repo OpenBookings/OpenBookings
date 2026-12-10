@@ -29,7 +29,7 @@ describe("parseRefundThreshold", () => {
 });
 
 describe("TASKS_AUTH_DISABLED", () => {
-  const KEYS = ["TASKS_AUTH_DISABLED", "SERVICE_BASE_URL", "NODE_ENV"] as const;
+  const KEYS = ["TASKS_AUTH_DISABLED", "SERVICE_BASE_URL", "NODE_ENV", "AI_MODELS"] as const;
   const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
   const restore = () => KEYS.forEach((k) => (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])));
   const set = (vars: Partial<Record<(typeof KEYS)[number], string>>) => {
@@ -68,7 +68,7 @@ describe("TASKS_AUTH_DISABLED", () => {
   it("the boot check refuses a flag that would not be honoured", () => {
     // Fill every required variable so the only thing wrong is the flag.
     const filled: string[] = [];
-    set({ TASKS_AUTH_DISABLED: "true", SERVICE_BASE_URL: "https://bot.openbookings.co" });
+    set({ TASKS_AUTH_DISABLED: "true", SERVICE_BASE_URL: "https://bot.openbookings.co", AI_MODELS: "mistral:mistral-small-2603" });
     for (const name of requiredAtStartup()) {
       if (!process.env[name]) {
         process.env[name] = "x";
@@ -119,5 +119,37 @@ describe("guestAssistantEnabled", () => {
     expect(env.guestAssistantEnabled).toBe(false);
     process.env.GUEST_ASSISTANT_ENABLED = "0";
     expect(env.guestAssistantEnabled).toBe(false);
+  });
+});
+
+describe("language models at startup", () => {
+  const KEYS = ["AI_MODELS", "MISTRAL_MODEL", "MISTRAL_API_KEY", "SCALEWAY_AI_API_KEY"] as const;
+  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+  const restore = () => KEYS.forEach((k) => (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])));
+  const set = (vars: Partial<Record<(typeof KEYS)[number], string>>) => {
+    KEYS.forEach((k) => delete process.env[k]);
+    Object.assign(process.env, vars);
+  };
+  afterEach(restore);
+
+  it("asks for AI_MODELS when no model is configured", () => {
+    set({});
+    expect(requiredAtStartup()).toContain("AI_MODELS");
+  });
+
+  it("asks for the key of every provider the list names", () => {
+    set({ AI_MODELS: "mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct" });
+    expect(requiredAtStartup()).toEqual(expect.arrayContaining(["MISTRAL_API_KEY", "SCALEWAY_AI_API_KEY"]));
+    expect(requiredAtStartup()).not.toContain("AI_MODELS");
+  });
+
+  it("keeps an install configured with MISTRAL_MODEL working", () => {
+    set({ MISTRAL_MODEL: "mistral-small-2603", MISTRAL_API_KEY: "k" });
+    expect(env.models.map((m) => m.ref)).toEqual(["mistral:mistral-small-2603"]);
+  });
+
+  it("refuses an unreadable list at boot, not on the first message", () => {
+    set({ AI_MODELS: "mistral-small-2603", MISTRAL_API_KEY: "k" });
+    expect(() => env.models).toThrow("is not <provider>:<model>");
   });
 });

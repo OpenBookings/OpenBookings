@@ -32,8 +32,17 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   model and cached prompt tokens. Needs migrations `0063` and `0064`.
 - Support bot: `POST /cron/support-retention` deletes the assistant's conversation copy after 24
   hours and its usage records after 90 days. Needs `CRON_SECRET` on the bot.
+- Support bot: choose its language models with `AI_MODELS`, an ordered list such as
+  `mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct` (`packages/ai`, on the Vercel AI
+  SDK without its gateway). Providers: Mistral, Scaleway Generative APIs, and any
+  OpenAI-compatible server (Ollama, vLLM). A conversation stays on one model and moves to the next
+  only when that model is down or refuses the key. The usage record says which model answered
+  (`model_ref`, migration `0066`). `scripts/check-models.ts` checks a model before it's added.
 
 ### Changed
+
+- Support bot: `MISTRAL_MODEL` is replaced by `AI_MODELS`. An install with only `MISTRAL_MODEL`
+  keeps working on that model.
 
 - Support assistant: a guest handed to the team now gets a short fixed message saying a person
   will reply, instead of silence. The bot stays out of conversations a person has taken over, and

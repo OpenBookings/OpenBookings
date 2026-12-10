@@ -11,7 +11,7 @@ import { getKnowledge, searchHelp } from "../knowledge";
 import { policyView } from "../policy-view";
 
 /**
- * Tool registry for the Mistral agent: one Zod schema per tool's arguments,
+ * Tool registry for the guest agent: one Zod schema per tool's arguments,
  * validated before the handler runs. `escalate_to_human` has no handler here —
  * the loop treats it as a terminal signal.
  *
@@ -270,7 +270,7 @@ export const TOOLS = {
   },
 } satisfies Record<string, ToolDefinition>;
 
-/** Tool declarations in the shape Mistral's chat API expects, for any registry. */
+/** Tool declarations (name, description, JSON schema of the arguments), for any registry. */
 export function buildToolSchemas<Ctx>(registry: Record<string, ToolDefinition<Ctx>>) {
   return Object.entries(registry).map(([name, def]) => ({
     type: "function" as const,
@@ -288,7 +288,7 @@ export function buildToolSchemas<Ctx>(registry: Record<string, ToolDefinition<Ct
 }
 
 /** The guest registry's declarations. */
-export function mistralToolSchemas() {
+export function guestToolSchemas() {
   return buildToolSchemas(TOOLS as Record<string, ToolDefinition>);
 }
 
