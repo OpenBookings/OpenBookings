@@ -1,9 +1,12 @@
 import { Mistral } from "@mistralai/mistralai";
 import type { CachedTurn } from "@openbookings/db";
+import type { z } from "zod";
+import type { AssistantCard } from "@openbookings/support/assistant-card";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { env } from "../env";
 import { SYSTEM_PROMPT } from "./prompt";
 import {
+  cardArgs,
   escalateArgs,
   executeTool,
   mistralToolSchemas,
@@ -75,6 +78,12 @@ export type AgentProfile<Ctx> = {
    * The host profile gives the help docs' contents (src/knowledge).
    */
   reference?: () => string | undefined;
+  /**
+   * Signal tools that end the turn with a fixed card instead of an answer:
+   * tool name → card. Like escalate_to_human, they never execute; a profile
+   * without one can't end a turn that way, whatever the model calls.
+   */
+  cards?: Readonly<Record<string, AssistantCard>>;
   toolSchemas: () => ReturnType<typeof mistralToolSchemas>;
   executeTool: (name: string, args: unknown, ctx: Ctx) => Promise<ToolExecutionResult>;
 };
@@ -97,9 +106,35 @@ export type AgentOutcome =
       reason: string;
       /** For the host: the fixed reason under "Roy passed this on". */
       code: HandoffReason;
+      /** What the assistant could already answer, posted before the hand-off. */
+      reply?: string;
+      toolLog: ToolCallLogEntry[];
+      usage: LoopUsage;
+    }
+  | {
+      kind: "card";
+      card: AssistantCard;
+      /** An answer to the rest of the message, posted before the card. */
+      reply?: string;
       toolLog: ToolCallLogEntry[];
       usage: LoopUsage;
     };
+
+/** A signal tool's optional partial answer: trimmed, or absent when empty. */
+function partialReplyOf(reply: string | undefined): { reply?: string } {
+  const text = reply?.trim();
+  return text ? { reply: text } : {};
+}
+
+/**
+ * One argument of a signal tool, checked on its own: undefined when missing
+ * or malformed. A bad `why` must not cost the reason or the partial answer.
+ */
+function argOf<T extends z.ZodType>(schema: T, args: unknown, key: string): z.output<T> | undefined {
+  const value = args !== null && typeof args === "object" ? (args as Record<string, unknown>)[key] : undefined;
+  const parsed = schema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
 
 /**
  * The host-facing code for a hand-off. When the assistant gives up (or picks
@@ -218,11 +253,18 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       trace("loop", `tool call: ${name}`, { args });
 
       if (name === "escalate_to_human") {
-        const parsed = escalateArgs.safeParse(args);
-        const reason = parsed.success ? parsed.data.reason : "Model requested escalation.";
-        const code = handoffCode((parsed.success && parsed.data.why) || "cant_answer", toolLog);
-        trace("loop", "escalate_to_human called by model", { reason, code });
-        return { kind: "escalate", reason, code, toolLog, usage };
+        const reason = argOf(escalateArgs.shape.reason, args, "reason") || "Model requested escalation.";
+        const code = handoffCode(argOf(escalateArgs.shape.why, args, "why") || "cant_answer", toolLog);
+        const reply = partialReplyOf(argOf(escalateArgs.shape.reply, args, "reply"));
+        trace("loop", "escalate_to_human called by model", { reason, code, withReply: Boolean(reply.reply) });
+        return { kind: "escalate", reason, code, ...reply, toolLog, usage };
+      }
+
+      const card = profile.cards && Object.hasOwn(profile.cards, name) ? profile.cards[name] : undefined;
+      if (card) {
+        const reply = partialReplyOf(argOf(cardArgs.shape.reply, args, "reply"));
+        trace("loop", "card tool called by model", { name, card, withReply: Boolean(reply.reply) });
+        return { kind: "card", card, ...reply, toolLog, usage };
       }
 
       const execution = await profile.executeTool(name, args, opts.toolContext);

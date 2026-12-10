@@ -4,7 +4,8 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./handoff-reason": "./src/handoff-reason.ts"
+    "./handoff-reason": "./src/handoff-reason.ts",
+    "./assistant-card": "./src/assistant-card.ts"
   },
   "scripts": {
     "test": "bun test",

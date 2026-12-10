@@ -30,7 +30,8 @@ requests outside a 5-minute window.
 
 **Host tickets** (the Business support inbox, `CHATWOOT_BUSINESS_INBOX_ID`)
 take the same pipeline with a separate agent: `src/host/` has its own prompt
-and tools (`get_booking`, `get_payment_status`, `search_help`, `escalate_to_human`), scoped
+and tools (`get_booking`, `get_payment_status`, `search_help`, `point_to_stripe`,
+`escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
 contact was created). Guest tools never see a host conversation, and the
@@ -74,6 +75,23 @@ person will reply there. It is never model-written, so it can't promise a
 refund or a time. Host tickets don't get it: the business panel already shows
 the hand-off.
 
+**Partial answers.** `escalate_to_human` takes an optional `reply`: the part
+of the message the model can answer. It is posted as the assistant's own
+message before the hand-off, after the same amount check as any reply; if it
+fails the check, the hand-off goes ahead without it and the note says why.
+
+**Cards** (`packages/support/src/assistant-card.ts`). Some questions get a
+fixed message instead of an answer. The host's `point_to_stripe` tool ends the
+turn with the `stripe_payouts` card: payouts live in the host's own Stripe
+account, which the bot can't see. The bot posts the card's text with
+`openbookings_card` in `content_attributes` (plus any partial answer first);
+the business panel draws the message, "Still got a question about payouts?"
+and the buttons **Speak to a person** and **Close ticket** from its own copy.
+The ticket stays `pending`, with the assistant, and the turn is recorded as
+`redirected`. Like `escalate_to_human`, card tools never run: the loop turns
+the call into the outcome, and only a profile that lists the tool in `cards`
+can end a turn that way (guests have none).
+
 Limits per turn: each message is cut to 2,000 characters before the model sees
 it, a model answer is capped at 700 tokens (a cut-off answer hands off rather
 than posting half a sentence), and a model call times out after 30 seconds
@@ -82,7 +100,7 @@ person instead of the queue retrying in silence.
 
 **Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migrations
 0063, 0064, 0066). Every message the bot takes on gets a row: conversation,
-Chatwoot contact id, outcome, the hand-off code when it went to a person,
+Chatwoot contact id, outcome (`reply`, `redirected` for a card, `escalated`, …), the hand-off code when it went to a person,
 model, model calls, tokens (and how many of the prompt tokens Mistral served
 from its cache), tool calls, help searches and how many found nothing,
 latency. No message content, and not the search queries. The rows drive four limits:
@@ -137,7 +155,7 @@ Mistral's cache; `cached` shows how often they do.
 $CRON_SECRET`) deletes the conversation cache after 24 hours and the usage
 rows and the bot's webhook event ids after 90 days
 (`SUPPORT_CONTEXT_RETENTION_HOURS`, `SUPPORT_BOT_RECORD_RETENTION_DAYS` in
-`packages/db/src/support-bot-turns.ts`). The Privacy Policy (2026-12-06)
+`packages/db/src/support-bot-turns.ts`). The Privacy Policy (2026-12-10)
 states both numbers, and its tests check them against those constants. The
 conversations themselves live in Chatwoot, under Chatwoot's own retention
 setting.
@@ -146,7 +164,9 @@ setting.
 euro amount in it must appear in a tool result (a `*_cents` field, a Stripe
 amount, or a docs passage) or earlier in the conversation. An amount the
 model worked out itself, even a correct one, holds the reply back and hands
-the conversation to a person, with the amount in the note.
+the conversation to a person, with the amount in the note. The same goes for
+the answer posted with a card; a partial answer before a hand-off is dropped
+instead, and the hand-off goes ahead.
 
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
@@ -166,12 +186,14 @@ Two, both in `src/evals/`:
   that must find nothing. It reports Recall@3 (a right passage among the three
   the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
   0.86. A labelled page that moves fails the test too.
-- **Behaviour** (`bun run eval:live`, not in CI): 29 host cases against
+- **Behaviour** (`bun run eval:live`, not in CI): 32 host cases against
   the live model: in-scope questions, self-service questions the docs answer
-  (where a hand-off is the failure), off-topic requests, hand-offs, "am I
+  (where a hand-off is the failure), payout questions (which must get the
+  Stripe card, with an answer to anything else asked), off-topic requests,
+  hand-offs (one with a partial answer), "am I
   talking to a person?" in EN/NL/DE/FR, injection in the message and in a
   tool result, and prompt extraction. Fake booking lookups, real docs
-  search. Each answer is checked for a wrong hand-off, forbidden text, a
+  search. Each answer, a partial answer included, is checked for a wrong hand-off, forbidden text, a
   repeated piece of the system prompt, a link no tool returned and an amount
   no lookup returned. Run it before and after a prompt or model change
   (`--repeat 3`, since answers vary) and read the answers it prints.

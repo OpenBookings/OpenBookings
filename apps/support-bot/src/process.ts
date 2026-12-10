@@ -12,9 +12,11 @@ import {
   getConversationMessages,
   getConversationStatus,
   handOffToHuman,
+  postCardMessage,
   postReply,
   setTypingStatus,
 } from "./chatwoot/client";
+import { cardText } from "@openbookings/support/assistant-card";
 import { env } from "./env";
 import { messageTriggersEscalation, paymentTriggersEscalation } from "./escalation";
 import {
@@ -302,16 +304,16 @@ export async function processConversation(
     await setTypingStatus(conversationId, false).catch(() => {});
   }
 
-  // Every euro amount in the answer must come from a lookup, a docs passage
-  // or the conversation itself (earlier replies passed this same check).
-  // Anything else is a figure the model made up or worked out; a person
-  // checks it instead (src/reply-check.ts).
-  if (outcome.kind === "reply") {
-    const amount = unsupportedAmount(
-      outcome.text,
-      outcome.toolLog,
-      turns.map((t) => t.content),
-    );
+  // Every euro amount in what the assistant writes must come from a lookup, a
+  // docs passage or the conversation itself (earlier replies passed this same
+  // check). Anything else is a figure the model made up or worked out; a
+  // person checks it instead (src/reply-check.ts). The same goes for the
+  // partial answer that may come before a hand-off or a card.
+  const amountNobodyGave = (text: string) =>
+    unsupportedAmount(text, outcome.toolLog, turns.map((t) => t.content));
+  if (outcome.kind === "reply" || (outcome.kind === "card" && outcome.reply)) {
+    const text = outcome.kind === "reply" ? outcome.text : outcome.reply!;
+    const amount = amountNobodyGave(text);
     if (amount) {
       trace("process", "reply held back: unsupported amount", { amount });
       outcome = {
@@ -320,6 +322,17 @@ export async function processConversation(
         code: "check_amount",
         toolLog: outcome.toolLog,
         usage: outcome.usage,
+      };
+    }
+  } else if (outcome.kind === "escalate" && outcome.reply) {
+    // The hand-off happens anyway; only the partial answer is held back.
+    const amount = amountNobodyGave(outcome.reply);
+    if (amount) {
+      trace("process", "partial answer held back: unsupported amount", { amount });
+      const { reply: _heldBack, ...rest } = outcome;
+      outcome = {
+        ...rest,
+        reason: `${outcome.reason} Its answer to part of the question stated ${amount}, which none of its lookups returned, so it was not sent.`,
       };
     }
   }
@@ -334,13 +347,40 @@ export async function processConversation(
     return;
   }
 
+  // A partial answer goes out first, as the assistant's own message, so the
+  // host or guest reads it before the hand-off line or the card. A failure
+  // between the two is retried as a whole by the queue, like a reply whose
+  // bookkeeping failed: rare, and at worst the answer shows twice.
+  const posted: CachedTurn[] = [];
+  if ((outcome.kind === "escalate" || outcome.kind === "card") && outcome.reply) {
+    trace("process", "posting the partial answer first", { length: outcome.reply.length });
+    await postReply(conversationId, outcome.reply);
+    posted.push({ role: "assistant", content: outcome.reply });
+  }
+
   if (outcome.kind === "escalate") {
     const notice = await escalate(outcome.reason, outcome.code, outcome.toolLog, guestTexts);
-    await setConversationCache(
-      conversationId,
-      notice ? [...turns, { role: "assistant", content: notice }] : turns,
-    );
+    await setConversationCache(conversationId, [
+      ...turns,
+      ...posted,
+      ...(notice ? [{ role: "assistant" as const, content: notice }] : []),
+    ]);
     await finish("escalated", outcome.usage, outcome.toolLog, outcome.code);
+    return;
+  }
+
+  if (outcome.kind === "card") {
+    // The fixed message, with buttons the support panel draws from its code.
+    // The ticket stays with the assistant: the host picks a person or closes it.
+    trace("process", "posting a card", { conversationId, card: outcome.card });
+    await postCardMessage(conversationId, outcome.card);
+    await markEventReplied(eventId);
+    await setConversationCache(conversationId, [
+      ...turns,
+      ...posted,
+      { role: "assistant", content: cardText(outcome.card) },
+    ]);
+    await finish("redirected", outcome.usage, outcome.toolLog);
     return;
   }
 

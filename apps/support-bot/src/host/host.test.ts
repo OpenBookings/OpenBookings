@@ -121,7 +121,7 @@ describe("host tools", () => {
 
   it("offers no guest tools", () => {
     const names = HOST_AGENT.toolSchemas().map((t) => t.function.name);
-    expect(names).toEqual(["get_booking", "get_payment_status", "search_help", "escalate_to_human"]);
+    expect(names).toEqual(["get_booking", "get_payment_status", "search_help", "point_to_stripe", "escalate_to_human"]);
   });
 });
 
