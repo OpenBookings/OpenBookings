@@ -322,6 +322,13 @@ export async function processConversation(
     await setTypingStatus(conversationId, false).catch(() => {});
   }
 
+  // Lookups from attempts on models that failed before another one answered.
+  // The usage record and the hand-off note count them; the amount check below
+  // does not, since the model that answered never saw them. Read here: the
+  // steps below may rebuild `outcome`.
+  const earlierLookups = outcome.earlierAttempts ?? [];
+  const allLookups = (toolLog: ToolCallLogEntry[]) => [...earlierLookups, ...toolLog];
+
   // Every euro amount in what the assistant writes must come from a lookup, a
   // docs passage or the conversation itself (earlier replies passed this same
   // check). Anything else is a figure the model made up or worked out; a
@@ -361,7 +368,7 @@ export async function processConversation(
   if (!(await stillWithAssistant(conversationId))) {
     trace("process", "a person took over while the model worked, staying quiet", { conversationId });
     await markEventReplied(eventId);
-    await finish("taken_over", outcome.usage, outcome.toolLog);
+    await finish("taken_over", outcome.usage, allLookups(outcome.toolLog));
     return;
   }
 
@@ -377,13 +384,13 @@ export async function processConversation(
   }
 
   if (outcome.kind === "escalate") {
-    const notice = await escalate(outcome.reason, outcome.code, outcome.toolLog, guestTexts);
+    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts);
     await setConversationCache(conversationId, [
       ...turns,
       ...posted,
       ...(notice ? [{ role: "assistant" as const, content: notice }] : []),
     ]);
-    await finish("escalated", outcome.usage, outcome.toolLog, outcome.code);
+    await finish("escalated", outcome.usage, allLookups(outcome.toolLog), outcome.code);
     return;
   }
 
@@ -398,7 +405,7 @@ export async function processConversation(
       ...posted,
       { role: "assistant", content: cardText(outcome.card) },
     ]);
-    await finish("redirected", outcome.usage, outcome.toolLog);
+    await finish("redirected", outcome.usage, allLookups(outcome.toolLog));
     return;
   }
 
@@ -409,6 +416,6 @@ export async function processConversation(
     ...turns,
     { role: "assistant", content: outcome.text },
   ]);
-  await finish("reply", outcome.usage, outcome.toolLog);
+  await finish("reply", outcome.usage, allLookups(outcome.toolLog));
   trace("process", "done", { eventId });
 }

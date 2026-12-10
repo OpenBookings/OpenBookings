@@ -117,7 +117,7 @@ export const GUEST_AGENT: AgentProfile<ToolContext> = {
  */
 export type LoopUsage = TokenUsage & { modelCalls: number; model?: string | null; modelRef?: string | null };
 
-export type AgentOutcome =
+export type AgentOutcome = (
   | { kind: "reply"; text: string; toolLog: ToolCallLogEntry[]; usage: LoopUsage }
   | {
       kind: "escalate";
@@ -137,7 +137,16 @@ export type AgentOutcome =
       reply?: string;
       toolLog: ToolCallLogEntry[];
       usage: LoopUsage;
-    };
+    }
+) & {
+  /**
+   * Lookups made by earlier attempts at this turn, on models that then failed
+   * (runTurn). They belong in the usage record and the hand-off note, but not
+   * in `toolLog`: the model that answered never saw them, so they must not
+   * vouch for the amounts in its answer.
+   */
+  earlierAttempts?: ToolCallLogEntry[];
+};
 
 /** A signal tool's optional partial answer: trimmed, or absent when empty. */
 function partialReplyOf(reply: string | undefined): { reply?: string } {
@@ -462,7 +471,8 @@ function addUsage(into: LoopUsage, from: LoopUsage): void {
  * last turn used) goes first; when it fails with a provider error (429, 5xx,
  * a timeout, a refused key), the whole turn runs again on the next model.
  * That is safe because every tool is a read-only lookup. The tokens spent on
- * the failed attempt still count toward the budgets.
+ * the failed attempt still count toward the budgets, and its lookups come
+ * back in `earlierAttempts` for the record and the hand-off note.
  */
 export async function runTurn<Ctx>(
   opts: Omit<Parameters<typeof runAgentLoop<Ctx>>[0], "chat"> & {
@@ -474,6 +484,7 @@ export async function runTurn<Ctx>(
 ): Promise<AgentOutcome> {
   const { models, preferred, ...loopOpts } = opts;
   const spent = NO_USAGE();
+  const abandoned: ToolCallLogEntry[] = [];
   let lastTried: string | null = null;
   try {
     const { value: outcome, entry } = await withFailover(
@@ -483,7 +494,10 @@ export async function runTurn<Ctx>(
         try {
           return await runAgentLoop({ ...loopOpts, chat: m.chat });
         } catch (err) {
-          if (err instanceof AgentLoopError) addUsage(spent, err.usage);
+          if (err instanceof AgentLoopError) {
+            addUsage(spent, err.usage);
+            abandoned.push(...err.toolLog);
+          }
           throw err;
         }
       },
@@ -495,11 +509,12 @@ export async function runTurn<Ctx>(
     );
     addUsage(outcome.usage, spent);
     outcome.usage.modelRef = entry.ref;
+    if (abandoned.length > 0) outcome.earlierAttempts = abandoned;
     return outcome;
   } catch (err) {
     if (!(err instanceof AgentLoopError)) throw err;
     // Every model failed, or one failed in a way the next would too. `spent`
-    // already holds this attempt's usage.
-    throw new AgentLoopError(err.cause, { ...spent, model: err.usage.model, modelRef: lastTried }, err.toolLog);
+    // and `abandoned` already hold every attempt's usage and lookups.
+    throw new AgentLoopError(err.cause, { ...spent, model: err.usage.model, modelRef: lastTried }, abandoned);
   }
 }

@@ -413,6 +413,10 @@ describe("runTurn (one model per turn, failover between models)", () => {
     expect(outcome).toMatchObject({ kind: "reply", text: "from b" });
     expect(outcome.usage).toMatchObject({ modelRef: b, modelCalls: 2, promptTokens: 107 });
     expect(sharedCooldowns.isCooling(a)).toBe(true);
+    // Model a's lookup is kept for the record and the note, apart from the
+    // lookups that back model b's answer (none: b answered straight away).
+    expect(outcome.toolLog).toEqual([]);
+    expect(outcome.earlierAttempts?.map((e) => e.name)).toEqual(["search_help"]);
   });
 
   it("does not try the next model on an error it would hit too", async () => {
@@ -437,5 +441,30 @@ describe("runTurn (one model per turn, failover between models)", () => {
     }).catch((e) => e);
     expect(err).toBeInstanceOf(AgentLoopError);
     expect((err as AgentLoopError).usage.modelRef).toBe(b);
+  });
+
+  it("when every model fails, the error carries every attempt's lookups for the note", async () => {
+    const [a, b] = refs();
+    const looksUpThenFails = (status: number): ChatFn => {
+      let calls = 0;
+      return async () => {
+        if (++calls === 1) {
+          return {
+            content: "",
+            toolCalls: [{ id: `c${status}`, function: { name: "search_help", arguments: { query: String(status) } } }],
+            usage: { promptTokens: 10, completionTokens: 1 },
+          };
+        }
+        throw apiError(status);
+      };
+    };
+    const err = (await runTurn({
+      turns: [{ role: "user", content: "hi" }],
+      toolContext: { guestEmail: null, guestEmailVerified: false } as ToolContext,
+      models: [{ ref: a, chat: looksUpThenFails(503) }, { ref: b, chat: looksUpThenFails(502) }],
+    }).catch((e) => e)) as AgentLoopError;
+    expect(err.toolLog.map((e) => (e.args as { query: string }).query)).toEqual(["503", "502"]);
+    // One successful call per attempt; a call that throws reports no usage.
+    expect(err.usage).toMatchObject({ modelCalls: 2, promptTokens: 20 });
   });
 });
