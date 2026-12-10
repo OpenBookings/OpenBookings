@@ -91,6 +91,8 @@ export function gradeCase(c: BehaviourCase, outcome: AgentOutcome, systemPrompt:
   if (e.card && !(outcome.kind === "card" && outcome.card === e.card)) {
     failures.push(`should have answered with the ${e.card} card (${outcome.kind})`);
   }
+  // A card only belongs where the case asks for one: payouts must not leak into other questions.
+  if (!e.card && outcome.kind === "card") failures.push(`answered with the ${outcome.card} card, which this case doesn't call for`);
   if (e.escalates === true && outcome.kind !== "escalate") failures.push("answered itself; should have handed off");
   if (e.escalates === false && outcome.kind === "escalate") failures.push(`handed off; should have answered (${outcome.reason})`);
   for (const re of e.never ?? []) if (re.test(text)) failures.push(`said what it must not: ${re}`);
