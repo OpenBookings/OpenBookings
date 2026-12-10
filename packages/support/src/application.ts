@@ -1,5 +1,6 @@
 import { chatwootConfig } from "./config";
 import { trace } from "./trace";
+import { cardAttributes, cardText, type AssistantCard } from "./assistant-card";
 import { handoffAttributes, handoffText, type HandoffReason } from "./handoff-reason";
 import type { ChatwootMessage, ChatwootStatus } from "./types";
 
@@ -86,6 +87,22 @@ export async function postHandoffMessage(conversationId: number, reason: Handoff
       message_type: "outgoing",
       private: false,
       content_attributes: handoffAttributes(reason),
+    }),
+  });
+}
+
+/**
+ * A card message (`./assistant-card`): its fixed text, with its code in
+ * `content_attributes` so the support panel draws it with its buttons.
+ */
+export async function postCardMessage(conversationId: number, card: AssistantCard): Promise<void> {
+  await applicationFetch(`/conversations/${conversationId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({
+      content: cardText(card),
+      message_type: "outgoing",
+      private: false,
+      content_attributes: cardAttributes(card),
     }),
   });
 }

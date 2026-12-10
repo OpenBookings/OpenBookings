@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { ASSISTANT_CARD_COPY, cardAttributes, cardText } from "@openbookings/support/assistant-card";
 import { presence, SILENT_ASSISTANT_MS } from "./activity";
 import { attachmentProblem } from "./attachments";
 import { AI_COPY, lastMessagePrefix } from "./copy";
@@ -122,6 +123,22 @@ describe("mapChatwootMessage", () => {
     expect(mapChatwootMessage({ ...base, message_type: 1, sender: { type: "agent_bot" } })?.handoff).toBeUndefined();
   });
 
+  test("an assistant card shows the card's message from this app's copy, and only from the assistant", () => {
+    const content_attributes = cardAttributes("stripe_payouts");
+    const card = mapChatwootMessage({ ...base, content: cardText("stripe_payouts"), message_type: 1, sender: { type: "agent_bot" }, content_attributes });
+    expect(card).toMatchObject({ kind: "assistant", card: "stripe_payouts", content: ASSISTANT_CARD_COPY.stripe_payouts.message });
+    // A person can't send a card, and a card this app doesn't know shows as plain text.
+    expect(mapChatwootMessage({ ...base, message_type: 1, sender: { type: "user" }, content_attributes })?.card).toBeUndefined();
+    const unknown = mapChatwootMessage({
+      ...base,
+      message_type: 1,
+      sender: { type: "agent_bot" },
+      content_attributes: { openbookings_card: { card: "newer_card" } },
+    });
+    expect(unknown).toMatchObject({ content: "hi" });
+    expect(unknown?.card).toBeUndefined();
+  });
+
   test("timestamps in seconds or ISO, attachments limited to http(s)", () => {
     const m = mapChatwootMessage({
       ...base,
@@ -240,6 +257,10 @@ describe("lastAssistantMessage", () => {
   test("a hand-off line is not an answer to check", () => {
     expect(lastAssistantMessage([msg({ kind: "assistant" })])?.key).toBe("cw:1");
     expect(lastAssistantMessage([msg({ kind: "assistant", handoff: { reason: "dispute" } })])).toBeNull();
+  });
+
+  test("a card is, so the panel draws its buttons under it", () => {
+    expect(lastAssistantMessage([msg({ kind: "assistant", card: "stripe_payouts" })])?.card).toBe("stripe_payouts");
   });
 });
 

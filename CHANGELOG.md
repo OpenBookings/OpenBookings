@@ -32,14 +32,30 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   model and cached prompt tokens. Needs migrations `0063` and `0064`.
 - Support bot: `POST /cron/support-retention` deletes the assistant's conversation copy after 24
   hours and its usage records after 90 days. Needs `CRON_SECRET` on the bot.
+- Support assistant: payout questions get a fixed message ("Payouts are handled in Stripe…")
+  with **Speak to a person** and **Close ticket** in the business panel, instead of an answer or
+  a hand-off. Needs migration `0066`.
+- Support bot: choose its language models with `AI_MODELS`, an ordered list such as
+  `mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct` (`packages/ai`, on the Vercel AI
+  SDK without its gateway). Providers: Mistral, Scaleway Generative APIs, and any
+  OpenAI-compatible server (Ollama, vLLM). A conversation stays on one model and moves to the next
+  only when that model is down or refuses the key. The usage record says which model answered
+  (`model_ref`, migration `0067`). `scripts/check-models.ts` checks a model before it's added.
 
 ### Changed
+
+- Support bot: `MISTRAL_MODEL` is replaced by `AI_MODELS`. An install with only `MISTRAL_MODEL`
+  keeps working on that model.
 
 - Support assistant: a guest handed to the team now gets a short fixed message saying a person
   will reply, instead of silence. The bot stays out of conversations a person has taken over, and
   hands off instead of posting when the model fails, runs out of length, or states an amount none
   of its lookups returned.
 - Privacy Policy 2026-12-06: says what the support assistant keeps and for how long.
+- Support assistant: hands off less. Roy walks hosts through changes they can make themselves,
+  searches the docs again with other words before giving up, and posts the part of a question he
+  can answer before handing the rest to a person. Each turn records why it went to a person and
+  how the help search did (migration `0066`); Privacy Policy 2026-12-10 says so.
 - Business support chat: the AI assistant is shown the same way everywhere (one name and icon on
   the intake, its messages, the status, the composer and the ticket list), and links in its replies
   only open when they point to the OpenBookings docs or site.

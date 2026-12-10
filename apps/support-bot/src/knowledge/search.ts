@@ -59,10 +59,17 @@ const TITLE_WEIGHT = 3;
 
 export type SearchHit = { chunk: KnowledgeChunk; score: number; matched: number };
 
+/**
+ * Headings that say nothing about what a page covers. Left out of the
+ * contents: every page has them, so they would only cost tokens.
+ */
+const GENERIC_HEADINGS = new Set(["overview", "limitations and warnings", "what's next", "welcome"]);
+
 export class KnowledgeIndex {
   private readonly docs: { chunk: KnowledgeChunk; tf: Map<string, number>; length: number }[];
   private readonly df = new Map<string, number>();
   private readonly avgLength: number;
+  private contentsText: string | undefined;
 
   constructor(readonly chunks: KnowledgeChunk[]) {
     this.docs = chunks.map((chunk) => {
@@ -73,6 +80,35 @@ export class KnowledgeIndex {
       return { chunk, tf, length: tokens.length };
     });
     this.avgLength = this.docs.reduce((s, d) => s + d.length, 0) / Math.max(1, this.docs.length);
+  }
+
+  /**
+   * What the knowledge covers, one line per page: its title and its section
+   * headings. Given to the model next to its prompt, so it knows what exists
+   * and searches with the words the docs use: the search matches words, not
+   * meaning, so a host's "transfer" finds nothing where the docs say "payout".
+   * Built once; the sources only change with a new deploy.
+   */
+  contents(): string {
+    if (this.contentsText !== undefined) return this.contentsText;
+    const pages = new Map<string, { source: string; title: string; headings: string[] }>();
+    for (const { chunk } of this.docs) {
+      const [page = chunk.title, heading] = chunk.title.split(" › ");
+      const key = `${chunk.source}|${page}`;
+      const entry = pages.get(key) ?? { source: chunk.source, title: page, headings: [] };
+      if (heading && !GENERIC_HEADINGS.has(heading.toLowerCase()) && !entry.headings.includes(heading)) {
+        entry.headings.push(heading);
+      }
+      pages.set(key, entry);
+    }
+    const bySource = new Map<string, string[]>();
+    for (const p of pages.values()) {
+      const lines = bySource.get(p.source) ?? [];
+      lines.push(`- ${p.title}${p.headings.length ? `: ${p.headings.join("; ")}` : ""}`);
+      bySource.set(p.source, lines);
+    }
+    this.contentsText = [...bySource].map(([source, lines]) => `${source}:\n${lines.join("\n")}`).join("\n\n");
+    return this.contentsText;
   }
 
   /**

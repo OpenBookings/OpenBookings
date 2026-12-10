@@ -2,9 +2,9 @@ import { z } from "zod";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { getPaymentSummary } from "@openbookings/stripe";
 import type { AgentProfile } from "../agent/loop";
-import { buildToolSchemas, escalateArgs, runTool, searchHelpArgs, type ToolDefinition } from "../agent/tools";
+import { buildToolSchemas, cardArgs, escalateArgs, runTool, searchHelpArgs, type ToolDefinition } from "../agent/tools";
 import { getKnowledge, searchHelp } from "../knowledge";
-import { HOST_SYSTEM_PROMPT } from "./prompt";
+import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
 import { findHostBooking, listHostBookings, type HostBooking } from "./queries";
 import { policyView } from "../policy-view";
 
@@ -125,9 +125,14 @@ export const HOST_TOOLS = {
     schema: searchHelpArgs,
     execute: async (args: z.infer<typeof searchHelpArgs>) => searchHelp(getKnowledge().host, args.query),
   },
+  point_to_stripe: {
+    description:
+      "Answer any question about payouts with the fixed Stripe message: payouts live in the host's own Stripe account, which you can't see. Covers when or how much they are paid, a payout that is missing, late or short, what they receive for a booking, payout transactions, and the bank account payouts go to. The host then gets a button to speak to a person, or to close the ticket. If the message also asks something else you can answer, put that answer in reply.",
+    schema: cardArgs,
+  },
   escalate_to_human: {
     description:
-      "Hand the ticket to the OpenBookings support team. Call this when the host asks for a person, when something must be changed or fixed, when money is missing or wrong, or when you cannot answer with your tools. Pass a short reason summarizing what the host needs.",
+      "Hand the ticket to the OpenBookings support team. Call this when the host asks for a person, when they need something done that they can't do in the app themselves, when an amount is wrong, when the app shows an error, or when you have searched (also with other words) and still cannot answer. Not for changes the help docs show the host how to make: explain those instead, and not for payouts: use point_to_stripe. Pass a short reason summarizing what the host needs, and in reply anything you can already answer.",
     schema: escalateArgs,
   },
 } satisfies Record<string, ToolDefinition<HostToolContext>>;
@@ -135,6 +140,8 @@ export const HOST_TOOLS = {
 export const HOST_AGENT: AgentProfile<HostToolContext> = {
   name: "host",
   systemPrompt: HOST_SYSTEM_PROMPT,
+  reference: () => helpContentsNote(getKnowledge().host),
+  cards: { point_to_stripe: "stripe_payouts" },
   toolSchemas: () => buildToolSchemas(HOST_TOOLS as Record<string, ToolDefinition<HostToolContext>>),
   executeTool: (name, args, ctx) =>
     runTool(HOST_TOOLS as Record<string, ToolDefinition<HostToolContext>>, name, args, ctx),

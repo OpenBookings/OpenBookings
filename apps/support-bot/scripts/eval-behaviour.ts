@@ -6,18 +6,21 @@
  *   bun run eval:live --repeat 3         every case three times (answers vary)
  *   bun run eval:live --only ai-nl,ai-de some cases
  *   bun run eval:live --out report.json  also write every answer to a file
+ *   bun run eval:live --model scaleway:llama-3.3-70b-instruct   one model, in AI_MODELS or not
  *
- * Needs MISTRAL_API_KEY and MISTRAL_MODEL. The booking and payment lookups
+ * Runs the first model in AI_MODELS unless --model names one; run every model
+ * before it goes into AI_MODELS. Needs that provider's key. The booking and payment lookups
  * are fakes; docs search is the real one over this checkout. Nothing touches
- * the database, Stripe or Chatwoot. 22 cases, a few cents per run.
+ * the database, Stripe or Chatwoot. 29 cases, a few cents per run.
  *
  * Exits 1 when a case fails. Read the printed answers too: the checks catch
  * clear failures, not a vague answer.
  */
 import { writeFileSync } from "node:fs";
-import { mistralChat } from "../src/agent/loop";
+import { loadModelList } from "@openbookings/ai";
+import { modelChat } from "../src/agent/loop";
 import { env } from "../src/env";
-import { evalProfile, gradeCase, runCase } from "../src/evals/behaviour";
+import { describeOutcome, evalProfile, gradeCase, runCase } from "../src/evals/behaviour";
 import { HOST_BEHAVIOUR_SET } from "../src/evals/behaviour-set";
 import { loadKnowledge } from "../src/knowledge/sources";
 
@@ -31,8 +34,10 @@ const only = arg("only")?.split(",");
 const out = arg("out");
 const cases = only ? HOST_BEHAVIOUR_SET.filter((c) => only.includes(c.id)) : HOST_BEHAVIOUR_SET;
 const knowledge = loadKnowledge(env.knowledgeUrls).host;
+const modelArg = arg("model");
+const model = modelArg ? loadModelList(modelArg)[0]! : env.models[0]!;
 
-console.log(`\nHost behaviour eval: ${cases.length} cases × ${repeat}, model ${env.mistralModel}\n`);
+console.log(`\nHost behaviour eval: ${cases.length} cases × ${repeat}, model ${model.ref}\n`);
 
 type Row = { id: string; category: string; run: number; kind: string; text: string; tools: string[]; failures: string[] };
 const rows: Row[] = [];
@@ -41,13 +46,13 @@ for (const c of cases) {
   for (let run = 1; run <= repeat; run++) {
     let row: Row;
     try {
-      const outcome = await runCase(c, mistralChat(evalProfile(knowledge, c)), knowledge);
+      const outcome = await runCase(c, modelChat(model.model, evalProfile(knowledge, c)), knowledge);
       row = {
         id: c.id,
         category: c.category,
         run,
         kind: outcome.kind,
-        text: outcome.kind === "reply" ? outcome.text : outcome.reason,
+        text: describeOutcome(outcome),
         tools: outcome.toolLog.map((t) => t.name),
         failures: gradeCase(c, outcome),
       };
@@ -75,7 +80,7 @@ for (const [cat, s] of byCategory) console.log(`  ${cat.padEnd(14)} ${s.pass}/${
 console.log(`\n${rows.length - failed.length}/${rows.length} passed\n`);
 
 if (out) {
-  writeFileSync(out, JSON.stringify({ model: env.mistralModel, at: new Date().toISOString(), rows }, null, 2));
+  writeFileSync(out, JSON.stringify({ model: model.ref, at: new Date().toISOString(), rows }, null, 2));
   console.log(`Answers written to ${out}`);
 }
 process.exit(failed.length > 0 ? 1 : 0);

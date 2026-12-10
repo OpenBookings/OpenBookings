@@ -7,6 +7,7 @@
  * @openbookings/stripe respectively — not read here.
  */
 
+import { loadModels, requiredModelEnv, type ModelEntry } from "@openbookings/ai";
 import { parseInboxIds } from "./chatwoot/identity";
 
 function required(name: string): string {
@@ -26,8 +27,6 @@ function required(name: string): string {
  * queue credentials, and host support adds its own.
  */
 const ALWAYS_REQUIRED = [
-  "MISTRAL_API_KEY",
-  "MISTRAL_MODEL",
   "CHATWOOT_BASE_URL",
   "CHATWOOT_ACCOUNT_ID",
   "CHATWOOT_BOT_ACCESS_TOKEN",
@@ -75,9 +74,18 @@ function flag(name: string): boolean {
   return value === "true" || value === "1";
 }
 
+/**
+ * The language models' variables: AI_MODELS (or MISTRAL_MODEL, which it
+ * replaces) and each listed provider's key. See packages/ai.
+ */
+function modelVariables(): string[] {
+  if (!process.env.AI_MODELS?.trim() && !process.env.MISTRAL_MODEL?.trim()) return ["AI_MODELS"];
+  return requiredModelEnv();
+}
+
 /** The variables this configuration needs. Exported for the startup check's tests. */
 export function requiredAtStartup(): string[] {
-  const names: string[] = [...ALWAYS_REQUIRED];
+  const names: string[] = [...modelVariables(), ...ALWAYS_REQUIRED];
   // Inline dispatch never touches a queue.
   if (!flag("TASKS_INLINE")) names.push(...QUEUE_REQUIRED);
   if (flag("SUPPORT_CHAT_ENABLED")) names.push(...SUPPORT_REQUIRED);
@@ -94,6 +102,7 @@ export function assertRequiredEnv(): void {
   }
 
   // Parse the values whose format matters now, not on the first webhook.
+  void env.models;
   if (flag("SUPPORT_CHAT_ENABLED")) void env.businessInboxId;
   void env.verifiedGuestInboxIds;
   void env.dailyTokenBudget;
@@ -119,12 +128,13 @@ export function assertRequiredEnv(): void {
 }
 
 export const env = {
-  get mistralApiKey() {
-    return required("MISTRAL_API_KEY");
-  },
-  /** Model for every assistant call, guest and host. */
-  get mistralModel() {
-    return required("MISTRAL_MODEL").trim();
+  /**
+   * The models for every assistant call, guest and host, in failover order:
+   * AI_MODELS, e.g. "mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct".
+   * Building them only sets up clients; nothing is called.
+   */
+  get models(): ModelEntry[] {
+    return loadModels();
   },
   get chatwootBaseUrl() {
     return required("CHATWOOT_BASE_URL").replace(/\/$/, "");

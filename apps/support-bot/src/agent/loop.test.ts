@@ -1,10 +1,16 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { sharedCooldowns } from "@openbookings/ai";
+import { APICallError, MockLanguageModelV4 } from "@openbookings/ai/testing";
 import {
-  cachedTokensOf,
+  AgentLoopError,
   GUEST_AGENT,
+  MAX_REPLY_TOKENS,
   MAX_TOOL_ITERATIONS,
+  modelChat,
   promptCacheKey,
   runAgentLoop,
+  runTurn,
+  toModelMessages,
   type ChatFn,
   type ChatResponse,
   type LoopMessage,
@@ -94,6 +100,45 @@ describe("runAgentLoop", () => {
     const { chat } = scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Unsure" })] }]);
     const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hmm" }], chat, toolContext: GUEST });
     expect(outcome).toMatchObject({ kind: "escalate", code: "cant_answer" });
+  });
+
+  it("carries the partial answer with the hand-off, trimmed, and drops an empty one", async () => {
+    const answered = scriptedChat([
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Change dates", reply: " Check-in is from 15:00. " })] },
+    ]);
+    expect(await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat: answered.chat, toolContext: GUEST })).toMatchObject({
+      kind: "escalate",
+      reply: "Check-in is from 15:00.",
+    });
+    const blank = scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", reply: "  " })] }]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat: blank.chat, toolContext: GUEST });
+    expect(outcome).not.toHaveProperty("reply");
+  });
+
+  it("keeps the reason and the partial answer when the model names a case that doesn't exist", async () => {
+    const { chat } = scriptedChat([
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Grid error", why: "app_error", reply: "Restrictions are under Rates." })] },
+    ]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "escalate", reason: "Grid error", code: "cant_answer", reply: "Restrictions are under Rates." });
+  });
+
+  it("ends the turn with a card only for a profile that has that card tool", async () => {
+    const withCard = { ...GUEST_AGENT, cards: { point_to_stripe: "stripe_payouts" as const } };
+    const carded = scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Also: check-in is at 15:00." })] }]);
+    expect(
+      await runAgentLoop({ turns: [{ role: "user", content: "Payout?" }], chat: carded.chat, profile: withCard, toolContext: GUEST }),
+    ).toMatchObject({ kind: "card", card: "stripe_payouts", reply: "Also: check-in is at 15:00." });
+
+    // The guest profile has no cards: the call is an unknown tool, fed back as an error.
+    const guest = scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }, { content: "Refunds take a few days." }]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Refund?" }], chat: guest.chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "reply", text: "Refunds take a few days." });
+    // Nor does an inherited object key count as a card tool.
+    const proto = scriptedChat([{ content: null, toolCalls: [toolCall("toString", {})] }, { content: "Done." }]);
+    expect(
+      await runAgentLoop({ turns: [{ role: "user", content: "x" }], chat: proto.chat, profile: withCard, toolContext: GUEST }),
+    ).toMatchObject({ kind: "reply" });
   });
 
   it("names a broken lookup as the reason when the model then gives up", async () => {
@@ -213,11 +258,213 @@ describe("prompt caching", () => {
     expect(promptCacheKey(77)).toBe(promptCacheKey(77));
   });
 
-  it("reads cached prompt tokens however the usage block carries them", () => {
-    expect(cachedTokensOf({ promptTokens: 1200, prompt_tokens_details: { cached_tokens: 1024 } })).toBe(1024);
-    expect(cachedTokensOf({ promptTokensDetails: { cachedTokens: 64 } })).toBe(64);
-    expect(cachedTokensOf({ promptTokens: 1200 })).toBe(0);
-    expect(cachedTokensOf(undefined)).toBe(0);
-    expect(cachedTokensOf({ prompt_tokens_details: { cached_tokens: "lots" } })).toBe(0);
+});
+
+const usage = (input: number, output: number, cacheRead?: number) => ({
+  inputTokens: { total: input, noCache: undefined, cacheRead, cacheWrite: undefined },
+  outputTokens: { total: output, text: undefined, reasoning: undefined },
+});
+
+describe("modelChat (one call through the AI SDK)", () => {
+  const history: LoopMessage[] = [
+    { role: "system", content: "You are the assistant." },
+    { role: "system", content: "Ticket: billing." },
+    { role: "user", content: "Where is OB-1?" },
+    {
+      role: "assistant",
+      content: "",
+      toolCalls: [{ id: "abcDEF123", function: { name: "get_reservation", arguments: '{"booking_reference":"OB-1"}' } }],
+    },
+    { role: "tool", name: "get_reservation", content: '{"found":false}', toolCallId: "abcDEF123" },
+  ];
+
+  it("sends system messages as instructions and tool rounds as the SDK's parts", () => {
+    const { instructions, messages } = toModelMessages(history);
+    expect(instructions).toEqual(["You are the assistant.", "Ticket: billing."]);
+    expect(messages).toEqual([
+      { role: "user", content: "Where is OB-1?" },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", toolCallId: "abcDEF123", toolName: "get_reservation", input: { booking_reference: "OB-1" } }],
+      },
+      {
+        role: "tool",
+        content: [
+          { type: "tool-result", toolCallId: "abcDEF123", toolName: "get_reservation", output: { type: "text", value: '{"found":false}' } },
+        ],
+      },
+    ]);
+  });
+
+  it("returns the reply, the model, and the usage with cached tokens", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "mistral-small-2603",
+      doGenerate: {
+        content: [{ type: "text", text: "Check-in is at 15:00." }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: usage(1200, 40, 1024),
+        warnings: [],
+      },
+    });
+    const response = await modelChat(model, GUEST_AGENT, { cacheKey: "support-7" })(history);
+    expect(response).toMatchObject({
+      content: "Check-in is at 15:00.",
+      toolCalls: [],
+      truncated: false,
+      model: "mistral-small-2603",
+      usage: { promptTokens: 1200, completionTokens: 40, cachedTokens: 1024 },
+    });
+    const call = model.doGenerateCalls[0]!;
+    expect(call.maxOutputTokens).toBe(MAX_REPLY_TOKENS);
+    expect(call.providerOptions).toEqual({ mistral: { promptCacheKey: "support-7" } });
+    expect(call.prompt.filter((m) => m.role === "system").map((m) => m.content)).toEqual([
+      "You are the assistant.",
+      "Ticket: billing.",
+    ]);
+    expect(call.tools?.map((t) => t.name).sort()).toEqual(GUEST_AGENT.toolSchemas().map((t) => t.function.name).sort());
+  });
+
+  it("returns tool calls with their ids and parsed arguments, and flags a cut-off answer", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: {
+        content: [{ type: "tool-call", toolCallId: "XyZ987abc", toolName: "search_help", input: '{"query":"check-in"}' }],
+        finishReason: { unified: "length", raw: "length" },
+        usage: usage(500, 700),
+        warnings: [],
+      },
+    });
+    const response = await modelChat(model)(history);
+    expect(response.toolCalls).toEqual([{ id: "XyZ987abc", function: { name: "search_help", arguments: { query: "check-in" } } }]);
+    expect(response.truncated).toBe(true);
+  });
+
+  it("passes a call to an unknown tool on to the loop, which answers with an error", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: {
+        content: [{ type: "tool-call", toolCallId: "t1", toolName: "delete_everything", input: "{}" }],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+        usage: usage(10, 5),
+        warnings: [],
+      },
+    });
+    const response = await modelChat(model)(history);
+    expect(response.toolCalls?.map((c) => c.function.name)).toEqual(["delete_everything"]);
+  });
+});
+
+describe("runTurn (one model per turn, failover between models)", () => {
+  let warn: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    warn = spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  const apiError = (statusCode: number) =>
+    new APICallError({ message: "no", url: "https://x", requestBodyValues: {}, statusCode });
+
+  let n = 0;
+  /** Fresh refs per test: the cooldowns are process-wide. */
+  const refs = () => {
+    n++;
+    return [`a:${n}`, `b:${n}`, `c:${n}`] as const;
+  };
+  const replying = (text: string, tokens = 10): ChatFn => async () => ({
+    content: text,
+    usage: { promptTokens: tokens, completionTokens: 1 },
+    model: text,
+  });
+  const failing = (err: unknown, onCall?: () => void): ChatFn => async () => {
+    onCall?.();
+    throw err;
+  };
+
+  it("uses the conversation's model first", async () => {
+    const [a, b] = refs();
+    const outcome = await runTurn({
+      turns: [{ role: "user", content: "hi" }],
+      toolContext: { guestEmail: null, guestEmailVerified: false } as ToolContext,
+      models: [{ ref: a, chat: replying("from a") }, { ref: b, chat: replying("from b") }],
+      preferred: b,
+    });
+    expect(outcome).toMatchObject({ kind: "reply", text: "from b" });
+    expect(outcome.usage.modelRef).toBe(b);
+  });
+
+  it("runs the whole turn again on the next model when one is down, and counts both", async () => {
+    const [a, b] = refs();
+    // Model a looks something up, then fails on its second call.
+    let aCalls = 0;
+    const aChat: ChatFn = async () => {
+      aCalls++;
+      if (aCalls === 1) {
+        return {
+          content: "",
+          toolCalls: [{ id: "c1", function: { name: "search_help", arguments: { query: "x" } } }],
+          usage: { promptTokens: 100, completionTokens: 5 },
+        };
+      }
+      throw apiError(503);
+    };
+    const outcome = await runTurn({
+      turns: [{ role: "user", content: "hi" }],
+      toolContext: { guestEmail: null, guestEmailVerified: false } as ToolContext,
+      models: [{ ref: a, chat: aChat }, { ref: b, chat: replying("from b", 7) }],
+    });
+    expect(outcome).toMatchObject({ kind: "reply", text: "from b" });
+    expect(outcome.usage).toMatchObject({ modelRef: b, modelCalls: 2, promptTokens: 107 });
+    expect(sharedCooldowns.isCooling(a)).toBe(true);
+    // Model a's lookup is kept for the record and the note, apart from the
+    // lookups that back model b's answer (none: b answered straight away).
+    expect(outcome.toolLog).toEqual([]);
+    expect(outcome.earlierAttempts?.map((e) => e.name)).toEqual(["search_help"]);
+  });
+
+  it("does not try the next model on an error it would hit too", async () => {
+    const [a, b] = refs();
+    let bCalled = false;
+    const run = runTurn({
+      turns: [{ role: "user", content: "hi" }],
+      toolContext: { guestEmail: null, guestEmailVerified: false } as ToolContext,
+      models: [{ ref: a, chat: failing(apiError(400)) }, { ref: b, chat: failing(apiError(400), () => (bCalled = true)) }],
+    });
+    const err = await run.catch((e) => e);
+    expect(err).toBeInstanceOf(AgentLoopError);
+    expect(bCalled).toBe(false);
+  });
+
+  it("when every model fails, throws with the model last tried", async () => {
+    const [a, b] = refs();
+    const err = await runTurn({
+      turns: [{ role: "user", content: "hi" }],
+      toolContext: { guestEmail: null, guestEmailVerified: false } as ToolContext,
+      models: [{ ref: a, chat: failing(apiError(503)) }, { ref: b, chat: failing(apiError(429)) }],
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(AgentLoopError);
+    expect((err as AgentLoopError).usage.modelRef).toBe(b);
+  });
+
+  it("when every model fails, the error carries every attempt's lookups for the note", async () => {
+    const [a, b] = refs();
+    const looksUpThenFails = (status: number): ChatFn => {
+      let calls = 0;
+      return async () => {
+        if (++calls === 1) {
+          return {
+            content: "",
+            toolCalls: [{ id: `c${status}`, function: { name: "search_help", arguments: { query: String(status) } } }],
+            usage: { promptTokens: 10, completionTokens: 1 },
+          };
+        }
+        throw apiError(status);
+      };
+    };
+    const err = (await runTurn({
+      turns: [{ role: "user", content: "hi" }],
+      toolContext: { guestEmail: null, guestEmailVerified: false } as ToolContext,
+      models: [{ ref: a, chat: looksUpThenFails(503) }, { ref: b, chat: looksUpThenFails(502) }],
+    }).catch((e) => e)) as AgentLoopError;
+    expect(err.toolLog.map((e) => (e.args as { query: string }).query)).toEqual(["503", "502"]);
+    // One successful call per attempt; a call that throws reports no usage.
+    expect(err.usage).toMatchObject({ modelCalls: 2, promptTokens: 20 });
   });
 });

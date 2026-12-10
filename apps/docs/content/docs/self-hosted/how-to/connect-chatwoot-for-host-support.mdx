@@ -617,7 +617,7 @@ bot updates the ticket list and emails hosts about replies they haven't seen.
 
 | Service | What for | What to copy |
 | --- | --- | --- |
-| [Mistral](https://console.mistral.ai) | The assistant's language model. The bot checks for the key at start-up even while the assistant is off. | An API key → `MISTRAL_API_KEY`, and a model name such as `mistral-small-2603` → `MISTRAL_MODEL` |
+| [Mistral](https://console.mistral.ai) | The assistant's language model. The bot checks for the key at start-up even while the assistant is off. Other providers work too: see [the support bot's language models](/self-hosted/reference/environment-variables#the-support-bots-language-models). | An API key → `MISTRAL_API_KEY`, and the model as `AI_MODELS=mistral:mistral-small-2603` |
 | [Lettermint](https://lettermint.co) | Reply emails to hosts | The project token → `LETTERMINT_PROJECT_TOKEN`. The sending domain must be verified there. |
 | [Upstash QStash](https://upstash.com) | Running slow work (reply emails 10 minutes later, assistant answers) in the background | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, and for an EU region also `QSTASH_URL` |
 
@@ -636,7 +636,7 @@ DATABASE_URL=<the same database as the host dashboard>
 STRIPE_SECRET_KEY=<the same Stripe key as the guest site>
 
 MISTRAL_API_KEY=<Mistral API key>
-MISTRAL_MODEL=mistral-small-2603
+AI_MODELS=mistral:mistral-small-2603
 
 CHATWOOT_BASE_URL=https://chat.example.com
 CHATWOOT_ACCOUNT_ID=1
@@ -763,6 +763,14 @@ over to a person by itself when it can't help, with the same line and a fixed re
 of his lookups didn't work, so a person will check it." The reason is one of a short fixed list,
 never the assistant's own words; those stay in the private note for your team. In Chatwoot the line
 is a message from the bot that starts with "Roy passed this on to the support team."
+When part of the question is one it can answer, it posts that answer first and then hands over.
+
+Payouts are the exception. They live in each host's own Stripe account, which the assistant can't
+see, so for any payout question it doesn't answer or hand over. It posts a fixed message instead:
+"Payouts are handled in Stripe. To see amounts and transactions, look there." Under it the panel asks
+"Still got a question about payouts?" with two buttons: **Speak to a person** hands the ticket over
+like **Talk to a person**, and **Close ticket** resolves it. In Chatwoot this is a bot message with
+that text, and the ticket stays with the assistant until the host picks one.
 
 ## Before you go live
 

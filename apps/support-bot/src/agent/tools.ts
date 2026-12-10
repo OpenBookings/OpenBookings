@@ -11,7 +11,7 @@ import { getKnowledge, searchHelp } from "../knowledge";
 import { policyView } from "../policy-view";
 
 /**
- * Tool registry for the Mistral agent: one Zod schema per tool's arguments,
+ * Tool registry for the guest agent: one Zod schema per tool's arguments,
  * validated before the handler runs. `escalate_to_human` has no handler here —
  * the loop treats it as a terminal signal.
  *
@@ -177,7 +177,20 @@ export const searchHelpArgs = z.object({
     .describe("The question in a few English words, as the help text would phrase it, e.g. \"cancel booking refund\"."),
 });
 
+/**
+ * What the assistant can already answer, posted as his message before a
+ * signal tool's fixed step (a hand-off, a card). It goes through the same
+ * amount check as any reply (process.ts).
+ */
+const partialReply = z
+  .string()
+  .optional()
+  .describe(
+    "Optional. The part of the message you can answer yourself, from your tools and the help docs, written as your reply: it is posted as your message first. Same rules as any reply. Leave it out when you have nothing useful to add.",
+  );
+
 const escalateArgs = z.object({
+  reply: partialReply,
   reason: z
     .string()
     .describe("Short summary for the human agent: what the guest needs and why the bot is handing off."),
@@ -185,9 +198,12 @@ const escalateArgs = z.object({
     .enum(["asked_for_person", "needs_action", "dispute", "cant_answer"])
     .optional()
     .describe(
-      "Which case this is: asked_for_person (they asked for a human), needs_action (they need something changed or refunded), dispute (a dispute or chargeback), cant_answer (anything else: your tools or the help text don't have the answer).",
+      "Which case this is: asked_for_person (they asked for a human), needs_action (they need something changed or refunded that they can't do themselves), dispute (a dispute or chargeback), cant_answer (anything else: your tools or the help text don't have the answer).",
     ),
 });
+
+/** Arguments of a card tool (the host's point_to_stripe). */
+export const cardArgs = z.object({ reply: partialReply });
 
 export type ToolDefinition<Ctx = ToolContext> = {
   description: string;
@@ -270,7 +286,7 @@ export const TOOLS = {
   },
 } satisfies Record<string, ToolDefinition>;
 
-/** Tool declarations in the shape Mistral's chat API expects, for any registry. */
+/** Tool declarations (name, description, JSON schema of the arguments), for any registry. */
 export function buildToolSchemas<Ctx>(registry: Record<string, ToolDefinition<Ctx>>) {
   return Object.entries(registry).map(([name, def]) => ({
     type: "function" as const,
@@ -288,7 +304,7 @@ export function buildToolSchemas<Ctx>(registry: Record<string, ToolDefinition<Ct
 }
 
 /** The guest registry's declarations. */
-export function mistralToolSchemas() {
+export function guestToolSchemas() {
   return buildToolSchemas(TOOLS as Record<string, ToolDefinition>);
 }
 
