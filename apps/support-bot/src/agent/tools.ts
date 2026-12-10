@@ -185,7 +185,7 @@ const escalateArgs = z.object({
     .enum(["asked_for_person", "needs_action", "dispute", "cant_answer"])
     .optional()
     .describe(
-      "Which case this is: asked_for_person (they asked for a human), needs_action (they need something changed or refunded), dispute (a dispute or chargeback), cant_answer (anything else: your tools or the help text don't have the answer).",
+      "Which case this is: asked_for_person (they asked for a human), needs_action (they need something changed or refunded that they can't do themselves), dispute (a dispute or chargeback), cant_answer (anything else: your tools or the help text don't have the answer).",
     ),
 });
 

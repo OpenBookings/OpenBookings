@@ -173,7 +173,10 @@ describe("host pipeline", () => {
 
     const first = fn.seen[0] as Array<{ role: string; content: string }>;
     expect(first[0]!.content).toContain("talking to a host");
-    expect(first[1]!.content).toContain("Ticket category chosen by the host: payments");
+    // The docs' contents next: the same for every ticket, so the prompt cache keeps it.
+    expect(first[1]!.content).toContain("What the help docs and the Host Agreement cover");
+    expect(first[1]!.content).toContain("My payout hasn't arrived");
+    expect(first[2]!.content).toContain("Ticket category chosen by the host: payments");
     expect(sqlCalls[0]!.values[0]).toBe("user_host_1");
     expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "Booking #0a1b2c3d is confirmed." }]);
     expect(typingCalls).toEqual([

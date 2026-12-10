@@ -1,6 +1,7 @@
 import type { CachedTurn } from "@openbookings/db";
 import { type AgentOutcome, type AgentProfile, type ChatFn, runAgentLoop } from "../agent/loop";
 import { searchHelp, type KnowledgeIndex } from "../knowledge";
+import { helpContentsNote } from "../host/prompt";
 import { HOST_AGENT } from "../host/tools";
 import { unsupportedAmount } from "../reply-check";
 import type { BehaviourCase } from "./behaviour-set";
@@ -15,6 +16,7 @@ export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentP
   return {
     ...HOST_AGENT,
     name: "host-eval",
+    reference: () => helpContentsNote(knowledge),
     executeTool: async (name, args) => {
       if (name in fixed) return { ok: true, result: fixed[name as keyof typeof fixed] };
       if (name === "search_help") {

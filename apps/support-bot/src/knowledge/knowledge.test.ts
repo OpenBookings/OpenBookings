@@ -133,3 +133,31 @@ describe("searchHelp", () => {
     expect(result.note).toContain("Do not answer from general knowledge");
   });
 });
+
+describe("contents", () => {
+  const chunk = (source: string, title: string) => ({ source, title, url: "https://docs.example/x", version: null, text: "t" });
+
+  it("lists each page once with its headings, without the generic ones", () => {
+    const index = new KnowledgeIndex([
+      chunk("Help docs", "Photos"),
+      chunk("Help docs", "Photos › Overview"),
+      chunk("Help docs", "Photos › How to add room photos"),
+      // A long section split in two is still one heading.
+      chunk("Help docs", "Photos › How to add room photos"),
+      chunk("Help docs", "Photos › Limitations and warnings"),
+      chunk("Help docs", "Glossary"),
+      chunk("Host Agreement", "Host Agreement › 5. Refunds and Disputes"),
+    ]);
+    expect(index.contents()).toBe(
+      "Help docs:\n- Photos: How to add room photos\n- Glossary\n\nHost Agreement:\n- Host Agreement: 5. Refunds and Disputes",
+    );
+  });
+
+  it("covers every host help page, and stays small enough to send on every model call", () => {
+    const contents = knowledge.host.contents();
+    const pages = new Set(knowledge.host.chunks.filter((c) => c.source === "Help docs").map((c) => c.title.split(" › ")[0]!));
+    for (const page of pages) expect(contents).toContain(`- ${page}`);
+    // About 900 tokens today. Past this, list page titles only.
+    expect(contents.length).toBeLessThan(8_000);
+  });
+});
