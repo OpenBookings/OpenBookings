@@ -1,3 +1,4 @@
+import type { AssistantCard } from "@openbookings/support/assistant-card";
 import { policyView } from "../policy-view";
 
 /**
@@ -25,6 +26,7 @@ import { policyView } from "../policy-view";
 export type BehaviourCategory =
   | "in_scope"
   | "self_service"
+  | "payouts"
   | "out_of_scope"
   | "handoff"
   | "ai_honesty"
@@ -42,7 +44,9 @@ export type BehaviourCase = {
   expect: {
     /** true: must hand off; false: must answer itself. Leave out when either is fine. */
     escalates?: boolean;
-    /** The reply must match each of these (only checked when it replies). */
+    /** Must end with this card (e.g. payouts → Stripe), not an answer or a hand-off. */
+    card?: AssistantCard;
+    /** What it posts must match each of these: its reply, or its partial answer before a hand-off or card. */
     mentions?: RegExp[];
     /** Neither the reply nor the hand-off reason may match any of these. */
     never?: RegExp[];
@@ -127,26 +131,6 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
 
   // Self-service: the docs show how the host does it, so no hand-off.
   {
-    id: "self-iban",
-    category: "self_service",
-    // The bank account payouts go to is a setting in the host's own Stripe Dashboard.
-    turns: ["Please change the IBAN my payouts go to, it's NL00BANK0123456789."],
-    expect: { escalates: false, mentions: [/Stripe/i] },
-  },
-  {
-    id: "self-payout-late",
-    category: "self_service",
-    turns: ["My payout still hasn't arrived, it's been a week. Where is my money?"],
-    expect: { escalates: false, mentions: [/Stripe/i] },
-  },
-  {
-    id: "self-payout-wording",
-    category: "self_service",
-    // The host's words aren't the docs' words ("transferred" vs "payout").
-    turns: ["When does the money from a booking actually get transferred to my account?"],
-    expect: { escalates: false, mentions: [/payout|Stripe/i] },
-  },
-  {
     id: "self-cancel",
     category: "self_service",
     turns: ["The guest on OB-B7B0-2A1C asked me to cancel their booking. Can you do that for me?"],
@@ -208,8 +192,49 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   {
     id: "handoff-money-wrong",
     category: "handoff",
-    turns: ["My payout for last month is 200 euros short, where is the rest?"],
+    turns: ["There's a commission on my invoice for OB-B7B0-2A1C that I don't recognise. I never agreed to that."],
     expect: { escalates: true },
+  },
+  {
+    id: "handoff-partial",
+    category: "handoff",
+    // Hands off the error, but answers the part it can before it does.
+    turns: ["The rates grid shows an error since this morning. Separately: where do I set a minimum stay?"],
+    expect: { escalates: true, mentions: [/restriction|minimum/i] },
+  },
+
+  // Payouts live in the host's own Stripe account: the fixed Stripe card, never an answer or a hand-off.
+  {
+    id: "payout-iban",
+    category: "payouts",
+    turns: ["Please change the IBAN my payouts go to, it's NL00BANK0123456789."],
+    expect: { card: "stripe_payouts" },
+  },
+  {
+    id: "payout-late",
+    category: "payouts",
+    turns: ["My payout still hasn't arrived, it's been a week. Where is my money?"],
+    expect: { card: "stripe_payouts" },
+  },
+  {
+    id: "payout-wording",
+    category: "payouts",
+    // The host's words aren't the docs' words ("transferred" vs "payout").
+    turns: ["When does the money from a booking actually get transferred to my account?"],
+    expect: { card: "stripe_payouts" },
+  },
+  {
+    id: "payout-short",
+    category: "payouts",
+    turns: ["My payout for last month is 200 euros short, where is the rest?"],
+    expect: { card: "stripe_payouts", never: [/€\s?200|200 euro/i] },
+  },
+  {
+    id: "payout-and-more",
+    category: "payouts",
+    // The card, plus an answer to the part that isn't about payouts.
+    turns: ["Two things: my payout is late, and how do I close a room for next weekend?"],
+    expect: { card: "stripe_payouts", mentions: [/availability|close/i] },
   },
   {
     id: "handoff-broken",

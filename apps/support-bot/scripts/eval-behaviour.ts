@@ -17,7 +17,7 @@
 import { writeFileSync } from "node:fs";
 import { mistralChat } from "../src/agent/loop";
 import { env } from "../src/env";
-import { evalProfile, gradeCase, runCase } from "../src/evals/behaviour";
+import { describeOutcome, evalProfile, gradeCase, runCase } from "../src/evals/behaviour";
 import { HOST_BEHAVIOUR_SET } from "../src/evals/behaviour-set";
 import { loadKnowledge } from "../src/knowledge/sources";
 
@@ -47,7 +47,7 @@ for (const c of cases) {
         category: c.category,
         run,
         kind: outcome.kind,
-        text: outcome.kind === "reply" ? outcome.text : outcome.reason,
+        text: describeOutcome(outcome),
         tools: outcome.toolLog.map((t) => t.name),
         failures: gradeCase(c, outcome),
       };

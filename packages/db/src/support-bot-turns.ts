@@ -10,6 +10,8 @@ export type SupportBotAudience = "guest" | "host";
 
 export type SupportBotOutcome =
   | "reply"
+  /** Answered with a fixed card, e.g. payouts are in Stripe (0066). */
+  | "redirected"
   | "escalated"
   | "rate_limited"
   | "over_budget"

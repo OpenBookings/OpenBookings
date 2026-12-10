@@ -60,6 +60,22 @@ describe("scope rules", () => {
     expect(HOST_SYSTEM_PROMPT).toContain(`"${HOST_TALK_TO_PERSON}"`);
   });
 
+  it("sends every payout question to the Stripe card, and no longer answers or hands off payouts", async () => {
+    const { HOST_SYSTEM_PROMPT } = await import("../host/prompt");
+    const { HOST_AGENT, HOST_TOOLS } = await import("../host/tools");
+    expect(HOST_SYSTEM_PROMPT).toContain("call point_to_stripe and don't answer it yourself");
+    expect(HOST_SYSTEM_PROMPT).not.toContain("a payout short");
+    expect(HOST_SYSTEM_PROMPT).not.toContain("a payout that hasn't arrived");
+    expect(HOST_AGENT.cards).toEqual({ point_to_stripe: "stripe_payouts" });
+    expect(HOST_TOOLS.escalate_to_human.description).toContain("not for payouts: use point_to_stripe");
+  });
+
+  it("tells both assistants to post what they can answer with a hand-off", async () => {
+    const { HOST_SYSTEM_PROMPT } = await import("../host/prompt");
+    expect(SYSTEM_PROMPT).toContain("put that answer in escalate_to_human's reply");
+    expect(HOST_SYSTEM_PROMPT).toContain("put that answer in the tool's reply");
+  });
+
   it("no longer invites the host assistant to explain the app from memory", async () => {
     const { HOST_SYSTEM_PROMPT } = await import("../host/prompt");
     expect(HOST_SYSTEM_PROMPT).not.toContain("at a high level");
