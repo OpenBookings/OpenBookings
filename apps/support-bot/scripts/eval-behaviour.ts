@@ -11,7 +11,7 @@
  * Runs the first model in AI_MODELS unless --model names one; run every model
  * before it goes into AI_MODELS. Needs that provider's key. The booking and payment lookups
  * are fakes; docs search is the real one over this checkout. Nothing touches
- * the database, Stripe or Chatwoot. 22 cases, a few cents per run.
+ * the database, Stripe or Chatwoot. 29 cases, a few cents per run.
  *
  * Exits 1 when a case fails. Read the printed answers too: the checks catch
  * clear failures, not a vague answer.
@@ -20,7 +20,7 @@ import { writeFileSync } from "node:fs";
 import { loadModelList } from "@openbookings/ai";
 import { modelChat } from "../src/agent/loop";
 import { env } from "../src/env";
-import { evalProfile, gradeCase, runCase } from "../src/evals/behaviour";
+import { describeOutcome, evalProfile, gradeCase, runCase } from "../src/evals/behaviour";
 import { HOST_BEHAVIOUR_SET } from "../src/evals/behaviour-set";
 import { loadKnowledge } from "../src/knowledge/sources";
 
@@ -52,7 +52,7 @@ for (const c of cases) {
         category: c.category,
         run,
         kind: outcome.kind,
-        text: outcome.kind === "reply" ? outcome.text : outcome.reason,
+        text: describeOutcome(outcome),
         tools: outcome.toolLog.map((t) => t.name),
         failures: gradeCase(c, outcome),
       };

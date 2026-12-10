@@ -7,6 +7,7 @@ export {
   getConversationMessages,
   getConversationStatus,
   handOffToHuman,
+  postCardMessage,
   postReply,
   setTypingStatus,
 } from "@openbookings/support";

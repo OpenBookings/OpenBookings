@@ -102,6 +102,45 @@ describe("runAgentLoop", () => {
     expect(outcome).toMatchObject({ kind: "escalate", code: "cant_answer" });
   });
 
+  it("carries the partial answer with the hand-off, trimmed, and drops an empty one", async () => {
+    const answered = scriptedChat([
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Change dates", reply: " Check-in is from 15:00. " })] },
+    ]);
+    expect(await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat: answered.chat, toolContext: GUEST })).toMatchObject({
+      kind: "escalate",
+      reply: "Check-in is from 15:00.",
+    });
+    const blank = scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", reply: "  " })] }]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat: blank.chat, toolContext: GUEST });
+    expect(outcome).not.toHaveProperty("reply");
+  });
+
+  it("keeps the reason and the partial answer when the model names a case that doesn't exist", async () => {
+    const { chat } = scriptedChat([
+      { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Grid error", why: "app_error", reply: "Restrictions are under Rates." })] },
+    ]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "escalate", reason: "Grid error", code: "cant_answer", reply: "Restrictions are under Rates." });
+  });
+
+  it("ends the turn with a card only for a profile that has that card tool", async () => {
+    const withCard = { ...GUEST_AGENT, cards: { point_to_stripe: "stripe_payouts" as const } };
+    const carded = scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Also: check-in is at 15:00." })] }]);
+    expect(
+      await runAgentLoop({ turns: [{ role: "user", content: "Payout?" }], chat: carded.chat, profile: withCard, toolContext: GUEST }),
+    ).toMatchObject({ kind: "card", card: "stripe_payouts", reply: "Also: check-in is at 15:00." });
+
+    // The guest profile has no cards: the call is an unknown tool, fed back as an error.
+    const guest = scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }, { content: "Refunds take a few days." }]);
+    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Refund?" }], chat: guest.chat, toolContext: GUEST });
+    expect(outcome).toMatchObject({ kind: "reply", text: "Refunds take a few days." });
+    // Nor does an inherited object key count as a card tool.
+    const proto = scriptedChat([{ content: null, toolCalls: [toolCall("toString", {})] }, { content: "Done." }]);
+    expect(
+      await runAgentLoop({ turns: [{ role: "user", content: "x" }], chat: proto.chat, profile: withCard, toolContext: GUEST }),
+    ).toMatchObject({ kind: "reply" });
+  });
+
   it("names a broken lookup as the reason when the model then gives up", async () => {
     const { chat } = scriptedChat([
       { content: null, toolCalls: [toolCall("get_payment_status", { booking_reference: "REF-1" })] },

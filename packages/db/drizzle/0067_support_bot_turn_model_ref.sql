@@ -1,4 +1,4 @@
--- 0066_support_bot_turn_model_ref — which configured model served a support
+-- 0067_support_bot_turn_model_ref — which configured model served a support
 -- bot turn, as `<provider>:<model id>` from AI_MODELS (packages/ai), e.g.
 -- 'mistral:mistral-small-2603'.
 --

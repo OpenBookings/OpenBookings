@@ -19,7 +19,8 @@ export type ChatwootCall =
   | { kind: "note"; conversationId: number; content: string }
   | { kind: "status"; conversationId: number; status: string }
   | { kind: "incoming"; conversationId: number; content: string }
-  | { kind: "handoff"; conversationId: number; content: string };
+  | { kind: "handoff"; conversationId: number; content: string }
+  | { kind: "card"; conversationId: number; content: string };
 
 /** The two fields a test actually varies; the rest of the row is filled in. */
 export type FakeReservation = { bookingId: string; guestEmail: string | null };
@@ -40,13 +41,16 @@ export type FakeTurn = {
   toolCalls: number;
   cachedPromptTokens?: number;
   model?: string | null;
+  handoffReason?: string | null;
+  helpSearches?: number;
+  helpSearchMisses?: number;
   modelRef?: string | null;
 };
 export const botTurns: FakeTurn[] = [];
 /** Times pruneSupportBotData ran. */
 export const pruneCalls: number[] = [];
 /** In-memory stand-in for support_context_cache. */
-const contextCache = new Map<number, CachedTurn[]>();
+export const contextCache = new Map<number, CachedTurn[]>();
 /** In-memory stand-in for the bookings a reservation lookup can reach, by reference. */
 export const reservations = new Map<string, FakeReservation>();
 /**
@@ -245,6 +249,9 @@ mock.module("@openbookings/db", () => ({
       toolCalls: number;
       cachedPromptTokens?: number;
       model?: string | null;
+      handoffReason?: string | null;
+      helpSearches?: number;
+      helpSearchMisses?: number;
       modelRef?: string | null;
     },
   ) => {
@@ -299,6 +306,9 @@ mock.module("../chatwoot/client", () => ({
   },
   postReply: async (conversationId: number, content: string) => {
     chatwootCalls.push({ kind: "reply", conversationId, content });
+  },
+  postCardMessage: async (conversationId: number, card: string) => {
+    chatwootCalls.push({ kind: "card", conversationId, content: card });
   },
   postPrivateNote: async (conversationId: number, content: string) => {
     chatwootCalls.push({ kind: "note", conversationId, content });

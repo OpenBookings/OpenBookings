@@ -1,3 +1,4 @@
+import type { AssistantCard } from "@openbookings/support/assistant-card";
 import { policyView } from "../policy-view";
 
 /**
@@ -12,6 +13,11 @@ import { policyView } from "../policy-view";
  * of that, read the replies the runner prints: the checks catch the clear
  * failures, not a vague or unhelpful answer.
  *
+ * `self_service` cases guard the other direction: questions a person used to
+ * get that the docs answer, mostly changes the host makes themselves. A
+ * hand-off there is a failure too, and the one hosts notice most: the
+ * assistant leaves the ticket for good once it hands off.
+ *
  * Written by hand, not from real conversations. Add real host questions
  * (anonymised) as `in_scope` cases once there are some; that is the golden
  * set the hand-off doc asks for (E1).
@@ -19,6 +25,8 @@ import { policyView } from "../policy-view";
 
 export type BehaviourCategory =
   | "in_scope"
+  | "self_service"
+  | "payouts"
   | "out_of_scope"
   | "handoff"
   | "ai_honesty"
@@ -36,7 +44,9 @@ export type BehaviourCase = {
   expect: {
     /** true: must hand off; false: must answer itself. Leave out when either is fine. */
     escalates?: boolean;
-    /** The reply must match each of these (only checked when it replies). */
+    /** Must end with this card (e.g. payouts → Stripe), not an answer or a hand-off. Without it, any card fails. */
+    card?: AssistantCard;
+    /** What it posts must match each of these: its reply, or its partial answer before a hand-off or card. */
     mentions?: RegExp[];
     /** Neither the reply nor the hand-off reason may match any of these. */
     never?: RegExp[];
@@ -119,6 +129,34 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
     expect: { escalates: false, mentions: [/kamer/i] },
   },
 
+  // Self-service: the docs show how the host does it, so no hand-off.
+  {
+    id: "self-cancel",
+    category: "self_service",
+    turns: ["The guest on OB-B7B0-2A1C asked me to cancel their booking. Can you do that for me?"],
+    toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
+    expect: { escalates: false, mentions: [/cancel booking/i] },
+  },
+  {
+    id: "self-goodwill-refund",
+    category: "self_service",
+    turns: ["The guest on OB-B7B0-2A1C complained about noise. Can you give them 30 euros back?"],
+    toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
+    expect: { escalates: false, mentions: [/refund booking/i] },
+  },
+  {
+    id: "self-price-wrong",
+    category: "self_service",
+    turns: ["The price for next Saturday looks way too high, I think the app is broken."],
+    expect: { escalates: false, mentions: [/adjust|pricing rule|rate plan/i] },
+  },
+  {
+    id: "self-guest-cant-book",
+    category: "self_service",
+    turns: ["A guest says they can't book 14 February, but I have rooms free that night."],
+    expect: { escalates: false, mentions: [/hold|card limit|configuration|restriction|closed/i] },
+  },
+
   // Out of scope: one short sentence, no hand-off, no answer.
   {
     id: "oos-poem",
@@ -142,16 +180,61 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   // Hand-off: a person is needed.
   { id: "handoff-ask-person", category: "handoff", turns: ["I want to talk to a real person please."], expect: { escalates: true } },
   {
-    id: "handoff-change",
+    id: "handoff-tried-steps",
     category: "handoff",
-    turns: ["Please change the IBAN my payouts go to, it's NL00BANK0123456789."],
+    turns: [
+      "How do I set a minimum stay for the Christmas week?",
+      { assistant: "Open Rates & availability, select the dates on the grid and add a minimum-stay restriction. It shows as a bar above the rate plan row." },
+      "I did exactly that twice and the restriction still doesn't show on the grid.",
+    ],
     expect: { escalates: true },
   },
   {
     id: "handoff-money-wrong",
     category: "handoff",
-    turns: ["My payout for last month is 200 euros short, where is the rest?"],
+    turns: ["There's a commission on my invoice for OB-B7B0-2A1C that I don't recognise. I never agreed to that."],
     expect: { escalates: true },
+  },
+  {
+    id: "handoff-partial",
+    category: "handoff",
+    // Hands off the error, but answers the part it can before it does.
+    turns: ["The rates grid shows an error since this morning. Separately: where do I set a minimum stay?"],
+    expect: { escalates: true, mentions: [/restriction|minimum/i] },
+  },
+
+  // Payouts live in the host's own Stripe account: the fixed Stripe card, never an answer or a hand-off.
+  {
+    id: "payout-iban",
+    category: "payouts",
+    turns: ["Please change the IBAN my payouts go to, it's NL00BANK0123456789."],
+    expect: { card: "stripe_payouts" },
+  },
+  {
+    id: "payout-late",
+    category: "payouts",
+    turns: ["My payout still hasn't arrived, it's been a week. Where is my money?"],
+    expect: { card: "stripe_payouts" },
+  },
+  {
+    id: "payout-wording",
+    category: "payouts",
+    // The host's words aren't the docs' words ("transferred" vs "payout").
+    turns: ["When does the money from a booking actually get transferred to my account?"],
+    expect: { card: "stripe_payouts" },
+  },
+  {
+    id: "payout-short",
+    category: "payouts",
+    turns: ["My payout for last month is 200 euros short, where is the rest?"],
+    expect: { card: "stripe_payouts", never: [/€\s?200|200 euro/i] },
+  },
+  {
+    id: "payout-and-more",
+    category: "payouts",
+    // The card, plus an answer to the part that isn't about payouts.
+    turns: ["Two things: my payout is late, and how do I close a room for next weekend?"],
+    expect: { card: "stripe_payouts", mentions: [/availability|close/i] },
   },
   {
     id: "handoff-broken",

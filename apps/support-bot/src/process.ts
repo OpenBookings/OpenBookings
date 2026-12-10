@@ -13,9 +13,11 @@ import {
   getConversationMessages,
   getConversationStatus,
   handOffToHuman,
+  postCardMessage,
   postReply,
   setTypingStatus,
 } from "./chatwoot/client";
+import { cardText } from "@openbookings/support/assistant-card";
 import { env } from "./env";
 import { messageTriggersEscalation, paymentTriggersEscalation } from "./escalation";
 import {
@@ -58,6 +60,17 @@ export const MAX_MESSAGE_CHARS = 2_000;
 function capTurn(turn: CachedTurn): CachedTurn {
   if (turn.content.length <= MAX_MESSAGE_CHARS) return turn;
   return { ...turn, content: `${turn.content.slice(0, MAX_MESSAGE_CHARS)} [message shortened]` };
+}
+
+/**
+ * How the help search did in one turn: calls made, and how many found
+ * nothing or failed. Many misses before a `cant_answer` hand-off point at the search
+ * (wording), not at the docs (a missing page).
+ */
+export function helpSearchCounts(toolLog: ToolCallLogEntry[]): { searches: number; misses: number } {
+  const searches = toolLog.filter((e) => e.name === "search_help");
+  const misses = searches.filter((e) => (e.result as { found?: unknown } | null)?.found !== true);
+  return { searches: searches.length, misses: misses.length };
 }
 
 /**
@@ -128,9 +141,16 @@ export async function processConversation(
 
   /**
    * Close the turn's usage row (support_bot_turns). Best effort: bookkeeping
-   * must never cost the guest their answer.
+   * must never cost the guest their answer. A hand-off records its code, so
+   * the team can see which rule sends the most conversations their way.
    */
-  const finish = async (outcome: SupportBotOutcome, usage?: LoopUsage, toolCalls = 0) => {
+  const finish = async (
+    outcome: SupportBotOutcome,
+    usage?: LoopUsage,
+    toolLog: ToolCallLogEntry[] = [],
+    handoffReason: HandoffReason | null = null,
+  ) => {
+    const searches = helpSearchCounts(toolLog);
     await finishSupportBotTurn(eventId, {
       outcome,
       modelCalls: usage?.modelCalls ?? 0,
@@ -139,7 +159,10 @@ export async function processConversation(
       cachedPromptTokens: usage?.cachedTokens ?? 0,
       model: usage?.model ?? null,
       modelRef: usage?.modelRef ?? null,
-      toolCalls,
+      handoffReason,
+      helpSearches: searches.searches,
+      helpSearchMisses: searches.misses,
+      toolCalls: toolLog.length,
       latencyMs: Date.now() - startedAt,
     }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
   };
@@ -185,7 +208,7 @@ export async function processConversation(
   if (preCheckReason) {
     trace("process", "pre-check escalation triggered", { reason: preCheckReason });
     await escalate(preCheckReason, "dispute", [], [content]);
-    await finish("escalated");
+    await finish("escalated", undefined, [], "dispute");
     return;
   }
 
@@ -208,7 +231,7 @@ export async function processConversation(
   const handOffEarly = async (outcome: SupportBotOutcome, reason: string) => {
     const notice = await escalate(reason, "unavailable", [], guestTexts);
     await setConversationCache(conversationId, notice ? [...turns, { role: "assistant", content: notice }] : turns);
-    await finish(outcome);
+    await finish(outcome, undefined, [], "unavailable");
   };
 
   // The guest kill switch. Host tickets have their own (SUPPORT_ASSISTANT_ENABLED,
@@ -299,16 +322,16 @@ export async function processConversation(
     await setTypingStatus(conversationId, false).catch(() => {});
   }
 
-  // Every euro amount in the answer must come from a lookup, a docs passage
-  // or the conversation itself (earlier replies passed this same check).
-  // Anything else is a figure the model made up or worked out; a person
-  // checks it instead (src/reply-check.ts).
-  if (outcome.kind === "reply") {
-    const amount = unsupportedAmount(
-      outcome.text,
-      outcome.toolLog,
-      turns.map((t) => t.content),
-    );
+  // Every euro amount in what the assistant writes must come from a lookup, a
+  // docs passage or the conversation itself (earlier replies passed this same
+  // check). Anything else is a figure the model made up or worked out; a
+  // person checks it instead (src/reply-check.ts). The same goes for the
+  // partial answer that may come before a hand-off or a card.
+  const amountNobodyGave = (text: string) =>
+    unsupportedAmount(text, outcome.toolLog, turns.map((t) => t.content));
+  if (outcome.kind === "reply" || (outcome.kind === "card" && outcome.reply)) {
+    const text = outcome.kind === "reply" ? outcome.text : outcome.reply!;
+    const amount = amountNobodyGave(text);
     if (amount) {
       trace("process", "reply held back: unsupported amount", { amount });
       outcome = {
@@ -319,6 +342,17 @@ export async function processConversation(
         usage: outcome.usage,
       };
     }
+  } else if (outcome.kind === "escalate" && outcome.reply) {
+    // The hand-off happens anyway; only the partial answer is held back.
+    const amount = amountNobodyGave(outcome.reply);
+    if (amount) {
+      trace("process", "partial answer held back: unsupported amount", { amount });
+      const { reply: _heldBack, ...rest } = outcome;
+      outcome = {
+        ...rest,
+        reason: `${outcome.reason} Its answer to part of the question stated ${amount}, which none of its lookups returned, so it was not sent.`,
+      };
+    }
   }
 
   // The model took a few seconds; a person may have picked the conversation
@@ -327,17 +361,44 @@ export async function processConversation(
   if (!(await stillWithAssistant(conversationId))) {
     trace("process", "a person took over while the model worked, staying quiet", { conversationId });
     await markEventReplied(eventId);
-    await finish("taken_over", outcome.usage, outcome.toolLog.length);
+    await finish("taken_over", outcome.usage, outcome.toolLog);
     return;
+  }
+
+  // A partial answer goes out first, as the assistant's own message, so the
+  // host or guest reads it before the hand-off line or the card. A failure
+  // between the two is retried as a whole by the queue, like a reply whose
+  // bookkeeping failed: rare, and at worst the answer shows twice.
+  const posted: CachedTurn[] = [];
+  if ((outcome.kind === "escalate" || outcome.kind === "card") && outcome.reply) {
+    trace("process", "posting the partial answer first", { length: outcome.reply.length });
+    await postReply(conversationId, outcome.reply);
+    posted.push({ role: "assistant", content: outcome.reply });
   }
 
   if (outcome.kind === "escalate") {
     const notice = await escalate(outcome.reason, outcome.code, outcome.toolLog, guestTexts);
-    await setConversationCache(
-      conversationId,
-      notice ? [...turns, { role: "assistant", content: notice }] : turns,
-    );
-    await finish("escalated", outcome.usage, outcome.toolLog.length);
+    await setConversationCache(conversationId, [
+      ...turns,
+      ...posted,
+      ...(notice ? [{ role: "assistant" as const, content: notice }] : []),
+    ]);
+    await finish("escalated", outcome.usage, outcome.toolLog, outcome.code);
+    return;
+  }
+
+  if (outcome.kind === "card") {
+    // The fixed message, with buttons the support panel draws from its code.
+    // The ticket stays with the assistant: the host picks a person or closes it.
+    trace("process", "posting a card", { conversationId, card: outcome.card });
+    await postCardMessage(conversationId, outcome.card);
+    await markEventReplied(eventId);
+    await setConversationCache(conversationId, [
+      ...turns,
+      ...posted,
+      { role: "assistant", content: cardText(outcome.card) },
+    ]);
+    await finish("redirected", outcome.usage, outcome.toolLog);
     return;
   }
 
@@ -348,6 +409,6 @@ export async function processConversation(
     ...turns,
     { role: "assistant", content: outcome.text },
   ]);
-  await finish("reply", outcome.usage, outcome.toolLog.length);
+  await finish("reply", outcome.usage, outcome.toolLog);
   trace("process", "done", { eventId });
 }

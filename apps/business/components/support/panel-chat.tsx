@@ -14,6 +14,7 @@ import { FloatingPanelClose, FloatingPanelTitle } from "@/components/ui/floating
 import { Textarea } from "@/components/ui/textarea";
 import { presence } from "@/lib/support/activity";
 import { categoryLabel, SUPPORT_MESSAGE_MAX } from "@/lib/support/categories";
+import { ASSISTANT_CARD_COPY, type AssistantCard } from "@openbookings/support/assistant-card";
 import { lastAssistantMessage, timeline, type ChatMessage } from "@/lib/support/chat";
 import { AI_COPY } from "@/lib/support/copy";
 import { ticketRef } from "@/lib/support/references";
@@ -83,6 +84,25 @@ function AnswerCheck({ onNo, onResolve }: { onNo: () => void; onResolve: () => v
       </Button>
       <Button variant="outline" size="xs" onClick={onNo}>
         No
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Under an assistant card (e.g. payouts are in Stripe), in place of
+ * "Did this answer your question?": the card's question, a person, or close.
+ */
+function CardActions({ card, onPerson, onClose }: { card: AssistantCard; onPerson: () => void; onClose: () => void }) {
+  const copy = ASSISTANT_CARD_COPY[card];
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="group" aria-label={copy.question}>
+      <span>{copy.question}</span>
+      <Button variant="outline" size="xs" onClick={onPerson}>
+        {copy.personButton}
+      </Button>
+      <Button variant="outline" size="xs" onClick={onClose}>
+        {copy.closeButton}
       </Button>
     </div>
   );
@@ -309,7 +329,14 @@ export function PanelChat({
               latestAssistant && ticketId
                 ? {
                     messageKey: latestAssistant.key,
-                    node: (
+                    node: latestAssistant.card ? (
+                      <CardActions
+                        key={latestAssistant.key}
+                        card={latestAssistant.card}
+                        onPerson={() => void support.requestPerson(ticketId, "asked")}
+                        onClose={() => void support.resolveTicket(ticketId)}
+                      />
+                    ) : (
                       <AnswerCheck
                         key={latestAssistant.key}
                         onNo={() => void support.requestPerson(ticketId, "not_answered")}

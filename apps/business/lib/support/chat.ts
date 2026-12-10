@@ -8,6 +8,7 @@
  * comes from Chatwoot's sender type, never from content.
  */
 
+import { ASSISTANT_CARD_COPY, readCard, type AssistantCard } from "@openbookings/support/assistant-card";
 import { HANDOFF_REASON_TEXT, readHandoff, type HandoffReason } from "@openbookings/support/handoff-reason";
 
 type ChatSenderKind = "host" | "assistant" | "person";
@@ -37,6 +38,12 @@ export type ChatMessage = {
    * message), with its reason when the code is one this app knows.
    */
   handoff?: { reason: HandoffReason | null };
+  /**
+   * A fixed card from the assistant (e.g. payouts are in Stripe): `content`
+   * is the card's message from this app's copy, and the panel draws its
+   * question and buttons under it.
+   */
+  card?: AssistantCard;
 };
 
 /** The fields of a Chatwoot message (REST or websocket) this reads. */
@@ -108,6 +115,7 @@ export function mapChatwootMessage(raw: RawChatwootMessage): ChatMessage | null 
   let kind: ChatSenderKind;
   let senderName: string | null = null;
   let handoff: ChatMessage["handoff"];
+  let card: AssistantCard | undefined;
   if (type === 0) {
     kind = "host";
   } else {
@@ -116,6 +124,7 @@ export function mapChatwootMessage(raw: RawChatwootMessage): ChatMessage | null 
       kind = "assistant";
       // Only the assistant's own messages can be a hand-off line.
       handoff = readHandoff(raw.content_attributes) ?? undefined;
+      card = readCard(raw.content_attributes) ?? undefined;
     } else {
       // A person, or an automated system message with no sender: either way
       // not the AI, so never labelled as the assistant.
@@ -142,12 +151,15 @@ export function mapChatwootMessage(raw: RawChatwootMessage): ChatMessage | null 
     key: `cw:${raw.id}`,
     chatwootId: raw.id,
     kind,
-    content: raw.content ?? "",
+    // A card's words come from this app, not the stored text (which also
+    // carries the question, drawn with the buttons instead).
+    content: card ? ASSISTANT_CARD_COPY[card].message : (raw.content ?? ""),
     createdAt: toMillis(raw.created_at),
     senderName,
     attachments,
     state: "sent",
     ...(handoff ? { handoff } : {}),
+    ...(card ? { card } : {}),
   };
 }
 
@@ -240,7 +252,7 @@ export function timeline(
   return items;
 }
 
-/** The latest message, when the assistant wrote it as an answer (a hand-off line is not one). */
+/** The latest message, when the assistant wrote it as an answer or a card (a hand-off line is neither). */
 export function lastAssistantMessage(messages: ChatMessage[]): ChatMessage | null {
   const last = messages.at(-1);
   return last?.kind === "assistant" && !last.handoff ? last : null;

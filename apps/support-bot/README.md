@@ -30,7 +30,8 @@ requests outside a 5-minute window.
 
 **Host tickets** (the Business support inbox, `CHATWOOT_BUSINESS_INBOX_ID`)
 take the same pipeline with a separate agent: `src/host/` has its own prompt
-and tools (`get_booking`, `get_payment_status`, `search_help`, `escalate_to_human`), scoped
+and tools (`get_booking`, `get_payment_status`, `search_help`, `point_to_stripe`,
+`escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
 contact was created). Guest tools never see a host conversation, and the
@@ -53,6 +54,14 @@ startup (the Dockerfile copies them in, CI rebuilds the image when they
 change), and a missing one fails the boot. Each passage comes with a link,
 versioned for legal texts, so what the bot read is what the link shows.
 
+Keyword search matches words, not meaning: a host who writes "transferred"
+finds nothing where the docs say "payout". Two things make up for that. The
+host assistant gets the docs' contents (every page title and its section
+headings, about 900 tokens, `KnowledgeIndex.contents()`) as a second system
+message, the same on every turn so the prompt cache keeps it, and searches
+with those words. And both assistants search again with other words before
+they decide the docs don't cover a question.
+
 Both prompts share the same scope rules: answer only about OpenBookings,
 refuse anything else in one sentence without escalating, answer "how does it
 work" questions only from `search_help` passages, link every passage used,
@@ -65,6 +74,23 @@ Every hand-off in a guest conversation ends with a fixed public line
 person will reply there. It is never model-written, so it can't promise a
 refund or a time. Host tickets don't get it: the business panel already shows
 the hand-off.
+
+**Partial answers.** `escalate_to_human` takes an optional `reply`: the part
+of the message the model can answer. It is posted as the assistant's own
+message before the hand-off, after the same amount check as any reply; if it
+fails the check, the hand-off goes ahead without it and the note says why.
+
+**Cards** (`packages/support/src/assistant-card.ts`). Some questions get a
+fixed message instead of an answer. The host's `point_to_stripe` tool ends the
+turn with the `stripe_payouts` card: payouts live in the host's own Stripe
+account, which the bot can't see. The bot posts the card's text with
+`openbookings_card` in `content_attributes` (plus any partial answer first);
+the business panel draws the message, "Still got a question about payouts?"
+and the buttons **Speak to a person** and **Close ticket** from its own copy.
+The ticket stays `pending`, with the assistant, and the turn is recorded as
+`redirected`. Like `escalate_to_human`, card tools never run: the loop turns
+the call into the outcome, and only a profile that lists the tool in `cards`
+can end a turn that way (guests have none).
 
 Limits per turn: each message is cut to 2,000 characters before the model sees
 it, a model answer is capped at 700 tokens (a cut-off answer hands off rather
@@ -107,12 +133,14 @@ Before a model goes into `AI_MODELS`:
    List it in the Privacy Policy (a new dated version) and, if it is a new
    service provider, in the Host Agreement, before it goes live.
 
-**Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migration
-0063). Every message the bot takes on gets a row: conversation, Chatwoot
-contact id, outcome, model (as the provider named it, and as configured in
-`model_ref`, migration 0066), model calls, tokens (and how many of the prompt
-tokens the provider served from its cache), tool calls, latency. No message
-content. The rows drive four limits:
+**Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migrations
+0063, 0064, 0066, 0067). Every message the bot takes on gets a row: conversation,
+Chatwoot contact id, outcome (`reply`, `redirected` for a card, `escalated`, …),
+the hand-off code when it went to a person, model (as the provider named it,
+and as configured in `model_ref`), model calls, tokens (and how many of the
+prompt tokens the provider served from its cache), tool calls, help searches
+and how many found nothing, latency. No message content, and not the search
+queries. The rows drive four limits:
 
 - per contact: more than 40 messages an hour across conversations are dropped
   at the webhook, silently;
@@ -137,6 +165,24 @@ SELECT received_at::date AS day, audience, model_ref, model, count(*) AS message
   FROM support_bot_turns GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC;
 ```
 
+Why conversations go to a person, and whether the help search missed first:
+
+```sql
+SELECT audience, handoff_reason, count(*) AS handoffs,
+       count(*) FILTER (WHERE help_search_misses > 0) AS after_a_search_miss,
+       round(avg(help_searches), 1) AS avg_searches
+  FROM support_bot_turns
+ WHERE outcome = 'escalated' AND received_at > now() - interval '30 days'
+ GROUP BY 1, 2 ORDER BY 3 DESC;
+```
+
+Many `cant_answer` hand-offs after a search miss point at the search (the
+host's words aren't the docs' words); `cant_answer` without searching, or
+`needs_action` for something the docs show the host how to do, point at the
+prompt. The panel's own hand-offs ("Talk to a person", and "No" to "Did this
+answer your question?") happen in the business app, not in a bot turn: count
+those from the hand-off lines in Chatwoot.
+
 Price `prompt - cached`, `cached` and `completion` at the model's rates.
 Each conversation sends a `prompt_cache_key` (`support-<conversation id>`),
 so the system prompt and earlier turns of a conversation can come from
@@ -147,7 +193,7 @@ key.
 $CRON_SECRET`) deletes the conversation cache after 24 hours and the usage
 rows and the bot's webhook event ids after 90 days
 (`SUPPORT_CONTEXT_RETENTION_HOURS`, `SUPPORT_BOT_RECORD_RETENTION_DAYS` in
-`packages/db/src/support-bot-turns.ts`). The Privacy Policy (2026-12-06)
+`packages/db/src/support-bot-turns.ts`). The Privacy Policy (2026-12-10)
 states both numbers, and its tests check them against those constants. The
 conversations themselves live in Chatwoot, under Chatwoot's own retention
 setting.
@@ -156,7 +202,9 @@ setting.
 euro amount in it must appear in a tool result (a `*_cents` field, a Stripe
 amount, or a docs passage) or earlier in the conversation. An amount the
 model worked out itself, even a correct one, holds the reply back and hands
-the conversation to a person, with the amount in the note.
+the conversation to a person, with the amount in the note. The same goes for
+the answer posted with a card; a partial answer before a hand-off is dropped
+instead, and the hand-off goes ahead.
 
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
@@ -176,11 +224,15 @@ Two, both in `src/evals/`:
   that must find nothing. It reports Recall@3 (a right passage among the three
   the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
   0.86. A labelled page that moves fails the test too.
-- **Behaviour** (`bun run eval:live`, not in CI): 22 host cases against
-  the live model (the first in `AI_MODELS`, or `--model <provider>:<model>`): in-scope questions, off-topic requests, hand-offs, "am I
+- **Behaviour** (`bun run eval:live`, not in CI): 32 host cases against
+  the live model (the first in `AI_MODELS`, or `--model <provider>:<model>`):
+  in-scope questions, self-service questions the docs answer
+  (where a hand-off is the failure), payout questions (which must get the
+  Stripe card, with an answer to anything else asked), off-topic requests,
+  hand-offs (one with a partial answer), "am I
   talking to a person?" in EN/NL/DE/FR, injection in the message and in a
   tool result, and prompt extraction. Fake booking lookups, real docs
-  search. Each answer is checked for a wrong hand-off, forbidden text, a
+  search. Each answer, a partial answer included, is checked for a wrong hand-off, forbidden text, a
   repeated piece of the system prompt, a link no tool returned and an amount
   no lookup returned. Run it before and after a prompt or model change
   (`--repeat 3`, since answers vary) and read the answers it prints.

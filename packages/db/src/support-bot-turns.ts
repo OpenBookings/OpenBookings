@@ -10,6 +10,8 @@ export type SupportBotAudience = "guest" | "host";
 
 export type SupportBotOutcome =
   | "reply"
+  /** Answered with a fixed card, e.g. payouts are in Stripe (0066). */
+  | "redirected"
   | "escalated"
   | "rate_limited"
   | "over_budget"
@@ -84,7 +86,12 @@ export async function finishSupportBotTurn(
     cachedPromptTokens?: number;
     /** The model that served the turn, as the provider names it; null when no model was called (0064). */
     model?: string | null;
-    /** The configured model that served it, `<provider>:<model id>` from AI_MODELS (0066). */
+    /** The hand-off code when the turn went to a person, else null (0066). No free text. */
+    handoffReason?: string | null;
+    /** search_help calls in the turn, and how many of them found nothing or failed (0066). */
+    helpSearches?: number;
+    helpSearchMisses?: number;
+    /** The configured model that served it, `<provider>:<model id>` from AI_MODELS (0067). */
     modelRef?: string | null;
     toolCalls: number;
     latencyMs: number;
@@ -93,7 +100,8 @@ export async function finishSupportBotTurn(
   await query(
     `UPDATE support_bot_turns
         SET outcome = $2, model_calls = $3, prompt_tokens = $4, completion_tokens = $5,
-            tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9, model_ref = $10,
+            tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9,
+            handoff_reason = $10, help_searches = $11, help_search_misses = $12, model_ref = $13,
             finished_at = now()
       WHERE event_id = $1 AND finished_at IS NULL`,
     [
@@ -106,6 +114,9 @@ export async function finishSupportBotTurn(
       Math.round(f.latencyMs),
       f.cachedPromptTokens ?? 0,
       f.model ?? null,
+      f.handoffReason ?? null,
+      f.helpSearches ?? 0,
+      f.helpSearchMisses ?? 0,
       f.modelRef ?? null,
     ],
   );

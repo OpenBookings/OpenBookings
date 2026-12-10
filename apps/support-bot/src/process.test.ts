@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { botTurns, chatwootCalls, conversationStatuses, processedEvents, reservations, resetMocks, typingCalls } from "./testing/mocks";
+import { botTurns, chatwootCalls, contextCache, conversationStatuses, processedEvents, reservations, resetMocks, typingCalls } from "./testing/mocks";
 import { CONVERSATION_LIMIT, CONVERSATION_TOKEN_LIMIT } from "./limits";
 import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
+import { cardText } from "@openbookings/support/assistant-card";
 
 /**
  * Async-processor tests. The DB and the Chatwoot API are mocked so the whole
@@ -12,7 +13,7 @@ import type { ChatFn, ChatResponse } from "./agent/loop";
  * the same state.
  */
 
-const { processConversation, MAX_MESSAGE_CHARS } = await import("./process");
+const { processConversation, MAX_MESSAGE_CHARS, helpSearchCounts } = await import("./process");
 
 /** A chat fn that replays a fixed script and counts how often it was called. */
 function scriptedChat(responses: ChatResponse[]) {
@@ -372,7 +373,26 @@ describe("limits and usage", () => {
       cachedPromptTokens: 960,
       model: "mistral-medium-2508",
       toolCalls: 1,
+      handoffReason: null,
+      helpSearches: 0,
+      helpSearchMisses: 0,
     });
+  });
+
+  it("records why a turn went to a person", async () => {
+    seedTurn(EVENT_ID);
+    await processConversation(payload({ content: "Please move my booking to next week." }), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Wants dates moved", why: "needs_action" })] },
+      ]),
+    });
+    expect(botTurns[0]).toMatchObject({ outcome: "escalated", handoffReason: "needs_action" });
+  });
+
+  it("records a rule-driven hand-off with its code too", async () => {
+    seedTurn(EVENT_ID);
+    await processConversation(payload({ content: "I will file a chargeback with my bank." }), { chat: scriptedChat([]) });
+    expect(botTurns[0]).toMatchObject({ outcome: "escalated", handoffReason: "dispute", modelCalls: 0 });
   });
 
   it("hands a conversation going faster than a person types to the team, without the model", async () => {
@@ -461,5 +481,115 @@ describe("amount check", () => {
     expect(handoffState()).toEqual(ESCALATED);
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("150.00");
     expect(chatwootCalls.some((c) => c.kind === "reply" && c.content.includes("150"))).toBe(false);
+  });
+});
+
+describe("partial answer before a hand-off", () => {
+  const host = (content: string) => payload({ audience: "host", guestEmail: null, hostUserId: "u1", content });
+
+  it("posts what it could answer first, then the note, the status and the hand-off line", async () => {
+    await processConversation(host("The rates grid shows an error. Also, where do I set a minimum stay?"), {
+      chat: scriptedChat([
+        {
+          content: null,
+          toolCalls: [
+            toolCall("escalate_to_human", { reason: "Rates grid error", why: "app_error", reply: "  Minimum stays are restrictions, under Rates.  " }),
+          ],
+        },
+      ]),
+    });
+    expect(chatwootCalls.map((c) => c.kind)).toEqual(["reply", "note", "status", "handoff"]);
+    expect(chatwootCalls[0]).toMatchObject({ kind: "reply", content: "Minimum stays are restrictions, under Rates." });
+    expect(contextCache.get(77)?.at(-1)).toEqual({ role: "assistant", content: "Minimum stays are restrictions, under Rates." });
+  });
+
+  it("gives a guest the answer, then the fixed hand-off notice", async () => {
+    await processConversation(payload({ content: "I want to change my dates. What time is check-in?" }), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Change dates", reply: "Check-in is from 15:00." })] },
+      ]),
+    });
+    expect(handoffState()).toEqual({ ...ESCALATED, publicReplies: ["Check-in is from 15:00.", HANDOFF_MESSAGES.en] });
+  });
+
+  it("holds back a partial answer with an amount nobody gave the bot, but still hands off", async () => {
+    await processConversation(payload({ content: "Cancel my booking please, and how much do I get back?" }), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Cancel", reply: "You'll get €150.00 back." })] },
+      ]),
+    });
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("€150.00");
+  });
+
+  it("posts nothing extra when the model hands off without an answer", async () => {
+    await processConversation(payload({ content: "I want a person" }), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", reply: "   " })] }]),
+    });
+    expect(handoffState()).toEqual(ESCALATED);
+  });
+});
+
+describe("Stripe payouts card", () => {
+  const host = (content: string) => payload({ audience: "host", guestEmail: null, hostUserId: "u1", content });
+
+  it("posts the card, keeps the ticket with the assistant and records the turn as redirected", async () => {
+    seedTurn(EVENT_ID);
+    await processConversation(host("My payout hasn't arrived yet."), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }]),
+    });
+    expect(chatwootCalls).toEqual([{ kind: "card", conversationId: 77, content: "stripe_payouts" }]);
+    expect(processedEvents.get(EVENT_ID)?.repliedAt).toBe(true);
+    expect(contextCache.get(77)?.at(-1)).toEqual({ role: "assistant", content: cardText("stripe_payouts") });
+    expect(botTurns[0]).toMatchObject({ outcome: "redirected", handoffReason: null });
+  });
+
+  it("posts an answer to the rest of the message before the card", async () => {
+    await processConversation(host("My payout is late, and how do I close a room?"), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Close a room in Availability." })] }]),
+    });
+    expect(chatwootCalls).toEqual([
+      { kind: "reply", conversationId: 77, content: "Close a room in Availability." },
+      { kind: "card", conversationId: 77, content: "stripe_payouts" },
+    ]);
+  });
+
+  it("hands off instead when the answer with the card states an amount nobody gave the bot", async () => {
+    await processConversation(host("Where is my payout?"), {
+      chat: scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Your payout of €480.00 is on its way." })] }]),
+    });
+    expect(chatwootCalls.map((c) => c.kind)).toEqual(["note", "status", "handoff"]);
+    expect(chatwootCalls.find((c) => c.kind === "handoff")?.content).toBe("check_amount");
+  });
+
+  it("doesn't post a card a second time when the queue retries the task", async () => {
+    const chat = scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }]);
+    await processConversation(host("My payout hasn't arrived yet."), { chat });
+    await processConversation(host("My payout hasn't arrived yet."), { chat });
+    expect(chatwootCalls.filter((c) => c.kind === "card").length).toBe(1);
+    expect(chat.callCount()).toBe(1);
+  });
+
+  it("never lets the guest assistant end a turn with a card, whatever the model calls", async () => {
+    await processConversation(payload({ content: "Where is my refund?" }), {
+      chat: scriptedChat([
+        { content: null, toolCalls: [toolCall("point_to_stripe", {})] },
+        { content: "Refunds take 5 to 10 days." },
+      ]),
+    });
+    expect(chatwootCalls.some((c) => c.kind === "card")).toBe(false);
+    expect(handoffState().publicReplies).toEqual(["Refunds take 5 to 10 days."]);
+  });
+});
+
+describe("helpSearchCounts", () => {
+  it("counts help searches and the ones that found nothing or failed", () => {
+    const counts = helpSearchCounts([
+      { name: "search_help", args: { query: "transfer" }, result: { found: false, note: "Nothing matched." } },
+      { name: "search_help", args: { query: "payout" }, result: { found: true, passages: [] } },
+      { name: "search_help", args: { query: "payout timeline" }, result: { error: "boom" }, failed: true },
+      { name: "get_reservation", args: {}, result: { found: false } },
+    ]);
+    expect(counts).toEqual({ searches: 3, misses: 2 });
   });
 });
