@@ -119,6 +119,14 @@ export const properties = pgTable(
     checkInUntil: time("check_in_until"),
     /** Base cancellation tier for every refundable rate (0027). Changes apply to new bookings only. */
     cancellationTier: cancellationTierEnum("cancellation_tier").notNull().default("standard"),
+    /**
+     * When the host chose the cancellation tier (0071). NULL = still the
+     * default, not yet chosen. Properties created before 0071's cut-off were
+     * backfilled with their created_at.
+     */
+    cancellationTierSetAt: timestamp("cancellation_tier_set_at", { withTimezone: true }),
+    /** The room count the host gave at onboarding (0071). */
+    declaredRoomCount: integer("declared_room_count"),
     stripeAccountId: varchar("stripe_account_id", { length: 255 }).unique(),
     /**
      * OpenBookings' commission, taken as a Stripe application fee on the full
@@ -145,6 +153,7 @@ export const properties = pgTable(
     index("idx_hotels_owner_user_id").on(table.ownerUserId),
     index("idx_properties_is_demo").on(table.isDemo).where(sql`${table.isDemo}`),
     check("properties_breakfast_value_cents_check", sql`${table.breakfastValueCents} >= 0`),
+    check("properties_declared_room_count_check", sql`${table.declaredRoomCount} > 0`),
   ],
 );
 
@@ -1188,6 +1197,44 @@ export const hostOnboarding = pgTable("host_onboarding", {
    */
   onboardingCompletedAt: timestamp("onboarding_completed_at", { withTimezone: true }),
 });
+
+/**
+ * A host's request to someone else to accept the Host Agreement for their
+ * company (0071). One open request per host; a new one replaces the old.
+ * Only the sha256 of the emailed token is stored. Deleted when the agreement
+ * is accepted or when it expires (SIGN_REQUEST_TTL_DAYS). The FK to Better
+ * Auth's `user` lives in the SQL only, as for host_onboarding.
+ *
+ * Mirrors packages/db/drizzle/0071_host_onboarding_redesign.sql; keep the two in sync.
+ */
+export const hostAgreementSignRequests = pgTable(
+  "host_agreement_sign_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** Better Auth user id of the host who asked. */
+    requestedByUserId: text("requested_by_user_id").notNull(),
+    signerName: text("signer_name").notNull(),
+    signerRole: text("signer_role").notNull(),
+    signerEmail: text("signer_email").notNull(),
+    /** The company named in the request; an acceptance after a name change is refused. */
+    legalCompanyName: text("legal_company_name").notNull(),
+    /** The agreement version asked for, `host-agreement@<version>`. */
+    docId: text("doc_id").notNull(),
+    /** sha256 of the token, as hex. */
+    tokenHash: text("token_hash").notNull().unique("host_agreement_sign_requests_token_hash_key"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique("host_agreement_sign_requests_requester_key").on(table.requestedByUserId),
+    index("host_agreement_sign_requests_expires_idx").on(table.expiresAt),
+    check("host_agreement_sign_requests_signer_name_check", sql`length(${table.signerName}) <= 200`),
+    check("host_agreement_sign_requests_signer_role_check", sql`length(${table.signerRole}) <= 200`),
+    check("host_agreement_sign_requests_signer_email_check", sql`length(${table.signerEmail}) <= 320`),
+    check("host_agreement_sign_requests_token_hash_check", sql`${table.tokenHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
 
 /**
  * Server-side evidence of cookie-consent decisions: append-only, one row per
