@@ -19,6 +19,7 @@
  * uses RETURNING on review_reports: the id is made here, and a lost insert
  * is told apart by the row count.
  */
+import { withoutTrailingSlashes } from "./trim-slashes";
 import { ILLEGAL_CONTENT, isReportReason, REPORT_EXPLANATION_MIN, REPORTER_NAME_MAX } from "@openbookings/pricing";
 
 export { REPORTER_NAME_MAX };
@@ -210,7 +211,7 @@ export async function createReviewReport(
   if (reporter.kind === "host" && target.reply_role === "host") return { ok: false, error: "invalid" };
 
   const id = crypto.randomUUID();
-  const pageUrl = i.siteUrl ? `${i.siteUrl.replace(/\/+$/, "")}/p/${encodeURIComponent(target.property_slug)}` : null;
+  const pageUrl = i.siteUrl ? `${withoutTrailingSlashes(i.siteUrl)}/p/${encodeURIComponent(target.property_slug)}` : null;
   const result = (await db.query(
     `INSERT INTO review_reports (id, review_id, reply_id, reporter_kind, reporter_user_id, reporter_org_id, reporter_email,
                                  reason_kind, rule, note, good_faith, page_url, created_at, reporter_name)
