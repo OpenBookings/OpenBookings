@@ -10,6 +10,7 @@ import {
   recordSupportBotTurn,
 } from '@openbookings/db'
 import { bearerAuthorized } from '@openbookings/messaging/cron-auth'
+import { chatwootRetention } from './chatwoot/client'
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { buildInfo } from './build-info'
@@ -18,6 +19,7 @@ import { getKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
 import { reportError, reportRequestError, sentryRequests, withTurn } from './observability'
 import { processConversation } from './process'
+import { purgeOldSupportConversations } from './retention'
 import { sendSupportReplyNotification } from './support/notify'
 import { handleSupportEvent, type SupportWebhookPayload } from './support/webhook'
 import {
@@ -340,6 +342,28 @@ app.post('/cron/support-retention', async (c) => {
   const deleted = await pruneSupportBotData()
   trace('retention', 'pruned', deleted)
   return c.json({ ok: true, deleted })
+})
+
+/**
+ * Support conversations, guests' and hosts', 2 years after their last
+ * message (src/retention.ts), as the Privacy notice for hosts states. Deletes
+ * in Chatwoot with an administrator's token (CHATWOOT_ADMIN_ACCESS_TOKEN):
+ * without it the job answers 503, so a scheduler that alerts on failures
+ * shows the promise isn't being kept. A failed deletion answers 500 after the
+ * rest has run; it is tried again the next day.
+ */
+app.post('/cron/support-conversation-retention', async (c) => {
+  if (!bearerAuthorized(c.req.raw, process.env.CRON_SECRET)) {
+    return c.json({ error: 'unauthorized' }, 401)
+  }
+  if (!chatwootRetention.configured()) {
+    return c.json({ ok: false, error: 'CHATWOOT_ADMIN_ACCESS_TOKEN is not set' }, 503)
+  }
+  const deleted = await purgeOldSupportConversations(new Date(), {
+    reportError: (error) => reportError(error, { area: 'support-retention' }),
+  })
+  trace('retention', 'conversations', deleted)
+  return c.json({ ok: deleted.failures === 0, deleted }, deleted.failures === 0 ? 200 : 500)
 })
 
 export default app

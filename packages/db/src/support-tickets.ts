@@ -296,3 +296,58 @@ export async function backfillSupportTicket(ticket: {
   );
   return rows.length > 0;
 }
+
+/**
+ * Support conversations, guests' and hosts', are kept for this many years
+ * after their last message, then deleted from Chatwoot by the support bot
+ * (apps/support-bot, POST /cron/support-conversation-retention) together with
+ * our own copies below. The Privacy notice for hosts states the number;
+ * apps/business/lib/legal/host-privacy.test.ts checks it.
+ */
+export const SUPPORT_CONVERSATION_RETENTION_YEARS = 2;
+
+type RetentionQuery = <T>(text: string, values?: unknown[]) => Promise<T[]>;
+
+/** Delete the ticket rows (and read state) of conversations deleted in Chatwoot. */
+export async function forgetSupportConversations(
+  conversationIds: number[],
+  deps: { query?: RetentionQuery } = {},
+): Promise<number> {
+  if (conversationIds.length === 0) return 0;
+  const rows = await (deps.query ?? query)<{ id: string }>(
+    `DELETE FROM support_tickets WHERE chatwoot_conversation_id = ANY($1::bigint[]) RETURNING id`,
+    [conversationIds],
+  );
+  return rows.length;
+}
+
+/**
+ * Delete ticket rows with no activity for SUPPORT_CONVERSATION_RETENTION_YEARS,
+ * whatever Chatwoot answered: the title and last-message preview are a copy
+ * of the conversation and go with it.
+ */
+export async function purgeStaleSupportTickets(deps: { query?: RetentionQuery } = {}): Promise<number> {
+  const rows = await (deps.query ?? query)<{ id: string }>(
+    `DELETE FROM support_tickets
+      WHERE last_activity_at < now() - make_interval(years => $1)
+      RETURNING id`,
+    [SUPPORT_CONVERSATION_RETENTION_YEARS],
+  );
+  return rows.length;
+}
+
+/**
+ * Forget the link from a host account to a Chatwoot contact deleted for
+ * retention. The next ticket creates a new contact.
+ */
+export async function forgetSupportContacts(
+  chatwootContactIds: number[],
+  deps: { query?: RetentionQuery } = {},
+): Promise<number> {
+  if (chatwootContactIds.length === 0) return 0;
+  const rows = await (deps.query ?? query)<{ user_id: string }>(
+    `DELETE FROM support_contacts WHERE chatwoot_contact_id = ANY($1::bigint[]) RETURNING user_id`,
+    [chatwootContactIds],
+  );
+  return rows.length;
+}

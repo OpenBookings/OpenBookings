@@ -19,6 +19,7 @@ request will do: Cloud Scheduler, a Kubernetes CronJob with `curl`, GitHub Actio
 | Consent retention | `POST {business}/api/cron/consent-retention` | daily, 04:00 | Deletes cookie-consent records older than 5 years, as the Privacy Policy promises |
 | Host retention | `POST {business}/api/cron/host-retention` | daily, 04:15 | Deletes expired sign-in sessions, team invitations 30 days after they were accepted or expired, and security-log entries (sign-ins, team changes, payout account changes, opened guest details) older than 2 years, as the Privacy notice for hosts promises |
 | Support retention | `POST {support}/cron/support-retention` | daily, 04:30 | Deletes the support bot's copy of conversations after 24 hours, and its usage records after 90 days, as the Privacy Policy promises |
+| Support conversation retention | `POST {support}/cron/support-conversation-retention` | daily, 04:45 | Deletes support conversations in Chatwoot, guests' and hosts', 2 years after their last activity, then contacts with nothing left, and the dashboard's copies of both. Needs `CHATWOOT_ADMIN_ACCESS_TOKEN`; answers `503` without it |
 
 `{web}`, `{business}` and `{support}` are the public URLs of the guest site, the host dashboard and the support bot.
 
@@ -41,9 +42,13 @@ request will do: Cloud Scheduler, a Kubernetes CronJob with `curl`, GitHub Actio
    0 4 * * *     curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://business.example.com/api/cron/consent-retention
    15 4 * * *    curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://business.example.com/api/cron/host-retention
    30 4 * * *    curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://support.example.com/cron/support-retention
+   45 4 * * *    curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://support.example.com/cron/support-conversation-retention
    ```
 
 3. Check that a request without the header returns `401`.
+
+4. For the support conversation job, set `CHATWOOT_ADMIN_ACCESS_TOKEN` on the support bot: the access token
+   of an administrator of the Chatwoot account, ideally a user kept for this job alone.
 
 ## The monthly invoice job
 

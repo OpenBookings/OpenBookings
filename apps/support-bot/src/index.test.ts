@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { createHmac } from "node:crypto";
-import { backfills, botTurns, pruneCalls, chatwootCalls, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
+import { backfills, botTurns, pruneCalls, chatwootCalls, chatwootRetentionState, guestUsers, processedEvents, resetMocks, supportTickets } from "./testing/mocks";
 import { CONTACT_LIMIT } from "./limits";
 import type { ProcessConversationPayload } from "./tasks";
 
@@ -488,6 +488,59 @@ describe("POST /cron/support-retention", () => {
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ ok: true, deleted: { contexts: 1, turns: 2, events: 3 } })
       expect(pruneCalls).toHaveLength(1)
+    } finally {
+      delete process.env.CRON_SECRET
+    }
+  })
+})
+
+describe("POST /cron/support-conversation-retention", () => {
+  const call = (auth?: string) =>
+    app.request("/cron/support-conversation-retention", {
+      method: "POST",
+      headers: auth ? { Authorization: auth } : {},
+    })
+
+  beforeEach(() => resetMocks())
+
+  it("refuses everyone while no CRON_SECRET is set, and a wrong secret", async () => {
+    delete process.env.CRON_SECRET
+    expect((await call("Bearer anything")).status).toBe(401)
+    process.env.CRON_SECRET = "cron-secret"
+    try {
+      expect((await call("Bearer nope")).status).toBe(401)
+    } finally {
+      delete process.env.CRON_SECRET
+    }
+    expect(chatwootRetentionState.deleted).toEqual([])
+  })
+
+  it("deletes conversations and contacts idle for 2 years, and our copies", async () => {
+    process.env.CRON_SECRET = "cron-secret"
+    chatwootRetentionState.conversations = [{ id: 31, contactId: 7 }]
+    chatwootRetentionState.contacts = [7]
+    try {
+      const res = await call("Bearer cron-secret")
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        ok: true,
+        deleted: { conversations: 1, contacts: 1, tickets: 1, failures: 0 },
+      })
+      expect(chatwootRetentionState.deleted).toEqual(["conversation 31", "contact 7"])
+      expect(chatwootRetentionState.forgotten).toEqual(["ticket 31", "contact 7"])
+    } finally {
+      delete process.env.CRON_SECRET
+    }
+  })
+
+  it("fails loudly without the Chatwoot administrator token, so the scheduler reports it", async () => {
+    process.env.CRON_SECRET = "cron-secret"
+    chatwootRetentionState.configured = false
+    try {
+      const res = await call("Bearer cron-secret")
+      expect(res.status).toBe(503)
+      expect(await res.json()).toEqual({ ok: false, error: "CHATWOOT_ADMIN_ACCESS_TOKEN is not set" })
+      expect(chatwootRetentionState.deleted).toEqual([])
     } finally {
       delete process.env.CRON_SECRET
     }
