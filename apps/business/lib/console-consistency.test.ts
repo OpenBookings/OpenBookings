@@ -8,7 +8,7 @@ import path from "node:path";
  * radius scale, and controls from components/ui. Each rule here once had
  * dozens of hand-rolled exceptions; this keeps them from growing back.
  */
-const ROOTS = ["app/(dashboard)", "components/dashboard", "components/support"];
+const ROOTS = ["app/(dashboard)", "app/(onboarding)", "app/sign", "components/dashboard", "components/support"];
 
 /** The logo artwork draws its own colours; it is a picture, not UI. */
 const ARTWORK = new Set([path.join("components", "dashboard", "ob-globe.tsx")]);

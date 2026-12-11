@@ -269,7 +269,7 @@ Measured radius usage confirms the split is already real: web skews `rounded-xl`
 | `apps/web` | `app/checkout`, `components/ui` | **Console** |
 | `apps/business` | `app/page.tsx` + `components/business/*` (marketing), `app/(auth)`, `components/auth` | **Glass** — pending D1/D2; marketing also follows §3.5 |
 | `apps/business` | `app/(dashboard)`, `components/dashboard`, `components/ui` | **Console** |
-| `apps/business` | `app/(onboarding)` | **contested** — see D3 |
+| `apps/business` | `app/(onboarding)`, `app/sign` (the Host Agreement signer's page) | **Console** — D3 resolved (a), 2026-12 |
 
 ### 3.2 Glass mode
 
@@ -479,6 +479,8 @@ Each item states the violation, the two options, and my recommendation. **I have
 
 ### D3 — `apps/business/app/(onboarding)/` — the real conflict
 
+**Resolved (a), 2026-12 (host onboarding redesign, `feat/onboarding-redesign`).** The flow was rebuilt in Console tokens: a `bg-surface-frame` rail with named steps, `font-serif` step titles, `components/ui` controls, `--primary` (paper) for the one main action, `--state-positive` for done and verified. `lib/console-consistency.test.ts` now covers `app/(onboarding)` and `app/sign`. The text below is the original analysis.
+
 **Violation:** 104 raw-alpha usages against 2 token usages across the onboarding route group. `legal-n-boring.tsx` alone has 32 raw-alpha usages plus 2 `backdrop-blur-sm` scrims.
 
 **Why this one is different from D1/D2:** the graph carries an explicit `rationale_for` edge — `Anxiety Reduction at High-Stakes Moments` --> `Stripe Bank Details / Legal Signing Onboarding Step` — and `.impeccable.md` names this exact surface as its *highest-priority* principle. `legal-n-boring.tsx` **is** the legal-signing step. So the file most specifically governed by `.impeccable.md` is also the file furthest from it. D1 and D2 are marketing surfaces the doc arguably never meant to cover; this one it explicitly did.
@@ -492,6 +494,8 @@ The user here is also not a prospect. They have signed up, they are authenticate
 ---
 
 ### D4 — `apps/business/app/(onboarding)/_steps/core-info-location.tsx:263,272`
+
+**Resolved (a), 2026-12.** The address search and map moved to `onboarding/hotel/location.tsx`; the zoom controls are `bg-card/90 border border-border` without blur, the pin is paper instead of indigo, and the empty-map scrim (functional) keeps its blur on `bg-background/70`. The text below is the original analysis.
 
 **Violation:** two map control buttons at `bg-[#1a1d23]/90 backdrop-blur-sm` — hardcoded hex plus decorative blur. The third blur at line 249 is a map loading scrim and is compliant either way.
 
@@ -546,7 +550,7 @@ Two costs to accept up front: `shadcn add` writes to `@/components/ui` per `comp
 
 - `apps/business/app/(dashboard)/**`, `apps/business/components/dashboard/**` — 0 raw alpha, 52 + 86 token uses.
 - `apps/web/app/checkout/**` — 0 raw alpha, 8 token uses.
-- `apps/business/components/ui/dialog.tsx:42`, `apps/business/components/ui/map.tsx:149`, `apps/business/app/(onboarding)/_steps/core-info-location.tsx:249`, `apps/business/app/(onboarding)/_steps/legal-n-boring.tsx:46,110` — functional scrims, legal in both modes.
+- `apps/business/components/ui/dialog.tsx:42`, `apps/business/components/ui/map.tsx:149`, `apps/business/app/(onboarding)/onboarding/hotel/location.tsx` (the empty-map scrim) — functional scrims, legal in both modes.
 - All 13 `apps/web` `backdrop-blur` files — Glass mode by design.
 - `--radius` scale — identical in both apps.
 - Spacing scale — Tailwind default in both.
@@ -580,8 +584,8 @@ Two costs to accept up front: `shadcn add` writes to `@/components/ui` per `comp
 | **D0 (a)** | `.impeccable.md`, `apps/web/DESIGN.md` | Reduce both to stubs pointing at this doc's Layer 2 §3.2 / §3.3. |
 | **D1 (a)** | `apps/business/components/business/Nav.tsx` | None — annotate as Glass. |
 | **D2 (a)** | `apps/business/app/(auth)/login/login-client.tsx` | None — annotate as Glass. |
-| **D3 (a)** | `_steps/legal-n-boring.tsx`, `_steps/core-info-text.tsx`, `_steps/core-info-location.tsx`, `_steps/verify.tsx`, `_components/step-nav.tsx`, `(onboarding)/layout.tsx` | ~104 raw-alpha → token swaps; replace `#1a1d23`, `#0d1117`, `#13161b`; keep the 2 modal scrims. **Largest change in the log.** |
-| **D4 (a)** | `_steps/core-info-location.tsx:263,272` | `bg-[#1a1d23]/90 backdrop-blur-sm` → `bg-card/90 border border-border`. |
+| ~~**D3 (a)**~~ | `app/(onboarding)/**` | **Done** (2026-12): the onboarding was rebuilt in Console tokens; the old step files are gone and the console consistency test covers the route group. |
+| ~~**D4 (a)**~~ | `onboarding/hotel/location.tsx` | **Done** (2026-12): map controls `bg-card/90 border border-border`, no blur. |
 | **D5 (a)** | `apps/business/app/layout.tsx` + 8 files in `components/business/` | Drop Allura/Cormorant/DM Sans; move to `font-serif` (Gloock) / `font-sans` (Libre Franklin). |
 | ~~**D6**~~ | `Hero.tsx`, `RateLock.tsx`, `CostCalculator.tsx`, `Mechanism.tsx` | **Done** — replaced by the §3.5 spectrum tokens; money-positive is `--spectrum-mint`. |
 | **D7 (extract)** | new `packages/ui` | Move 10 primitives + `cn()` + `CookieBanner` + `backgrounds.json`. Exclude `map.tsx`, `AuthFormFields.tsx`. Promote business's `xs` / `icon-xs` button sizes into the shared variant set. |
