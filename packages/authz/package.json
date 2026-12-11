@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./host-agreement": "./src/host-agreement.ts",
+    "./host-onboarding": "./src/host-onboarding.ts",
     "./host-privacy": "./src/host-privacy.ts",
     "./nav-access": "./src/nav-access.ts",
     "./permissions": "./src/permissions.ts",
