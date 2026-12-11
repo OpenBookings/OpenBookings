@@ -13,6 +13,27 @@ export type StripeAccountSummary = {
   detailsSubmitted: boolean;
 };
 
+/** The fields of a Stripe account object the summary reads (structural, so no SDK import here). */
+export type StripeAccountLike = {
+  id: string;
+  requirements?: { currently_due?: string[] | null; eventually_due?: string[] | null } | null;
+  charges_enabled?: boolean | null;
+  payouts_enabled?: boolean | null;
+  details_submitted?: boolean | null;
+};
+
+/** The parts of a connected account that decide whether it is ready for bookings. */
+export function summariseStripeAccount(account: StripeAccountLike): StripeAccountSummary {
+  return {
+    accountId: account.id,
+    currentlyDue: account.requirements?.currently_due ?? [],
+    eventuallyDue: account.requirements?.eventually_due ?? [],
+    chargesEnabled: account.charges_enabled ?? false,
+    payoutsEnabled: account.payouts_enabled ?? false,
+    detailsSubmitted: account.details_submitted ?? false,
+  };
+}
+
 export function isStripeAccountReady(account: StripeAccountSummary): boolean {
   // Both: a host who can take payments but cannot be paid out is not ready.
   return account.currentlyDue.length === 0 && account.chargesEnabled && account.payoutsEnabled;

@@ -49,6 +49,7 @@ interface PropertyRow {
   check_out_time: string;
   is_active: boolean;
   cancellation_tier: PropertyCancellationTier;
+  cancellation_tier_set_at: string | null;
   overview_headline: string | null;
   overview_description: string | null;
   location_about: string | null;
@@ -107,6 +108,7 @@ export async function loadEditorData(
        to_char(p.check_in_until, 'HH24:MI') AS check_in_until,
        to_char(p.check_out_time, 'HH24:MI') AS check_out_time,
        p.is_active, p.cancellation_tier,
+       to_char(p.cancellation_tier_set_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancellation_tier_set_at,
        c.overview_headline, c.overview_description, c.location_about,
        c.cta_headline, c.cta_body, c.fine_print,
        c.reception_24h, c.prepayment_required,
@@ -166,6 +168,7 @@ export async function loadEditorData(
     checkOutTime: property.check_out_time,
     isActive: property.is_active,
     cancellationTier: property.cancellation_tier,
+    cancellationTierSetAt: property.cancellation_tier_set_at,
   };
 
   // A property with no property_content row yet reads as "everything empty",

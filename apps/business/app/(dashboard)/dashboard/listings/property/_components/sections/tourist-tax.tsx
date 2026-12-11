@@ -29,7 +29,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { deleteTouristTaxRule } from "../../_lib/actions";
+import { addTouristTaxRule, deleteTouristTaxRule } from "../../_lib/actions";
 import { groupRules } from "../../_lib/tourist-tax-view";
 import type { TouristTaxRuleRecord } from "../../_lib/types";
 import { ExampleCalculator } from "../tourist-tax/example-calculator";
@@ -85,16 +85,18 @@ export function TouristTaxSection({ data }: SectionProps) {
               <EmptyTitle>No tourist tax set up</EmptyTitle>
               <EmptyDescription>
                 If your town charges tourist tax, add it here so it is included in what guests
-                pay. A percentage, an amount per person or room, per night, or a mix.
+                pay. A percentage, an amount per person or room, per night, or a mix. If it
+                doesn&apos;t, say so: going live waits for one or the other.
               </EmptyDescription>
             </EmptyHeader>
-            <EmptyContent>
+            <EmptyContent className="flex-row flex-wrap justify-center">
               <ViewOnlyHint>
                 <Button disabled={!canEdit} onClick={() => setAdding(true)}>
                   <PlusIcon />
                   Set up tourist tax
                 </Button>
               </ViewOnlyHint>
+              <NoTouristTaxButton propertyId={property.id} today={today} disabled={!canEdit} />
             </EmptyContent>
           </Empty>
         ) : (
@@ -148,6 +150,40 @@ export function TouristTaxSection({ data }: SectionProps) {
         onOpenChange={setAdding}
       />
     </div>
+  );
+}
+
+/**
+ * "None here": a rule with no charges from today, which is what "No tourist
+ * tax" already means to pricing. It answers Go live's tourist tax row, and it
+ * stays a dated record like any other rule: a town that starts charging later
+ * gets a new rule from that date.
+ */
+function NoTouristTaxButton({ propertyId, today, disabled }: { propertyId: string; today: string; disabled: boolean }) {
+  const [pending, startTransition] = React.useTransition();
+  function save() {
+    startTransition(async () => {
+      const result = await addTouristTaxRule(propertyId, {
+        effectiveFrom: today,
+        charges: [],
+        childrenExempt: false,
+        infantsTaxed: false,
+        maxNights: null,
+      });
+      if (!result.ok) {
+        toast.error("Could not save", { description: result.error });
+        return;
+      }
+      toast.success("Saved: no tourist tax here");
+      posthog.capture("tourist_tax_none_here");
+    });
+  }
+  return (
+    <ViewOnlyHint>
+      <Button variant="outline" disabled={disabled || pending} onClick={save}>
+        No tourist tax here
+      </Button>
+    </ViewOnlyHint>
   );
 }
 

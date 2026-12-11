@@ -1,7 +1,7 @@
 import { queryOne } from "@openbookings/db";
 import { retrieveConnectAccount } from "@openbookings/stripe";
 import { getOnboardingFacts, isFormerOwner } from "@/lib/onboarding-facts";
-import type { StripeAccountSummary } from "@/lib/stripe-readiness";
+import { summariseStripeAccount, type StripeAccountSummary } from "@/lib/stripe-readiness";
 import { WELCOME_PATH, stepPath, type OnboardingStep } from "../steps";
 import { deriveProgress, firstOpenStep, stepReachable, type OnboardingProgress } from "./progress";
 import type { OnboardingStepData } from "./step-data";
@@ -111,19 +111,7 @@ export function stepRedirect(ctx: OnboardingContext, step: OnboardingStep): stri
   return stepReachable(rowProgress(ctx.row), step) ? null : resolveOnboardingRedirect(ctx);
 }
 
-/** The parts of a connected account that decide whether it is ready for bookings. */
-export function summariseStripeAccount(
-  account: Awaited<ReturnType<typeof retrieveConnectAccount>>,
-): StripeAccountSummary {
-  return {
-    accountId: account.id,
-    currentlyDue: account.requirements?.currently_due ?? [],
-    eventuallyDue: account.requirements?.eventually_due ?? [],
-    chargesEnabled: account.charges_enabled ?? false,
-    payoutsEnabled: account.payouts_enabled ?? false,
-    detailsSubmitted: account.details_submitted ?? false,
-  };
-}
+export { summariseStripeAccount } from "@/lib/stripe-readiness";
 
 /** Full onboarding status (including live Stripe state) for a user. */
 export async function getOnboardingStatus(ctx: OnboardingContext): Promise<OnboardingStatus> {

@@ -173,6 +173,9 @@ export async function savePolicies(
     `UPDATE properties
      SET check_in_time = $1::time, check_in_until = $2::time,
          check_out_time = $3::time, cancellation_tier = $4::cancellation_tier,
+         -- Saving the form is choosing the tier on it: Go live's
+         -- cancellation row is done from here on (P3).
+         cancellation_tier_set_at = NOW(),
          updated_at = NOW()
      WHERE id = $5`,
     [d.checkInTime, d.checkInUntil, d.checkOutTime, d.cancellationTier, propertyId],
@@ -202,6 +205,24 @@ export async function savePolicies(
 
   await revalidateBoth(propertyId);
   return { values, errors: null, success: true };
+}
+
+/**
+ * "Keep Standard": the host chooses the tier the property already has (the
+ * default), without saving the rest of the policies form, which may not be
+ * complete yet. Records the choice once; the tier itself is not touched.
+ */
+export async function keepCancellationTier(propertyId: string): Promise<{ ok: boolean }> {
+  await authorize(propertyId);
+  await query(
+    `UPDATE properties
+     SET cancellation_tier_set_at = NOW(), updated_at = NOW()
+     WHERE id = $1 AND cancellation_tier_set_at IS NULL`,
+    [propertyId],
+  );
+  revalidatePath("/dashboard/listings/property");
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 export async function saveLocation(

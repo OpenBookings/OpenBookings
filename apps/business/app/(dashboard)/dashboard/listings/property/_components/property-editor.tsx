@@ -38,10 +38,12 @@ interface PropertyEditorProps {
   amenities: AmenityCatalogEntry[];
   /** What the property still needs, besides its sections, before it can take bookings. */
   readiness: { item: string; label: string }[];
+  /** The section to open with (`?section=`), already checked against SECTION_IDS. */
+  initialSection?: SectionId;
 }
 
-export function PropertyEditor({ data, amenities, readiness }: PropertyEditorProps) {
-  const [active, setActive] = React.useState<SectionId>("identity");
+export function PropertyEditor({ data, amenities, readiness, initialSection = "identity" }: PropertyEditorProps) {
+  const [active, setActive] = React.useState<SectionId>(initialSection);
   const [dirty, setDirty] = React.useState(false);
   const [pendingSection, setPendingSection] = React.useState<SectionId | null>(null);
 

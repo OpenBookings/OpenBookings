@@ -49,6 +49,11 @@ export interface PropertyRecord {
   isActive: boolean;
   /** Annex B base tier (0027). Changes apply to new bookings only. */
   cancellationTier: PropertyCancellationTier;
+  /**
+   * When the host last chose the tier (0071), ISO; null while it is still the
+   * default nobody picked. Go live waits for a choice (P3).
+   */
+  cancellationTierSetAt: string | null;
 }
 
 /** All of `property_content`. Money fields are whole currency units. */
