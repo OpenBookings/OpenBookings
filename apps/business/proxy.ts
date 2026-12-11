@@ -115,6 +115,9 @@ export const config = {
     // purpose: invitees and new hosts must be able to read it before they
     // have an account.
     "/legal/host-agreement/:path*",
+    // Not /sign: the page someone a host asks to accept the Host Agreement
+    // opens from their email (app/sign/[token]). They have no account; the
+    // token in the link is the key (lib/onboarding/sign-requests.ts).
     // API writes, for the CSRF check above. Not /api/auth (better-auth checks
     // origins itself) and not /api/support: its multipart uploads (up to
     // 5 x 10 MB) would be buffered and cut at the proxy's 10 MB body limit,

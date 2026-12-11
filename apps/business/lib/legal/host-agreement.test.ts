@@ -34,6 +34,33 @@ describe("Host Agreement registry", () => {
   });
 });
 
+describe("In short (the onboarding agreement step)", () => {
+  test("the version hosts accept has four lines, from its own Lead", () => {
+    const { inShort } = currentHostAgreement();
+    expect(inShort).toHaveLength(4);
+  });
+
+  test("the commission line states the commission constant, as the Lead does", () => {
+    const { inShort } = currentHostAgreement();
+    const line = inShort!.find((l) => l.includes("%"));
+    expect(line).toBe(`${DEFAULT_COMMISSION_LABEL} of the room price incl. VAT`);
+    expect(text(HOST_AGREEMENT_VERSION)).toContain(`Our commission is ${DEFAULT_COMMISSION_LABEL} of the room price including VAT`);
+  });
+
+  test("each line says something the Lead says", () => {
+    const lead = text(HOST_AGREEMENT_VERSION).split("</Lead>")[0]!;
+    expect(lead).toContain("Guests pay you directly");
+    expect(lead).toContain("Never on tourist tax");
+    expect(lead).toContain("Search ranks by price. Nothing is for sale.");
+    expect(currentHostAgreement().inShort).toEqual([
+      "Guests pay you directly",
+      `${DEFAULT_COMMISSION_LABEL} of the room price incl. VAT`,
+      "Never on tourist tax",
+      "Ranked by price, nothing for sale",
+    ]);
+  });
+});
+
 // The facts the agreement states, checked against the code that implements
 // them, so the text cannot quietly drift from the product again.
 describe("Host Agreement registry keeps old versions", () => {
