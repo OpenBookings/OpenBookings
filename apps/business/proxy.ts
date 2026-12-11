@@ -111,7 +111,10 @@ export const config = {
     "/invite/:path*",
     // The Host Agreement is for signed-in hosts only. Its pages check the
     // session again themselves (app/legal/host-agreement/_lib/render.tsx).
-    "/legal/:path*",
+    // The Privacy notice for hosts (/legal/host-privacy) is left out on
+    // purpose: invitees and new hosts must be able to read it before they
+    // have an account.
+    "/legal/host-agreement/:path*",
     // API writes, for the CSRF check above. Not /api/auth (better-auth checks
     // origins itself) and not /api/support: its multipart uploads (up to
     // 5 x 10 MB) would be buffered and cut at the proxy's 10 MB body limit,
