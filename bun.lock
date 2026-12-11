@@ -496,6 +496,7 @@
       "name": "@openbookings/stripe",
       "version": "0.0.1",
       "dependencies": {
+        "@openbookings/pricing": "workspace:*",
         "stripe": "23.2.0",
       },
       "devDependencies": {

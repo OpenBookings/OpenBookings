@@ -34,6 +34,7 @@ import {
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
 import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
+import { STRIPE_STANDARD_EEA_LABEL } from "@openbookings/stripe/stripe-pricing";
 
 const ROOT = join(import.meta.dir, "../content/docs");
 const RELEASE_NOTE_FILE = process.env.RELEASE_NOTE_FILE;
@@ -98,6 +99,19 @@ describe("commission", () => {
     );
     expect(stated.length).toBeGreaterThan(0);
     const wrong = stated.filter((s) => `${s.groups.find(Boolean)!.replace(",", ".")}%` !== DEFAULT_COMMISSION_LABEL);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("stripe fee", () => {
+  test("no page names another standard Stripe card fee", () => {
+    // "1.5% + €0.25" and the like: a percentage plus a fixed euro amount is how
+    // Stripe's card fee is written. Any page or release note that states one must
+    // state the constant the homepage and onboarding use.
+    const stated = sweep(/(\d+(?:[.,]\d+)?)\s?% \+ €\s?(\d+(?:[.,]\d{1,2})?)/g);
+    const wrong = stated.filter(
+      (s) => `${s.groups[0]!.replace(",", ".")}% + €${s.groups[1]!.replace(",", ".")}` !== STRIPE_STANDARD_EEA_LABEL,
+    );
     expect(wrong.map((s) => s.where)).toEqual([]);
   });
 });
