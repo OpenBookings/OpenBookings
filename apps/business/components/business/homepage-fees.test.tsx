@@ -8,7 +8,18 @@ import { Mechanism } from "./Mechanism";
  * the example booking from shared constants (onboarding shows the same
  * receipt). These are the numbers the homepage has always shown.
  */
-const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
+function text(html: string): string {
+  // The markup's text: everything outside tags, read character by character
+  // rather than by regex, so no half-tag survives.
+  let out = "";
+  let inTag = false;
+  for (const ch of html) {
+    if (ch === "<") inTag = true;
+    else if (ch === ">") inTag = false;
+    else if (!inTag) out += ch;
+  }
+  return out.replaceAll("&#x27;", "'").replaceAll("&apos;", "'");
+}
 
 describe("homepage fees", () => {
   test("the anatomy of a booking", () => {
