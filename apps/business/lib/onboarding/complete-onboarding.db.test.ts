@@ -155,6 +155,42 @@ describeWithDb("completeOnboardingFor against Postgres", () => {
     ).toBe(0);
   });
 
+  test("answers saved in another tab while Stripe answers are the ones provisioned", async () => {
+    const h = await host();
+    const d = deps();
+    const retrieve = d.retrieveAccount;
+    d.retrieveAccount = (async (id: string) => {
+      await db.query(
+        `UPDATE host_onboarding SET step_data = jsonb_set(step_data, '{hotel,phone}', '"+31 20 765 4321"') WHERE user_id = $1`,
+        [h.id],
+      );
+      return retrieve(id);
+    }) as typeof retrieve;
+    const result = await completeOnboardingFor(d, h);
+    expect(result.ok).toBe(true);
+    const phone = await db.query(
+      `SELECT c.contact_phone FROM properties p JOIN property_content c ON c.property_id = p.id WHERE p.owner_user_id = $1`,
+      [h.id],
+    );
+    expect(phone.rows).toEqual([{ contact_phone: "+31 20 765 4321" }]);
+  });
+
+  test("answers made invalid in another tab meanwhile refuse completion, and nothing is written", async () => {
+    const h = await host();
+    const d = deps();
+    const retrieve = d.retrieveAccount;
+    d.retrieveAccount = (async (id: string) => {
+      await db.query(
+        `UPDATE host_onboarding SET step_data = jsonb_set(step_data, '{hotel,rooms}', '5') WHERE user_id = $1`,
+        [h.id],
+      );
+      return retrieve(id);
+    }) as typeof retrieve;
+    expect(await completeOnboardingFor(d, h)).toEqual({ ok: false, reason: "hotel" });
+    expect(await wizardRow(h.id)).toBe(1);
+    expect((await db.query(`SELECT 1 FROM properties WHERE owner_user_id = $1`, [h.id])).rowCount).toBe(0);
+  });
+
   test("a second call finds the organisation and changes nothing", async () => {
     const h = await host();
     const first = await completeOnboardingFor(deps(), h);

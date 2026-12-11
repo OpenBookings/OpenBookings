@@ -120,30 +120,37 @@ export async function completeOnboardingFor(
     detailsSubmitted = summariseStripeAccount(stripeAccount).detailsSubmitted;
   }
 
-  const progress = deriveProgress({ stepData, completedSteps: row.completed_steps, detailsSubmitted });
-  const blocker = completionBlocker(progress);
-  if (blocker) return { ok: false, reason: blocker };
+  // A first look, so a host who isn't done hears why without a transaction.
+  const early = checkAnswers(stepData, row.completed_steps, detailsSubmitted);
+  if (!early.ok) return early;
 
-  const company = validateStep("company", companyData(stepData));
-  if (!company.ok || !validateStep("hotel", hotelData(stepData)).ok) return { ok: false, reason: "company" };
-  const legal = stepData["legal-n-boring"] ?? {};
-  const agreement = legal.hostAgreement!;
-  if (!isCurrentHostAgreement(agreement)) return { ok: false, reason: "agreement" };
-
-  const organizationId = await deps.transaction(async (client) => {
+  const outcome = await deps.transaction(async (client): Promise<CompleteOnboardingResult> => {
     const txDeps = {
       query: async <T = unknown>(text: string, values?: unknown[]) => (await client.query(text, values)).rows as T[],
       queryOne: async <T = unknown>(text: string, values?: unknown[]) =>
         ((await client.query(text, values)).rows[0] ?? null) as T | null,
     };
 
-    // The wizard row, locked: a draft saved from another tab can't land
-    // between the checks above and the delete below.
-    await client.query(`SELECT 1 FROM host_onboarding WHERE user_id = $1 FOR UPDATE`, [userId]);
+    // The wizard row, locked and read again: Stripe took a while, and a draft
+    // saved from another tab meanwhile is what gets provisioned (or refused),
+    // never answers older than the row about to be deleted.
+    const { rows: lockedRows } = await client.query(
+      `SELECT step_data, completed_steps FROM host_onboarding WHERE user_id = $1 FOR UPDATE`,
+      [userId],
+    );
+    const locked = lockedRows[0] as { step_data: OnboardingStepData; completed_steps: string[] } | undefined;
+    // Another tab finished meanwhile.
+    if (!locked) return { ok: true, organizationId: null, alreadyComplete: true };
+    const stepData = locked.step_data ?? {};
+    // The account Stripe vouched for above must still be the wizard's.
+    if ((stepData.stripe_account_id ?? null) !== stripeAccountId) return { ok: false, reason: "payments" };
+    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted);
+    if (!answers.ok) return answers;
+    const { company, legal, agreement } = answers;
 
     const provisionInput = {
       userId,
-      company: { ...company.data, vies: companyData(stepData).vies },
+      company: { ...company, vies: companyData(stepData).vies },
       legal,
       stripeAccountId,
       billingEmail: user.email,
@@ -200,8 +207,26 @@ export async function completeOnboardingFor(
     // onboarding_completed_at column is no longer written (P7).
     await client.query(`DELETE FROM host_agreement_sign_requests WHERE requested_by_user_id = $1`, [userId]);
     await client.query(`DELETE FROM host_onboarding WHERE user_id = $1`, [userId]);
-    return orgId;
+    return { ok: true, organizationId: orgId, alreadyComplete: false };
   });
 
-  return { ok: true, organizationId, alreadyComplete: false };
+  return outcome;
+}
+
+/**
+ * Whether the wizard's answers are complete, valid and accepted: every step
+ * done (Stripe's part as `detailsSubmitted` says), both forms valid, the
+ * current Host Agreement accepted.
+ */
+function checkAnswers(stepData: OnboardingStepData, completedSteps: string[], detailsSubmitted: boolean) {
+  const progress = deriveProgress({ stepData, completedSteps, detailsSubmitted });
+  const blocker = completionBlocker(progress);
+  if (blocker) return { ok: false as const, reason: blocker };
+
+  const company = validateStep("company", companyData(stepData));
+  if (!company.ok || !validateStep("hotel", hotelData(stepData)).ok) return { ok: false as const, reason: "company" as const };
+  const legal = stepData["legal-n-boring"] ?? {};
+  const agreement = legal.hostAgreement!;
+  if (!isCurrentHostAgreement(agreement)) return { ok: false as const, reason: "agreement" as const };
+  return { ok: true as const, company: company.data, legal, agreement };
 }
