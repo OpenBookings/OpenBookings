@@ -1316,6 +1316,10 @@ export const reviews = pgTable(
     decision: text("decision"),
     decisionRules: text("decision_rules").array(),
     decisionNote: text("decision_note"),
+    /** 'check' | 'report': what brought it to the moderator (0068), enforced by a DB check. */
+    decisionTrigger: text("decision_trigger"),
+    /** A removal's ground: judged illegal under applicable law (0068). */
+    decisionIllegal: boolean("decision_illegal").notNull().default(false),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),
@@ -1395,6 +1399,10 @@ export const reviewReplies = pgTable(
     decision: text("decision"),
     decisionRules: text("decision_rules").array(),
     decisionNote: text("decision_note"),
+    /** 'check' | 'report': what brought it to the moderator (0068), enforced by a DB check. */
+    decisionTrigger: text("decision_trigger"),
+    /** A removal's ground: judged illegal under applicable law (0068). */
+    decisionIllegal: boolean("decision_illegal").notNull().default(false),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),

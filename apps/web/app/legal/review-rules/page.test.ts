@@ -28,4 +28,12 @@ describe("review rules page", () => {
     // reportOutcome: REPORT_DECIDED_BY_PERSON.
     expect(source).toContain("The outcome email says whether automated means were used to decide: they never are.");
   });
+
+  test("§5: a statement of reasons for holds, removals and masking, with court (statementOfReasons)", () => {
+    expect(source).toContain("If our check holds your review, reply or answer, we remove it, or it is published at the deadline");
+    expect(source).toContain("whether a report or our check brought it up; whether automated means were used");
+    expect(source).toContain("removing is always a person's decision");
+    expect(source).toContain("that a person judged it illegal under applicable law");
+    expect(source).toContain("You can also take the matter to court.");
+  });
 });

@@ -457,6 +457,8 @@ describeWithDb("admin console as its own database roles", () => {
       expect(decided[0]!.decision).toEqual({
         decision: "kept",
         rules: [],
+        illegal: false,
+        trigger: null,
         note: null,
         decidedAt: later(-HOUR),
         decidedBy: `${ownerId}@example.test`,
@@ -644,6 +646,26 @@ describeWithDb("admin console as its own database roles", () => {
     expect((await loadModerationQueue(db, "reported", later(4 * HOUR))).map((r) => r.id)).not.toContain(q.decided.id);
   });
 
+  test("removeItem as illegal content: a note is required; with one, the ground is stored and the reporter told it was judged illegal", async () => {
+    const q = await seedQueue();
+    reset();
+    const reported = byId(await loadModerationQueue(db, "reported", later(2 * HOUR)), q.reported.id);
+    await as("ob_admin_write", async () => {
+      expect(await removeItem(decisionDeps(later(3 * HOUR)), { ...item(reported), rules: [], illegal: true, note: " " })).toEqual({
+        ok: false,
+        error: "Illegal content needs a note to the author: which law, and why it applies.",
+      });
+      expect(
+        await removeItem(decisionDeps(later(3 * HOUR)), { ...item(reported), rules: [], illegal: true, note: "Defamation of a named employee." }),
+      ).toEqual({ ok: true });
+    });
+    expect((await db.query(`SELECT decision_illegal, decision_trigger FROM reviews WHERE id = $1`, [q.reported.id])).rows[0]).toEqual({
+      decision_illegal: true,
+      decision_trigger: "report",
+    });
+    expect(sent.map((m) => m.to)).toContain("reporter@example.test");
+  });
+
   test("removeItem without a rule is refused", async () => {
     const q = await seedQueue();
     reset();
@@ -656,7 +678,7 @@ describeWithDb("admin console as its own database roles", () => {
             rules,
             note: "Why",
           }),
-        ).toEqual({ ok: false, error: "Pick at least one rule." });
+        ).toEqual({ ok: false, error: "Pick at least one rule, or Illegal content." });
       }
     });
     expect((await db.query(`SELECT status, decided_at FROM reviews WHERE id = $1`, [q.held.id])).rows[0]).toEqual({

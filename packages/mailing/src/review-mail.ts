@@ -1,4 +1,10 @@
-import { ILLEGAL_CONTENT, MASKED_TEXT, MODERATION_DEADLINE_HOURS, reportReasonTitle, type ReportReason } from "@openbookings/pricing";
+import {
+  ILLEGAL_CONTENT,
+  REVIEW_RULES,
+  reportReasonTitle,
+  type ReportReason,
+  type StatementOfReasons,
+} from "@openbookings/pricing";
 import { composeActionMail, type ActionMail } from "./action-mail";
 import { formatStayDate } from "./format";
 import { escapeHtml } from "./template";
@@ -68,33 +74,25 @@ export function guestReviewReminder(i: ReviewInvitationInput): ActionMail {
 }
 
 /**
- * Sent to the account's own address after a review is posted, so a review
- * written through a forwarded email gets noticed by the real guest.
+ * Sent to the account's own address after a review written through the
+ * emailed link is published, so a review written through a forwarded email
+ * gets noticed by the real guest. A held one gets the hold notice instead
+ * (moderationHeldNotice, with `viaLink`).
  */
-export function guestReviewPosted(i: {
-  propertyName: string;
-  pending: boolean;
-  /** Held: whether the deadline publishes it masked (deadlineMaySql); false, it waits for a person. */
-  publishesAtDeadline?: boolean;
-  manageUrl: string;
-}): ActionMail {
+export function guestReviewPosted(i: { propertyName: string; manageUrl: string }): ActionMail {
   return composeActionMail({
     subject: `Your review of ${i.propertyName}`,
-    preheader: i.pending ? "A person looks at it first." : "Thanks for helping the next guests.",
+    preheader: "Thanks for helping the next guests.",
     eyebrow: "Review",
-    headline: i.pending ? "Thanks. We'll<br />take a look first." : "Thanks for<br />your review.",
-    body: i.pending
-      ? `Our automatic check held back your review of ${STRONG(i.propertyName)}: it may break our review rules, or the check couldn't run. ${
-          i.publishesAtDeadline === false
-            ? "A person will check it before it's shown."
-            : `A person looks at it. If nobody has decided within ${MODERATION_DEADLINE_HOURS} hours, it's shown with the parts that may break a rule replaced by "${MASKED_TEXT}".`
-        }`
-      : `Your review of ${STRONG(i.propertyName)} is posted. You can see it, and delete it, in your account.`,
+    headline: "Thanks for<br />your review.",
+    body: `Your review of ${STRONG(i.propertyName)} is posted. You can see it, and delete it, in your account.`,
     ctaUrl: i.manageUrl,
     ctaLabel: "See your review",
-    footnote: `Didn't write this? Sign in and delete it, then let us know. ${SUPPORT}`,
+    footnote: `${NOT_YOU} ${SUPPORT}`,
   });
 }
+
+const NOT_YOU = "Didn't write this? Sign in and delete it, then let us know.";
 
 /**
  * To the guest, once, when the property publishes a public reply to their
@@ -164,26 +162,50 @@ type NoticeInput = {
   audience: "guest" | "host";
   propertyName: string;
   pageUrl: string;
+  /** What we did and why (statementOfReasons in @openbookings/pricing): the same words as the page. */
+  statement: StatementOfReasons;
 };
 
 const noticeCta = (i: NoticeInput) => (i.audience === "host" ? "Open reviews" : i.itemKind === "review" ? "See your review" : "See your answer");
 
+const DETAIL = (text: string) => `<p style="margin:0;font-size:14px;line-height:1.6;color:#AAAAAA;">${text}</p>`;
+
 /**
- * To the author of a review or reply a moderator removed. Short on purpose:
- * that it was removed and where. The rules, the note and the way to object are
- * shown on the page the link opens.
+ * The statement of reasons (DSA art. 17), short: how it came up, whether
+ * automated means were used, and the ground with the rules' titles. The page
+ * the button opens adds the rules' wording, any note, and what they wrote.
+ */
+function statementDetails(st: StatementOfReasons): string {
+  const rules = st.rules.map((id) => REVIEW_RULES[id].title).join(", ");
+  return DETAIL(
+    [
+      `${STRONG("How it came up:")} ${escapeHtml(st.facts)}`,
+      `${STRONG("Automated means:")} ${escapeHtml(st.automation)}`,
+      `${STRONG("Why:")} ${escapeHtml(st.ground)}${rules ? ` ${escapeHtml(rules)}.` : ""}`,
+    ].join("<br /><br />"),
+  );
+}
+
+/** The way to object, and court: every notice's footnote. */
+const redress = (st: StatementOfReasons, extra = "") => `${escapeHtml(st.redress)}${extra ? ` ${extra}` : ""}`;
+
+/**
+ * To the author of a review or reply a moderator removed: that it was
+ * removed, why, how it came up, that a person decided, and how to object.
+ * The rules' wording, the note and what they wrote are on the page it links.
  */
 export function moderationRemovedNotice(i: NoticeInput): ActionMail {
   const noun = NOUN[i.itemKind];
   return composeActionMail({
     subject: `Your ${noun} of ${i.propertyName} was removed`,
-    preheader: "Details are on your review page.",
+    preheader: "Why, and how to object. Details are on your review page.",
     eyebrow: "Review",
     headline: `Your ${noun} was<br />removed.`,
-    body: `A person at OpenBookings removed your ${noun} of ${STRONG(i.propertyName)} because it broke the review rules. The details are on the page below.`,
+    body: `${escapeHtml(i.statement.restriction)} It was about ${STRONG(i.propertyName)}. The details are on the page below.`,
+    details: statementDetails(i.statement),
     ctaUrl: i.pageUrl,
     ctaLabel: noticeCta(i),
-    footnote: SUPPORT,
+    footnote: redress(i.statement),
   });
 }
 
@@ -195,20 +217,39 @@ export function moderationMaskedNotice(i: NoticeInput): ActionMail {
   const noun = NOUN[i.itemKind];
   return composeActionMail({
     subject: `Your ${noun} of ${i.propertyName} is live with some parts removed`,
-    preheader: "Details are on your review page.",
+    preheader: "Why, and how to object. Details are on your review page.",
     eyebrow: "Review",
     headline: `Your ${noun} is live,<br />with some parts removed.`,
-    body: `Your ${noun} of ${STRONG(i.propertyName)} is published. We removed some parts of it automatically because they broke the review rules. The details are on the page below.`,
+    body: `${escapeHtml(i.statement.restriction)} It is about ${STRONG(i.propertyName)}. The details are on the page below.`,
+    details: statementDetails(i.statement),
     ctaUrl: i.pageUrl,
     ctaLabel: noticeCta(i),
-    footnote: SUPPORT,
+    footnote: redress(i.statement),
+  });
+}
+
+/**
+ * To the author of a review or reply the automatic check held: that it isn't
+ * shown yet, why, and what happens next. `viaLink`: a review written through
+ * the emailed link, so the account's owner may not have written it.
+ */
+export function moderationHeldNotice(i: NoticeInput & { viaLink?: boolean }): ActionMail {
+  const noun = NOUN[i.itemKind];
+  return composeActionMail({
+    subject: `Your ${noun} of ${i.propertyName} is being checked`,
+    preheader: "A person looks at it first. Why, and what happens next.",
+    eyebrow: "Review",
+    headline: "Thanks. We'll<br />take a look first.",
+    body: `${escapeHtml(i.statement.restriction)} It is about ${STRONG(i.propertyName)}.`,
+    details: statementDetails(i.statement),
+    ctaUrl: i.pageUrl,
+    ctaLabel: noticeCta(i),
+    footnote: redress(i.statement, i.viaLink ? NOT_YOU : ""),
   });
 }
 
 /** The line every report outcome carries (DSA art. 16(5)): removal and keep decisions are a person's. */
 export const REPORT_DECIDED_BY_PERSON = "A person at OpenBookings made this decision. No automated means were used to make it.";
-
-const DETAIL = (text: string) => `<p style="margin:0;font-size:14px;line-height:1.6;color:#AAAAAA;">${text}</p>`;
 
 /**
  * To whoever reported a review or reply, as soon as the report is stored
@@ -235,7 +276,14 @@ export function reportReceived(i: { propertyName: string; itemKind: ItemKind; re
  * and that a person decided it (DSA art. 16(5)). `reason`: what they
  * reported it as (an illegal-content report hears about the law too).
  */
-export function reportOutcome(i: { upheld: boolean; propertyName: string; itemKind?: ItemKind; reason?: ReportReason | null }): ActionMail {
+export function reportOutcome(i: {
+  upheld: boolean;
+  propertyName: string;
+  itemKind?: ItemKind;
+  reason?: ReportReason | null;
+  /** Upheld: the person judged it illegal under applicable law (decision_illegal), rather than only against the rules. */
+  judgedIllegal?: boolean;
+}): ActionMail {
   const noun = NOUN[i.itemKind ?? "review"];
   const illegal = i.reason === ILLEGAL_CONTENT;
   return composeActionMail({
@@ -244,7 +292,9 @@ export function reportOutcome(i: { upheld: boolean; propertyName: string; itemKi
     eyebrow: "Review",
     headline: i.upheld ? "We removed<br />what you reported." : "We looked at<br />your report.",
     body: i.upheld
-      ? `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person looked at it and removed it because it broke our review rules.`
+      ? `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person looked at it and removed it because ${
+          i.judgedIllegal ? "they judged it illegal under applicable law" : "it broke our review rules"
+        }.`
       : `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person looked at it and decided it ${illegal ? "isn't illegal and follows" : "follows"} our review rules, so it stays.`,
     details: DETAIL(REPORT_DECIDED_BY_PERSON),
     ctaUrl: "mailto:support@openbookings.co",

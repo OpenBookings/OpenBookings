@@ -1,18 +1,28 @@
 import { describe, expect, it } from "bun:test";
 import { AdminReadOnlyError } from "./db";
-import { isReopened, keepReasonOf, readOnlyAsRefusal, removalOf } from "./moderation";
+import { DECISION_ERRORS, isReopened, keepReasonOf, readOnlyAsRefusal, removalOf, removalRefusal } from "./moderation";
 
 describe("removalOf", () => {
   it("keeps the known rules once each, and a trimmed note of at most 1,000 characters", () => {
     expect(removalOf(["abuse", "not_a_rule", "abuse", 7, "threat"], `  ${"x".repeat(1200)}  `)).toEqual({
       rules: ["abuse", "threat"],
+      illegal: false,
       note: "x".repeat(1000),
     });
   });
 
+  it("illegal content counts only when ticked, and needs a note", () => {
+    expect(removalOf([], "Defamation.", true)).toEqual({ rules: [], illegal: true, note: "Defamation." });
+    expect(removalOf([], "x", "yes")).toMatchObject({ illegal: false });
+    expect(removalRefusal(removalOf([], "Defamation.", true))).toBeNull();
+    expect(removalRefusal(removalOf([], "  ", true))).toBe(DECISION_ERRORS.note_required);
+    expect(removalRefusal(removalOf([], "x"))).toBe(DECISION_ERRORS.rules_required);
+    expect(removalRefusal(removalOf(["abuse"], null))).toBeNull();
+  });
+
   it("an empty note is no note, and anything else isn't a list of rules", () => {
-    expect(removalOf("abuse", "   ")).toEqual({ rules: [], note: null });
-    expect(removalOf(undefined, 42)).toEqual({ rules: [], note: null });
+    expect(removalOf("abuse", "   ")).toEqual({ rules: [], illegal: false, note: null });
+    expect(removalOf(undefined, 42)).toEqual({ rules: [], illegal: false, note: null });
   });
 });
 

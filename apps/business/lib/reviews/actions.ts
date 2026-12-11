@@ -14,7 +14,7 @@ import {
   setReplySkipped,
 } from "@openbookings/db/reviews";
 import { bookingMailUrls } from "@openbookings/mailing/booking-send";
-import { sendReportReceipt, sendReviewReplied } from "@openbookings/mailing/review-send";
+import { sendHoldNotice, sendReportReceipt, sendReviewReplied } from "@openbookings/mailing/review-send";
 import { deliverMessageToRecipient, detectCircumvention } from "@openbookings/messaging";
 import { checkText } from "@openbookings/moderation";
 import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, type ReportReason, type TextCheck } from "@openbookings/pricing";
@@ -51,6 +51,14 @@ async function checkReply(raw: string): Promise<{ body: string; check: TextCheck
 
 function rateLimited(userId: string): boolean {
   return !checkRateLimit(`review-reply:${userId}`, 20, 10 * 60 * 1000).allowed;
+}
+
+/** Tells the host their reply is held, and why (DSA art. 17). Never throws. */
+function holdNotice(replyId: string) {
+  return sendHoldNotice(
+    { kind: "reply", id: replyId },
+    { report: (error) => Sentry.captureException(error, { tags: { area: "reviews", mail: "hold_notice" } }) },
+  );
 }
 
 /** The property page caches reviews for a day; a reply shows up now instead. */
@@ -99,7 +107,7 @@ export async function replyToReview(
     await sendReviewReplied(reviewId, {
       report: (error) => Sentry.captureException(error, { tags: { area: "reviews", mail: "review_replied" } }),
     });
-  }
+  } else await holdNotice(result.replyId);
   revalidatePath(REVIEWS);
   return { ok: true, status: result.status };
 }
@@ -115,6 +123,7 @@ export async function editReviewReply(replyId: string, body: string): Promise<Re
   );
   if (!result.ok) return fail(result.error);
   await refreshPropertyPage(result.propertyId);
+  if (result.status === "pending") await holdNotice(replyId);
   revalidatePath(REVIEWS);
   return { ok: true, status: result.status };
 }

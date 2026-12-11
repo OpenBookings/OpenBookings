@@ -156,6 +156,16 @@ describe("current terms of service content", () => {
       expect(notice).toMatch(/whether automated means were used|of daarbij geautomatiseerde middelen zijn gebruikt|si des moyens automatisés ont été utilisés/);
     });
 
+    test(`${locale}: 10.12 is a statement of reasons (DSA art. 17): hold too, what brought it up, automated means, illegal, court`, () => {
+      const removal = clause(source, "10.12");
+      expect(removal).toMatch(/check holds your review|controle uw beoordeling of uw antwoord vasthoudt|vérification retient votre avis/);
+      expect(removal).toMatch(/whether a report or our automatic check brought it up|of een melding of onze automatische controle de aanleiding was|si un signalement ou notre vérification automatique en est à l'origine/);
+      expect(removal).toMatch(/removing it is always a person's decision|verwijderen is altijd het besluit van een medewerker|la suppression est toujours décidée par une personne/);
+      expect(removal).toMatch(/judged it illegal under applicable law|onrechtmatig vond volgens het toepasselijke recht|jugé le contenu illégal au regard du droit applicable/);
+      expect(removal).toMatch(/take the matter to court|aan de rechter voorleggen|saisir le juge/);
+      expect(removal).toMatch(/\[(section|artikel|article) 17\]\(#complaints-and-law\)/);
+    });
+
     test(`${locale}: does not promise account deletion "at any time"`, () => {
       // apps/web/lib/account/deletion.ts blocks deletion during an upcoming stay.
       const clause = source.split("\n").find((l) => l.startsWith("**3.5**"))!;

@@ -17,6 +17,18 @@
 -- only ever a signed-in reporter's account address). It is deleted with the
 -- report after 12 months (purgeModerationRecords), like before.
 --
+-- reviews and review_replies (the statement of reasons, art. 17):
+--
+--   decision_trigger   what brought the item to the moderator who decided:
+--                      'report' (it had an open report) or 'check' (the
+--                      automatic check held or masked it). NULL before 0068.
+--   decision_illegal   a removal's ground: the moderator judged it illegal
+--                      under applicable law (the decision note says why),
+--                      besides or instead of decision_rules.
+--
+-- Grants: ob_admin_write may set the two new decision columns, like the rest
+-- of a decision (0061). The apps reach them through their table grants.
+--
 -- Idempotent: safe to replay (see packages/db/src/testing/pending-migrations.ts).
 
 SET lock_timeout = '5s';
@@ -47,3 +59,21 @@ ALTER TABLE review_reports ADD CONSTRAINT review_reports_page_url_check CHECK (c
 
 ALTER TABLE review_reports DROP CONSTRAINT IF EXISTS review_reports_reporter_email_check;
 ALTER TABLE review_reports ADD CONSTRAINT review_reports_reporter_email_check CHECK (char_length(reporter_email) <= 254);
+
+-- ---------------------------------------------------------------------------
+-- Decisions: what brought it up, and the illegal-content ground
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE reviews
+  ADD COLUMN IF NOT EXISTS decision_trigger text NULL,
+  ADD COLUMN IF NOT EXISTS decision_illegal boolean NOT NULL DEFAULT false;
+ALTER TABLE review_replies
+  ADD COLUMN IF NOT EXISTS decision_trigger text NULL,
+  ADD COLUMN IF NOT EXISTS decision_illegal boolean NOT NULL DEFAULT false;
+
+ALTER TABLE reviews DROP CONSTRAINT IF EXISTS reviews_decision_trigger_check;
+ALTER TABLE reviews ADD CONSTRAINT reviews_decision_trigger_check CHECK (decision_trigger IN ('check', 'report'));
+ALTER TABLE review_replies DROP CONSTRAINT IF EXISTS review_replies_decision_trigger_check;
+ALTER TABLE review_replies ADD CONSTRAINT review_replies_decision_trigger_check CHECK (decision_trigger IN ('check', 'report'));
+
+GRANT UPDATE (decision_trigger, decision_illegal) ON reviews, review_replies TO ob_admin_write;

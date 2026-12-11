@@ -94,7 +94,8 @@ export default function ReviewRulesPage() {
             <Strong>Keep:</Strong> it is published as written.
           </Item>
           <Item>
-            <Strong>Remove:</Strong> it is taken down, and we name the rule or rules it broke.
+            <Strong>Remove:</Strong> it is taken down, and we name the rule or rules it broke, or that we judged it
+            illegal under applicable law, with a note saying why.
           </Item>
         </ul>
         <P>
@@ -112,16 +113,19 @@ export default function ReviewRulesPage() {
 
       <Section id="telling-you" number="5" title="What we tell you">
         <P>
-          If we remove your review, reply or answer, or it is published at the deadline with parts replaced, we send
-          you a short email with a link to your review. Guests see it on their review page, properties in Reviews in
-          their dashboard. There you see what happened and why: the rule or rules involved, which parts were
-          replaced, any note from the person who decided, and whether it was decided automatically.
+          If our check holds your review, reply or answer, we remove it, or it is published at the deadline with
+          parts replaced, we send you a short email with a link to your review. Guests see it on their review page,
+          properties in Reviews in their dashboard. The email and that page say what we did; whether a report or our
+          check brought it up; whether automated means were used (the check only holds a text and replaces parts at
+          the deadline, and removing is always a person&apos;s decision); and why: the rule or rules involved, or
+          that a person judged it illegal under applicable law. The page also shows which parts were replaced and any
+          note from the person who decided.
         </P>
         <P>
           If you disagree, reply to that email or contact{" "}
-          <InlineLink href="mailto:support@openbookings.co">support@openbookings.co</InlineLink>. If your review,
-          reply or answer is kept, we don&apos;t email you. People who reported it do hear the outcome, as section 6
-          explains.
+          <InlineLink href="mailto:support@openbookings.co">support@openbookings.co</InlineLink>, and a person will
+          look at it again. You can also take the matter to court. If your review, reply or answer is kept, we
+          don&apos;t email you. People who reported it do hear the outcome, as section 6 explains.
         </P>
       </Section>
 

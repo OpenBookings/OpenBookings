@@ -1,4 +1,4 @@
-import { MODERATION_DEADLINE_HOURS, REVIEW_RULES } from "@openbookings/pricing";
+import { REVIEW_RULES, statementOfReasons } from "@openbookings/pricing";
 import { describe, expect, test } from "bun:test";
 import {
   formatStayMonth,
@@ -8,6 +8,7 @@ import {
   hostUnconfirmedStays,
   moderationMaskedNotice,
   moderationRemovedNotice,
+  moderationHeldNotice,
   reportOutcome,
   reportReceived,
 } from "./review-mail";
@@ -38,17 +39,10 @@ describe("review mails", () => {
     expect(mail.html).toContain("12 December");
   });
 
-  test("the posted mail says when a review waits for a person", () => {
-    const pending = guestReviewPosted({ propertyName: "Hotel", pending: true, manageUrl: "https://x/y" });
-    expect(pending.html).toContain("A person looks at it");
-    expect(pending.html).toContain(`within ${MODERATION_DEADLINE_HOURS} hours`);
-    expect(pending.html).not.toContain("such as a link or contact details");
-    const waits = guestReviewPosted({ propertyName: "Hotel", pending: true, publishesAtDeadline: false, manageUrl: "https://x/y" });
-    expect(waits.html).toMatch(/A person will check it before it(&#39;|&#x27;|')s shown\./);
-    expect(waits.html).not.toContain(`within ${MODERATION_DEADLINE_HOURS} hours`);
-    expect(waits.html).not.toContain("[removed]");
-    const posted = guestReviewPosted({ propertyName: "Hotel", pending: false, manageUrl: "https://x/y" });
+  test("the posted mail (emailed link, published) says it is posted and how to delete it", () => {
+    const posted = guestReviewPosted({ propertyName: "Hotel", manageUrl: "https://x/y" });
     expect(posted.html).toContain("is posted");
+    expect(posted.html).toMatch(/Didn(&#39;|&#x27;|')t write this\?/);
   });
 
   test("the host warning lists each stay and the deadline", () => {
@@ -97,27 +91,51 @@ describe("review mails", () => {
 });
 
 describe("moderation mails", () => {
+  const removedNotice = { state: "removed" as const, rules: ["abuse" as const], note: null, decidedAt: null, illegal: false, trigger: "report" as const };
   const notice = {
     itemKind: "review" as const,
     audience: "guest" as const,
     propertyName: "Hotel <Test>",
     pageUrl: "https://openbookings.co/bookings/b1/review",
+    statement: statementOfReasons(removedNotice, "review"),
   };
 
-  test("the removal notice is short: it says removed, names the property, links the page", () => {
+  test("the removal notice: what, how it came up, a person decided, the rule, how to object and court; links the page", () => {
     const mail = moderationRemovedNotice(notice);
     expect(mail.subject).toBe("Your review of Hotel <Test> was removed");
     expect(mail.html).toContain("Hotel &lt;Test&gt;");
     expect(mail.html).toContain("https://openbookings.co/bookings/b1/review");
-    expect(mail.html).not.toContain("Note from the moderator");
+    expect(mail.html).toContain("Removed: your review is no longer shown.");
+    expect(mail.html).toContain("Someone reported it to us.");
+    expect(mail.html).toContain("No automated means were used to make that decision.");
+    expect(mail.html).toContain(`It broke these review rules: ${REVIEW_RULES.abuse.title}.`);
+    expect(mail.html).toContain("You can also take the matter to court.");
+    // Short: the note and the words are on the page, not in the mail.
     expect(mail.html).not.toContain("border-left");
-    for (const rule of Object.values(REVIEW_RULES)) expect(mail.html).not.toContain(rule.title);
+    expect(mail.html).not.toContain(REVIEW_RULES.abuse.description);
   });
 
-  test("the masked notice says it is live with some parts removed", () => {
-    const mail = moderationMaskedNotice(notice);
+  test("illegal content: the ground says a person judged it illegal", () => {
+    const st = statementOfReasons({ ...removedNotice, rules: [], illegal: true, note: "Defamation." }, "review");
+    expect(moderationRemovedNotice({ ...notice, statement: st }).html).toContain("A person judged it illegal under applicable law.");
+  });
+
+  test("the masked notice says it is live with some parts removed, automatically", () => {
+    const st = statementOfReasons({ state: "masked", rules: ["links_contact"], published: "x", written: "y" }, "review");
+    const mail = moderationMaskedNotice({ ...notice, statement: st });
     expect(mail.subject).toBe("Your review of Hotel <Test> is live with some parts removed");
     expect(mail.html).toContain("https://openbookings.co/bookings/b1/review");
+    expect(mail.html).toContain("Flagging it and replacing the parts were both automatic.");
+  });
+
+  test("the hold notice: not shown until a person checks it; via the emailed link, it asks who wrote it", () => {
+    const st = statementOfReasons({ state: "held", deadline: new Date(), publishesAtDeadline: true, rules: ["abuse"], checkRan: true }, "review");
+    const mail = moderationHeldNotice({ ...notice, statement: st });
+    expect(mail.subject).toBe("Your review of Hotel <Test> is being checked");
+    expect(mail.html).toMatch(/isn(&#39;|&#x27;|')t shown until a person at OpenBookings has checked it/);
+    expect(mail.html).toContain("Our automatic check flagged it when it was posted.");
+    expect(mail.html).not.toMatch(/Didn(&#39;|&#x27;|')t write this/);
+    expect(moderationHeldNotice({ ...notice, statement: st, viaLink: true }).html).toMatch(/Didn(&#39;|&#x27;|')t write this/);
   });
 
   test("a reply is called a reply, and a host gets the reviews button", () => {
@@ -125,6 +143,12 @@ describe("moderation mails", () => {
     expect(moderationRemovedNotice(reply).subject).toBe("Your reply of Hotel <Test> was removed");
     expect(moderationMaskedNotice(reply).subject).toBe("Your reply of Hotel <Test> is live with some parts removed");
     expect(moderationRemovedNotice(reply).html).toContain("Open reviews");
+  });
+
+  test("an upheld report that was judged illegal says so", () => {
+    expect(reportOutcome({ upheld: true, propertyName: "Hotel", reason: "illegal", judgedIllegal: true }).html).toContain(
+      "removed it because they judged it illegal under applicable law",
+    );
   });
 
   test("the receipt confirms the report right away: what, where, the reason, what happens next", () => {

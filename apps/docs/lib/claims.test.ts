@@ -183,6 +183,14 @@ describe("review moderation", () => {
     expect(text).toContain("or at an address they leave when they're not");
   });
 
+  test("the reviews page gives the statement of reasons the emails and the page show (statementOfReasons)", () => {
+    const text = page("business/reviews/index.mdx");
+    expect(text).toContain("If our check holds one of your replies, we remove it, or it's published at the deadline with parts replaced, we send you a short email.");
+    expect(text).toContain("whether a report or our check brought it up, whether automated means were used");
+    expect(text).toContain("or that they judged it illegal under applicable law, with a note saying why");
+    expect(text).toContain("You can also take the matter to court.");
+  });
+
   test("no page gives the deadline another number of hours", () => {
     // "publishes held ones after 72 hours", "If nobody has decided within 72 hours".
     const stated = sweep(/\b(?:held|holds?|decided|publish(?:es|ed)?)\b[^.|\n]*?\b(\d+)\s?(?:h|hours?)\b/gi);

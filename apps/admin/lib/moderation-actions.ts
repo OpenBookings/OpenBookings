@@ -11,6 +11,7 @@ import {
   parseItem,
   readOnlyAsRefusal,
   removalOf,
+  removalRefusal,
   removeItem,
   type DecisionDeps,
   type DecisionResult,
@@ -62,15 +63,16 @@ export async function adminKeepItem(item: unknown, version: string, reason?: unk
 }
 
 export async function adminRemoveItem(
-  i: { item: unknown; version: string; rules: string[]; note: string | null },
+  i: { item: unknown; version: string; rules: string[]; illegal?: boolean; note: string | null },
   confirm: Confirmation,
 ): Promise<DangerousResult<DecisionResult>> {
   await requireStaff();
   const item = parseItem(i?.item);
   if (!item) return { ok: true, value: gone };
   // What the decision will use, and the audit row records. Refused before the step-up is spent.
-  const removal = removalOf(i.rules, i.note);
-  if (removal.rules.length === 0) return { ok: true, value: { ok: false, error: DECISION_ERRORS.rules_required } };
+  const removal = removalOf(i.rules, i.note, i.illegal);
+  const refused = removalRefusal(removal);
+  if (refused) return { ok: true, value: { ok: false, error: refused } };
   return dangerousAction(
     {
       action: "review.remove",

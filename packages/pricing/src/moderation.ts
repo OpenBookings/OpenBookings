@@ -175,12 +175,25 @@ export type AuthorModeration = {
   deadlineMay: boolean;
   /** When its words were written: the deadline counts from here. */
   heldSince: string;
+  /** A removal's ground: a person judged it illegal under applicable law (besides, or instead of, the rules). */
+  decisionIllegal: boolean;
+  /** What brought it to the person who decided: the automatic check or a report. Null before 0068. */
+  decisionTrigger: "check" | "report" | null;
+  /** Whether the automatic check ran (check_source isn't 'unchecked'): held because it flagged, or because it couldn't run. */
+  checkRan: boolean;
 };
 
 /** What happened to it, for its author. Nothing to say when it is published as written, or kept. */
 export type AuthorNotice =
-  | { state: "held"; deadline: Date; publishesAtDeadline: boolean }
-  | { state: "removed"; rules: ReviewRuleId[]; note: string | null; decidedAt: Date | null }
+  | { state: "held"; deadline: Date; publishesAtDeadline: boolean; rules: ReviewRuleId[]; checkRan: boolean }
+  | {
+      state: "removed";
+      rules: ReviewRuleId[];
+      note: string | null;
+      decidedAt: Date | null;
+      illegal: boolean;
+      trigger: AuthorModeration["decisionTrigger"];
+    }
   | { state: "masked"; rules: ReviewRuleId[]; published: string; written: string | null };
 
 /**
@@ -197,6 +210,8 @@ export function authorNotice(
       state: "held",
       deadline: new Date(Date.parse(m.heldSince) + MODERATION_DEADLINE_HOURS * 60 * 60 * 1000),
       publishesAtDeadline: m.deadlineMay,
+      rules: m.flaggedRules,
+      checkRan: m.checkRan,
     };
   }
   if (status === "removed") {
@@ -205,10 +220,103 @@ export function authorNotice(
       rules: m.decisionRules,
       note: m.decisionNote,
       decidedAt: m.decidedAt ? new Date(m.decidedAt) : null,
+      illegal: m.decisionIllegal,
+      trigger: m.decisionTrigger,
     };
   }
   if (status === "published" && m.publishedByDeadline && m.maskedBody !== null && m.decision !== "kept") {
     return { state: "masked", rules: m.flaggedRules, published: m.maskedBody, written: m.written };
   }
   return null;
+}
+
+// ── The statement of reasons (DSA art. 17) ───────────────────────────────────
+
+/**
+ * What the author of a held, masked or removed item is told, in one wording
+ * for every place that tells them: the guest's review page, the host's
+ * Reviews page and the notice emails. Each part answers one point of the
+ * EU Digital Services Act, art. 17(3):
+ *
+ *   restriction  what we did to it (held / published with parts replaced / removed);
+ *   facts        what brought it up: the automatic check, or a report;
+ *   automation   whether automated means were used: the check flags and holds,
+ *                and masks at the deadline; keeping or removing is a person's;
+ *   ground       the review rules it (may have) broken, listed in `rules`, or
+ *                for a removal that a person judged it illegal under
+ *                applicable law (the note says why);
+ *   redress      how to object, and that the author may go to court.
+ */
+export type StatementOfReasons = {
+  restriction: string;
+  facts: string;
+  automation: string;
+  /** Followed by `rules` when there are any (it ends in ":" then). */
+  ground: string;
+  rules: ReviewRuleId[];
+  redress: string;
+};
+
+/** The way to object, the same everywhere (Terms 10.12, Host Agreement 6.5). */
+export const MODERATION_REDRESS =
+  "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. You can also take the matter to court.";
+
+const NO_AUTOMATED_DECISION = "A person at OpenBookings decided to remove it. No automated means were used to make that decision.";
+
+export function statementOfReasons(notice: AuthorNotice, noun: "review" | "reply" | "answer"): StatementOfReasons {
+  const redress = MODERATION_REDRESS;
+  switch (notice.state) {
+    case "held":
+      return {
+        restriction: `Held: your ${noun} isn't shown until a person at OpenBookings has checked it.${
+          notice.publishesAtDeadline
+            ? ` If nobody has by the deadline, it is published with the flagged parts replaced by "${MASKED_TEXT}".`
+            : ""
+        }`,
+        facts: notice.checkRan
+          ? "Our automatic check flagged it when it was posted. Nobody reported it."
+          : "Our automatic check couldn't run when it was posted, so it is held until it can be checked. Nobody reported it.",
+        automation: `The check is automated: it can only hold a text${
+          notice.publishesAtDeadline ? ", and replace the flagged parts at the deadline" : ""
+        }. Keeping or removing it is a person's decision.`,
+        ground:
+          notice.rules.length > 0
+            ? "It may break these review rules:"
+            : notice.checkRan
+              ? "It may break our review rules."
+              : "Nothing has been found to break our review rules yet.",
+        rules: notice.rules,
+        redress,
+      };
+    case "masked":
+      return {
+        restriction: `Published with parts removed: the parts of your ${noun} that seemed to break a rule are replaced by "${MASKED_TEXT}".`,
+        facts: `Our automatic check flagged it when it was posted, and nobody had checked it within ${MODERATION_DEADLINE_HOURS} hours.`,
+        automation:
+          "Flagging it and replacing the parts were both automatic. No person has decided on it yet, and a person may still keep it as written or remove it.",
+        ground: notice.rules.length > 0 ? "The replaced parts seemed to break these review rules:" : "The replaced parts seemed to break our review rules.",
+        rules: notice.rules,
+        redress,
+      };
+    case "removed":
+      return {
+        restriction: `Removed: your ${noun} is no longer shown.`,
+        facts:
+          notice.trigger === "report"
+            ? "Someone reported it to us."
+            : notice.trigger === "check"
+              ? "Our automatic check flagged it for a person to look at."
+              : "Our automatic check flagged it, or someone reported it to us.",
+        automation: notice.trigger === "check" ? `The flag was automatic. ${NO_AUTOMATED_DECISION}` : NO_AUTOMATED_DECISION,
+        ground: notice.illegal
+          ? notice.rules.length > 0
+            ? "A person judged it illegal under applicable law (the note below says why), and it broke these review rules:"
+            : "A person judged it illegal under applicable law. The note below says why."
+          : notice.rules.length > 0
+            ? "It broke these review rules:"
+            : "It broke our review rules.",
+        rules: notice.rules,
+        redress,
+      };
+  }
 }

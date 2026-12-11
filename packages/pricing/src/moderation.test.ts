@@ -13,6 +13,7 @@ import {
   REPORT_EXPLANATION_MIN,
   REPORT_GOOD_FAITH_STATEMENT,
   reportReasonTitle,
+  statementOfReasons,
   type AuthorModeration,
   type ReviewRuleId,
 } from "./moderation";
@@ -122,6 +123,9 @@ describe("authorNotice", () => {
     textPurged: false,
     deadlineMay: true,
     heldSince: "2026-11-20T10:00:00.000Z",
+    decisionIllegal: false,
+    decisionTrigger: null,
+    checkRan: true,
   };
 
   test("held: waiting for a person, with the deadline 72 hours after it was written", () => {
@@ -129,6 +133,8 @@ describe("authorNotice", () => {
       state: "held",
       deadline: new Date("2026-11-23T10:00:00.000Z"),
       publishesAtDeadline: true,
+      rules: ["links_contact"],
+      checkRan: true,
     });
     // The deadline can't publish it (deadlineMaySql): it waits for a person.
     expect(authorNotice("pending", { ...base, deadlineMay: false })).toMatchObject({ state: "held", publishesAtDeadline: false });
@@ -141,11 +147,14 @@ describe("authorNotice", () => {
       rules: ["abuse", "threat"],
       note: "No insults.",
       decidedAt: new Date("2026-11-21T09:00:00.000Z"),
+      illegal: false,
+      trigger: null,
     });
+    expect(authorNotice("removed", { ...m, decisionIllegal: true, decisionTrigger: "report" })).toMatchObject({ illegal: true, trigger: "report" });
   });
 
   test("removed before moderation recorded decisions: no rules, note or date", () => {
-    expect(authorNotice("removed", base)).toEqual({ state: "removed", rules: [], note: null, decidedAt: null });
+    expect(authorNotice("removed", base)).toEqual({ state: "removed", rules: [], note: null, decidedAt: null, illegal: false, trigger: null });
   });
 
   test("published with parts removed by the deadline: the check's rules, not a decision's", () => {
@@ -185,5 +194,61 @@ describe("report reasons (DSA notices)", () => {
     expect(REPORT_GOOD_FAITH_STATEMENT).toBe(
       "I confirm the information in this report is accurate and complete, to the best of my knowledge.",
     );
+  });
+});
+
+describe("statementOfReasons (DSA art. 17)", () => {
+  const REDRESS =
+    "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. You can also take the matter to court.";
+
+  test("held by the check: what, why, automated detection, a person decides, redress", () => {
+    const s = statementOfReasons({ state: "held", deadline: new Date(), publishesAtDeadline: true, rules: ["abuse"], checkRan: true }, "review");
+    expect(s).toEqual({
+      restriction: `Held: your review isn't shown until a person at OpenBookings has checked it. If nobody has by the deadline, it is published with the flagged parts replaced by "${MASKED_TEXT}".`,
+      facts: "Our automatic check flagged it when it was posted. Nobody reported it.",
+      automation:
+        "The check is automated: it can only hold a text, and replace the flagged parts at the deadline. Keeping or removing it is a person's decision.",
+      ground: "It may break these review rules:",
+      rules: ["abuse"],
+      redress: REDRESS,
+    });
+  });
+
+  test("held because the check couldn't run, waiting for a person", () => {
+    const s = statementOfReasons({ state: "held", deadline: new Date(), publishesAtDeadline: false, rules: [], checkRan: false }, "answer");
+    expect(s.restriction).toBe("Held: your answer isn't shown until a person at OpenBookings has checked it.");
+    expect(s.facts).toBe("Our automatic check couldn't run when it was posted, so it is held until it can be checked. Nobody reported it.");
+    expect(s.automation).toBe("The check is automated: it can only hold a text. Keeping or removing it is a person's decision.");
+    expect(s.ground).toBe("Nothing has been found to break our review rules yet.");
+  });
+
+  test("masked at the deadline: automatic, nobody decided yet", () => {
+    const s = statementOfReasons({ state: "masked", rules: ["links_contact"], published: "x", written: "y" }, "reply");
+    expect(s.restriction).toBe(`Published with parts removed: the parts of your reply that seemed to break a rule are replaced by "${MASKED_TEXT}".`);
+    expect(s.facts).toBe(`Our automatic check flagged it when it was posted, and nobody had checked it within ${MODERATION_DEADLINE_HOURS} hours.`);
+    expect(s.automation).toBe("Flagging it and replacing the parts were both automatic. No person has decided on it yet, and a person may still keep it as written or remove it.");
+    expect(s.ground).toBe("The replaced parts seemed to break these review rules:");
+  });
+
+  test("removed on a report, for breaking rules: a person decided, no automated means", () => {
+    const s = statementOfReasons({ state: "removed", rules: ["abuse"], note: null, decidedAt: null, illegal: false, trigger: "report" }, "review");
+    expect(s.restriction).toBe("Removed: your review is no longer shown.");
+    expect(s.facts).toBe("Someone reported it to us.");
+    expect(s.automation).toBe("A person at OpenBookings decided to remove it. No automated means were used to make that decision.");
+    expect(s.ground).toBe("It broke these review rules:");
+    expect(s.redress).toBe(REDRESS);
+  });
+
+  test("removed after the check held it, judged illegal", () => {
+    const s = statementOfReasons({ state: "removed", rules: [], note: "Defamation.", decidedAt: null, illegal: true, trigger: "check" }, "answer");
+    expect(s.facts).toBe("Our automatic check flagged it for a person to look at.");
+    expect(s.automation).toBe(
+      "The flag was automatic. A person at OpenBookings decided to remove it. No automated means were used to make that decision.",
+    );
+    expect(s.ground).toBe("A person judged it illegal under applicable law. The note below says why.");
+    expect(s.rules).toEqual([]);
+    const both = statementOfReasons({ state: "removed", rules: ["threat"], note: "x", decidedAt: null, illegal: true, trigger: null }, "review");
+    expect(both.ground).toBe("A person judged it illegal under applicable law (the note below says why), and it broke these review rules:");
+    expect(both.facts).toBe("Our automatic check flagged it, or someone reported it to us.");
   });
 });

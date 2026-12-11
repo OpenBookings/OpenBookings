@@ -104,6 +104,10 @@ export type QueueRow = {
   decision: {
     decision: "kept" | "removed";
     rules: ReviewRuleId[];
+    /** Removed as illegal under applicable law (the note says why). */
+    illegal: boolean;
+    /** What brought it up: a report or the check. Null before 0068. */
+    trigger: "check" | "report" | null;
     note: string | null;
     decidedAt: Date;
     /** The moderator's email, or their id when it isn't known. */
@@ -124,7 +128,7 @@ const ITEMS = `
          rv.score, rv.body, rv.masked_body, rv.flagged_fragments, rv.flagged_reason, rv.check_source, rv.status,
          rv.created_at AS written_at, rv.published_at, rv.published_by_deadline, NULL::text AS review_status,
          rv.guest_user_id IS NOT NULL AS author_reachable, rv.rewrite_used,
-         rv.decision, rv.decision_rules, rv.decision_note, rv.decided_by, rv.decided_at,
+         rv.decision, rv.decision_rules, rv.decision_illegal, rv.decision_trigger, rv.decision_note, rv.decided_by, rv.decided_at,
          rv.text_purged_at, ${deadlineMaySql("rv")} AS deadline_may
     FROM reviews rv
    WHERE rv.status IN ('pending', 'published', 'removed')
@@ -134,7 +138,7 @@ const ITEMS = `
          NULL::smallint, rr.body, rr.masked_body, rr.flagged_fragments, rr.flagged_reason, rr.check_source, rr.status,
          COALESCE(rr.edited_at, rr.created_at), rr.published_at, rr.published_by_deadline, rv.status,
          rr.author_user_id IS NOT NULL, false,
-         rr.decision, rr.decision_rules, rr.decision_note, rr.decided_by, rr.decided_at,
+         rr.decision, rr.decision_rules, rr.decision_illegal, rr.decision_trigger, rr.decision_note, rr.decided_by, rr.decided_at,
          rr.text_purged_at, ${deadlineMaySql("rr")}
     FROM review_replies rr
     JOIN reviews rv ON rv.id = rr.review_id
@@ -189,6 +193,8 @@ type Row = {
   rewrite_used: boolean;
   decision: "kept" | "removed" | null;
   decision_rules: string[] | null;
+  decision_illegal: boolean;
+  decision_trigger: "check" | "report" | null;
   decision_note: string | null;
   decided_by: string | null;
   decided_by_email: string | null;
@@ -280,6 +286,8 @@ function toRow(r: Row, now: Date): QueueRow {
         ? {
             decision: r.decision,
             rules: rulesOf(r.decision_rules ?? []),
+            illegal: r.decision_illegal === true,
+            trigger: r.decision_trigger,
             note: r.decision_note,
             decidedAt: r.decided_at,
             decidedBy: r.decided_by_email ?? r.decided_by,
@@ -334,7 +342,8 @@ export const DECISION_ERRORS = {
   already_decided: "Already decided",
   changed: "This item changed since you opened it. Reload.",
   not_found: "This item can't be decided any more: its author deleted it, or it isn't held or published.",
-  rules_required: "Pick at least one rule.",
+  rules_required: "Pick at least one rule, or Illegal content.",
+  note_required: "Illegal content needs a note to the author: which law, and why it applies.",
 } as const;
 
 /** A refusal from the item's state (DECISION_ERRORS), or the console's own (read-only). */
@@ -372,7 +381,7 @@ export function parseItem(item: unknown): ModerationItem | null {
 
 async function decide(
   deps: DecisionDeps,
-  i: DecisionInput & { decision: "kept" | "removed"; rules: ReviewRuleId[]; note: string | null },
+  i: DecisionInput & { decision: "kept" | "removed"; rules: ReviewRuleId[]; illegal?: boolean; note: string | null },
   /** Run in the decision's transaction once it went through, e.g. the audit row. */
   andThen?: (tx: Queryable, reportsClosed: number) => Promise<unknown>,
 ): Promise<DecisionResult> {
@@ -382,6 +391,7 @@ async function decide(
       item: i.item,
       decision: i.decision,
       rules: i.rules,
+      illegal: i.illegal,
       note: i.note,
       decidedBy: i.decidedBy,
       now: deps.now,
@@ -457,14 +467,20 @@ export function keepReasonOf(reason: unknown): string | null {
 }
 
 /**
- * Remove: at least one rule it broke, and an optional note to the author,
- * shown on their review page (not emailed). The author gets a short email,
- * and open reports close as upheld (their reporters are told).
+ * Remove: at least one rule it broke, or that it is illegal under applicable
+ * law (then the note must say why: DSA art. 17(3)(d)), and an optional note
+ * to the author otherwise, shown on their review page. The author gets a
+ * short email with the statement of reasons, and open reports close as
+ * upheld (their reporters are told).
  */
-export function removeItem(deps: DecisionDeps, i: DecisionInput & { rules: string[]; note: string | null }): Promise<DecisionResult> {
-  const { rules, note } = removalOf(i.rules, i.note);
-  if (rules.length === 0) return Promise.resolve({ ok: false, error: DECISION_ERRORS.rules_required });
-  return decide(deps, { ...i, decision: "removed", rules, note });
+export function removeItem(
+  deps: DecisionDeps,
+  i: DecisionInput & { rules: string[]; illegal?: boolean; note: string | null },
+): Promise<DecisionResult> {
+  const removal = removalOf(i.rules, i.note, i.illegal);
+  const refused = removalRefusal(removal);
+  if (refused) return Promise.resolve({ ok: false, error: refused });
+  return decide(deps, { ...i, decision: "removed", ...removal });
 }
 
 /** The longest note to the author a removal keeps. */
@@ -472,12 +488,24 @@ const NOTE_MAX = 1000;
 
 /**
  * What a removal uses from the browser's input: the known rules, once each,
- * and the note trimmed to at most NOTE_MAX characters (null when empty). The
- * audit row records the same.
+ * whether it was judged illegal, and the note trimmed to at most NOTE_MAX
+ * characters (null when empty). The audit row records the same.
  */
-export function removalOf(rules: unknown, note: unknown): { rules: ReviewRuleId[]; note: string | null } {
+export function removalOf(
+  rules: unknown,
+  note: unknown,
+  illegal?: unknown,
+): { rules: ReviewRuleId[]; illegal: boolean; note: string | null } {
   return {
     rules: rulesOf(Array.isArray(rules) ? rules.filter((r): r is string => typeof r === "string") : []),
+    illegal: illegal === true,
     note: typeof note === "string" ? note.trim().slice(0, NOTE_MAX) || null : null,
   };
+}
+
+/** Why a removal can't go ahead as given, before any step-up is spent; null when it can. */
+export function removalRefusal(r: ReturnType<typeof removalOf>): string | null {
+  if (r.rules.length === 0 && !r.illegal) return DECISION_ERRORS.rules_required;
+  if (r.illegal && !r.note) return DECISION_ERRORS.note_required;
+  return null;
 }

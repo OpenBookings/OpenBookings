@@ -161,10 +161,13 @@ describe("Host Agreement 1.7 states what the code does", () => {
   });
 
   test("6.5 tells authors of removed and deadline-masked content by email, with the details on their page", () => {
-    expect(reviews).toContain("When content is removed, or published at the deadline with parts replaced");
-    expect(reviews).toContain("sends its author a short email");
+    expect(reviews).toContain("When content is held by the automatic check, removed, or published at the deadline with parts replaced");
+    expect(reviews).toContain("sends its author a short email, as a statement of reasons under the EU Digital Services Act");
     expect(reviews).toContain("for the Host on its **Reviews** page");
-    expect(reviews).toContain("whether the decision was automatic");
+    expect(reviews).toContain("whether a report or the automatic check brought it up");
+    expect(reviews).toContain("whether automated means were used, which they are only to hold content and to replace parts at the deadline, never to remove it");
+    expect(reviews).toContain("or that OpenBookings judged the content illegal under applicable law");
+    expect(reviews).toContain("The author may also take the matter to court.");
     expect(reviews).toContain("When content is kept, OpenBookings does not email its author; anyone who reported it is told the outcome");
   });
 

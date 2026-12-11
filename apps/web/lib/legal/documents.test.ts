@@ -146,6 +146,12 @@ describe("current privacy policy content", () => {
       expect(source).not.toMatch(/If you ask for updates|Vraagt u om updates|Si vous demandez des nouvelles/);
     });
 
+    test(`${locale}: 2.7 says a hold is notified too, with whether automated means were used`, () => {
+      const source = read(CURRENT, locale);
+      expect(source).toMatch(/If our check holds your review or answer|Houdt onze controle uw beoordeling of antwoord vast|Si notre vérification retient votre avis/);
+      expect(source).toMatch(/whether automated means were used|of daarbij geautomatiseerde middelen zijn gebruikt|si des moyens automatisés ont été utilisés/);
+    });
+
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {
       const source = read(CURRENT, locale);
       expect(source).toMatch(/Host Agreement|Hostovereenkomst/);

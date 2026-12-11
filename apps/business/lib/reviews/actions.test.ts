@@ -21,6 +21,7 @@ const repliedMail: string[] = [];
 type Report = { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown; now?: Date };
 const reports: Report[] = [];
 const receipts: unknown[] = [];
+const holdNotices: unknown[] = [];
 const actorTargets: unknown[] = [];
 
 const statusOf = (c: Check) => (c.verdict === "clean" ? "published" : "pending");
@@ -41,7 +42,7 @@ await mockModules(
       insertPrivateReviewReply: async () => ({ ok: false, error: "not_found" }),
       postReviewReply: async (_tx: unknown, i: { body: string; check: Check }) => {
         posted.push(i);
-        return { ok: true, status: statusOf(i.check), propertyId: "p" };
+        return { ok: true, status: statusOf(i.check), propertyId: "p", replyId: "reply-new" };
       },
       setReplySkipped: async () => ({ ok: true }),
       createReviewReport: async (_db: unknown, i: Report) => {
@@ -55,6 +56,7 @@ await mockModules(
         repliedMail.push(reviewId);
       },
       sendReportReceipt: async (i: unknown) => void receipts.push(i),
+      sendHoldNotice: async (item: unknown) => void holdNotices.push(item),
     }),
     "@openbookings/messaging": () => ({ deliverMessageToRecipient: async () => {}, detectCircumvention: () => null }),
     "@openbookings/moderation": () => ({
@@ -89,6 +91,7 @@ beforeEach(() => {
   repliedMail.length = 0;
   reports.length = 0;
   receipts.length = 0;
+  holdNotices.length = 0;
   actorTargets.length = 0;
 });
 
@@ -100,6 +103,8 @@ describe("the moderation check on host replies", () => {
     expect(posted.map((p) => p.check)).toEqual([check]);
     expect(result).toEqual({ ok: true, status: "pending" });
     expect(repliedMail).toEqual([]);
+    // The host hears it is held, and why (DSA art. 17).
+    expect(holdNotices).toEqual([{ kind: "reply", id: "reply-new" }]);
   });
 
   it("an unchecked check stores it as pending", async () => {
@@ -114,6 +119,7 @@ describe("the moderation check on host replies", () => {
     expect(posted.map((p) => p.check)).toEqual([clean()]);
     expect(result).toEqual({ ok: true, status: "published" });
     expect(repliedMail).toEqual(["review-1"]);
+    expect(holdNotices).toEqual([]);
   });
 
   it("an edited reply is checked again", async () => {
@@ -122,6 +128,7 @@ describe("the moderation check on host replies", () => {
     expect(checked).toEqual(["You are a liar"]);
     expect(edited.map((e) => e.check)).toEqual([check]);
     expect(result).toEqual({ ok: true, status: "pending" });
+    expect(holdNotices).toEqual([{ kind: "reply", id: "reply-1" }]);
   });
 
   it("a private reply is a message, not checked by the moderation check", async () => {

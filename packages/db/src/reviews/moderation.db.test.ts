@@ -595,6 +595,9 @@ describeWithDb("review moderation against Postgres", () => {
       textPurged: false,
       deadlineMay: true,
       heldSince: WRITTEN.toISOString(),
+      decisionIllegal: false,
+      decisionTrigger: null,
+      checkRan: true,
     });
 
     await publishOverdue(db, later(72 * HOUR));
@@ -614,7 +617,42 @@ describeWithDb("review moderation against Postgres", () => {
       decisionRules: ["personal_details", "abuse"],
       decisionNote: "Names a member of staff.",
       decidedAt: later(80 * HOUR).toISOString(),
+      decisionIllegal: false,
+      decisionTrigger: "check",
     });
+  });
+
+  test("Remove as illegal content: a note is required, and the ground and what brought it up are recorded", async () => {
+    const published = await review(CLEAN, "Jan Jansen stole my bag.");
+    const illegal = (note: string | null, rules: TextCheck["rules"] = []) =>
+      decideItem(db, { item: published.item, decision: "removed", rules, illegal: true, note, decidedBy: "staff-1", now: later(DAY) });
+    expect(await illegal(null)).toEqual({ ok: false, error: "note_required" });
+    expect(await illegal("   ")).toEqual({ ok: false, error: "note_required" });
+    await report(published.reviewId);
+    expect(await illegal("Accuses a named employee of theft: defamation (art. 261 Sr).")).toMatchObject({ ok: true, reportsClosed: 1 });
+    const context = await getReviewContext(db, published.bookingId, later(DAY + HOUR));
+    expect(context?.review?.moderation).toMatchObject({
+      decision: "removed",
+      decisionRules: [],
+      decisionIllegal: true,
+      decisionTrigger: "report",
+      decisionNote: "Accuses a named employee of theft: defamation (art. 261 Sr).",
+    });
+
+    // A Keep never records the illegal ground.
+    const held = await review(NAMED);
+    expect(
+      await decideItem(db, { item: held.item, decision: "kept", rules: [], illegal: true, note: null, decidedBy: "staff-1", now: later(DAY) }),
+    ).toMatchObject({ ok: true });
+    expect(await one(`SELECT decision_illegal, decision_trigger FROM reviews WHERE id = $1`, [held.reviewId])).toEqual({
+      decision_illegal: false,
+      decision_trigger: "check",
+    });
+  });
+
+  test("an item the check couldn't read: checkRan is false on the author's page", async () => {
+    const held = await review(UNCHECKED, "Fine.");
+    expect((await getReviewContext(db, held.bookingId, later(HOUR)))?.review?.moderation).toMatchObject({ checkRan: false, flaggedRules: [] });
   });
 
   test("the guest's thread: their own held and removed answers, with what happened; never the host's held or removed reply", async () => {

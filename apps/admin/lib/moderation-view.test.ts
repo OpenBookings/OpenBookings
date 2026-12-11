@@ -92,7 +92,7 @@ describe("itemView", () => {
   });
 
   test("a missing text says whether it was purged or never written", () => {
-    const decided = { decision: "removed" as const, rules: ["abuse" as const], note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" };
+    const decided = { decision: "removed" as const, rules: ["abuse" as const], illegal: false, trigger: null, note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" };
     const purged = itemView(row({ status: "removed", body: null, textPurged: true, decision: decided }), WRITTEN);
     expect(purged.text).toBeNull();
     expect(purged.textNote).toBe("The text was deleted 12 months after the decision.");
@@ -152,13 +152,19 @@ describe("itemView", () => {
     const view = itemView(
       row({
         status: "removed",
-        decision: { decision: "removed", rules: ["abuse"], note: "No insults.", decidedAt: WRITTEN, decidedBy: "staff@example.test" },
+        decision: { decision: "removed", rules: ["abuse"], illegal: true, trigger: "report", note: "No insults.", decidedAt: WRITTEN, decidedBy: "staff@example.test" },
       }),
       WRITTEN,
     );
     expect(view.actions).toBeNull();
     expect(view.badge).toEqual({ text: "Removed", tone: "red" });
-    expect(view.decision).toMatchObject({ label: "Removed", note: "No insults.", rules: [{ id: "abuse", title: "No abuse or hate" }] });
+    expect(view.decision).toMatchObject({
+      label: "Removed",
+      note: "No insults.",
+      rules: [{ id: "abuse", title: "No abuse or hate" }],
+      illegal: true,
+      trigger: "Reported",
+    });
     expect(view.text).toEqual([{ text: row().body!, flagged: false }]);
   });
 
@@ -166,7 +172,7 @@ describe("itemView", () => {
     const view = itemView(
       row({
         status: "published",
-        decision: { decision: "kept", rules: [], note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" },
+        decision: { decision: "kept", rules: [], illegal: false, trigger: "check", note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" },
         reopened: true,
         reports: [
           { id: "r1", reporterKind: "host", reason: "personal_details", note: "Names our staff", goodFaith: true, pageUrl: null, emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },

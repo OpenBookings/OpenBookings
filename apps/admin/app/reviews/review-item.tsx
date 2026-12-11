@@ -78,11 +78,15 @@ export function ReviewItem({ view }: { view: ItemView }) {
   const [keeping, startKeep] = useTransition();
   const [removing, setRemoving] = useState(false);
   const [rules, setRules] = useState<ReviewRuleId[]>(view.actions?.remove.preselected ?? []);
+  const [illegal, setIllegal] = useState(view.actions?.remove.preselectedIllegal ?? false);
   const [note, setNote] = useState("");
   const [keepReason, setKeepReason] = useState("");
 
   const actions = view.actions;
-  const ruleTitles = RULE_OPTIONS.filter((r) => rules.includes(r.id)).map((r) => r.title);
+  const ruleTitles = [
+    ...(illegal ? ["Illegal content"] : []),
+    ...RULE_OPTIONS.filter((r) => rules.includes(r.id)).map((r) => r.title),
+  ];
 
   const keep = () =>
     startKeep(async () => {
@@ -115,10 +119,14 @@ export function ReviewItem({ view }: { view: ItemView }) {
 
         {view.decision ? (
           <div className="grid gap-1.5 text-sm">
-            <RuleChips rules={view.decision.rules} />
+            <div className="flex flex-wrap gap-1.5">
+              {view.decision.illegal ? <Chip>Illegal content</Chip> : null}
+              <RuleChips rules={view.decision.rules} />
+            </div>
             {view.decision.note ? <p>Note to the author: &ldquo;{view.decision.note}&rdquo;</p> : null}
             <p className="text-xs text-muted-foreground">
               {view.decision.label} by {view.decision.byline}
+              {view.decision.trigger ? ` · ${view.decision.trigger}` : ""}
             </p>
           </div>
         ) : null}
@@ -214,12 +222,12 @@ export function ReviewItem({ view }: { view: ItemView }) {
           summary={actions.remove.summary}
           form={{
             title: actions.remove.title,
-            ready: rules.length > 0,
+            ready: (rules.length > 0 || illegal) && (!illegal || note.trim().length > 0),
             continueLabel: view.item.kind === "review" ? "Remove review" : "Remove reply",
             fields: (
               <>
                 <fieldset className="grid gap-2">
-                  <legend className="mb-1.5 text-sm font-semibold">Which rules did it break?</legend>
+                  <legend className="mb-1.5 text-sm font-semibold">Why is it removed?</legend>
                   {RULE_OPTIONS.map((r) => (
                     <div key={r.id} className="flex items-center gap-2">
                       <Checkbox
@@ -234,12 +242,20 @@ export function ReviewItem({ view }: { view: ItemView }) {
                       </Label>
                     </div>
                   ))}
-                  {rules.length === 0 ? <p className="text-xs text-muted-foreground">Pick at least one.</p> : null}
+                  <div className="flex items-center gap-2 border-t pt-2">
+                    <Checkbox id={`illegal-${view.key}`} checked={illegal} onCheckedChange={(checked) => setIllegal(checked === true)} />
+                    <Label htmlFor={`illegal-${view.key}`} className="font-normal">
+                      Illegal content: it breaks the law (say which, and why, in the note)
+                    </Label>
+                  </div>
+                  {rules.length === 0 && !illegal ? <p className="text-xs text-muted-foreground">Pick at least one.</p> : null}
                 </fieldset>
                 <div className="grid gap-2">
                   <Label htmlFor={`note-${view.key}`}>
                     {actions.remove.noteLabel}{" "}
-                    <span className="font-normal text-muted-foreground">({actions.remove.noteHint})</span>
+                    <span className="font-normal text-muted-foreground">
+                      ({illegal ? "required: the law and why it applies; shown to the author" : actions.remove.noteHint})
+                    </span>
                   </Label>
                   <Textarea id={`note-${view.key}`} value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} />
                 </div>
@@ -250,7 +266,7 @@ export function ReviewItem({ view }: { view: ItemView }) {
           confirmLabel="Confirm and remove"
           onConfirm={async (reason, stepUpToken) => {
             const answer = await adminRemoveItem(
-              { item: view.item, version: view.version, rules, note: note.trim() || null },
+              { item: view.item, version: view.version, rules, illegal, note: note.trim() || null },
               { reason, stepUpToken },
             );
             if (!answer.ok) return answer.message;

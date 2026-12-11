@@ -8,13 +8,13 @@ import { mockModules } from "@/lib/mock-modules";
 // text goes through the moderation check on its way to the db layer.
 const captured: unknown[][] = [];
 let session: { user: { id: string } } | null = null;
-let storeResult: unknown = { ok: true, status: "published", context: { propertySlug: "hotel" } };
+let storeResult: unknown = { ok: true, status: "published", reviewId: "review-1", context: { propertySlug: "hotel" } };
 // What the moderation check answers, and what reached the db layer.
 let check: { verdict: string; rules: string[]; fragments: string[]; source: string } = clean();
 const checked: (string | null)[] = [];
 const submitted: { check: unknown }[] = [];
 const replied: { check: unknown; body: string }[] = [];
-const postedMail: { pending: boolean }[] = [];
+const postedMail: unknown[] = [];
 let eligibility: { ok: true } | { ok: false; reason: string } = { ok: true };
 // The review's public thread as the guest sees it, and which rate limits refuse.
 let thread: { role: "host" | "guest"; status?: string }[] = [{ role: "host" }];
@@ -66,7 +66,7 @@ await mockModules(import.meta.dir, {
     REVIEW_BODY_MAX: 2000,
     postReviewReply: async (_tx: unknown, i: { check: { verdict: string }; body: string }) => {
       replied.push(i);
-      return { ok: true, status: i.check.verdict === "clean" ? "published" : "pending" };
+      return { ok: true, status: i.check.verdict === "clean" ? "published" : "pending", replyId: "answer-1" };
     },
     setReviewEmails: async () => {},
     submitReview: async (db: unknown, i: { check: unknown }) => {
@@ -76,9 +76,13 @@ await mockModules(import.meta.dir, {
     },
   }),
   "@openbookings/mailing/review-send": () => ({
-    sendReviewPosted: async (_id: string, o: { pending: boolean }) => {
+    sendReviewPosted: async (id: string) => {
       events.push("email");
-      postedMail.push({ pending: o.pending });
+      postedMail.push({ posted: id });
+    },
+    sendHoldNotice: async (item: unknown, o: { viaLink?: boolean }) => {
+      events.push("email");
+      postedMail.push({ held: item, viaLink: o.viaLink === true });
     },
   }),
   "@openbookings/mailing/tracking": () => ({
@@ -111,7 +115,7 @@ const input = { score: 9, body: "Lovely stay, ask for Jan" };
 beforeEach(() => {
   captured.length = 0;
   session = { user: { id: "guest-1" } };
-  storeResult = { ok: true, status: "published", context: { propertySlug: "hotel" } };
+  storeResult = { ok: true, status: "published", reviewId: "review-1", context: { propertySlug: "hotel" } };
   check = clean();
   checked.length = 0;
   submitted.length = 0;
@@ -158,7 +162,7 @@ describe("the moderation check", () => {
   // is held); here the fake does the same, from the check it was handed.
   function storeFromCheck() {
     const status = check.verdict === "clean" ? "published" : "pending";
-    storeResult = { ok: true, status, context: { propertySlug: "hotel" } };
+    storeResult = { ok: true, status, reviewId: "review-1", context: { propertySlug: "hotel" } };
   }
 
   it("a flagged check stores the review as pending", async () => {
@@ -169,8 +173,8 @@ describe("the moderation check", () => {
     expect(checked).toEqual([input.body]);
     expect(submitted.map((s) => s.check)).toEqual([check]);
     expect(result).toEqual({ ok: true, status: "pending" });
-    // The "submitted" email says it's being checked.
-    expect(postedMail).toEqual([{ pending: true }]);
+    // Through the emailed link: the hold notice, asking who wrote it.
+    expect(postedMail).toEqual([{ held: { kind: "review", id: "review-1" }, viaLink: true }]);
   });
 
   it("an unchecked check stores it as pending", async () => {
@@ -179,6 +183,14 @@ describe("the moderation check", () => {
     const result = await submitReviewAsGuest("booking-1", input);
     expect(submitted.map((s) => s.check)).toEqual([check]);
     expect(result).toEqual({ ok: true, status: "pending" });
+    // Signed in too: the hold notice (DSA art. 17), not only the page.
+    expect(postedMail).toEqual([{ held: { kind: "review", id: "review-1" }, viaLink: false }]);
+  });
+
+  it("a signed-in guest's published review sends nothing", async () => {
+    storeFromCheck();
+    await submitReviewAsGuest("booking-1", input);
+    expect(postedMail).toEqual([]);
   });
 
   it("a clean check publishes", async () => {
@@ -187,7 +199,7 @@ describe("the moderation check", () => {
     const result = await submitReviewWithToken("tok", input);
     expect(submitted.map((s) => s.check)).toEqual([clean()]);
     expect(result).toEqual({ ok: true, status: "published" });
-    expect(postedMail).toEqual([{ pending: false }]);
+    expect(postedMail).toEqual([{ posted: "booking-1" }]);
   });
 
   it("a review without text is checked as no text", async () => {
@@ -201,6 +213,7 @@ describe("the moderation check", () => {
     expect(checked).toEqual(["see www.example.nl"]);
     expect(replied.map((r) => r.check)).toEqual([check]);
     expect(result).toEqual({ ok: true, status: "pending" });
+    expect(postedMail).toEqual([{ held: { kind: "reply", id: "answer-1" }, viaLink: false }]);
   });
 
   it("a review that can't be stored isn't sent to the check", async () => {

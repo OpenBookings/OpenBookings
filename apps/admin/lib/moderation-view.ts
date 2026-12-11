@@ -84,7 +84,16 @@ export type ItemView = {
     pageUrl: string | null;
     extra: string | null;
   }>;
-  decision: { label: "Kept" | "Removed"; rules: Rule[]; note: string | null; byline: string } | null;
+  decision: {
+    label: "Kept" | "Removed";
+    rules: Rule[];
+    /** Removed as illegal under applicable law. */
+    illegal: boolean;
+    /** "Reported", "Found by the check", or null before 0068. */
+    trigger: string | null;
+    note: string | null;
+    byline: string;
+  } | null;
   /** Null once decided, unless it was kept and reported since. */
   actions: {
     keepLabel: string;
@@ -97,6 +106,8 @@ export type ItemView = {
       noteLabel: string;
       noteHint: string;
       preselected: ReviewRuleId[];
+      /** An open report says it is illegal: Illegal content starts ticked. */
+      preselectedIllegal: boolean;
     };
   } | null;
 };
@@ -268,6 +279,8 @@ export function itemView(row: QueueRow, now: Date): ItemView {
       ? {
           label: row.decision.decision === "kept" ? "Kept" : "Removed",
           rules: row.decision.rules.map(rule),
+          illegal: row.decision.illegal,
+          trigger: row.decision.trigger === "report" ? "Reported" : row.decision.trigger === "check" ? "Found by the check" : null,
           note: row.decision.note,
           byline: `${row.decision.decidedBy ?? "Unknown"} · ${moment(row.decision.decidedAt)}`,
         }
@@ -293,6 +306,7 @@ export function itemView(row: QueueRow, now: Date): ItemView {
                   .filter(isReviewRuleId),
               ]),
             ],
+            preselectedIllegal: row.reports.some((r) => r.status === "open" && r.reason === "illegal"),
           },
         },
   };
