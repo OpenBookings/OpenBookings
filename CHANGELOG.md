@@ -49,6 +49,12 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Changed
 
+- CI builds each image once. The merge queue builds and pushes the affected apps for the exact
+  commit main moves to, and the push to main reuses those images instead of building them again
+  (it still builds any the queue did not). Which apps a change affects comes from Turborepo's
+  package graph, so a change to one package or one app's dependencies no longer rebuilds every
+  app. The layer cache moves to a `buildcache` tag in the registry, and the registry prune keeps
+  the newest three releases on main, deleting queue images whose commit never landed after a day.
 - Support bot: `MISTRAL_MODEL` is replaced by `AI_MODELS`. An install with only `MISTRAL_MODEL`
   keeps working on that model.
 
