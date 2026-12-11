@@ -19,6 +19,7 @@
     "@openbookings/pricing": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/support": "workspace:*",
+    "@sentry/bun": "11.24.0",
     "@upstash/qstash": "2.13.0",
     "hono": "^4.13.23",
     "zod": "^4.6.7"

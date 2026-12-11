@@ -298,6 +298,11 @@ QSTASH_CURRENT_SIGNING_KEY
 QSTASH_NEXT_SIGNING_KEY
 QSTASH_URL                          # optional, for a non-default region
 
+# monitoring (optional; off when SENTRY_DSN is unset):
+SENTRY_DSN                          # errors, a trace per request and per turn, a log line per turn (src/instrument.ts)
+SENTRY_ENVIRONMENT                  # optional; default production when NODE_ENV=production, else development
+SENTRY_TRACES_SAMPLE_RATE           # optional, 0–1; default 1 (every request: the bot handles few)
+
 # host support (only while SUPPORT_CHAT_ENABLED=true):
 SUPPORT_CHAT_ENABLED
 SUPPORT_ASSISTANT_ENABLED           # the assistant answers host tickets
@@ -321,6 +326,34 @@ and the host-support set while it is on) is asserted at startup
 (`assertRequiredEnv` in `src/env.ts`, called only when `src/index.ts` is the
 entrypoint). A revision with incomplete config fails to go live rather than
 starting healthy and 500-ing every webhook — which Chatwoot would retry.
+
+## Monitoring
+
+With `SENTRY_DSN` set, the bot reports to Sentry (`src/instrument.ts`,
+`src/observability.ts`). Release = the image's commit (`GIT_SHA`), the same
+value the root endpoint shows.
+
+- **Errors:** anything a request or task throws (the queue then retries it),
+  and the failures the bot swallows on purpose (recording a turn's usage, the
+  hand-off notice, a broken lookup, a reply email), reported where they happen
+  with `reportError`. A missed migration shows up here.
+- **Traces:** one per request, and a `support turn` span per task. Each turn
+  has `support.conversation_id`, `support.event_id`, `support.outcome`,
+  `support.model`, `support.latency_ms`, the QStash retry count
+  (`messaging.message.retry.count`) and the time it waited since the
+  webhook (`messaging.message.receive.latency`, in ms).
+- **Logs:** one `support turn finished` line per turn, with the same
+  attributes plus the audience, retry count and queue delay.
+
+To follow a conversation, search for `support.conversation_id:<id>` (spans and
+logs) or the `conversation_id` tag (errors).
+
+No message text, prompts, request bodies, headers, query data or local
+variables are sent: `dataCollection` is off for all of them. An error goes as
+a copy with only its class name, a cleaned message and its stack frames
+(`src/redact.ts`): never its other properties, such as the agent loop's tool
+log, and never a response body inside its message. Console output is not sent
+at all, because `console.error` arguments can hold that tool log.
 
 ## Develop
 

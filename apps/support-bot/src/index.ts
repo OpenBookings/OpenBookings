@@ -1,3 +1,5 @@
+// First: Sentry has to be running before anything else is imported.
+import './instrument'
 import { Hono } from 'hono'
 import {
   finishSupportBotTurn,
@@ -14,6 +16,7 @@ import { buildInfo } from './build-info'
 import { assertRequiredEnv, env } from './env'
 import { getKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
+import { reportError, reportRequestError, sentryRequests, withTurn } from './observability'
 import { processConversation } from './process'
 import { sendSupportReplyNotification } from './support/notify'
 import { handleSupportEvent, type SupportWebhookPayload } from './support/webhook'
@@ -36,6 +39,9 @@ if (import.meta.main) {
 }
 
 const app = new Hono()
+
+app.use('*', sentryRequests)
+app.onError(reportRequestError)
 
 // Read once: what is running doesn't change while it runs.
 const BUILD_INFO = buildInfo()
@@ -211,7 +217,10 @@ app.post('/webhooks/chatwoot', async (c) => {
         : {}),
     })
   } catch (err) {
-    await forgetProcessedEvent(eventId).catch((e) => console.error('Releasing event %s failed', eventId, e))
+    await forgetProcessedEvent(eventId).catch((e) => {
+      console.error('Releasing event %s failed', eventId, e)
+      reportError(e, { area: 'release-event', conversationId, eventId })
+    })
     throw err
   }
   trace('webhook', 'enqueued', { eventId })
@@ -280,7 +289,17 @@ app.post('/tasks/process-conversation', async (c) => {
   }
 
   trace('task', 'picked up', { eventId: payload.eventId, conversationId: payload.conversationId })
-  await processConversation(payload)
+  const retried = Number(c.req.header('Upstash-Retried') ?? 0)
+  await withTurn(
+    {
+      eventId: payload.eventId,
+      conversationId: payload.conversationId,
+      audience: payload.audience ?? 'guest',
+      queuedAt: payload.queuedAt,
+      retried: Number.isFinite(retried) ? retried : 0,
+    },
+    () => processConversation(payload),
+  )
   trace('task', 'done', { eventId: payload.eventId })
   return c.json({ ok: true })
 })

@@ -6,7 +6,7 @@ import { SUPPORT_BOT_RECORD_RETENTION_DAYS, SUPPORT_CONTEXT_RETENTION_HOURS } fr
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-10";
+const CURRENT = "2026-12-11";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -38,6 +38,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-11-23")).toBeDefined();
     expect(getVersion(doc, "2026-11-27")).toBeDefined();
     expect(getVersion(doc, "2026-12-06")).toBeDefined();
+    expect(getVersion(doc, "2026-12-10")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -129,6 +130,10 @@ describe("current privacy policy content", () => {
       expect(source).toMatch(/fixed set of reasons|reden uit een vaste lijst|raison parmi une liste fixe/);
       expect(source).toMatch(/found nothing|niets opleverden|n'ont rien trouvé/);
       expect(source).toMatch(/improving the assistant|de assistent verbeteren|améliorer l'assistant/);
+      // Sentry gets the support assistant's turns (apps/support-bot, src/instrument.ts):
+      // the conversation reference, timing, outcome and errors, never message text.
+      expect(source).toMatch(/conversation's reference number|referentienummer van het gesprek|numéro de référence de la conversation/);
+      expect(source).toMatch(/Never the text of your messages|Nooit de tekst van uw berichten|Jamais le texte de vos messages/);
     });
 
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {
