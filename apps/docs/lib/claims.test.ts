@@ -20,6 +20,7 @@ import { join, relative } from "node:path";
 import {
   EARLY_DEPARTURE_KEPT_NIGHTS,
   FREE_CANCELLATION_HOURS,
+  MAX_PRICE_LOWERING_PERCENT,
   MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
   NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
@@ -137,6 +138,21 @@ describe("Non-refundable rates", () => {
     expect(pairs.length).toBeGreaterThan(0);
     const hidden = pairs.filter((p) => !nonRefundableQualifies(Number(p.groups[1]) * 100, [Number(p.groups[0]) * 100]));
     expect(hidden.map((p) => p.where)).toEqual([]);
+  });
+});
+
+describe("day-of-week rules", () => {
+  test("the pricing page states how far a percentage and the day's rules together can lower a night", () => {
+    const text = page("business/rates-and-availability/how-pricing-works.mdx");
+    expect(text).toContain(`A percentage can be at most ${MAX_PRICE_LOWERING_PERCENT}%`);
+    expect(text).toContain(`together never lower it by more than ${MAX_PRICE_LOWERING_PERCENT}%`);
+    expect(text).toContain("a second rule for a day a switched-on rule already prices is refused");
+  });
+
+  test("no page gives another limit", () => {
+    const stated = sweep(/(?:percentage can be at most|lower it by more than) (\d+)\s?%/gi);
+    const wrong = stated.filter((s) => Number(s.groups[0]) !== MAX_PRICE_LOWERING_PERCENT);
+    expect(wrong.map((s) => s.where)).toEqual([]);
   });
 });
 

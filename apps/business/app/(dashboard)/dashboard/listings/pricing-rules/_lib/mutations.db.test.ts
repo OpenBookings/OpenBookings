@@ -5,7 +5,7 @@
  * statement runs for real in a transaction that is rolled back. Skipped
  * locally without DATABASE_URL.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedProperty } from "@openbookings/db/testing";
 import { deleteRuleGroup, saveRuleGroup, setRuleGroupActive, type RuleGroupDeps } from "./mutations";
@@ -150,6 +150,59 @@ describeWithDb("pricing rule groups against Postgres", () => {
       ["day_of_week", 1550],
       ["day_of_week", 1550],
     ]);
+  });
+
+  describe("day-of-week rules on the same day", () => {
+    const saturdayDown = (amount: string, over: Partial<RuleGroupForm> = {}): RuleGroupForm => ({
+      ...weekly,
+      section: "adjustment",
+      kind: "weekend",
+      direction: "down",
+      adjustmentType: "percent",
+      amount,
+      daysOfWeek: ["6"],
+      minNights: "",
+      ...over,
+    });
+    const save = (form: RuleGroupForm, groupId?: string) =>
+      saveRuleGroup(owner, { ...form, propertyId: ids.propertyId, groupId }, deps());
+    const dayRules = async () =>
+      Number((await db.query(`SELECT count(*)::int AS n FROM rate_modifiers WHERE type = 'day_of_week'`)).rows[0].n);
+
+    test("a second rule for a day a rule already prices on the same rate plan is refused, and nothing is written", async () => {
+      const first = await save(saturdayDown("60"));
+      if (!first.ok) throw new Error(first.error);
+      const before = await dayRules();
+
+      const second = await save(saturdayDown("60", { daysOfWeek: ["5", "6"] }));
+      expect(second.ok).toBe(false);
+      if (second.ok) return;
+      expect(second.error).toBe(
+        "Saturday already has a day-of-week price on Double · Non-refundable. Change that rule, or pick other days.",
+      );
+      expect(second.errors?.daysOfWeek).toEqual([second.error]);
+      expect(await dayRules()).toBe(before);
+    });
+
+    test("other days, other rate plans and the rule itself are fine", async () => {
+      const first = await save(saturdayDown("60", { scope: "some", ratePlanIds: [ids.ratePlanId] }));
+      if (!first.ok) throw new Error(first.error);
+      expect((await save(saturdayDown("10", { daysOfWeek: ["0"] }))).ok).toBe(true);
+      expect((await save(saturdayDown("10", { scope: "some", ratePlanIds: [secondPlan] }))).ok).toBe(true);
+      expect((await save(saturdayDown("50", { scope: "some", ratePlanIds: [ids.ratePlanId] }), first.groupId)).ok).toBe(true);
+    });
+
+    test("a switched-off rule doesn't count, but can't be switched back on over another", async () => {
+      const first = await save(saturdayDown("60"));
+      if (!first.ok) throw new Error(first.error);
+      await setRuleGroupActive(owner, first.groupId, false, deps());
+      const second = await save(saturdayDown("20"));
+      if (!second.ok) throw new Error(second.error);
+
+      const back = await setRuleGroupActive(owner, first.groupId, true, deps());
+      expect(back.ok).toBe(false);
+      expect((await rows(first.groupId)).every((r) => !r.is_active)).toBe(true);
+    });
   });
 
   test("the database refuses a lower last-minute fixed amount", async () => {
