@@ -1,7 +1,7 @@
 "use server";
 
 import { getServerSession } from "@/lib/auth";
-import { query, queryOne, withTransaction } from "@openbookings/db";
+import { query, queryOne, withTransaction, type Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { headers } from "next/headers";
 import { createConnectAccount, retrieveConnectAccount } from "@openbookings/stripe";
@@ -13,7 +13,6 @@ import { enquiryOrgId, smallHotelEnquiryDeps } from "@/lib/support/server/small-
 import { supportFlags } from "@openbookings/support";
 import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
-  changedAgreementFields,
   companyData,
   euPropertyCountry,
   hotelData,
@@ -27,7 +26,7 @@ import {
   type OnboardingStepData,
 } from "./_lib/step-data";
 import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
-import { decideHostAgreementSignature, isCurrentHostAgreement } from "./_lib/host-agreement";
+import { decideHostAgreementSignature } from "./_lib/host-agreement";
 import { deriveProgress } from "./_lib/progress";
 import { requestIp, writeAgreementRecord } from "@/lib/onboarding/agreement-record";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
@@ -40,6 +39,7 @@ import {
   type SignRequestResult,
 } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
+import { LOCKED_MESSAGE, lockedChanges, mergeStep, writeCompanyStep } from "@/lib/onboarding/wizard-writes";
 
 export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
@@ -49,43 +49,8 @@ async function getSession() {
   return session;
 }
 
-/** The nested object of each step, merged field by field rather than replaced. */
-const NESTED_KEY: Record<ClientStep, string> = { company: "registeredAddress", hotel: "address" };
-
-/**
- * Merge `values` into the user's `step` and, with `complete`, mark the step
- * finished. Atomic in SQL, so a draft saved on blur and the server's own write
- * to the same step (the VIES answer) never overwrite each other. Not exported,
- * so it is not a server action.
- */
-async function mergeStep(
-  userId: string,
-  step: ClientStep,
-  values: Record<string, unknown>,
-  complete: boolean,
-): Promise<void> {
-  await query(
-    `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-     VALUES ($1, CASE WHEN $5 THEN ARRAY[$2::text] ELSE ARRAY[]::text[] END, jsonb_build_object($2::text, $3::jsonb))
-     ON CONFLICT (user_id) DO UPDATE SET
-       completed_steps = CASE WHEN $5 THEN (
-         SELECT array_agg(DISTINCT elem ORDER BY elem)
-         FROM unnest(array_append(host_onboarding.completed_steps, $2::text)) AS elem
-       ) ELSE host_onboarding.completed_steps END,
-       step_data = host_onboarding.step_data || jsonb_build_object(
-         $2::text,
-         COALESCE(host_onboarding.step_data -> $2::text, '{}'::jsonb) || $3::jsonb
-         || CASE WHEN $3::jsonb ? $4::text
-              THEN jsonb_build_object(
-                $4::text,
-                COALESCE(host_onboarding.step_data -> $2::text -> $4::text, '{}'::jsonb) || ($3::jsonb -> $4::text)
-              )
-              ELSE '{}'::jsonb
-            END
-       )`,
-    [userId, step, JSON.stringify(values), NESTED_KEY[step], complete],
-  );
-}
+/** The shared pool as a Queryable, for the wizard writes. */
+const pool: Queryable = { query: async (text, values) => ({ rows: await query(text, values) }) };
 
 /**
  * Whether the user already owns an organisation that finished onboarding. Such
@@ -112,20 +77,6 @@ export type StepActionResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 const ALREADY_COMPLETE = "Your onboarding is already complete.";
-const LOCKED_MESSAGE = "This is in the Host Agreement you accepted, so it can't be changed here.";
-
-/** The agreement-named fields a company draft or step would change after acceptance. */
-function lockedChanges(stepData: OnboardingStepData, next: Record<string, unknown>): Record<string, string> {
-  if (!isCurrentHostAgreement(stepData["legal-n-boring"]?.hostAgreement)) return {};
-  const current = companyData(stepData);
-  const merged = {
-    legalName: String(next.legalName ?? current.legalName ?? ""),
-    fullName: String(next.fullName ?? current.fullName ?? ""),
-    roleTitle: String(next.roleTitle ?? current.roleTitle ?? ""),
-  };
-  return Object.fromEntries(changedAgreementFields(current, merged).map((key) => [key, LOCKED_MESSAGE]));
-}
-
 /**
  * Save what the host typed so far on `step`, without finishing it. Backs the
  * rail's "Saved as you go". Also how the welcome screen's Start creates the
@@ -141,10 +92,11 @@ export async function saveDraft(step: ClientStep, data: unknown): Promise<StepAc
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   if (step === "company") {
-    const locked = lockedChanges(await loadStepData(), clean);
-    if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
+    // Checked under the row's lock: an acceptance can't land in between.
+    const written = await writeCompanyStep(withTransaction, session.user.id, clean, false);
+    return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
   }
-  await mergeStep(session.user.id, step, clean, false);
+  await mergeStep(pool, session.user.id, step, clean, false);
   return { ok: true };
 }
 
@@ -166,6 +118,8 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   if (step === "company") {
+    // Early, so a locked field doesn't cost a VIES call; writeCompanyStep
+    // checks again under the row's lock.
     const stepData = await loadStepData();
     const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>);
     if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
@@ -181,13 +135,20 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
     if (vies?.vatNumber === vatNumber && !vies.valid) {
       return { ok: false, error: VIES_INVALID_MESSAGE, fieldErrors: { vatNumber: VIES_INVALID_MESSAGE } };
     }
+    const written = await writeCompanyStep(
+      withTransaction,
+      session.user.id,
+      validated.data as unknown as Record<string, unknown>,
+      true,
+    );
+    return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
   }
   if (step === "hotel" && (validated.data as { rooms: number }).rooms < MIN_HOTEL_ROOMS) {
     const error = `OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more for now.`;
     return { ok: false, error, fieldErrors: { rooms: error } };
   }
 
-  await mergeStep(session.user.id, step, validated.data as unknown as Record<string, unknown>, true);
+  await mergeStep(pool, session.user.id, step, validated.data as unknown as Record<string, unknown>, true);
   return { ok: true };
 }
 
@@ -208,7 +169,7 @@ async function runVatCheck(userId: string, vatNumber: string): Promise<CompanyVa
     return { status: "unavailable" };
   }
   const check = await checkCompanyVat(vatNumber);
-  if (check.vies) await mergeStep(userId, "company", { vies: check.vies }, false);
+  if (check.vies) await mergeStep(pool, userId, "company", { vies: check.vies }, false);
   return check;
 }
 
