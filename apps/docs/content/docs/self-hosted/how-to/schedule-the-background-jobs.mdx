@@ -17,6 +17,7 @@ request will do: Cloud Scheduler, a Kubernetes CronJob with `curl`, GitHub Actio
 | Message retention | `POST {business}/api/cron/messaging-retention` | daily, 03:00 | Redacts the text of messages older than `MESSAGE_RETENTION_DAYS` |
 | PII retention | `POST {business}/api/cron/pii-retention` | daily, 03:30 | Redacts guest notes and cancellation reasons on stays that ended more than `PII_RETENTION_MONTHS` ago (default 18) |
 | Consent retention | `POST {business}/api/cron/consent-retention` | daily, 04:00 | Deletes cookie-consent records older than 5 years, as the Privacy Policy promises |
+| Host retention | `POST {business}/api/cron/host-retention` | daily, 04:15 | Deletes expired sign-in sessions, team invitations 30 days after they were accepted or expired, and security-log entries (sign-ins, team changes, payout account changes, opened guest details) older than 2 years, as the Privacy notice for hosts promises |
 | Support retention | `POST {support}/cron/support-retention` | daily, 04:30 | Deletes the support bot's copy of conversations after 24 hours, and its usage records after 90 days, as the Privacy Policy promises |
 
 `{web}`, `{business}` and `{support}` are the public URLs of the guest site, the host dashboard and the support bot.
@@ -38,6 +39,7 @@ request will do: Cloud Scheduler, a Kubernetes CronJob with `curl`, GitHub Actio
    0 3 * * *     curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://business.example.com/api/cron/messaging-retention
    30 3 * * *    curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://business.example.com/api/cron/pii-retention
    0 4 * * *     curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://business.example.com/api/cron/consent-retention
+   15 4 * * *    curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://business.example.com/api/cron/host-retention
    30 4 * * *    curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" https://support.example.com/cron/support-retention
    ```
 

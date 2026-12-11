@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query } from "@openbookings/db";
+import { CONSENT_RETENTION_YEARS, query } from "@openbookings/db";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,6 @@ export const dynamic = "force-dynamic";
  *     --http-method=POST \
  *     --headers="Authorization=Bearer ${CRON_SECRET}"
  */
-const CONSENT_RETENTION_YEARS = 5;
 
 export async function POST(request: Request) {
   // Constant-time: `!==` would leak the secret's prefix through response timing.
