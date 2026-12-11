@@ -35,6 +35,7 @@ const row = (over: Partial<QueueRow> = {}): QueueRow => ({
   rewriteUntil: new Date("2031-12-26T12:00:00Z"),
   rewriteUsed: false,
   reports: [],
+  escalatedAt: null,
   reopened: false,
   decision: null,
   ...over,
@@ -188,5 +189,10 @@ describe("itemView", () => {
     expect(view.decision).toMatchObject({ label: "Kept" });
     expect(view.actions).toMatchObject({ keepLabel: "Keep · dismiss reports", removeLabel: "Remove · uphold…" });
     expect(view.actions!.remove.preselected).toContain("personal_details");
+  });
+
+  test("an item staff told the police about says so", () => {
+    expect(itemView(row(), WRITTEN).escalated).toBeNull();
+    expect(itemView(row({ escalatedAt: new Date("2026-12-12T13:05:00Z") }), WRITTEN).escalated).toMatch(/^Police told on 12 Dec 2026(,| at) 14:05$/);
   });
 });

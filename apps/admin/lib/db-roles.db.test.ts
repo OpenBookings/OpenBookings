@@ -42,6 +42,8 @@ import {
   forceUncancelRooms,
 } from "./forced-edits";
 import {
+  ESCALATION_ERRORS,
+  escalateItem,
   keepItem,
   loadModerationCounts,
   loadModerationQueue,
@@ -706,6 +708,27 @@ describeWithDb("admin console as its own database roles", () => {
     const view = itemView(restored, later(6 * HOUR));
     expect(view.restore).toBeNull();
     expect(view.badge).toEqual({ text: "Restored after an objection", tone: "green" });
+  });
+
+  test("escalateItem runs as ob_admin_write: escalated_at and an audit row with the note, once", async () => {
+    const q = await seedQueue();
+    const deps = decisionDeps(later(3 * HOUR));
+    const input = { item: { kind: "review" as const, id: q.reported.id }, actorUserId: ownerId, actorEmail: "moderator@example.test" };
+    await as("ob_admin_write", async () => {
+      expect(await escalateItem(deps, { ...input, note: " " })).toEqual({ ok: false, error: ESCALATION_ERRORS.note_required });
+      expect(await escalateItem(deps, { ...input, note: "Politie, 0900-8844, ref. 2026123456" })).toEqual({ ok: true });
+      expect(await escalateItem(deps, { ...input, note: "again" })).toEqual({ ok: false, error: ESCALATION_ERRORS.already });
+    });
+    const rows = (
+      await db.query(`SELECT reason, detail FROM audit_log WHERE action = 'admin.review.escalated' AND detail->>'target_id' = $1`, [q.reported.id])
+    ).rows;
+    expect(rows).toEqual([
+      {
+        reason: "Politie, 0900-8844, ref. 2026123456",
+        detail: { target_type: "review", target_id: q.reported.id, actor_email: "moderator@example.test" },
+      },
+    ]);
+    expect(byId(await loadModerationQueue(db, "reported", later(4 * HOUR)), q.reported.id).escalatedAt).toEqual(later(3 * HOUR));
   });
 
   test("removeItem without a rule is refused", async () => {

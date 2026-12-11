@@ -7,6 +7,7 @@ import type { Confirmation, DangerousResult } from "./dangerous-actions";
 import { withWriteTransaction, writePool } from "./db";
 import {
   DECISION_ERRORS,
+  escalateItem,
   keepItem,
   parseItem,
   readOnlyAsRefusal,
@@ -123,4 +124,19 @@ export async function adminRestoreItem(
       return result;
     },
   );
+}
+
+/**
+ * Records that the police were told about an item (RUNBOOK.md): not
+ * dangerous, nothing public changes; an audit row with the note.
+ */
+export async function adminEscalateItem(item: unknown, note: unknown): Promise<DecisionResult> {
+  const staff = await requireStaff();
+  const parsed = parseItem(item);
+  if (!parsed) return gone;
+  return readOnlyAsRefusal(async () => {
+    const result = await escalateItem(liveDeps(), { item: parsed, actorUserId: staff.userId, actorEmail: staff.email, note });
+    revalidatePath("/reviews");
+    return result;
+  });
 }

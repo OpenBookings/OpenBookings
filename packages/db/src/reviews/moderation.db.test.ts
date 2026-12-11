@@ -32,6 +32,7 @@ import {
   decideItem,
   moderationVersionSql,
   publishOverdue,
+  markEscalated,
   purgeModerationRecords,
   restoreItem,
   uncheckedItems,
@@ -732,6 +733,17 @@ describeWithDb("review moderation against Postgres", () => {
     await db.query(`UPDATE reviews SET status = 'removed' WHERE id = $1`, [legacy.reviewId]);
     expect(await restoreItem(db, { item: legacy.item, decidedBy: "staff-2", now: later(DAY) })).toEqual({ ok: false, error: "not_found" });
     expect(await restoreItem(db, { item: { kind: "review", id: "nope" }, decidedBy: "staff-2", now: later(DAY) })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  test("markEscalated records when staff told the police, once, on any review or reply still there", async () => {
+    const published = await review(CLEAN, "I will come back and hurt the night porter.");
+    expect(await markEscalated(db, { item: published.item, now: later(HOUR) })).toBe(true);
+    expect(await markEscalated(db, { item: published.item, now: later(2 * HOUR) })).toBe(false);
+    expect(await one(`SELECT escalated_at, status FROM reviews WHERE id = $1`, [published.reviewId])).toEqual({
+      escalated_at: later(HOUR),
+      status: "published",
+    });
+    expect(await markEscalated(db, { item: { kind: "reply", id: crypto.randomUUID() }, now: later(HOUR) })).toBe(false);
   });
 
   test("an item the check couldn't read: checkRan is false on the author's page", async () => {

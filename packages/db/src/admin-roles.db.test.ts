@@ -107,6 +107,7 @@ const WRITE = [
   "review_replies.decision_note: UPDATE",
   "review_replies.decision_rules: UPDATE",
   "review_replies.decision_trigger: UPDATE", // 0068
+  "review_replies.escalated_at: UPDATE", // 0068: escalated to the police (DSA art. 18)
   "review_replies.masked_body: UPDATE",
   "review_replies.published_at: UPDATE",
   "review_replies.published_by_deadline: UPDATE",
@@ -124,6 +125,7 @@ const WRITE = [
   "reviews.decision_note: UPDATE",
   "reviews.decision_rules: UPDATE",
   "reviews.decision_trigger: UPDATE", // 0068
+  "reviews.escalated_at: UPDATE", // 0068: escalated to the police (DSA art. 18)
   "reviews.masked_body: UPDATE",
   "reviews.published_at: UPDATE",
   "reviews.published_by_deadline: UPDATE",

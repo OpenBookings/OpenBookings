@@ -94,6 +94,8 @@ export type ItemView = {
     note: string | null;
     byline: string;
   } | null;
+  /** "Police told on 12 Dec 2026, 14:05" (RUNBOOK.md; the runtime may join with "at"), or null. */
+  escalated: string | null;
   /**
    * A removed item a moderator may put back after its author objected:
    * removed by a decision, its text not purged.
@@ -301,6 +303,7 @@ export function itemView(row: QueueRow, now: Date): ItemView {
           byline: `${row.decision.decidedBy ?? "Unknown"} · ${moment(row.decision.decidedAt)}`,
         }
       : null,
+    escalated: row.escalatedAt ? `Police told on ${moment(row.escalatedAt)}` : null,
     restore:
       row.decision?.decision === "removed" && row.status === "removed" && !row.textPurged
         ? {

@@ -1322,6 +1322,8 @@ export const reviews = pgTable(
     decisionIllegal: boolean("decision_illegal").notNull().default(false),
     /** A moderator put the removed item back after an objection (0068). */
     restoredAt: timestamp("restored_at", { withTimezone: true }),
+    /** Staff told the police about it (DSA art. 18, 0068); details on the audit row. */
+    escalatedAt: timestamp("escalated_at", { withTimezone: true }),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),
@@ -1407,6 +1409,8 @@ export const reviewReplies = pgTable(
     decisionIllegal: boolean("decision_illegal").notNull().default(false),
     /** A moderator put the removed item back after an objection (0068). */
     restoredAt: timestamp("restored_at", { withTimezone: true }),
+    /** Staff told the police about it (DSA art. 18, 0068); details on the audit row. */
+    escalatedAt: timestamp("escalated_at", { withTimezone: true }),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),

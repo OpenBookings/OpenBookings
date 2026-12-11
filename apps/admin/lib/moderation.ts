@@ -1,4 +1,4 @@
-import { deadlineMaySql, decideItem, moderationVersionSql, restoreItem, type ModerationItem } from "@openbookings/db/reviews";
+import { deadlineMaySql, decideItem, markEscalated, moderationVersionSql, restoreItem, type ModerationItem } from "@openbookings/db/reviews";
 import {
   ILLEGAL_CONTENT,
   isReportReason,
@@ -99,6 +99,8 @@ export type QueueRow = {
   rewriteUsed: boolean;
   /** Open reports; on a decided item, the ones its decision closed too. */
   reports: QueueReport[];
+  /** When staff told the police about it (RUNBOOK.md); null when nobody has. */
+  escalatedAt: Date | null;
   /** Kept, with an open report: it can be decided once more. */
   reopened: boolean;
   decision: {
@@ -131,7 +133,7 @@ const ITEMS = `
          rv.created_at AS written_at, rv.published_at, rv.published_by_deadline, NULL::text AS review_status,
          rv.guest_user_id IS NOT NULL AS author_reachable, rv.rewrite_used,
          rv.decision, rv.decision_rules, rv.decision_illegal, rv.decision_trigger, rv.decision_note, rv.decided_by, rv.decided_at,
-         rv.text_purged_at, rv.restored_at, ${deadlineMaySql("rv")} AS deadline_may
+         rv.text_purged_at, rv.restored_at, rv.escalated_at, ${deadlineMaySql("rv")} AS deadline_may
     FROM reviews rv
    WHERE rv.status IN ('pending', 'published', 'removed')
   UNION ALL
@@ -141,7 +143,7 @@ const ITEMS = `
          COALESCE(rr.edited_at, rr.created_at), rr.published_at, rr.published_by_deadline, rv.status,
          rr.author_user_id IS NOT NULL, false,
          rr.decision, rr.decision_rules, rr.decision_illegal, rr.decision_trigger, rr.decision_note, rr.decided_by, rr.decided_at,
-         rr.text_purged_at, rr.restored_at, ${deadlineMaySql("rr")}
+         rr.text_purged_at, rr.restored_at, rr.escalated_at, ${deadlineMaySql("rr")}
     FROM review_replies rr
     JOIN reviews rv ON rv.id = rr.review_id
    WHERE rr.status IN ('pending', 'published', 'removed') AND rv.status <> 'deleted'`;
@@ -203,6 +205,7 @@ type Row = {
   decided_at: Date | null;
   text_purged_at: Date | null;
   restored_at: Date | null;
+  escalated_at: Date | null;
   deadline_may: boolean;
   check_out_date: string;
   check_out_time: string | null;
@@ -283,6 +286,7 @@ function toRow(r: Row, now: Date): QueueRow {
     rewriteUntil: closesAt && !r.rewrite_used && closesAt > now ? closesAt : null,
     rewriteUsed: r.rewrite_used,
     reports,
+    escalatedAt: r.escalated_at,
     reopened: isReopened(r, reports),
     decision:
       r.decision && r.decided_at
@@ -552,4 +556,41 @@ export async function restoreRemovedItem(deps: DecisionDeps, i: { item: Moderati
   }
   await sendRestoredNotice(i.item, { report: report("restored notice") }, deps.mail);
   return { ok: true };
+}
+
+// ── Escalated to the authorities (DSA art. 18) ───────────────────────────────
+
+export const ESCALATION_ERRORS = {
+  note_required: "Write down who you told and their reference, e.g. \"Politie, 0900-8844, ref. 2026123456\".",
+  already: "Already recorded as escalated.",
+} as const;
+
+/** The longest escalation note the audit row keeps. */
+const ESCALATION_NOTE_MAX = 500;
+
+/**
+ * Records that staff told the police about an item (RUNBOOK.md, "Threats to
+ * life or safety"). Not dangerous, nothing public changes: escalated_at on
+ * the item and an audit row 'admin.review.escalated' with the note (who was
+ * told, when, their reference), in one transaction. Once per item.
+ */
+export async function escalateItem(
+  deps: Pick<DecisionDeps, "transaction" | "now">,
+  i: { item: ModerationItem; actorUserId: string; actorEmail: string; note: unknown },
+): Promise<DecisionResult> {
+  const note = typeof i.note === "string" ? i.note.trim().slice(0, ESCALATION_NOTE_MAX) : "";
+  if (note.length < 5) return { ok: false, error: ESCALATION_ERRORS.note_required };
+  return deps.transaction(async (tx) => {
+    if (!(await markEscalated(tx, { item: i.item, now: deps.now }))) return { ok: false, error: ESCALATION_ERRORS.already };
+    await tx.query(`INSERT INTO audit_log (action, actor_user_id, reason, detail) VALUES ('admin.review.escalated', $1, $2, $3::jsonb)`, [
+      i.actorUserId,
+      note,
+      JSON.stringify({
+        target_type: i.item.kind === "review" ? "review" : "review_reply",
+        target_id: i.item.id,
+        actor_email: i.actorEmail,
+      }),
+    ]);
+    return { ok: true };
+  });
 }

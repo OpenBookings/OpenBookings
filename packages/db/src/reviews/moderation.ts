@@ -281,6 +281,23 @@ export async function restoreItem(
 }
 
 /**
+ * Staff told the police about an item (DSA art. 18: it suggests a criminal
+ * offence threatening someone's life or safety; apps/admin/RUNBOOK.md).
+ * Records when, once; what was sent and the police's reference go on the
+ * caller's audit row. Any review or reply that exists, whatever its status.
+ * False when it was already marked, or there is no such item.
+ */
+export async function markEscalated(db: Queryable, i: { item: ModerationItem; now: Date }): Promise<boolean> {
+  const { kind, id } = i.item;
+  if (!Object.hasOwn(TABLE, kind) || !UUID.test(id)) return false;
+  const { rows } = await db.query(
+    `UPDATE ${TABLE[kind]} SET escalated_at = $2 WHERE id = $1::uuid AND escalated_at IS NULL RETURNING id`,
+    [id, i.now],
+  );
+  return rows.length > 0;
+}
+
+/**
  * Closes a deleted item's open reports as dismissed, with no decision: there
  * is nothing left to decide. With `replyId` null, every report on the
  * (deleted) review and its replies; otherwise those on the (deleted) reply.

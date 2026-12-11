@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { adminKeepItem, adminRemoveItem, adminRestoreItem } from "@/lib/moderation-actions";
+import { adminEscalateItem, adminKeepItem, adminRemoveItem, adminRestoreItem } from "@/lib/moderation-actions";
 import { KEEP_REASON_MAX, RULE_OPTIONS, type ItemView, type Rule, type Segment, type Tone } from "@/lib/moderation-view";
 import { cn } from "@/lib/utils";
 
@@ -82,6 +82,9 @@ export function ReviewItem({ view }: { view: ItemView }) {
   const [note, setNote] = useState("");
   const [keepReason, setKeepReason] = useState("");
   const [restoring, setRestoring] = useState(false);
+  const [escalating, setEscalating] = useState(false);
+  const [escalationNote, setEscalationNote] = useState("");
+  const [recording, startRecording] = useTransition();
   const [objection, setObjection] = useState("");
 
   const actions = view.actions;
@@ -149,6 +152,42 @@ export function ReviewItem({ view }: { view: ItemView }) {
           <Words segments={view.text} />
         )}
 
+        {view.escalated ? (
+          <p className="text-sm font-semibold text-red-800">{view.escalated} · details in the audit log</p>
+        ) : escalating ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Label htmlFor={`escalation-${view.key}`} className="sr-only">
+              Who you told, and their reference
+            </Label>
+            <Input
+              id={`escalation-${view.key}`}
+              value={escalationNote}
+              onChange={(e) => setEscalationNote(e.target.value)}
+              placeholder="Who you told, and their reference (see RUNBOOK.md)"
+              maxLength={500}
+              disabled={recording}
+              className="h-9 min-w-64 flex-1"
+            />
+            <Button
+              variant="outline"
+              disabled={recording || escalationNote.trim().length < 5}
+              onClick={() =>
+                startRecording(async () => {
+                  setError(null);
+                  const result = await adminEscalateItem(view.item, escalationNote);
+                  if (!result.ok) setError(result.error);
+                  else setEscalating(false);
+                })
+              }
+            >
+              Record
+            </Button>
+            <Button variant="ghost" disabled={recording} onClick={() => setEscalating(false)}>
+              Cancel
+            </Button>
+          </div>
+        ) : null}
+
         {view.reports.length > 0 ? (
           <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
             {view.reports.map((r, i) => (
@@ -176,6 +215,11 @@ export function ReviewItem({ view }: { view: ItemView }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-muted-foreground/70">{view.footnote}</span>
+          {!view.escalated && !escalating ? (
+            <Button variant="link" size="sm" className="h-auto px-0 text-xs text-muted-foreground" onClick={() => setEscalating(true)}>
+              Told the police…
+            </Button>
+          ) : null}
           {view.restore ? (
             <span className="ml-auto">
               <Button

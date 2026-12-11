@@ -35,6 +35,11 @@
 --                      objected (restoreItem): it is published again, and
 --                      the decision is a Keep. The objection itself is in
 --                      the audit row ('admin.review.restore').
+--   escalated_at       staff told the police about it (DSA art. 18: a
+--                      suspected criminal offence threatening someone's
+--                      life or safety; apps/admin/RUNBOOK.md). What was
+--                      sent, and the police's reference, are on the audit
+--                      row ('admin.review.escalated'), not here.
 --
 -- Grants: ob_admin_write may set the new decision columns, like the rest of
 -- a decision (0061). The apps reach them through their table grants.
@@ -150,3 +155,12 @@ END
 $$;
 REVOKE ALL ON FUNCTION app.close_deleted_review_reports(uuid, uuid, timestamptz, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.close_deleted_review_reports(uuid, uuid, timestamptz, text) TO ob_app;
+
+-- ---------------------------------------------------------------------------
+-- Escalated to the authorities (DSA art. 18)
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS escalated_at timestamptz NULL;
+ALTER TABLE review_replies ADD COLUMN IF NOT EXISTS escalated_at timestamptz NULL;
+
+GRANT UPDATE (escalated_at) ON reviews, review_replies TO ob_admin_write;

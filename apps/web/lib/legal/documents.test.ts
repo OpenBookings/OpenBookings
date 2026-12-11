@@ -158,6 +158,10 @@ describe("current privacy policy content", () => {
       );
     });
 
+    test(`${locale}: says we tell the police about threats to life or safety (DSA art. 18, apps/admin/RUNBOOK.md)`, () => {
+      expect(read(CURRENT, locale)).toMatch(/we tell the police|lichten wij de politie in|nous en informons la police/);
+    });
+
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {
       const source = read(CURRENT, locale);
       expect(source).toMatch(/Host Agreement|Hostovereenkomst/);
