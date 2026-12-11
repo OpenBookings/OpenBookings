@@ -32,6 +32,15 @@ import { decideHostAgreementSignature, isCurrentHostAgreement } from "./_lib/hos
 import { deriveProgress } from "./_lib/progress";
 import { requestIp, writeAgreementRecord } from "@/lib/onboarding/agreement-record";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
+import {
+  cancelSignRequest,
+  createSignRequest,
+  openSignRequest,
+  resendSignRequest,
+  type OpenSignRequest,
+  type SignRequestResult,
+} from "@/lib/onboarding/sign-requests";
+import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 
 export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
@@ -301,6 +310,9 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
     return { ok: true, signedAt: now?.signedAt ?? decision.record.signedAt, alreadySigned: true };
   }
 
+  // The host accepted themselves: a request to someone else is moot.
+  await cancelSignRequest({ db: signRequestDeps().db }, session.user.id);
+
   // Sent only by the write that recorded the acceptance; never throws.
   await sendAgreementCopy({
     record: { ...decision.record, version: decision.record.version! },
@@ -309,6 +321,52 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
   });
 
   return { ok: true, signedAt: decision.record.signedAt, alreadySigned: false };
+}
+
+/** Emails to signers per host per day, requests and resends together. */
+const SIGN_REQUEST_SENDS_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function sessionHost(session: { user: { name?: string | null; email: string } }) {
+  return { name: session.user.name?.trim() || session.user.email, email: session.user.email };
+}
+
+export type SignatureRequestResult = SignRequestResult;
+
+/**
+ * "Someone else signs": email `signer` ({ name, role, email }) a personal link
+ * to accept the Host Agreement for the host's company. Replaces any earlier
+ * request. The host can go on to payments meanwhile.
+ */
+export async function requestSignature(signer: unknown): Promise<SignatureRequestResult> {
+  const session = await getSession();
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+  if (!checkRateLimit(`sign-request:${session.user.id}`, SIGN_REQUEST_SENDS_PER_DAY, DAY_MS).allowed) {
+    return { ok: false, error: "That's enough emails for today. Try again tomorrow." };
+  }
+  return createSignRequest(signRequestDeps(), { userId: session.user.id, host: sessionHost(session), signer });
+}
+
+/** Send the request again (with a new link): once per 10 minutes, five emails a day. */
+export async function resendSignature(): Promise<SignatureRequestResult> {
+  const session = await getSession();
+  if (!checkRateLimit(`sign-request:${session.user.id}`, SIGN_REQUEST_SENDS_PER_DAY, DAY_MS).allowed) {
+    return { ok: false, error: "That's enough emails for today. Try again tomorrow." };
+  }
+  return resendSignRequest(signRequestDeps(), { userId: session.user.id, host: sessionHost(session) });
+}
+
+/** Withdraw the request; also "I'll sign myself". */
+export async function cancelSignature(): Promise<{ ok: true }> {
+  const session = await getSession();
+  await cancelSignRequest(signRequestDeps(), session.user.id);
+  return { ok: true };
+}
+
+/** The open request the agreement step shows ("Waiting for {name}"), or null. */
+export async function loadSignatureRequest(): Promise<OpenSignRequest | null> {
+  const session = await getSession();
+  return openSignRequest(signRequestDeps(), session.user.id);
 }
 
 /** Create a Stripe Connect account for the host (idempotent — skips if already provisioned). */
