@@ -133,6 +133,10 @@ describe("Host Agreement 1.7 states what the code does", () => {
     expect(reviews).toContain("If OpenBookings cannot tell which words broke a rule, the text waits for a person instead of being published automatically");
   });
 
+  test("6.5 says a deleted review takes its thread with it (deleteGuestReview)", () => {
+    expect(reviews).toContain("A Guest may delete their own review at any time; the Host's replies to it, and the Guest's answers to them, are deleted with it.");
+  });
+
   test("6.5 says a rewritten review starts a new thread", () => {
     expect(reviews).toContain(
       "The Host's replies to the removed review, and the Guest's answers to them, are deleted when the Guest writes it again, and the Host may reply to the new review",

@@ -19,6 +19,10 @@ describe("review rules page", () => {
     );
   });
 
+  test("§4: a deleted review takes its thread with it (deleteGuestReview)", () => {
+    expect(source).toContain("If a guest deletes their review, the property's replies and the guest's answers under it are deleted with it.");
+  });
+
   test("§6: illegal content with an explanation, the good-faith statement, the location, an email for anyone (createReviewReport)", () => {
     expect(source).toContain("or because you believe it is illegal. If you report it as illegal, explain why");
     expect(source).toContain("confirm that it is accurate and complete to the best of your knowledge");

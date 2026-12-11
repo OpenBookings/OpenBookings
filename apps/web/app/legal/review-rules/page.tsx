@@ -107,7 +107,8 @@ export default function ReviewRulesPage() {
           If a guest&apos;s review is removed, they can write it once more while reviews for their stay are open, up
           to {REVIEW_WINDOW_DAYS} days after check-out. If that one is removed too, they can&apos;t write another.
           The property&apos;s replies to the removed review, and the guest&apos;s answers to them, are deleted when
-          the guest writes it again: the property can reply to the new review.
+          the guest writes it again: the property can reply to the new review. If a guest deletes their review, the
+          property&apos;s replies and the guest&apos;s answers under it are deleted with it.
         </P>
       </Section>
 

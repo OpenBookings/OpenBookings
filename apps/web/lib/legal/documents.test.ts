@@ -152,6 +152,12 @@ describe("current privacy policy content", () => {
       expect(source).toMatch(/whether automated means were used|of daarbij geautomatiseerde middelen zijn gebruikt|si des moyens automatisés ont été utilisés/);
     });
 
+    test(`${locale}: retention says deleting a review deletes its thread (deleteGuestReview)`, () => {
+      expect(read(CURRENT, locale)).toMatch(
+        /Deleting a review deletes the property's replies to it and your answers to them too|verdwijnen ook de reacties van de accommodatie erop en uw antwoorden daarop|Supprimer un avis supprime aussi les réponses de l'établissement/,
+      );
+    });
+
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {
       const source = read(CURRENT, locale);
       expect(source).toMatch(/Host Agreement|Hostovereenkomst/);

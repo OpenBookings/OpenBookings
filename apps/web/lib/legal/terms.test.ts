@@ -170,6 +170,12 @@ describe("current terms of service content", () => {
       expect(removal).toMatch(/\[(section|artikel|article) 17\]\(#complaints-and-law\)/);
     });
 
+    test(`${locale}: 10.11 says deleting a review deletes its thread (deleteGuestReview)`, () => {
+      expect(clause(source, "10.11")).toMatch(
+        /The property's replies to it, and your answers to them, are deleted with it|De reacties van de accommodatie erop, en uw antwoorden daarop, worden dan ook verwijderd|Les réponses de l'établissement à cet avis, et vos réponses à celles-ci, sont supprimées avec lui/,
+      );
+    });
+
     test(`${locale}: does not promise account deletion "at any time"`, () => {
       // apps/web/lib/account/deletion.ts blocks deletion during an upcoming stay.
       const clause = source.split("\n").find((l) => l.startsWith("**3.5**"))!;

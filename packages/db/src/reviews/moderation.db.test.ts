@@ -557,6 +557,35 @@ describeWithDb("review moderation against Postgres", () => {
     expect((await loadReviewReplies(db, [first.reviewId], { publicOnly: true })).get(first.reviewId) ?? []).toEqual([]);
   });
 
+  test("a guest who deletes their review deletes its whole thread: replies and answers go without their text, their reports close", async () => {
+    const first = await review(CLEAN, "Fine stay.");
+    const hostReply = await postReviewReply(db, {
+      reviewId: first.reviewId, role: "host", authorUserId: hostId, body: "Thank you, Jan Jansen.", check: CLEAN, now: later(HOUR),
+    });
+    if (!hostReply.ok) throw new Error("reply failed");
+    const answer = await postReviewReply(db, {
+      reviewId: first.reviewId, role: "guest", authorUserId: first.guestId, body: "You're welcome.", check: NAMED, now: later(2 * HOUR),
+    });
+    if (!answer.ok) throw new Error("answer failed");
+    const onReply = await publicReport(first.reviewId, hostReply.replyId);
+    const onReview = await report(first.reviewId);
+
+    const deleted = await deleteGuestReview(db, { bookingId: first.bookingId, guestUserId: first.guestId, now: later(DAY) });
+    expect([...(deleted?.reportIds ?? [])].sort()).toEqual([onReply, onReview].sort());
+    const { rows } = await db.query(
+      `SELECT status, body, masked_body, flagged_reason, flagged_fragments, deleted_at FROM review_replies WHERE review_id = $1 ORDER BY created_at`,
+      [first.reviewId],
+    );
+    expect(rows).toEqual([
+      { status: "deleted", body: null, masked_body: null, flagged_reason: null, flagged_fragments: [], deleted_at: later(DAY) },
+      { status: "deleted", body: null, masked_body: null, flagged_reason: null, flagged_fragments: [], deleted_at: later(DAY) },
+    ]);
+    expect(await reportStatus(onReply)).toEqual({ status: "dismissed", decided: true });
+    // Nothing of the thread is left to show, or to moderate.
+    expect((await loadReviewReplies(db, [first.reviewId], { author: "host" })).get(first.reviewId) ?? []).toEqual([]);
+    expect(await uncheckedItems(db, 10)).toEqual([]);
+  });
+
   test("in one transaction, a failing close of the old thread undoes the rewrite: the guest keeps their one rewrite", async () => {
     const first = await review(CLEAN, "Fine stay.");
     const hostReply = await postReviewReply(db, {
@@ -984,11 +1013,22 @@ describeWithDb("review moderation against Postgres", () => {
     for (const id of onReview) expect(await reportStatus(id)).toEqual({ status: "open", decided: false });
 
     // The guest deletes their review: the rest close.
+    // A newer host reply is still on the review when the guest deletes it: it goes too.
+    const later2 = await postReviewReply(db, {
+      reviewId: published.reviewId,
+      role: "host",
+      authorUserId: hostId,
+      body: "We looked into it.",
+      check: CLEAN,
+      now: later(DAY + HOUR),
+    });
+    if (!later2.ok) throw new Error("reply failed");
     const guestDeleted = await asApp("ob_web", published.guestId, () =>
       deleteGuestReview(db, { bookingId: published.bookingId, guestUserId: published.guestId, now: later(2 * DAY) }),
     );
     expect([...(guestDeleted?.reportIds ?? [])].sort()).toEqual([...onReview].sort());
     expect(guestDeleted?.propertyId).toBe(ids.propertyId);
+    expect(await one(`SELECT status, body FROM review_replies WHERE id = $1`, [later2.replyId])).toEqual({ status: "deleted", body: null });
     for (const id of onReview) expect(await reportStatus(id)).toEqual({ status: "dismissed", decided: true });
     expect(
       (await db.query(`SELECT DISTINCT closed_reason FROM review_reports WHERE id = ANY($1::uuid[])`, [[...onReply, ...onReview]])).rows,

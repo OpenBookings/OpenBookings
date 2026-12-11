@@ -286,6 +286,18 @@ export async function submitReview(db: Queryable, i: SubmitReviewInput): Promise
  * reporters). The host can reply afresh.
  */
 async function closeOldThread(db: Queryable, reviewId: string, now: Date): Promise<string[]> {
+  const closed: string[] = [];
+  for (const id of await deleteThread(db, reviewId, now)) {
+    closed.push(...(await closeReportsOfDeleted(db, { reviewId, replyId: id, now, reason: "rewritten" })));
+  }
+  return closed;
+}
+
+/**
+ * Every reply under a review that isn't deleted yet goes, without its
+ * content (the rows stay, as a deleted reply always does). Returns their ids.
+ */
+async function deleteThread(db: Queryable, reviewId: string, now: Date): Promise<string[]> {
   const { rows } = await db.query(
     `UPDATE review_replies
         SET status = 'deleted', body = NULL, flagged_reason = NULL, masked_body = NULL, flagged_fragments = '[]',
@@ -294,16 +306,14 @@ async function closeOldThread(db: Queryable, reviewId: string, now: Date): Promi
       RETURNING id`,
     [reviewId, now],
   );
-  const closed: string[] = [];
-  for (const { id } of rows as { id: string }[]) {
-    closed.push(...(await closeReportsOfDeleted(db, { reviewId, replyId: id, now, reason: "rewritten" })));
-  }
-  return closed;
+  return (rows as { id: string }[]).map((r) => r.id);
 }
 
 /**
  * The author deletes their review. The row stays without its content, so the
  * booking can't be reviewed again: that would be an edit after a host reply.
+ * Its whole thread goes with it: the property's replies and the guest's own
+ * answers are deleted without their text, as a rewrite deletes them.
  * It leaves the moderation queue: open reports on it and its replies close as
  * dismissed. Null when there was no review of theirs to delete; else the
  * property (to refresh its page) and the closed reports (for their reporters).
@@ -324,6 +334,7 @@ export async function deleteGuestReview(
     )
   ).rows[0] as { id: string; property_id: string } | undefined;
   if (!row) return null;
+  await deleteThread(db, row.id, i.now);
   const reportIds = await closeReportsOfDeleted(db, { reviewId: row.id, replyId: null, now: i.now, reason: "deleted" });
   return { propertyId: row.property_id, reportIds };
 }

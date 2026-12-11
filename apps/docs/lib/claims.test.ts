@@ -179,6 +179,8 @@ describe("review moderation", () => {
     expect(text).toContain(`explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters`);
     expect(text).toContain("confirm your report is accurate and complete");
     expect(text).toContain("We email you a confirmation straight away.");
+    // deleteGuestReview deletes the thread.
+    expect(text).toContain("If the guest deletes their review, your replies to it, and their answers, are deleted with it.");
     expect(text).toContain("If what you reported is deleted before we decide, by the guest or because they wrote a removed review again, your report closes and we email you why.");
     expect(text).toContain("which says a person decided it (no automated means are used to keep or remove content)");
     expect(text).toContain("or at an address they leave when they're not");
