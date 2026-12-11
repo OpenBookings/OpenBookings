@@ -37,6 +37,7 @@ import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { escalationNote } from "./escalation-note";
+import { turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
 import { HOST_AGENT } from "./host/tools";
@@ -151,6 +152,17 @@ export async function processConversation(
     handoffReason: HandoffReason | null = null,
   ) => {
     const searches = helpSearchCounts(toolLog);
+    // Sentry first: if the usage row below fails (as when a migration had
+    // not run), the turn is still on record there.
+    turnFinished({
+      eventId,
+      conversationId,
+      outcome,
+      model: usage?.modelRef ?? usage?.model ?? null,
+      modelCalls: usage?.modelCalls ?? 0,
+      toolCalls: toolLog.length,
+      latencyMs: Date.now() - startedAt,
+    });
     await finishSupportBotTurn(eventId, {
       outcome,
       modelCalls: usage?.modelCalls ?? 0,

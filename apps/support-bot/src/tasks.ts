@@ -41,6 +41,8 @@ export type ProcessConversationPayload = {
   hostUserId?: string | null;
   /** Host tickets only: what the intake recorded on the conversation. */
   ticket?: { category: string | null; linkedType: string | null; linkedId: string | null };
+  /** Epoch ms the webhook queued the task: the turn's span reports how long it waited (retries included). */
+  queuedAt?: number;
 };
 
 export type SupportReplyNotifyPayload = {
@@ -125,7 +127,7 @@ export async function enqueueTask<N extends TaskName>(
 }
 
 export async function enqueueProcessConversation(payload: ProcessConversationPayload): Promise<void> {
-  await enqueueTask("process-conversation", payload);
+  await enqueueTask("process-conversation", { ...payload, queuedAt: payload.queuedAt ?? Date.now() });
 }
 
 let qstashReceiver: Receiver | undefined;
