@@ -36,3 +36,6 @@ export const STEP_SUBTITLES: Record<OnboardingStep, string> = {
   agreement: "",
   payments: "Guests pay into your own Stripe account.",
 };
+
+/** Where onboarding's "Email support" links go. */
+export const SUPPORT_MAILTO = "mailto:support@openbookings.co";
