@@ -137,17 +137,19 @@ export async function provisionOrganizationTx(
   const hostAgreement = isCurrentHostAgreement(input.legal.hostAgreement)
     ? input.legal.hostAgreement!
     : undefined;
-  for (const [docId, signature] of [
-    [hostAgreement?.docId, hostAgreement],
+  // The Host Agreement row also keeps where the accepted text was published:
+  // it is evidence, kept as long as the acceptance, not in the 2-year audit log.
+  for (const [docId, signature, documentUrl] of [
+    [hostAgreement?.docId, hostAgreement, hostAgreement?.documentUrl ?? null],
     // Confirmed in the same step; without it the organisation cannot set prices.
-    [RATES_TAX_INCLUSIVE_DOC_ID, input.legal.ratesInclusive],
+    [RATES_TAX_INCLUSIVE_DOC_ID, input.legal.ratesInclusive, null],
   ] as const) {
     if (!signature || !docId) continue;
     await client.query(
       `INSERT INTO org_consent
          (organization_id, doc_id, signed_by_user_id, signer_full_name,
-          signer_role_title, signer_ip, signed_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          signer_role_title, signer_ip, signed_at, document_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         organizationId,
         docId,
@@ -156,6 +158,7 @@ export async function provisionOrganizationTx(
         input.legal.roleTitle || null,
         signature.signerIp,
         signature.signedAt,
+        documentUrl,
       ],
     );
   }
@@ -170,10 +173,9 @@ export async function provisionOrganizationTx(
       JSON.stringify({
         slug,
         stripeAccountId: input.stripeAccountId,
-        // org_consent has no column for it: where the accepted text was published.
-        ...(hostAgreement && {
-          hostAgreement: { docId: hostAgreement.docId, documentUrl: hostAgreement.documentUrl ?? null },
-        }),
+        // Which version was accepted. Where its text was published is kept in
+        // org_consent.document_url: this row goes after 2 years.
+        ...(hostAgreement && { hostAgreement: { docId: hostAgreement.docId } }),
       }),
     ],
   );
