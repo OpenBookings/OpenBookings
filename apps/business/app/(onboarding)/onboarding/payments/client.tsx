@@ -46,6 +46,7 @@ export function PaymentsStep({
     revalidateOnMount: !initialStatus,
   });
   const view = status ? paymentsView(status) : null;
+  const kind = view?.kind;
 
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<ReactNode>(null);
@@ -54,13 +55,15 @@ export function PaymentsStep({
 
   // Stripe has the details and the agreement is accepted: finish. The server
   // checks everything again and may still refuse; then say why, and let the
-  // host try again.
+  // host try again. Keyed on the kind and the attempt only: a failure's own
+  // re-render (the error) or a fresh status must not start another try; only
+  // Try again (`attempt`) does.
   useEffect(() => {
-    if (view?.kind === "done") {
+    if (kind === "done") {
       router.replace("/dashboard");
       return;
     }
-    if (view?.kind !== "finishing" || completing.current) return;
+    if (kind !== "finishing" || completing.current) return;
     completing.current = true;
     completeOnboarding()
       .then((result) => {
@@ -81,7 +84,7 @@ export function PaymentsStep({
           </>,
         );
       });
-  }, [view, router, attempt]);
+  }, [kind, router, attempt]);
 
   async function goToStripe() {
     setError(null);

@@ -67,3 +67,16 @@ describe("when finishing is refused", () => {
     expect(completionErrorMessage("payments")).toBe("We couldn't finish setting up your account. Try again in a moment.");
   });
 });
+
+describe("the payments step's state is stable across renders", () => {
+  test("the same answer twice is the same object, so an effect keyed on it doesn't run again", () => {
+    // Each SWR revalidation and each re-render (an error message, say) builds
+    // a new status; the completion effect must not see a new view each time.
+    const finishing = () =>
+      paymentsView({ progress: progress("accepted"), stripe: account({ detailsSubmitted: true }), onboardingCompleted: false });
+    expect(finishing()).toBe(finishing());
+    const waiting = () =>
+      paymentsView({ progress: progress("awaiting-signer"), stripe: account({ detailsSubmitted: true }), onboardingCompleted: false });
+    expect(waiting()).toBe(waiting());
+  });
+});

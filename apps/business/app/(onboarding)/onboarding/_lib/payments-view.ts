@@ -18,17 +18,31 @@ export type PaymentsView =
   | { kind: "connect" | "finishing" | "agreement-needed" | "done"; poll: false }
   | { kind: "resume" | "waiting-signer"; poll: true };
 
+/**
+ * One frozen object per kind, so the same answer is the same object on every
+ * render: the payments step's completion effect runs once per state, not once
+ * per status fetch or re-render.
+ */
+const VIEWS = {
+  connect: Object.freeze({ kind: "connect", poll: false }),
+  resume: Object.freeze({ kind: "resume", poll: true }),
+  finishing: Object.freeze({ kind: "finishing", poll: false }),
+  "waiting-signer": Object.freeze({ kind: "waiting-signer", poll: true }),
+  "agreement-needed": Object.freeze({ kind: "agreement-needed", poll: false }),
+  done: Object.freeze({ kind: "done", poll: false }),
+} as const satisfies Record<PaymentsView["kind"], PaymentsView>;
+
 export function paymentsView(status: OnboardingStatus): PaymentsView {
-  if (status.onboardingCompleted) return { kind: "done", poll: false };
-  if (!status.stripe) return { kind: "connect", poll: false };
-  if (!status.stripe.detailsSubmitted) return { kind: "resume", poll: true };
+  if (status.onboardingCompleted) return VIEWS.done;
+  if (!status.stripe) return VIEWS.connect;
+  if (!status.stripe.detailsSubmitted) return VIEWS.resume;
   switch (status.progress.agreement) {
     case "accepted":
-      return { kind: "finishing", poll: false };
+      return VIEWS.finishing;
     case "awaiting-signer":
-      return { kind: "waiting-signer", poll: true };
+      return VIEWS["waiting-signer"];
     case "open":
-      return { kind: "agreement-needed", poll: false };
+      return VIEWS["agreement-needed"];
   }
 }
 
