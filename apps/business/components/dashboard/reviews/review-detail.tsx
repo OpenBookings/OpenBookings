@@ -214,18 +214,29 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
   );
 }
 
-/** What moderation did with the property's own reply, under it: compact, the details the texts promise. */
+/**
+ * What moderation did with the property's own reply, under it: compact, the
+ * statement of reasons the texts promise (what, how it came up, automated
+ * means, why, how to object).
+ */
 function ReplyNotice({ notice }: { notice: HostReplyNotice }) {
-  if (notice.state === "held") return <p className="text-xs text-muted-foreground">{notice.line}</p>;
+  const { statement } = notice;
+  const [before, after] = statement.redress.split("support@openbookings.co");
   return (
     <div className="flex flex-col gap-1.5 pt-0.5 text-xs text-muted-foreground">
       <p>{notice.line}</p>
+      <p className="font-medium text-foreground">{statement.restriction}</p>
       <p>
-        {notice.lead}{" "}
+        <span className="font-medium text-foreground">How it came up:</span> {statement.facts}
+      </p>
+      <p>
+        <span className="font-medium text-foreground">Automated means:</span> {statement.automation}
+      </p>
+      <p>
+        {statement.ground}{" "}
         <a href={RULES_PAGE} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
-          review rules
+          Review rules
         </a>
-        {notice.rules.length > 0 ? ":" : "."}
       </p>
       {notice.rules.length > 0 ? (
         <ul className="list-disc space-y-0.5 pl-4">
@@ -252,11 +263,11 @@ function ReplyNotice({ notice }: { notice: HostReplyNotice }) {
         </p>
       ) : null}
       <p>
-        Think we got it wrong?{" "}
+        {before}
         <a href={notice.objection} className="underline underline-offset-2 hover:text-foreground">
-          Tell us why
+          support@openbookings.co
         </a>
-        , or reply to our email.
+        {after}
       </p>
     </div>
   );

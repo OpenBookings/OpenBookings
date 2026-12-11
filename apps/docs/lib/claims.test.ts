@@ -23,6 +23,7 @@ import {
   MAX_PRICE_LOWERING_PERCENT,
   MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
+  REPORT_EXPLANATION_MIN,
   NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
   formatCancellationWindow,
   nonRefundableQualifies,
@@ -201,6 +202,28 @@ describe("review moderation", () => {
     expect(text).toContain("If we can't tell which words broke a rule, it waits for a person instead of being published automatically.");
     expect(text).toContain("Your replies to the removed review, and the guest's answers to them, are deleted when the guest writes it again");
     expect(text).toContain('Until then you see them with the parts the check flagged replaced by "[removed]"');
+  });
+
+  test("the reviews page describes reports as the forms take them (createReviewReport)", () => {
+    const text = page("business/reviews/index.mdx");
+    expect(text).toContain("or **Illegal content** if you believe it breaks the law");
+    expect(text).toContain(`explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters`);
+    expect(text).toContain("confirm your report is accurate and complete");
+    expect(text).toContain("We email you a confirmation straight away.");
+    // deleteGuestReview deletes the thread.
+    expect(text).toContain("If the guest deletes their review, your replies to it, and their answers, are deleted with it.");
+    expect(text).toContain("If what you reported is deleted before we decide, by the guest or because they wrote a removed review again, your report closes and we email you why.");
+    expect(text).toContain("which says a person decided it (no automated means are used to keep or remove content)");
+    expect(text).toContain("or at an address they leave when they're not");
+  });
+
+  test("the reviews page gives the statement of reasons the emails and the page show (statementOfReasons)", () => {
+    const text = page("business/reviews/index.mdx");
+    expect(text).toContain("If our check holds one of your replies, we remove it, or it's published at the deadline with parts replaced, we send you a short email.");
+    expect(text).toContain("whether a report or our check brought it up, whether automated means were used");
+    expect(text).toContain("or that they judged it illegal under applicable law, with a note saying why");
+    expect(text).toContain("You can also take the matter to court.");
+    expect(text).toContain("If they agree, we put it back and tell you.");
   });
 
   test("no page gives the deadline another number of hours", () => {

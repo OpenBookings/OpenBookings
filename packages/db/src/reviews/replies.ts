@@ -10,7 +10,7 @@
  */
 import { nextReplyRole, REPLY_BODY_MAX, type AuthorModeration, type ReplyRole, type TextCheck } from "@openbookings/pricing";
 import type { Queryable } from "../reservation-policy";
-import { authorModerationSql, dismissReportsOfDeleted, storedCheck, toAuthorModeration } from "./moderation";
+import { authorModerationSql, closeReportsOfDeleted, storedCheck, toAuthorModeration } from "./moderation";
 import { normalizeReviewBody } from "./shared";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -138,12 +138,12 @@ export async function editHostReply(
 /**
  * Deletes a host reply. Only the latest reply in the thread can go, so a
  * guest's answer never hangs under nothing. The row stays without content,
- * and open reports on it close as dismissed.
+ * and open reports on it close as dismissed (`reportIds`, for their reporters).
  */
 export async function deleteHostReply(
   db: Queryable,
   i: { replyId: string; now: Date },
-): Promise<{ ok: true; propertyId: string } | Fail> {
+): Promise<{ ok: true; propertyId: string; reportIds: string[] } | Fail> {
   if (!UUID.test(i.replyId)) return { ok: false, error: "not_found" };
   const reply = (
     await db.query(
@@ -169,8 +169,8 @@ export async function deleteHostReply(
       WHERE id = $1::uuid`,
     [i.replyId, i.now],
   );
-  await dismissReportsOfDeleted(db, { reviewId: reply.review_id, replyId: i.replyId, now: i.now });
-  return { ok: true, propertyId: reply.property_id };
+  const reportIds = await closeReportsOfDeleted(db, { reviewId: reply.review_id, replyId: i.replyId, now: i.now, reason: "deleted" });
+  return { ok: true, propertyId: reply.property_id, reportIds };
 }
 
 /** The message row a private reply creates. */

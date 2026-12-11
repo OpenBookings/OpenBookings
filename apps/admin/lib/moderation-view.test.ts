@@ -35,6 +35,7 @@ const row = (over: Partial<QueueRow> = {}): QueueRow => ({
   rewriteUntil: new Date("2031-12-26T12:00:00Z"),
   rewriteUsed: false,
   reports: [],
+  escalatedAt: null,
   reopened: false,
   decision: null,
   ...over,
@@ -92,10 +93,12 @@ describe("itemView", () => {
   });
 
   test("a missing text says whether it was purged or never written", () => {
-    const decided = { decision: "removed" as const, rules: ["abuse" as const], note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" };
+    const decided = { decision: "removed" as const, rules: ["abuse" as const], illegal: false, trigger: null, note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test", restoredAt: null };
     const purged = itemView(row({ status: "removed", body: null, textPurged: true, decision: decided }), WRITTEN);
     expect(purged.text).toBeNull();
     expect(purged.textNote).toBe("The text was deleted 12 months after the decision.");
+    // Nothing left to put back.
+    expect(purged.restore).toBeNull();
     const scoreOnly = itemView(row({ status: "removed", body: null, textPurged: false, decision: decided }), WRITTEN);
     expect(scoreOnly.textNote).toBe("No text: a score only.");
     expect(itemView(row(), WRITTEN).textNote).toBeNull();
@@ -120,7 +123,8 @@ describe("itemView", () => {
         fragments: [],
         checkSource: "regex",
         reports: [
-          { id: "r1", reporterKind: "public", rule: "personal_details", note: null, emailLeft: true, status: "open", createdAt: WRITTEN },
+          { id: "r1", reporterKind: "public", reason: "personal_details", note: null, goodFaith: true, pageUrl: "https://ob.example/p/hotel", name: "Pat Jansen", emailLeft: true, status: "open", createdAt: WRITTEN },
+          { id: "r2", reporterKind: "public", reason: "illegal", note: "Defamation of a named employee under Dutch law.", goodFaith: false, pageUrl: null, name: null, emailLeft: false, status: "open", createdAt: WRITTEN },
         ],
       }),
       WRITTEN,
@@ -128,11 +132,22 @@ describe("itemView", () => {
     expect(view.kindLabel).toBe("Reply from the property");
     expect(view.badge).toEqual({ text: "Live while you look", tone: "blue" });
     expect(view.footnote).toBe("Reply · the review it answers is live");
-    expect(view.reports).toEqual([{ who: "Public", rule: "No personal details", note: null, extra: "no note, email left for the outcome" }]);
+    expect(view.reports).toEqual([
+      { who: "Public", name: "Pat Jansen", rule: "No personal details", illegal: false, note: null, pageUrl: "https://ob.example/p/hotel", extra: "no note, email left for the outcome" },
+      {
+        who: "Public",
+        name: null,
+        rule: "Illegal content",
+        illegal: true,
+        note: "Defamation of a named employee under Dutch law.",
+        pageUrl: null,
+        extra: "no email left, no good-faith statement (made before it was asked)",
+      },
+    ]);
     expect(view.actions).toMatchObject({ keepLabel: "Keep · dismiss reports", removeLabel: "Remove · uphold…" });
     expect(view.actions?.remove.title).toBe("Remove Canal Lantern Hotel's reply to Anna's review?");
     expect(view.actions?.remove.summary).toBe(
-      "It disappears from the review's thread. The property gets a short email that it was removed; its Reviews page shows the rules it broke and your note. Its open report closes as upheld.",
+      "It disappears from the review's thread. The property gets a short email that it was removed; its Reviews page shows the rules it broke and your note. Its 2 open reports close as upheld.",
     );
     expect(view.actions?.remove.preselected).toEqual(["personal_details"]);
   });
@@ -141,13 +156,21 @@ describe("itemView", () => {
     const view = itemView(
       row({
         status: "removed",
-        decision: { decision: "removed", rules: ["abuse"], note: "No insults.", decidedAt: WRITTEN, decidedBy: "staff@example.test" },
+        decision: { decision: "removed", rules: ["abuse"], illegal: true, trigger: "report", note: "No insults.", decidedAt: WRITTEN, decidedBy: "staff@example.test", restoredAt: null },
       }),
       WRITTEN,
     );
     expect(view.actions).toBeNull();
+    // Removed by a decision, its text still there: it can be put back after an objection.
+    expect(view.restore).toMatchObject({ title: expect.stringMatching(/^Restore /) });
     expect(view.badge).toEqual({ text: "Removed", tone: "red" });
-    expect(view.decision).toMatchObject({ label: "Removed", note: "No insults.", rules: [{ id: "abuse", title: "No abuse or hate" }] });
+    expect(view.decision).toMatchObject({
+      label: "Removed",
+      note: "No insults.",
+      rules: [{ id: "abuse", title: "No abuse or hate" }],
+      illegal: true,
+      trigger: "Reported",
+    });
     expect(view.text).toEqual([{ text: row().body!, flagged: false }]);
   });
 
@@ -155,10 +178,10 @@ describe("itemView", () => {
     const view = itemView(
       row({
         status: "published",
-        decision: { decision: "kept", rules: [], note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" },
+        decision: { decision: "kept", rules: [], illegal: false, trigger: "check", note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test", restoredAt: null },
         reopened: true,
         reports: [
-          { id: "r1", reporterKind: "host", rule: "personal_details", note: "Names our staff", emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },
+          { id: "r1", reporterKind: "host", reason: "personal_details", note: "Names our staff", goodFaith: true, pageUrl: null, name: null, emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },
         ],
       }),
       WRITTEN,
@@ -167,5 +190,10 @@ describe("itemView", () => {
     expect(view.decision).toMatchObject({ label: "Kept" });
     expect(view.actions).toMatchObject({ keepLabel: "Keep · dismiss reports", removeLabel: "Remove · uphold…" });
     expect(view.actions!.remove.preselected).toContain("personal_details");
+  });
+
+  test("an item staff told the police about says so", () => {
+    expect(itemView(row(), WRITTEN).escalated).toBeNull();
+    expect(itemView(row({ escalatedAt: new Date("2026-12-12T13:05:00Z") }), WRITTEN).escalated).toMatch(/^Police told on 12 Dec 2026(,| at) 14:05$/);
   });
 });

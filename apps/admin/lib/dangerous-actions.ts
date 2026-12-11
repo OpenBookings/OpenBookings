@@ -22,6 +22,8 @@ export const DANGEROUS_ACTIONS = {
   "invoices.run": { label: "Run commission invoices" },
   // Removing a reported item upholds its reports too: there is no separate action for that.
   "review.remove": { label: "Remove review or reply" },
+  // Puts a removed item back after its author objected; the objection goes on the audit row.
+  "review.restore": { label: "Restore review or reply" },
   "security.enrol": { label: "Add a passkey or authenticator app" },
 } as const satisfies Record<string, { label: string }>;
 

@@ -15,7 +15,7 @@ import type { LegalDocument as LegalDocumentMeta, LegalVersion } from "@/lib/leg
 export const metadata: Metadata = {
   title: "Review rules | OpenBookings",
   description:
-    "The rules every review, reply and answer on OpenBookings follows, how we check them, and how to report a review.",
+    "The rules every review, reply and answer on OpenBookings follows, how we check them, and how to report a review, including illegal content.",
   alternates: { canonical: "/legal/review-rules" },
 };
 
@@ -94,7 +94,8 @@ export default function ReviewRulesPage() {
             <Strong>Keep:</Strong> it is published as written.
           </Item>
           <Item>
-            <Strong>Remove:</Strong> it is taken down, and we name the rule or rules it broke.
+            <Strong>Remove:</Strong> it is taken down, and we name the rule or rules it broke, or that we judged it
+            illegal under applicable law, with a note saying why.
           </Item>
         </ul>
         <P>
@@ -106,37 +107,54 @@ export default function ReviewRulesPage() {
           If a guest&apos;s review is removed, they can write it once more while reviews for their stay are open, up
           to {REVIEW_WINDOW_DAYS} days after check-out. If that one is removed too, they can&apos;t write another.
           The property&apos;s replies to the removed review, and the guest&apos;s answers to them, are deleted when
-          the guest writes it again: the property can reply to the new review.
+          the guest writes it again: the property can reply to the new review. If a guest deletes their review, the
+          property&apos;s replies and the guest&apos;s answers under it are deleted with it.
         </P>
       </Section>
 
       <Section id="telling-you" number="5" title="What we tell you">
         <P>
-          If we remove your review, reply or answer, or it is published at the deadline with parts replaced, we send
-          you a short email with a link to your review. Guests see it on their review page, properties in Reviews in
-          their dashboard. There you see what happened and why: the rule or rules involved, which parts were
-          replaced, any note from the person who decided, and whether it was decided automatically.
+          If our check holds your review, reply or answer, we remove it, or it is published at the deadline with
+          parts replaced, we send you a short email with a link to your review. Guests see it on their review page,
+          properties in Reviews in their dashboard. The email and that page say what we did; whether a report or our
+          check brought it up; whether automated means were used (the check only holds a text and replaces parts at
+          the deadline, and removing is always a person&apos;s decision); and why: the rule or rules involved, or
+          that a person judged it illegal under applicable law. The page also shows which parts were replaced and any
+          note from the person who decided.
         </P>
         <P>
           If you disagree, reply to that email or contact{" "}
-          <InlineLink href="mailto:support@openbookings.co">support@openbookings.co</InlineLink>. If your review,
-          reply or answer is kept, we don&apos;t email you. People who reported it do hear the outcome, as section 6
-          explains.
+          <InlineLink href="mailto:support@openbookings.co">support@openbookings.co</InlineLink>, and a person will
+          look at it again. If they agree, we put it back and tell you. You can also take the matter to court. If your review, reply or answer is kept, we
+          don&apos;t email you. People who reported it do hear the outcome, as section 6 explains.
         </P>
       </Section>
 
       <Section id="reporting" number="6" title="Reporting a review">
         <P>
+          You can report a review, reply or answer for breaking one of these rules, or because you believe it is
+          illegal. If you report it as illegal, explain why, for example which law it breaks. Every report asks you
+          to confirm that it is accurate and complete to the best of your knowledge. We keep where the item is (the
+          review or reply and the page it is on) with the report.
+        </P>
+        <P>
           Properties report a review, or a guest&apos;s answer to their reply, with <Strong>Report</Strong> on it, in
-          Reviews in their dashboard. We email them the outcome, and it shows on their Reviews page.
+          Reviews in their dashboard. We email them a confirmation and the outcome, and the outcome shows on their
+          Reviews page.
         </P>
         <P>
           Anyone can report a review from the property&apos;s page, with <Strong>Report this review</Strong>. If
-          you&apos;re signed in, you can tick to receive updates by email, and we send the outcome to your
-          account&apos;s email address. If you&apos;re not signed in, you can still report, but we can&apos;t tell
-          you the outcome.
+          you&apos;re signed in, we send a confirmation and the outcome to your account&apos;s email address. If
+          you&apos;re not signed in, you can leave an email address for them, or report without one; then we
+          can&apos;t tell you the outcome.
         </P>
-        <P>A reported review stays visible while a person checks it.</P>
+        <P>
+          A reported review stays visible while a person checks it. If it is deleted before anyone decides, by its
+          author or because the guest wrote a removed review again, the report closes and we tell you why. The
+          outcome email says whether automated means
+          were used to decide: they never are. Our automatic check only holds a text, or masks parts of it at the
+          deadline; keeping or removing reported content is always a person&apos;s decision.
+        </P>
       </Section>
 
       <Section id="records" number="7" title="How long we keep records">

@@ -28,7 +28,7 @@ export * from "./moderation";
 export * from "./moderation-sweep";
 export * from "./reports";
 import { authorFirstName, normalizeReviewBody } from "./shared";
-import { authorModerationSql, dismissReportsOfDeleted, storedCheck, toAuthorModeration } from "./moderation";
+import { authorModerationSql, closeReportsOfDeleted, storedCheck, toAuthorModeration } from "./moderation";
 import { loadReviewReplies, type ReplyRole, type ReviewReply } from "./replies";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -188,7 +188,8 @@ export type SubmitReviewInput = {
 };
 
 export type SubmitReviewResult =
-  | { ok: true; reviewId: string; status: "published" | "pending"; context: ReviewContext }
+  /** `closedReportIds`: reports on the old thread a rewrite closed, for their reporters. */
+  | { ok: true; reviewId: string; status: "published" | "pending"; context: ReviewContext; closedReportIds: string[] }
   | { ok: false; error: "not_found" | "invalid" | Exclude<ReviewEligibility, { ok: true }>["reason"] };
 
 
@@ -272,18 +273,31 @@ export async function submitReview(db: Queryable, i: SubmitReviewInput): Promise
   ).rows[0] as { id: string } | undefined;
   // Lost a race with a second submit (or rewrite): the first one stands.
   if (!inserted) return { ok: false, error: "already_reviewed" };
-  if (context.review) await closeOldThread(db, inserted.id, i.now);
+  const closedReportIds = context.review ? await closeOldThread(db, inserted.id, i.now) : [];
   // Spent: every emailed link for this booking is now useless, so drop them.
   await db.query(`DELETE FROM review_tokens WHERE booking_id = $1::uuid`, [context.bookingId]);
-  return { ok: true, reviewId: inserted.id, status, context };
+  return { ok: true, reviewId: inserted.id, status, context, closedReportIds };
 }
 
 /**
  * A rewritten review starts a new thread: the replies under the removed one
  * answered words that are gone, so they close as deleted (without their
- * content) and their open reports are dismissed. The host can reply afresh.
+ * content) and their open reports are dismissed (returned, for their
+ * reporters). The host can reply afresh.
  */
-async function closeOldThread(db: Queryable, reviewId: string, now: Date): Promise<void> {
+async function closeOldThread(db: Queryable, reviewId: string, now: Date): Promise<string[]> {
+  const closed: string[] = [];
+  for (const id of await deleteThread(db, reviewId, now)) {
+    closed.push(...(await closeReportsOfDeleted(db, { reviewId, replyId: id, now, reason: "rewritten" })));
+  }
+  return closed;
+}
+
+/**
+ * Every reply under a review that isn't deleted yet goes, without its
+ * content (the rows stay, as a deleted reply always does). Returns their ids.
+ */
+async function deleteThread(db: Queryable, reviewId: string, now: Date): Promise<string[]> {
   const { rows } = await db.query(
     `UPDATE review_replies
         SET status = 'deleted', body = NULL, flagged_reason = NULL, masked_body = NULL, flagged_fragments = '[]',
@@ -292,35 +306,37 @@ async function closeOldThread(db: Queryable, reviewId: string, now: Date): Promi
       RETURNING id`,
     [reviewId, now],
   );
-  for (const { id } of rows as { id: string }[]) {
-    await dismissReportsOfDeleted(db, { reviewId, replyId: id, now });
-  }
+  return (rows as { id: string }[]).map((r) => r.id);
 }
 
 /**
  * The author deletes their review. The row stays without its content, so the
  * booking can't be reviewed again: that would be an edit after a host reply.
+ * Its whole thread goes with it: the property's replies and the guest's own
+ * answers are deleted without their text, as a rewrite deletes them.
  * It leaves the moderation queue: open reports on it and its replies close as
- * dismissed.
+ * dismissed. Null when there was no review of theirs to delete; else the
+ * property (to refresh its page) and the closed reports (for their reporters).
  */
 export async function deleteGuestReview(
   db: Queryable,
   i: { bookingId: string; guestUserId: string; now: Date },
-): Promise<boolean> {
-  if (!UUID.test(i.bookingId)) return false;
+): Promise<{ propertyId: string; reportIds: string[] } | null> {
+  if (!UUID.test(i.bookingId)) return null;
   const row = (
     await db.query(
       `UPDATE reviews
           SET status = 'deleted', score = NULL, body = NULL, flagged_reason = NULL,
               masked_body = NULL, flagged_fragments = '[]', deleted_at = $3, updated_at = $3
         WHERE booking_id = $1::uuid AND guest_user_id = $2 AND status <> 'deleted'
-        RETURNING id`,
+        RETURNING id, property_id`,
       [i.bookingId, i.guestUserId, i.now],
     )
-  ).rows[0] as { id: string } | undefined;
-  if (!row) return false;
-  await dismissReportsOfDeleted(db, { reviewId: row.id, replyId: null, now: i.now });
-  return true;
+  ).rows[0] as { id: string; property_id: string } | undefined;
+  if (!row) return null;
+  await deleteThread(db, row.id, i.now);
+  const reportIds = await closeReportsOfDeleted(db, { reviewId: row.id, replyId: null, now: i.now, reason: "deleted" });
+  return { propertyId: row.property_id, reportIds };
 }
 
 /**
