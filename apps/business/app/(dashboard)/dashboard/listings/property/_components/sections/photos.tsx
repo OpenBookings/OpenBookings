@@ -3,7 +3,7 @@
 import { CircleAlertIcon } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { sectionStatus } from "../../_lib/completion";
+import { MIN_LISTING_PHOTOS, sectionStatus } from "../../_lib/completion";
 import { ImageManager } from "../../../_components/image-manager";
 import type { SectionProps } from "./props";
 
@@ -65,7 +65,7 @@ export function PhotosSection({ data }: SectionProps) {
               showReorder
               showSetHero
               label="Gallery"
-              description="The strip beneath the hero, in this order. At least three, each with alt text so the page works without images."
+              description={`The strip beneath the hero, in this order. At least ${MIN_LISTING_PHOTOS - 1}, each with alt text so the page works without images.`}
             />
           </div>
 

@@ -15,5 +15,12 @@ export const MIN_HOTEL_ROOMS = 20;
  */
 export const SIGN_REQUEST_TTL_DAYS = 14;
 
+/**
+ * Photos a hotel needs before it can go live: the hero plus at least four
+ * gallery photos, each gallery photo with alt text. The property editor's
+ * Photos section and the Overview checklist apply it.
+ */
+export const MIN_LISTING_PHOTOS = 5;
+
 /** Where onboarding's "Privacy" link goes: the public Privacy notice for hosts. */
 export { HOST_PRIVACY_PATH } from "./host-privacy";
