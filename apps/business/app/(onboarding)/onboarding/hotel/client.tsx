@@ -154,7 +154,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
             type="tel"
             autoComplete="tel"
             className={FIELD_INPUT}
-            placeholder="+31 20 123 4567"
+            placeholder="e.g. +31 20 123 4567"
             value={values.phone}
             onChange={(e) => update({ phone: e.target.value })}
             onBlur={() => saveOnBlur()}

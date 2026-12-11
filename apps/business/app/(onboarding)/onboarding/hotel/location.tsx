@@ -10,18 +10,11 @@ import { COUNTRIES } from "@/app/(dashboard)/dashboard/listings/property/_lib/co
 import { cn } from "@/lib/utils";
 import { maptilerGeocodingUrl } from "@openbookings/maps";
 import { countryCodeFor } from "../_lib/step-data";
+import { parseGeocodeFeature, type GeocodeSuggestion } from "../_lib/geocode";
 
 const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_API_KEY ?? "";
 
-interface GeocodeSuggestion {
-  id: string;
-  placeName: string;
-  center: [number, number];
-  street: string;
-  city: string;
-  country: string;
-  postalCode: string;
-}
+
 
 export interface HotelLocationValues {
   streetAddress: string;
@@ -40,36 +33,6 @@ interface HotelLocationProps {
   /** An address line lost focus or a search result was picked: a moment to save the draft. */
   onCommit?: (values: Partial<HotelLocationValues>) => void;
   errors?: Partial<Record<AddressField, string>>;
-}
-
-// ---------------------------------------------------------------------------
-// Postal code regex (NL, DE, FR, US, UK, BE)
-// ---------------------------------------------------------------------------
-const POSTAL_CODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}|\d{4,5}(?:\s?[A-Z]{2})?)\b/i;
-
-function parseGeocodeFeature(feature: Record<string, unknown>): GeocodeSuggestion {
-  const context = (feature.context as Array<{ id: string; text: string }>) ?? [];
-  const postalCtx = context.find(
-    (c) => c.id.startsWith("postcode") || c.id.startsWith("postal_code") || c.id.startsWith("zip")
-  );
-  const city =
-    context.find((c) => c.id.startsWith("place") || c.id.startsWith("locality"))?.text ?? "";
-  const country = context.find((c) => c.id.startsWith("country"))?.text ?? "";
-  const placeName = (feature.place_name as string) ?? "";
-  const postalCode = postalCtx?.text ?? POSTAL_CODE_RE.exec(placeName)?.[1] ?? "";
-  const streetNum = (feature.address as string) ?? "";
-  const streetName = (feature.text as string) ?? "";
-  const street = streetNum ? `${streetName} ${streetNum}` : streetName;
-
-  return {
-    id: (feature.id as string) ?? String(Math.random()),
-    placeName,
-    center: feature.center as [number, number],
-    street,
-    city,
-    country,
-    postalCode,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +281,7 @@ export function HotelLocation({ values, onChange, onCommit, errors }: HotelLocat
         )}
 
         {/* Zoom controls: flat Console fills, no blur (D4). */}
-        <div className="absolute right-4 bottom-4 z-10 flex flex-col overflow-hidden rounded-lg border border-border shadow-sm">
+        <div className="absolute top-4 right-4 z-10 flex flex-col overflow-hidden rounded-lg border border-border shadow-sm">
           <button
             type="button"
             onClick={zoomIn}
