@@ -75,10 +75,11 @@ export async function POST() {
   }
 
   const stage = onboardingComplete ? 'stripe-requirements' : 'onboarding';
-  const url = await createAccountLink(stripeAccountId!, {
-    refreshUrl: onboardingComplete ? `${APP_URL}/dashboard/finance/billing` : `${APP_URL}/onboarding/stripe`,
-    returnUrl: onboardingComplete ? `${APP_URL}/dashboard/finance/billing` : `${APP_URL}/onboarding/stripe`,
-  });
+  // Mid-wizard Stripe sends the host back to the payments step; afterwards to
+  // Overview, which shows where the account stands. (Links issued before
+  // 2026-12 return to /onboarding/stripe, which still resumes.)
+  const back = onboardingComplete ? `${APP_URL}/dashboard` : `${APP_URL}/onboarding/payments`;
+  const url = await createAccountLink(stripeAccountId!, { refreshUrl: back, returnUrl: back });
 
   await query(
     `INSERT INTO audit_log (action, actor_user_id, detail)

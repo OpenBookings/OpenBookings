@@ -1,36 +1,15 @@
 import { slugCandidates } from "@/lib/slug";
+import { companyData, hotelData, type OnboardingStepData } from "./_lib/step-data";
 
 /**
- * The slice of `host_onboarding.step_data` this promotion reads. Declared
- * structurally rather than imported from actions.ts, so this module stays
- * free of "use server" and is unit-testable on its own.
+ * What this promotion reads: the wizard's step data (new keys `company` and
+ * `hotel`, with the old wizard's keys as fallback, see step-data.ts). That
+ * module is pure, so this one stays free of "use server" and unit-testable.
  */
 export interface PromotionInput {
   userId: string;
   userEmail: string;
-  stepData: {
-    "core-info-text"?: {
-      displayName?: string;
-      tagline?: string;
-      description?: string;
-      houseRulesText?: string;
-    };
-    "core-info-location"?: {
-      streetAddress?: string;
-      city?: string;
-      country?: string;
-      postalCode?: string;
-      /** [longitude, latitude] — MapLibre's order, as written by core-info-location.tsx. */
-      coordinates?: [number, number] | null;
-    };
-    "legal-n-boring"?: {
-      legalCompanyName?: string;
-      vatNumber?: string;
-      cocNumber?: string;
-    };
-    stripe_account_id?: string;
-    [key: string]: unknown;
-  };
+  stepData: OnboardingStepData;
 }
 
 /** Test seam: pass fakes to exercise this without a database. */
@@ -101,17 +80,20 @@ export async function promoteOnboardingToProperty(
   );
   if (existing) return { created: false, reason: "already-owns-property" };
 
+  const hotel = hotelData(stepData);
+  const company = companyData(stepData);
+  // Tagline, description and house rules are no longer asked during
+  // onboarding; a host who started in the old wizard still has them.
   const text = stepData["core-info-text"];
-  const location = stepData["core-info-location"];
-  const legal = stepData["legal-n-boring"];
 
-  const displayName = text?.displayName?.trim();
+  const displayName = hotel.name?.trim();
   if (!displayName) return { created: false, reason: "missing-core-info" };
 
-  const country = (location?.country || "NL").toUpperCase();
+  const country = (hotel.address?.country || "NL").toUpperCase();
   const timezone = COUNTRY_TIMEZONE[country] ?? DEFAULT_TIMEZONE;
-  const lon = location?.coordinates?.[0] ?? null;
-  const lat = location?.coordinates?.[1] ?? null;
+  const lon = hotel.coordinates?.[0] ?? null;
+  const lat = hotel.coordinates?.[1] ?? null;
+  const rooms = typeof hotel.rooms === "number" && hotel.rooms > 0 ? hotel.rooms : null;
 
   let propertyId: string | null = null;
   let slug: string | null = null;
@@ -126,7 +108,8 @@ export async function promoteOnboardingToProperty(
          address_line_1, postal_code, city, country, timezone,
          location,
          check_in_time, check_out_time,
-         stripe_account_id, owner_user_id, is_active
+         stripe_account_id, owner_user_id, is_active,
+         declared_room_count
        ) VALUES (
          $1, $2, $3,
          $4, $5, $6, $7, $8,
@@ -139,7 +122,8 @@ export async function promoteOnboardingToProperty(
            4326
          )::geography,
          $11::time, $12::time,
-         $13, $14, false
+         $13, $14, false,
+         $15
        )
        ON CONFLICT (slug) DO NOTHING
        RETURNING id`,
@@ -147,17 +131,18 @@ export async function promoteOnboardingToProperty(
         displayName,
         candidate,
         text?.tagline?.trim() || null,
-        location?.streetAddress?.trim() || "",
-        location?.postalCode?.trim() || null,
-        location?.city?.trim() || "",
+        hotel.address?.streetAddress?.trim() || "",
+        hotel.address?.postalCode?.trim() || null,
+        hotel.address?.city?.trim() || "",
         country,
         timezone,
         lon,
         lat,
         DEFAULT_CHECK_IN,
         DEFAULT_CHECK_OUT,
-        (stepData.stripe_account_id as string | undefined) ?? null,
+        stepData.stripe_account_id ?? null,
         userId,
+        rooms,
       ],
     );
 
@@ -173,17 +158,18 @@ export async function promoteOnboardingToProperty(
   await deps.query(
     `INSERT INTO property_content (
        property_id, overview_description, fine_print,
-       legal_company_name, vat_number, company_registration, contact_email
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       legal_company_name, vat_number, company_registration, contact_email, contact_phone
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (property_id) DO NOTHING`,
     [
       propertyId,
       text?.description?.trim() || null,
       toFinePrint(text?.houseRulesText),
-      legal?.legalCompanyName?.trim() || null,
-      legal?.vatNumber?.trim() || null,
-      legal?.cocNumber?.trim() || null,
+      company.legalName?.trim() || null,
+      company.vatNumber?.trim() || null,
+      company.registrationNumber?.trim() || null,
       userEmail,
+      hotel.phone?.trim() || null,
     ],
   );
 
