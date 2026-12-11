@@ -110,6 +110,7 @@ const WRITE = [
   "review_replies.masked_body: UPDATE",
   "review_replies.published_at: UPDATE",
   "review_replies.published_by_deadline: UPDATE",
+  "review_replies.restored_at: UPDATE", // 0068: Restore after an objection
   "review_replies.status: UPDATE",
   "review_replies.updated_at: UPDATE",
   "review_replies: SELECT",
@@ -126,6 +127,7 @@ const WRITE = [
   "reviews.masked_body: UPDATE",
   "reviews.published_at: UPDATE",
   "reviews.published_by_deadline: UPDATE",
+  "reviews.restored_at: UPDATE", // 0068: Restore after an objection
   "reviews.status: UPDATE",
   "reviews.updated_at: UPDATE",
   "reviews: SELECT",

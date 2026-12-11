@@ -11,15 +11,18 @@ import {
   parseItem,
   readOnlyAsRefusal,
   removalOf,
+  objectionOf,
   removalRefusal,
   removeItem,
+  restoreRemovedItem,
+  RESTORE_ERRORS,
   type DecisionDeps,
   type DecisionResult,
 } from "./moderation";
 import { requireStaff } from "./staff";
 
 /**
- * Keep and Remove on the review moderation queue (/reviews), on the write
+ * Keep, Remove and Restore on the review moderation queue (/reviews), on the write
  * connection (ob_admin_write). Keep is not dangerous: it publishes words as
  * their author wrote them (an audit row with an optional reason, in the
  * decision's transaction). Remove is (./dangerous.ts): a reason, a step-up
@@ -84,6 +87,38 @@ export async function adminRemoveItem(
     },
     async (staff) => {
       const result = await removeItem(liveDeps(), { item, version: i.version, ...removal, decidedBy: staff.userId });
+      revalidatePath("/reviews");
+      return result;
+    },
+  );
+}
+
+/**
+ * Restore a removed review or reply after its author objected: dangerous,
+ * like Remove (a reason, a step-up for the item, an audit row first), with
+ * the objection on the audit row. Refused before the step-up is spent when
+ * the objection is missing.
+ */
+export async function adminRestoreItem(
+  i: { item: unknown; objection: unknown },
+  confirm: Confirmation,
+): Promise<DangerousResult<DecisionResult>> {
+  await requireStaff();
+  const item = parseItem(i?.item);
+  if (!item) return { ok: true, value: { ok: false, error: RESTORE_ERRORS.not_found } };
+  const objection = objectionOf(i?.objection);
+  if (!objection) return { ok: true, value: { ok: false, error: RESTORE_ERRORS.objection_required } };
+  return dangerousAction(
+    {
+      action: "review.restore",
+      targetType: item.kind === "review" ? "review" : "review_reply",
+      targetId: item.id,
+      reason: confirm?.reason,
+      stepUpToken: confirm?.stepUpToken,
+      detail: { objection },
+    },
+    async (staff) => {
+      const result = await restoreRemovedItem(liveDeps(), { item, decidedBy: staff.userId });
       revalidatePath("/reviews");
       return result;
     },

@@ -33,6 +33,7 @@ import {
   moderationVersionSql,
   publishOverdue,
   purgeModerationRecords,
+  restoreItem,
   uncheckedItems,
   type ModerationItem,
 } from "./moderation";
@@ -648,6 +649,54 @@ describeWithDb("review moderation against Postgres", () => {
       decision_illegal: false,
       decision_trigger: "check",
     });
+  });
+
+  test("restoreItem puts a removed item back as a Keep, once; never a purged, kept or deleted one", async () => {
+    const published = await review(CLEAN, "Jan Jansen stole my bag.");
+    await report(published.reviewId);
+    await decide(published.item, "removed", later(DAY));
+    expect(await restoreItem(db, { item: published.item, decidedBy: "staff-2", now: later(2 * DAY) })).toEqual({
+      ok: true,
+      propertyId: ids.propertyId,
+    });
+    expect(await reviewRow(published.reviewId)).toMatchObject({
+      status: "published",
+      decision: "kept",
+      decision_rules: [],
+      decision_note: null,
+      decided_by: "staff-2",
+      decided_at: later(2 * DAY),
+      masked_body: null,
+    });
+    expect(await one(`SELECT restored_at, decision_illegal FROM reviews WHERE id = $1`, [published.reviewId])).toEqual({
+      restored_at: later(2 * DAY),
+      decision_illegal: false,
+    });
+    expect((await loadPropertyReviews(db, ids.propertyId, later(2 * DAY + HOUR))).reviews.map((r) => r.id)).toEqual([published.reviewId]);
+    // The author's page has nothing to say about a kept review.
+    expect((await getReviewContext(db, published.bookingId, later(2 * DAY + HOUR)))?.review?.moderation.decision).toBe("kept");
+    // Only once: it is no longer removed.
+    expect(await restoreItem(db, { item: published.item, decidedBy: "staff-2", now: later(3 * DAY) })).toEqual({ ok: false, error: "not_found" });
+
+    // A removed reply comes back into its thread.
+    const other = await review(CLEAN, "Lovely.");
+    const r = await postReviewReply(db, { reviewId: other.reviewId, role: "host", authorUserId: hostId, body: "Call 0612345678.", check: CLEAN, now: later(HOUR) });
+    if (!r.ok) throw new Error("reply failed");
+    const replyItem: ModerationItem = { kind: "reply", id: r.replyId };
+    await decide(replyItem, "removed", later(DAY), ["links_contact"]);
+    expect(await restoreItem(db, { item: replyItem, decidedBy: "staff-2", now: later(2 * DAY) })).toMatchObject({ ok: true });
+    expect((await loadReviewReplies(db, [other.reviewId], { publicOnly: true })).get(other.reviewId)?.map((x) => x.id)).toEqual([r.replyId]);
+
+    // Purged text: nothing left to publish.
+    const purged = await review(CLEAN, "Rude words.");
+    await decide(purged.item, "removed", later(DAY));
+    await db.query(`UPDATE reviews SET body = NULL, text_purged_at = $2 WHERE id = $1`, [purged.reviewId, later(2 * DAY)]);
+    expect(await restoreItem(db, { item: purged.item, decidedBy: "staff-2", now: later(3 * DAY) })).toEqual({ ok: false, error: "not_found" });
+    // Never decided by a moderator (removed before moderation existed), or unknown.
+    const legacy = await review(CLEAN, "Old.");
+    await db.query(`UPDATE reviews SET status = 'removed' WHERE id = $1`, [legacy.reviewId]);
+    expect(await restoreItem(db, { item: legacy.item, decidedBy: "staff-2", now: later(DAY) })).toEqual({ ok: false, error: "not_found" });
+    expect(await restoreItem(db, { item: { kind: "review", id: "nope" }, decidedBy: "staff-2", now: later(DAY) })).toEqual({ ok: false, error: "not_found" });
   });
 
   test("an item the check couldn't read: checkRan is false on the author's page", async () => {

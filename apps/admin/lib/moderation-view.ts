@@ -85,7 +85,7 @@ export type ItemView = {
     extra: string | null;
   }>;
   decision: {
-    label: "Kept" | "Removed";
+    label: "Kept" | "Removed" | "Restored";
     rules: Rule[];
     /** Removed as illegal under applicable law. */
     illegal: boolean;
@@ -94,6 +94,11 @@ export type ItemView = {
     note: string | null;
     byline: string;
   } | null;
+  /**
+   * A removed item a moderator may put back after its author objected:
+   * removed by a decision, its text not purged.
+   */
+  restore: { title: string; summary: string; restoring: string } | null;
   /** Null once decided, unless it was kept and reported since. */
   actions: {
     keepLabel: string;
@@ -191,7 +196,8 @@ function badge(row: QueueRow, now: Date): { badge: ItemView["badge"]; explanatio
     };
   }
   if (row.decision) {
-    return { badge: row.decision.decision === "kept" ? { text: "Kept", tone: "green" } : { text: "Removed", tone: "red" }, explanation: null };
+    if (row.decision.decision === "removed") return { badge: { text: "Removed", tone: "red" }, explanation: null };
+    return { badge: { text: row.decision.restoredAt ? "Restored after an objection" : "Kept", tone: "green" }, explanation: null };
   }
   if (row.status === "pending") return heldBadge(row, now);
   if (row.publishedByDeadline && row.maskedBody !== null) {
@@ -224,6 +230,16 @@ function removeSummary(row: QueueRow): string {
   if (open === 1) parts.push("Its open report closes as upheld.");
   else if (open > 1) parts.push(`Its ${open} open reports close as upheld.`);
   return parts.join(" ");
+}
+
+function restoreSummary(row: QueueRow): string {
+  const where = row.kind === "review" ? "on the property page" : "in the review's thread";
+  const who = !row.authorReachable
+    ? "Its author's account is gone, so nobody is emailed."
+    : row.kind === "reply" && row.replyAuthor === "host"
+      ? "The property gets an email that it is back."
+      : `${row.authorName} gets an email that it is back.`;
+  return `It is shown again ${where}, as written, and the decision becomes a Keep. ${who} The reports its removal upheld stay upheld. Only after the author objected and you agree.`;
 }
 
 function footnote(row: QueueRow): string {
@@ -277,7 +293,7 @@ export function itemView(row: QueueRow, now: Date): ItemView {
     })),
     decision: row.decision
       ? {
-          label: row.decision.decision === "kept" ? "Kept" : "Removed",
+          label: row.decision.decision === "removed" ? "Removed" : row.decision.restoredAt ? "Restored" : "Kept",
           rules: row.decision.rules.map(rule),
           illegal: row.decision.illegal,
           trigger: row.decision.trigger === "report" ? "Reported" : row.decision.trigger === "check" ? "Found by the check" : null,
@@ -285,6 +301,14 @@ export function itemView(row: QueueRow, now: Date): ItemView {
           byline: `${row.decision.decidedBy ?? "Unknown"} · ${moment(row.decision.decidedAt)}`,
         }
       : null,
+    restore:
+      row.decision?.decision === "removed" && row.status === "removed" && !row.textPurged
+        ? {
+            title: `Restore ${itemName(row)}?`,
+            summary: restoreSummary(row),
+            restoring: `Restoring ${itemName(row)}`,
+          }
+        : null,
     actions:
       row.decision && !row.reopened
         ? null

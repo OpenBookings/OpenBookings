@@ -14,6 +14,7 @@ import {
   moderationHeldNotice,
   moderationMaskedNotice,
   moderationRemovedNotice,
+  moderationRestoredNotice,
   reportOutcome,
   reportReceived,
 } from "./review-mail";
@@ -279,6 +280,32 @@ export async function sendHoldNotice(
   deps: ReviewSendDeps = {},
 ): Promise<void> {
   await sendNotice(item, "held", moderationHeldNotice, i.report, deps, { viaLink: i.viaLink });
+}
+
+/**
+ * Tells the author of a removed review or reply that a moderator put it back
+ * after their objection. Only while it is published and kept (a restore that
+ * didn't go through sends nothing). Never throws.
+ */
+export async function sendRestoredNotice(
+  item: ModerationItem,
+  i: { report?: (error: unknown) => void } = {},
+  deps: ReviewSendDeps = {},
+): Promise<void> {
+  try {
+    const c = resolve(deps);
+    const row = (await c.db.query(AUTHOR_SQL[item.kind], [item.id])).rows[0] as AuthorRow | undefined;
+    if (!row?.author_user_id || !row.email || row.status !== "published" || row.moderation.decision !== "kept") return;
+    const message = moderationRestoredNotice({
+      itemKind: item.kind,
+      audience: row.author_is_host ? "host" : "guest",
+      propertyName: row.property_name,
+      pageUrl: row.author_is_host ? `${trim(c.urls.businessUrl)}/dashboard/bookings/reviews` : reviewManageUrl(c.urls.webUrl, row.booking_id),
+    });
+    await c.transport({ from: sender("roy"), to: row.email, ...message });
+  } catch (error) {
+    i.report?.(error);
+  }
 }
 
 /**

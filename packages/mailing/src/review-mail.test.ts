@@ -9,6 +9,7 @@ import {
   moderationMaskedNotice,
   moderationRemovedNotice,
   moderationHeldNotice,
+  moderationRestoredNotice,
   reportOutcome,
   reportReceived,
 } from "./review-mail";
@@ -136,6 +137,13 @@ describe("moderation mails", () => {
     expect(mail.html).toContain("Our automatic check flagged it when it was posted.");
     expect(mail.html).not.toMatch(/Didn(&#39;|&#x27;|')t write this/);
     expect(moderationHeldNotice({ ...notice, statement: st, viaLink: true }).html).toMatch(/Didn(&#39;|&#x27;|')t write this/);
+  });
+
+  test("the restored notice: it's back, after a person looked again", () => {
+    const mail = moderationRestoredNotice({ itemKind: "review", audience: "guest", propertyName: "Hotel <Test>", pageUrl: notice.pageUrl });
+    expect(mail.subject).toBe("Your review of Hotel <Test> is back");
+    expect(mail.html).toContain("After your objection, a person at OpenBookings looked at it again");
+    expect(mail.html).toContain("https://openbookings.co/bookings/b1/review");
   });
 
   test("a reply is called a reply, and a host gets the reviews button", () => {

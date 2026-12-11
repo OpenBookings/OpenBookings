@@ -248,6 +248,24 @@ export function moderationHeldNotice(i: NoticeInput & { viaLink?: boolean }): Ac
   });
 }
 
+/**
+ * To the author of a removed review or reply a moderator put back after
+ * their objection: it is shown again, as written.
+ */
+export function moderationRestoredNotice(i: Omit<NoticeInput, "statement">): ActionMail {
+  const noun = NOUN[i.itemKind];
+  return composeActionMail({
+    subject: `Your ${noun} of ${i.propertyName} is back`,
+    preheader: "A person looked at it again and put it back.",
+    eyebrow: "Review",
+    headline: `Your ${noun} is<br />back.`,
+    body: `After your objection, a person at OpenBookings looked at it again and decided your ${noun} of ${STRONG(i.propertyName)} follows our review rules. It is shown again, as you wrote it.`,
+    ctaUrl: i.pageUrl,
+    ctaLabel: noticeCta(i as NoticeInput),
+    footnote: SUPPORT,
+  });
+}
+
 /** The line every report outcome carries (DSA art. 16(5)): removal and keep decisions are a person's. */
 export const REPORT_DECIDED_BY_PERSON = "A person at OpenBookings made this decision. No automated means were used to make it.";
 

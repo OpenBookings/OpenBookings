@@ -163,6 +163,8 @@ describe("current terms of service content", () => {
       expect(removal).toMatch(/removing it is always a person's decision|verwijderen is altijd het besluit van een medewerker|la suppression est toujours décidée par une personne/);
       expect(removal).toMatch(/judged it illegal under applicable law|onrechtmatig vond volgens het toepasselijke recht|jugé le contenu illégal au regard du droit applicable/);
       expect(removal).toMatch(/take the matter to court|aan de rechter voorleggen|saisir le juge/);
+      // restoreItem: an objection a person agrees with puts it back.
+      expect(removal).toMatch(/we put it back and tell you|zetten wij de tekst terug en laten wij het u weten|nous remettons le texte en ligne et vous en informons/);
       expect(removal).toMatch(/\[(section|artikel|article) 17\]\(#complaints-and-law\)/);
     });
 

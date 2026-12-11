@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewMail } from "@openbookings/db/reviews";
-import { sendHoldNotice, sendMaskedPublicationNotices, sendModerationDecision, sendReportOutcomes, sendReportReceipt, sendReviewMail, sendReviewReplied } from "./review-send";
+import { sendHoldNotice, sendMaskedPublicationNotices, sendRestoredNotice, sendModerationDecision, sendReportOutcomes, sendReportReceipt, sendReviewMail, sendReviewReplied } from "./review-send";
 import type { trackMail } from "./tracking";
 
 const REVIEW = "11111111-1111-4111-8111-111111111111";
@@ -251,6 +251,15 @@ describe("decision notices", () => {
     expect(sent[1]!.html).toContain("your answer isn");
     expect(sent[0]!.html).not.toMatch(/Didn(&#39;|&#x27;|')t write this/);
     expect(sent[1]!.html).toMatch(/Didn(&#39;|&#x27;|')t write this/);
+  });
+
+  test("restored notice: only for an item published and kept again", async () => {
+    const back = setup({ ...author, status: "published", moderation: { ...REMOVED, decision: "kept", decision_rules: [] } });
+    await sendRestoredNotice(back.item(), {}, back.deps);
+    expect(back.sent.map((m) => m.subject)).toEqual(["Your review of Canal House is back"]);
+    const still = setup(author);
+    await sendRestoredNotice(still.item(), {}, still.deps);
+    expect(still.sent).toEqual([]);
   });
 
   test("masked notice is sent only when parts were masked", async () => {

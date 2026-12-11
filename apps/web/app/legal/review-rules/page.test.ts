@@ -35,5 +35,7 @@ describe("review rules page", () => {
     expect(source).toContain("removing is always a person's decision");
     expect(source).toContain("that a person judged it illegal under applicable law");
     expect(source).toContain("You can also take the matter to court.");
+    // restoreItem.
+    expect(source).toContain("If they agree, we put it back and tell you.");
   });
 });

@@ -124,7 +124,7 @@ export default function ReviewRulesPage() {
         <P>
           If you disagree, reply to that email or contact{" "}
           <InlineLink href="mailto:support@openbookings.co">support@openbookings.co</InlineLink>, and a person will
-          look at it again. You can also take the matter to court. If your review, reply or answer is kept, we
+          look at it again. If they agree, we put it back and tell you. You can also take the matter to court. If your review, reply or answer is kept, we
           don&apos;t email you. People who reported it do hear the outcome, as section 6 explains.
         </P>
       </Section>

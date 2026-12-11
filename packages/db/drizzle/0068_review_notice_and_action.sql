@@ -26,8 +26,13 @@
 --                      under applicable law (the decision note says why),
 --                      besides or instead of decision_rules.
 --
--- Grants: ob_admin_write may set the two new decision columns, like the rest
--- of a decision (0061). The apps reach them through their table grants.
+--   restored_at        a moderator put a removed item back after its author
+--                      objected (restoreItem): it is published again, and
+--                      the decision is a Keep. The objection itself is in
+--                      the audit row ('admin.review.restore').
+--
+-- Grants: ob_admin_write may set the new decision columns, like the rest of
+-- a decision (0061). The apps reach them through their table grants.
 --
 -- Idempotent: safe to replay (see packages/db/src/testing/pending-migrations.ts).
 
@@ -77,3 +82,12 @@ ALTER TABLE review_replies DROP CONSTRAINT IF EXISTS review_replies_decision_tri
 ALTER TABLE review_replies ADD CONSTRAINT review_replies_decision_trigger_check CHECK (decision_trigger IN ('check', 'report'));
 
 GRANT UPDATE (decision_trigger, decision_illegal) ON reviews, review_replies TO ob_admin_write;
+
+-- ---------------------------------------------------------------------------
+-- Restore after an objection
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS restored_at timestamptz NULL;
+ALTER TABLE review_replies ADD COLUMN IF NOT EXISTS restored_at timestamptz NULL;
+
+GRANT UPDATE (restored_at) ON reviews, review_replies TO ob_admin_write;

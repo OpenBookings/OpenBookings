@@ -251,6 +251,36 @@ export async function decideItem(
 }
 
 /**
+ * Restore: a moderator puts a removed item back after its author objected
+ * and a person agreed. It publishes as written (a mask goes, as with Keep),
+ * and the decision becomes a Keep by this moderator, with restored_at set;
+ * the removal stays in the audit log. Only an item a moderator removed
+ * (decision 'removed'), whose text the 12-month purge hasn't deleted, that
+ * its author hasn't deleted or (for a review) written again: else
+ * `not_found`. Compare-and-set on the status, so it happens once. The
+ * reports its removal upheld stay upheld.
+ */
+export async function restoreItem(
+  db: Queryable,
+  i: { item: ModerationItem; decidedBy: string; now: Date },
+): Promise<{ ok: true; propertyId: string } | { ok: false; error: "not_found" }> {
+  const { kind, id } = i.item;
+  if (!Object.hasOwn(TABLE, kind) || !UUID.test(id)) return { ok: false, error: "not_found" };
+  const { rows } = await db.query(
+    `UPDATE ${TABLE[kind]} t
+        SET status = 'published', decision = 'kept', decision_rules = '{}', decision_illegal = false, decision_note = NULL,
+            decided_by = $2, decided_at = $3, restored_at = $3, updated_at = $3, masked_body = NULL,
+            published_at = COALESCE(t.published_at, $3)
+      WHERE t.id = $1::uuid AND t.status = 'removed' AND t.decision = 'removed' AND t.text_purged_at IS NULL
+        AND ${liveSql(kind, "t")}
+      RETURNING ${propertyIdSql(kind, "t")} AS property_id`,
+    [id, i.decidedBy, i.now],
+  );
+  const row = rows[0] as { property_id: string } | undefined;
+  return row ? { ok: true, propertyId: row.property_id } : { ok: false, error: "not_found" };
+}
+
+/**
  * Closes a deleted item's open reports as dismissed: there is nothing left to
  * decide. With `replyId` null, every report on the (deleted) review and its
  * replies; otherwise those on the (deleted) reply.

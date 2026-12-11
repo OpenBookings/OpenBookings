@@ -199,7 +199,7 @@ describe("report reasons (DSA notices)", () => {
 
 describe("statementOfReasons (DSA art. 17)", () => {
   const REDRESS =
-    "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. You can also take the matter to court.";
+    "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. If they agree, we put it back and tell you. You can also take the matter to court.";
 
   test("held by the check: what, why, automated detection, a person decides, redress", () => {
     const s = statementOfReasons({ state: "held", deadline: new Date(), publishesAtDeadline: true, rules: ["abuse"], checkRan: true }, "review");

@@ -1320,6 +1320,8 @@ export const reviews = pgTable(
     decisionTrigger: text("decision_trigger"),
     /** A removal's ground: judged illegal under applicable law (0068). */
     decisionIllegal: boolean("decision_illegal").notNull().default(false),
+    /** A moderator put the removed item back after an objection (0068). */
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),
@@ -1403,6 +1405,8 @@ export const reviewReplies = pgTable(
     decisionTrigger: text("decision_trigger"),
     /** A removal's ground: judged illegal under applicable law (0068). */
     decisionIllegal: boolean("decision_illegal").notNull().default(false),
+    /** A moderator put the removed item back after an objection (0068). */
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),

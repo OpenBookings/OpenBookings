@@ -41,7 +41,17 @@ import {
   forceStatus,
   forceUncancelRooms,
 } from "./forced-edits";
-import { keepItem, loadModerationCounts, loadModerationQueue, removeItem, type DecisionDeps, type QueueRow } from "./moderation";
+import {
+  keepItem,
+  loadModerationCounts,
+  loadModerationQueue,
+  removeItem,
+  RESTORE_ERRORS,
+  restoreRemovedItem,
+  type DecisionDeps,
+  type QueueRow,
+} from "./moderation";
+import { itemView } from "./moderation-view";
 import { searchBookings } from "./search";
 
 const DAY = 86_400_000;
@@ -462,6 +472,7 @@ describeWithDb("admin console as its own database roles", () => {
         note: null,
         decidedAt: later(-HOUR),
         decidedBy: `${ownerId}@example.test`,
+        restoredAt: null,
       });
 
       expect(await loadModerationCounts(db)).toEqual({ held: 2, reported: 2, deadline: 1 });
@@ -664,6 +675,37 @@ describeWithDb("admin console as its own database roles", () => {
       decision_trigger: "report",
     });
     expect(sent.map((m) => m.to)).toContain("reporter@example.test");
+  });
+
+  test("restoreRemovedItem runs as ob_admin_write: back on the page as a Keep, the author emailed, the cache purged", async () => {
+    const q = await seedQueue();
+    reset();
+    const reported = byId(await loadModerationQueue(db, "reported", later(2 * HOUR)), q.reported.id);
+    await as("ob_admin_write", async () => {
+      expect(await removeItem(decisionDeps(later(3 * HOUR)), { ...item(reported), rules: ["abuse"], note: null })).toEqual({ ok: true });
+    });
+    const removed = byId(await loadModerationQueue(db, "decided", later(4 * HOUR)), q.reported.id);
+    expect(itemView(removed, later(4 * HOUR)).restore).not.toBeNull();
+    reset();
+    await as("ob_admin_write", async () => {
+      expect(await restoreRemovedItem(decisionDeps(later(5 * HOUR)), { item: { kind: "review", id: q.reported.id }, decidedBy: ownerId })).toEqual({ ok: true });
+      // Once: it isn't removed any more.
+      expect(await restoreRemovedItem(decisionDeps(later(6 * HOUR)), { item: { kind: "review", id: q.reported.id }, decidedBy: ownerId })).toEqual({
+        ok: false,
+        error: RESTORE_ERRORS.not_found,
+      });
+    });
+    expect((await db.query(`SELECT status, decision, restored_at FROM reviews WHERE id = $1`, [q.reported.id])).rows[0]).toEqual({
+      status: "published",
+      decision: "kept",
+      restored_at: later(5 * HOUR),
+    });
+    expect(sent).toEqual([{ to: q.reported.guestEmail, subject: expect.stringMatching(/is back$/) }]);
+    expect(purged).toHaveLength(1);
+    const restored = byId(await loadModerationQueue(db, "decided", later(6 * HOUR)), q.reported.id);
+    const view = itemView(restored, later(6 * HOUR));
+    expect(view.restore).toBeNull();
+    expect(view.badge).toEqual({ text: "Restored after an objection", tone: "green" });
   });
 
   test("removeItem without a rule is refused", async () => {

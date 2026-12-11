@@ -1,4 +1,4 @@
-import { deadlineMaySql, decideItem, moderationVersionSql, type ModerationItem } from "@openbookings/db/reviews";
+import { deadlineMaySql, decideItem, moderationVersionSql, restoreItem, type ModerationItem } from "@openbookings/db/reviews";
 import {
   ILLEGAL_CONTENT,
   isReportReason,
@@ -9,7 +9,7 @@ import {
   reviewWindow,
   type ReviewRuleId,
 } from "@openbookings/pricing";
-import { sendModerationDecision, sendReportOutcomes, type ReviewSendDeps } from "@openbookings/mailing/review-send";
+import { sendModerationDecision, sendReportOutcomes, sendRestoredNotice, type ReviewSendDeps } from "@openbookings/mailing/review-send";
 import { AdminReadOnlyError } from "./db";
 import { KEEP_REASON_MAX } from "./moderation-view";
 import type { Queryable } from "./staff";
@@ -112,6 +112,8 @@ export type QueueRow = {
     decidedAt: Date;
     /** The moderator's email, or their id when it isn't known. */
     decidedBy: string | null;
+    /** A Keep that put a removed item back after an objection (restoreItem). */
+    restoredAt: Date | null;
   } | null;
 };
 
@@ -129,7 +131,7 @@ const ITEMS = `
          rv.created_at AS written_at, rv.published_at, rv.published_by_deadline, NULL::text AS review_status,
          rv.guest_user_id IS NOT NULL AS author_reachable, rv.rewrite_used,
          rv.decision, rv.decision_rules, rv.decision_illegal, rv.decision_trigger, rv.decision_note, rv.decided_by, rv.decided_at,
-         rv.text_purged_at, ${deadlineMaySql("rv")} AS deadline_may
+         rv.text_purged_at, rv.restored_at, ${deadlineMaySql("rv")} AS deadline_may
     FROM reviews rv
    WHERE rv.status IN ('pending', 'published', 'removed')
   UNION ALL
@@ -139,7 +141,7 @@ const ITEMS = `
          COALESCE(rr.edited_at, rr.created_at), rr.published_at, rr.published_by_deadline, rv.status,
          rr.author_user_id IS NOT NULL, false,
          rr.decision, rr.decision_rules, rr.decision_illegal, rr.decision_trigger, rr.decision_note, rr.decided_by, rr.decided_at,
-         rr.text_purged_at, ${deadlineMaySql("rr")}
+         rr.text_purged_at, rr.restored_at, ${deadlineMaySql("rr")}
     FROM review_replies rr
     JOIN reviews rv ON rv.id = rr.review_id
    WHERE rr.status IN ('pending', 'published', 'removed') AND rv.status <> 'deleted'`;
@@ -200,6 +202,7 @@ type Row = {
   decided_by_email: string | null;
   decided_at: Date | null;
   text_purged_at: Date | null;
+  restored_at: Date | null;
   deadline_may: boolean;
   check_out_date: string;
   check_out_time: string | null;
@@ -291,6 +294,7 @@ function toRow(r: Row, now: Date): QueueRow {
             note: r.decision_note,
             decidedAt: r.decided_at,
             decidedBy: r.decided_by_email ?? r.decided_by,
+            restoredAt: r.restored_at,
           }
         : null,
   };
@@ -508,4 +512,44 @@ export function removalRefusal(r: ReturnType<typeof removalOf>): string | null {
   if (r.rules.length === 0 && !r.illegal) return DECISION_ERRORS.rules_required;
   if (r.illegal && !r.note) return DECISION_ERRORS.note_required;
   return null;
+}
+
+// ── Restore ──────────────────────────────────────────────────────────────────
+
+export const RESTORE_ERRORS = {
+  not_found: "This can't be restored: it isn't removed any more, its author deleted it, or its text was deleted after 12 months.",
+  objection_required: "Write down the objection: what the author said, and why it changes the decision.",
+} as const;
+
+/** The shortest and longest objection a Restore keeps on its audit row. */
+const OBJECTION_MIN = 5;
+const OBJECTION_MAX = 2000;
+
+/** The objection from the browser, trimmed and capped; null when too short. */
+export function objectionOf(objection: unknown): string | null {
+  if (typeof objection !== "string") return null;
+  const text = objection.trim().slice(0, OBJECTION_MAX);
+  return text.length >= OBJECTION_MIN ? text : null;
+}
+
+/**
+ * Restore: a removed review or reply goes back on the page after its author
+ * objected and a person agreed (restoreItem: published as written, the
+ * decision a Keep). The property's cached reviews are dropped and the author
+ * is told it is back. Republishing, rather than sending it back to the queue:
+ * the person deciding the objection is the person a queue would send it to,
+ * and a queued item that was already decided would neither publish at the
+ * deadline nor wait in Held.
+ */
+export async function restoreRemovedItem(deps: DecisionDeps, i: { item: ModerationItem; decidedBy: string }): Promise<DecisionResult> {
+  const result = await deps.transaction((tx) => restoreItem(tx, { item: i.item, decidedBy: i.decidedBy, now: deps.now }));
+  if (!result.ok) return { ok: false, error: RESTORE_ERRORS.not_found };
+  const report = (context: string) => (error: unknown) => deps.report(error, context);
+  try {
+    await deps.purgeReviews(result.propertyId);
+  } catch (error) {
+    report("purge")(error);
+  }
+  await sendRestoredNotice(i.item, { report: report("restored notice") }, deps.mail);
+  return { ok: true };
 }

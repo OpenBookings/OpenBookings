@@ -168,6 +168,7 @@ describe("Host Agreement 1.7 states what the code does", () => {
     expect(reviews).toContain("whether automated means were used, which they are only to hold content and to replace parts at the deadline, never to remove it");
     expect(reviews).toContain("or that OpenBookings judged the content illegal under applicable law");
     expect(reviews).toContain("The author may also take the matter to court.");
+    expect(reviews).toContain("looks at it again and, if they agree, puts it back and tells the author");
     expect(reviews).toContain("When content is kept, OpenBookings does not email its author; anyone who reported it is told the outcome");
   });
 

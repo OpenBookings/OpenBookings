@@ -259,7 +259,7 @@ export type StatementOfReasons = {
 
 /** The way to object, the same everywhere (Terms 10.12, Host Agreement 6.5). */
 export const MODERATION_REDRESS =
-  "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. You can also take the matter to court.";
+  "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. If they agree, we put it back and tell you. You can also take the matter to court.";
 
 const NO_AUTOMATED_DECISION = "A person at OpenBookings decided to remove it. No automated means were used to make that decision.";
 

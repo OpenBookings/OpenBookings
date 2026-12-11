@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { adminKeepItem, adminRemoveItem } from "@/lib/moderation-actions";
+import { adminKeepItem, adminRemoveItem, adminRestoreItem } from "@/lib/moderation-actions";
 import { KEEP_REASON_MAX, RULE_OPTIONS, type ItemView, type Rule, type Segment, type Tone } from "@/lib/moderation-view";
 import { cn } from "@/lib/utils";
 
@@ -81,6 +81,8 @@ export function ReviewItem({ view }: { view: ItemView }) {
   const [illegal, setIllegal] = useState(view.actions?.remove.preselectedIllegal ?? false);
   const [note, setNote] = useState("");
   const [keepReason, setKeepReason] = useState("");
+  const [restoring, setRestoring] = useState(false);
+  const [objection, setObjection] = useState("");
 
   const actions = view.actions;
   const ruleTitles = [
@@ -174,6 +176,19 @@ export function ReviewItem({ view }: { view: ItemView }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-muted-foreground/70">{view.footnote}</span>
+          {view.restore ? (
+            <span className="ml-auto">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setError(null);
+                  setRestoring(true);
+                }}
+              >
+                Restore…
+              </Button>
+            </span>
+          ) : null}
           {actions ? (
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <Label htmlFor={`keep-reason-${view.key}`} className="sr-only">
@@ -271,6 +286,45 @@ export function ReviewItem({ view }: { view: ItemView }) {
             );
             if (!answer.ok) return answer.message;
             // Refused by the item's own state (decided, changed, gone): shown on the card.
+            if (!answer.value.ok) setError(answer.value.error);
+            return null;
+          }}
+        />
+      ) : null}
+      {restoring && view.restore ? (
+        <DangerousDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRestoring(false);
+          }}
+          action="review.restore"
+          targetId={view.item.id}
+          summary={view.restore.summary}
+          form={{
+            title: view.restore.title,
+            ready: objection.trim().length >= 5,
+            continueLabel: view.item.kind === "review" ? "Restore review" : "Restore reply",
+            fields: (
+              <div className="grid gap-2">
+                <Label htmlFor={`objection-${view.key}`}>
+                  The objection{" "}
+                  <span className="font-normal text-muted-foreground">(required: what the author said, and why it changes the decision)</span>
+                </Label>
+                <Textarea
+                  id={`objection-${view.key}`}
+                  value={objection}
+                  onChange={(e) => setObjection(e.target.value)}
+                  rows={3}
+                  maxLength={2000}
+                />
+              </div>
+            ),
+          }}
+          stepUpSummary={`${view.restore.restoring}.`}
+          confirmLabel="Confirm and restore"
+          onConfirm={async (reason, stepUpToken) => {
+            const answer = await adminRestoreItem({ item: view.item, objection: objection.trim() }, { reason, stepUpToken });
+            if (!answer.ok) return answer.message;
             if (!answer.value.ok) setError(answer.value.error);
             return null;
           }}

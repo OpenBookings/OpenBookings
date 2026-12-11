@@ -189,6 +189,7 @@ describe("review moderation", () => {
     expect(text).toContain("whether a report or our check brought it up, whether automated means were used");
     expect(text).toContain("or that they judged it illegal under applicable law, with a note saying why");
     expect(text).toContain("You can also take the matter to court.");
+    expect(text).toContain("If they agree, we put it back and tell you.");
   });
 
   test("no page gives the deadline another number of hours", () => {
