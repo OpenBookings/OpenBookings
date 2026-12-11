@@ -7,7 +7,7 @@ await mockModules(import.meta.dir, {
   "@openbookings/db": () => ({
     purgeHostAccountData: async () => {
       purges += 1;
-      return { sessions: 3, invitations: 2, securityLog: 1 };
+      return { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4 };
     },
   }),
 });
@@ -26,7 +26,7 @@ describe("host retention", () => {
   test("purges expired sessions, old invitations and the old security log", async () => {
     const res = await POST(cron());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, deleted: { sessions: 3, invitations: 2, securityLog: 1 } });
+    expect(await res.json()).toEqual({ ok: true, deleted: { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4 } });
     expect(purges).toBe(1);
   });
 

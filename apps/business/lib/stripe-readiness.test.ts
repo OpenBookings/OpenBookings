@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isStripeAccountReady } from "./stripe-readiness";
+import { isStripeAccountReady, stripePhase } from "./stripe-readiness";
 
 const ready = {
   accountId: "acct_1",
@@ -7,6 +7,7 @@ const ready = {
   eventuallyDue: ["company.tax_id"],
   chargesEnabled: true,
   payoutsEnabled: true,
+  detailsSubmitted: true,
 };
 
 describe("isStripeAccountReady", () => {
@@ -24,5 +25,23 @@ describe("isStripeAccountReady", () => {
 
   test("an account that can take payments but cannot be paid out is not", () => {
     expect(isStripeAccountReady({ ...ready, payoutsEnabled: false })).toBe(false);
+  });
+});
+
+describe("stripePhase", () => {
+  test("connected: payments and payouts on, nothing due", () => {
+    expect(stripePhase(ready)).toBe("connected");
+  });
+
+  test("needs details: the host hasn't finished Stripe's form, or Stripe asks for more", () => {
+    expect(stripePhase({ ...ready, detailsSubmitted: false, chargesEnabled: false, payoutsEnabled: false })).toBe(
+      "needs-details",
+    );
+    expect(stripePhase({ ...ready, currentlyDue: ["external_account"] })).toBe("needs-details");
+  });
+
+  test("under review: details in, nothing due, Stripe not done enabling", () => {
+    expect(stripePhase({ ...ready, chargesEnabled: false })).toBe("under-review");
+    expect(stripePhase({ ...ready, payoutsEnabled: false })).toBe("under-review");
   });
 });

@@ -24,7 +24,12 @@ function sourceFiles(dir: string): string[] {
 }
 
 // Writes at onboarding time legitimately stamp or look up the column.
-const ALLOWED = [join("app", "(onboarding)", "onboarding", "actions.ts"), join("app", "(onboarding)", "onboarding", "promotion.ts")];
+const ALLOWED = [
+  join("app", "(onboarding)", "onboarding", "actions.ts"),
+  join("app", "(onboarding)", "onboarding", "promotion.ts"),
+  // completeOnboarding, moved out of actions.ts.
+  join("lib", "onboarding", "complete.ts"),
+];
 
 describe("dashboard reads are scoped by access, not by owner_user_id", () => {
   test("no query outside onboarding filters on owner_user_id = $n", () => {

@@ -8,12 +8,12 @@ INSERT INTO reviews
   (id, booking_id, property_id, guest_user_id, score, body, language, author_name, author_country,
    stay_month, room_label, status, submitted_via, published_at, created_at)
 VALUES
-  ('5eed6000-0000-4000-8000-000000000001', '5eed4000-0000-4000-8000-000000000005',
+  ('5eed6000-0000-4000-8000-000000000001', '5eed4005-0000-4000-8000-000000000005',
    '5eed1000-0000-4000-8000-000000000001', 'seed-user-guest', 9,
    'Lovely old house right on the canal. The family room was big enough for all four of us, and breakfast in the old kitchen was a highlight.',
    'en', 'Emma', 'NL', date_trunc('month', current_date - 40)::date, 'Family Room',
    'published', 'session', now() - interval '34 days', now() - interval '35 days'),
-  ('5eed6000-0000-4000-8000-000000000002', '5eed4000-0000-4000-8000-000000000006',
+  ('5eed6000-0000-4000-8000-000000000002', '5eed4006-0000-4000-8000-000000000006',
    '5eed1000-0000-4000-8000-000000000002', 'seed-user-guest2', 7,
    'Great view of the Dom and a comfortable bed. The kitchenette was missing a kettle.',
    'en', 'Lukas', 'DE', date_trunc('month', current_date - 20)::date, 'Dom View Suite',
@@ -27,12 +27,12 @@ INSERT INTO review_replies (id, review_id, author_role, author_user_id, body, st
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO review_invitations (booking_id, sent_at, claimed_at, attempts) VALUES
-  ('5eed4000-0000-4000-8000-000000000005', now() - interval '36 days', now() - interval '35 days', 1),
-  ('5eed4000-0000-4000-8000-000000000006', now() - interval '17 days', now() - interval '16 days', 1)
+  ('5eed4005-0000-4000-8000-000000000005', now() - interval '36 days', now() - interval '35 days', 1),
+  ('5eed4006-0000-4000-8000-000000000006', now() - interval '17 days', now() - interval '16 days', 1)
 ON CONFLICT (booking_id) DO NOTHING;
 
 INSERT INTO message_threads (id, booking_id, property_id, host_id, guest_id, status, created_at, updated_at) VALUES
-  ('5eed7000-0000-4000-8000-000000000001', '5eed4000-0000-4000-8000-000000000001',
+  ('5eed7000-0000-4000-8000-000000000001', '5eed4001-0000-4000-8000-000000000001',
    '5eed1000-0000-4000-8000-000000000001', 'seed-user-owner', 'seed-user-guest', 'open',
    now() - interval '9 days', now() - interval '1 day')
 ON CONFLICT (id) DO NOTHING;

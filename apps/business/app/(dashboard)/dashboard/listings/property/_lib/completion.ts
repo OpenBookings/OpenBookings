@@ -1,11 +1,18 @@
 import type { SectionStatus } from "../../_lib/editor";
+import { MIN_LISTING_PHOTOS } from "@openbookings/authz/host-onboarding";
 import { hasPin } from "./geo";
 import { SECTION_IDS, type PropertyEditorData, type SectionId } from "./types";
 
 export type { SectionStatus };
 
-/** Minimum gallery photos before a listing looks like a listing. */
-const MIN_GALLERY = 3;
+/**
+ * Photos a listing needs before it can go live (P1): the hero plus at least
+ * four gallery photos. Go live's checklist row and the help docs say the same
+ * number; it lives in @openbookings/authz so the docs claims test can read it.
+ */
+export { MIN_LISTING_PHOTOS };
+/** The gallery's share of them: every photo but the hero. */
+const MIN_GALLERY = MIN_LISTING_PHOTOS - 1;
 /** Matches overviewSchema's floor — the two must not drift. */
 const MIN_DESCRIPTION = 120;
 

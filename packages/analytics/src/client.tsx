@@ -304,7 +304,8 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
         maskAllInputs: true,
         maskTextSelector: '*',
       },
-      // Emailed links carry bearer tokens in the path (/review/<token>). Strip
+      // Emailed links carry bearer tokens in the path (/review/<token>,
+      // /sign/<token>). Strip
       // them from every URL-ish property ($current_url, $pathname, $referrer,
       // $initial_*, replay meta) before anything leaves the browser.
       before_send: redactDeep,

@@ -3,7 +3,8 @@ import { Client, type PoolClient } from "pg";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import { applyPendingMigrations } from "@openbookings/db/testing";
-import { provisionOrganizationTx } from "./provision-organization";
+import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
+import { missingAgreementEvidenceTx, provisionOrganizationTx } from "./provision-organization";
 
 const connectionString = process.env.DATABASE_URL;
 const describeWithDb = connectionString ? describe : describe.skip;
@@ -41,12 +42,16 @@ describeWithDb("provisionOrganizationTx", () => {
       `INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'Demo', 'demo-provision-test', NOW()) ON CONFLICT (id) DO NOTHING`,
       [DEMO_ORG_ID],
     );
-  const legal = () => ({
-    legalCompanyName: `Provision Test ${crypto.randomUUID()}`,
+  const company = () => ({
+    legalName: `Provision Test ${crypto.randomUUID()}`,
+    vatNumber: "NL859371246B01",
+    registrationNumber: "71920384",
+    tin: "123456782",
+    registeredAddress: { line1: "Herengracht 214", postalCode: "1016 BS", city: "Amsterdam", countryCode: "NL" },
     fullName: "Test Owner",
     roleTitle: "Owner",
-    vatNumber: "",
   });
+  const legal = () => ({ company: company(), legal: {}, billingEmail: "owner@example.test" });
 
   test("a host who only owns the demo org gets their own organisation", async () => {
     const userId = await user();
@@ -55,7 +60,7 @@ describeWithDb("provisionOrganizationTx", () => {
 
     const result = await provisionOrganizationTx(db as unknown as PoolClient, {
       userId,
-      legal: legal(),
+      ...legal(),
       stripeAccountId: "acct_test_provision",
     });
 
@@ -81,7 +86,7 @@ describeWithDb("provisionOrganizationTx", () => {
 
     const result = await provisionOrganizationTx(db as unknown as PoolClient, {
       userId,
-      legal: legal(),
+      ...legal(),
       stripeAccountId: null,
     });
 
@@ -94,8 +99,8 @@ describeWithDb("provisionOrganizationTx", () => {
     const signedAt = "2026-11-16T10:00:00.000Z";
     const result = await provisionOrganizationTx(db as unknown as PoolClient, {
       userId,
+      ...legal(),
       legal: {
-        ...legal(),
         hostAgreement: {
           signedAt,
           signerIp: "203.0.113.7",
@@ -124,5 +129,133 @@ describeWithDb("provisionOrganizationTx", () => {
       [result.organizationId],
     );
     expect(audit.rows[0]?.detail.hostAgreement).toEqual({ docId: HOST_AGREEMENT_DOC_ID });
+  });
+
+  test("writes the company's TIN and numbers, and its billing profile with the VIES answer", async () => {
+    const userId = await user();
+    const c = company();
+    const result = await provisionOrganizationTx(db as unknown as PoolClient, {
+      userId,
+      company: {
+        ...c,
+        vies: { vatNumber: c.vatNumber, valid: true, requestId: "WAPI1", checkedAt: "2026-12-11T10:00:00.000Z" },
+      },
+      legal: {},
+      stripeAccountId: null,
+      billingEmail: "owner@example.test",
+    });
+
+    const profile = await db.query(
+      `SELECT legal_entity_name, kvk_number, vat_number, tin FROM org_profile WHERE organization_id = $1`,
+      [result.organizationId],
+    );
+    expect(profile.rows[0]).toEqual({
+      legal_entity_name: c.legalName,
+      kvk_number: "71920384",
+      vat_number: "NL859371246B01",
+      tin: "123456782",
+    });
+
+    const billing = await db.query(
+      `SELECT legal_name, address_line1, postal_code, city, country_code, vat_id, kvk_number, billing_email,
+              vat_id_valid, vies_request_id
+         FROM billing_profiles WHERE organization_id = $1`,
+      [result.organizationId],
+    );
+    expect(billing.rows[0]).toEqual({
+      legal_name: c.legalName,
+      address_line1: "Herengracht 214",
+      postal_code: "1016 BS",
+      city: "Amsterdam",
+      country_code: "NL",
+      vat_id: "NL859371246B01",
+      kvk_number: "71920384",
+      billing_email: "owner@example.test",
+      vat_id_valid: true,
+      vies_request_id: "WAPI1",
+    });
+  });
+
+  test("a VIES answer about another number is not recorded", async () => {
+    const userId = await user();
+    const c = company();
+    const result = await provisionOrganizationTx(db as unknown as PoolClient, {
+      userId,
+      company: { ...c, vies: { vatNumber: "NL000000000B01", valid: false, requestId: null, checkedAt: "2026-12-11T10:00:00.000Z" } },
+      legal: {},
+      stripeAccountId: null,
+      billingEmail: "owner@example.test",
+    });
+    const billing = await db.query(`SELECT vat_id_valid FROM billing_profiles WHERE organization_id = $1`, [
+      result.organizationId,
+    ]);
+    expect(billing.rows[0].vat_id_valid).toBeNull();
+  });
+
+  test("an acceptance through a link names the signer, with the asking host as the account", async () => {
+    const userId = await user();
+    const record = {
+      signedAt: "2026-12-11T10:00:00.000Z",
+      signerIp: "198.51.100.9",
+      docId: HOST_AGREEMENT_DOC_ID,
+      version: "x",
+      documentUrl: "https://example.test/host-agreement",
+      signerName: "Dirk Director",
+      signerRole: "Director",
+      signerEmail: "dirk@example.test",
+      signedVia: "link" as const,
+      legalCompanyName: "x",
+    };
+    const result = await provisionOrganizationTx(db as unknown as PoolClient, {
+      ...legal(),
+      userId,
+      legal: { hostAgreement: record },
+      stripeAccountId: null,
+    });
+
+    const consent = await db.query(
+      `SELECT signed_by_user_id, signer_full_name, signer_role_title, signer_email, signed_via, signer_ip
+         FROM org_consent WHERE organization_id = $1 AND doc_id = $2`,
+      [result.organizationId, HOST_AGREEMENT_DOC_ID],
+    );
+    expect(consent.rows).toEqual([
+      {
+        signed_by_user_id: userId,
+        signer_full_name: "Dirk Director",
+        signer_role_title: "Director",
+        signer_email: "dirk@example.test",
+        signed_via: "link",
+        signer_ip: "198.51.100.9",
+      },
+    ]);
+    expect(await missingAgreementEvidenceTx(db as unknown as PoolClient, result.organizationId, record)).toEqual([]);
+    expect(
+      await missingAgreementEvidenceTx(db as unknown as PoolClient, result.organizationId, { ...record, signerIp: "1.1.1.1" }),
+    ).toEqual(["signer_ip"]);
+
+    const audit = await db.query(
+      `SELECT detail FROM audit_log WHERE organization_id = $1 AND action = 'org.provisioned'`,
+      [result.organizationId],
+    );
+    expect(audit.rows[0].detail.hostAgreement).toEqual({
+      docId: HOST_AGREEMENT_DOC_ID,
+      signerEmail: "dirk@example.test",
+      signedVia: "link",
+    });
+  });
+
+  test("the old wizard's rates statement is still carried over", async () => {
+    const userId = await user();
+    const result = await provisionOrganizationTx(db as unknown as PoolClient, {
+      ...legal(),
+      userId,
+      legal: { fullName: "Old Owner", ratesInclusive: { signedAt: "2026-11-01T00:00:00.000Z", signerIp: "203.0.113.2" } },
+      stripeAccountId: null,
+    });
+    const consent = await db.query(
+      `SELECT doc_id, signer_full_name, signed_via FROM org_consent WHERE organization_id = $1`,
+      [result.organizationId],
+    );
+    expect(consent.rows).toEqual([{ doc_id: RATES_TAX_INCLUSIVE_DOC_ID, signer_full_name: "Old Owner", signed_via: "self" }]);
   });
 });

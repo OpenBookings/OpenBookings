@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,8 @@ export type BillingFormValues = {
   countryCode: string;
   vatId: string;
   kvkNumber: string;
+  /** org_profile.tin: the RSIN for a Dutch company. */
+  tin: string;
   billingEmail: string;
 };
 
@@ -104,6 +106,8 @@ export function BillingDetailsForm({
   canUpdate: boolean;
 }) {
   const [state, save, pending] = useActionState(saveBillingDetails, IDLE);
+  // The tax number's name follows the country: a Dutch company's is its RSIN (P5).
+  const [country, setCountry] = useState(values.countryCode);
   const err = state.fieldErrors;
   const vatNote = state.ok && state.vat ? VAT_NOTES[state.vat] : null;
   const ro = !canUpdate;
@@ -141,6 +145,7 @@ export function BillingDetailsForm({
               <Select
                 name="countryCode"
                 defaultValue={values.countryCode || undefined}
+                onValueChange={setCountry}
                 disabled={ro}
                 required
               >
@@ -168,6 +173,20 @@ export function BillingDetailsForm({
               autoComplete="off"
             />
             <Field name="kvkNumber" label="Chamber of Commerce number (optional)" defaultValue={values.kvkNumber} error={err.kvkNumber} readOnly={ro} />
+            <Field
+              name="tin"
+              label={country === "NL" ? "RSIN" : "Tax identification number"}
+              defaultValue={values.tin}
+              error={err.tin}
+              hint={
+                country === "NL"
+                  ? "9 digits, on your KvK extract. For tax reporting (DAC7); not printed on invoices."
+                  : "For tax reporting (DAC7); not printed on invoices."
+              }
+              readOnly={ro}
+              required
+              autoComplete="off"
+            />
             <Field
               name="billingEmail"
               label="Billing email"

@@ -1,16 +1,10 @@
 import { formatCents } from "@openbookings/pricing/money";
-import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
+import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
+import { STRIPE_STANDARD_EEA_LABEL } from "@openbookings/stripe/stripe-pricing";
+import { EXAMPLE_NIGHTLY_CENTS, EXAMPLE_NIGHTS, examplePayout } from "@/lib/payout-example";
 
-// The worked example: 3 nights at €120. Stripe's standard EEA card price.
-const NIGHTS = 3;
-const NIGHTLY_EUR = 120;
-const STRIPE_PERCENT = 0.015;
-const STRIPE_FIXED_CENTS = 25;
-
-const guestPaysCents = NIGHTS * NIGHTLY_EUR * 100;
-const stripeFeeCents = Math.round(guestPaysCents * STRIPE_PERCENT) + STRIPE_FIXED_CENTS;
-const commissionCents = Math.round(guestPaysCents * DEFAULT_COMMISSION_RATE);
-const youReceiveCents = guestPaysCents - stripeFeeCents - commissionCents;
+// The worked example (3 nights at €120, a standard EEA card), shared with onboarding.
+const { guestPaysCents, stripeFeeCents, commissionCents, youReceiveCents } = examplePayout();
 
 const money = (cents: number) => formatCents(cents, { whole: "always-decimals" });
 
@@ -64,7 +58,7 @@ export function Mechanism() {
                   Anatomy of a booking
                 </span>
                 <span className="text-[11px] text-white/25">
-                  {NIGHTS} nights · €{NIGHTLY_EUR}/night
+                  {EXAMPLE_NIGHTS} nights · {formatCents(EXAMPLE_NIGHTLY_CENTS)}/night
                 </span>
               </div>
 
@@ -75,7 +69,7 @@ export function Mechanism() {
                 </div>
                 <div className="flex items-baseline justify-between">
                   <span className="text-white/40">
-                    Stripe processing <span className="text-white/22">· 1.5% + €0.25, charged by Stripe</span>
+                    Stripe processing <span className="text-white/22">· {STRIPE_STANDARD_EEA_LABEL}, charged by Stripe</span>
                   </span>
                   <span className="text-white/40">−{money(stripeFeeCents)}</span>
                 </div>

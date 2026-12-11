@@ -787,6 +787,13 @@ never the assistant's own words; those stay in the private note for your team. I
 is a message from the bot that starts with "Roy passed this on to the support team."
 When part of the question is one it can answer, it posts that answer first and then hands over.
 
+Enquiries from hotels below the room minimum, sent from **Tell us about your hotel** during
+onboarding, land in this inbox too, already with a person: the ticket starts **open**, with a
+private note and **Roy passed this on** with the reason "Enquiries from smaller hotels always go to a
+person.", and the assistant never answers it. A host who has no organisation yet can't see the
+ticket in the dashboard and gets no reply email from it; the note says so, and you answer them by
+email. With `SUPPORT_CHAT_ENABLED` off, the form can't send.
+
 Payouts are the exception. They live in each host's own Stripe account, which the assistant can't
 see, so for any payout question it doesn't answer or hand over. It posts a fixed message instead:
 "Payouts are handled in Stripe. To see amounts and transactions, look there." Under it the panel asks

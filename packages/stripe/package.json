@@ -7,13 +7,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./fees": "./src/payments/fees.ts",
-    "./commission-rate": "./src/payments/commission-rate.ts"
+    "./commission-rate": "./src/payments/commission-rate.ts",
+    "./stripe-pricing": "./src/payments/stripe-pricing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
+    "@openbookings/pricing": "workspace:*",
     "stripe": "23.2.0"
   },
   "devDependencies": {

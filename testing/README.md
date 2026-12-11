@@ -50,6 +50,7 @@ Every account signs in with an email link. Set `EMAIL_TRANSPORT=console` in the 
 | `owner@openbookings.test` | Sanne de Vries | Host dashboard | Owner of Lantern Hotels: every property |
 | `admin@openbookings.test` | Lotte Jansen | Host dashboard | Admin: every property |
 | `manager@openbookings.test` | Daan Bakker | Host dashboard | Manager: Canal Lantern Hotel only |
+| `onboarding@openbookings.test` | Femke Mulder | Host dashboard | Part-way through onboarding, no hotel yet |
 | `guest@openbookings.test` | Emma Visser | Guest site | Guest (NL) |
 | `guest2@openbookings.test` | Lukas Schneider | Guest site | Guest (DE) |
 
@@ -57,14 +58,21 @@ Host accounts can't sign in to the guest site, and guest accounts can't sign in 
 
 ## What's in the seed
 
-**Lantern Hotels B.V.** is a Dutch organisation with a complete billing profile and the
-inclusive-rates confirmation, so its live hotels pass the readiness check.
+**Lantern Hotels B.V.** is a Dutch organisation with a complete billing profile, an RSIN
+(`111222333`, made up but valid) and the inclusive-rates confirmation, so its live hotels pass the
+readiness check. Its staff have no onboarding row: finishing onboarding deletes it. The live hotels
+have 5 photos and a chosen cancellation tier, as Go live asks; the draft has neither.
+
+**Femke Mulder** (`onboarding@openbookings.test`) is part-way through onboarding: company done,
+hotel open, and the Host Agreement waiting for Joris Peeters (`signer@openbookings.test`). His
+link is `{business}/sign/seed-sign-request-token-for-local-test-only`; `setup.ts` writes the request
+for the current agreement version and prints the link.
 
 | Hotel | City | State | Cancellation | Rooms |
 | --- | --- | --- | --- | --- |
-| Canal Lantern Hotel | Amsterdam | live | Flex (24 h) | Classic Double ×8, Canal View Double ×4, Family Room ×2 |
-| Dom Garden Suites | Utrecht | live | Standard (7 days) | Garden Studio ×6, Dom View Suite ×2 |
-| Singel Loft House | Amsterdam | draft | Standard | Loft ×3; legal details missing, so not ready |
+| Canal Lantern Hotel | Amsterdam | live | Flex (24 h), chosen | Classic Double ×8, Canal View Double ×4, Family Room ×2 |
+| Dom Garden Suites | Utrecht | live | Standard (7 days), chosen | Garden Studio ×6, Dom View Suite ×2 |
+| Singel Loft House | Amsterdam | draft | Standard, not chosen | Loft ×3; no photos, legal details missing, so not ready |
 
 Things to find on the rates grid, all relative to today:
 
@@ -73,7 +81,7 @@ Things to find on the rates grid, all relative to today:
 - One Canal View Double is **out of service** from day +7 to day +10.
 - Garden Studio has a **3-night minimum** from day +28 to day +34.
 - Dom View Suite is **closed** from day +60 to day +62.
-- Tourist tax: Amsterdam 12.5% of the room price before 9% VAT; Utrecht €3.50 per adult per night.
+- Tourist tax: Amsterdam 12.5% of the room price before 21% VAT; Utrecht €3.50 per adult per night.
 
 Bookings (dates relative to the day you ran `testing:setup`):
 
@@ -89,8 +97,9 @@ Bookings (dates relative to the day you ran `testing:setup`):
 | `…0008` | cancelled | Emma | Canal Lantern | +20 → +22 | A guest cancellation |
 | `…0009` | no-show | Lukas | Dom Garden | −10 → −8 | A no-show |
 
-Full IDs follow one pattern per table, e.g. booking `5eed4000-0000-4000-8000-000000000001`:
-properties `5eed1000-…`, rooms `5eed2000-…`, rate plans `5eed3000-…`, bookings `5eed4000-…`,
+Full IDs follow one pattern per table, e.g. booking `5eed4001-0000-4000-8000-000000000001`:
+properties `5eed1000-…`, rooms `5eed2000-…`, rate plans `5eed3000-…`, bookings `5eed400N-…-00N`
+(the first 8 characters are the booking reference, which must be unique),
 reservations `5eed5000-…`, reviews `5eed6000-…`, message threads `5eed7000-…`.
 
 Seeded bookings carry the cancellation windows, per-night prices, tourist tax and commission

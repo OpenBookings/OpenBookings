@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ViesUnavailableError } from "@openbookings/billing/vies";
 import type { BillingProfile } from "@openbookings/billing/profiles";
-import { billingDetailsSchema, runVatCheck, viesRequester } from "./details";
+import { billingDetailsSchema, runVatCheck, storeCompanyTin, viesRequester } from "./details";
 
 const valid = {
   legalName: "Hotel BV",
@@ -12,6 +12,7 @@ const valid = {
   countryCode: "nl",
   vatId: "nl 1234.56.789 b01",
   kvkNumber: "",
+  tin: "1234 56 782",
   billingEmail: "billing@hotel.test",
 };
 
@@ -19,7 +20,28 @@ describe("billing details schema", () => {
   test("accepts a complete form and tidies it", () => {
     const r = billingDetailsSchema.safeParse(valid);
     expect(r.success).toBe(true);
-    expect(r.data).toMatchObject({ countryCode: "NL", vatId: "NL123456789B01", addressLine2: null, kvkNumber: null });
+    expect(r.data).toMatchObject({
+      countryCode: "NL",
+      vatId: "NL123456789B01",
+      addressLine2: null,
+      kvkNumber: null,
+      tin: "123456782",
+    });
+  });
+
+  test("the tax number is required: the RSIN for a Dutch company, checked by the elfproef", () => {
+    const issue = (patch: object) =>
+      billingDetailsSchema.safeParse({ ...valid, ...patch }).error?.issues.find((i) => i.path[0] === "tin")?.message;
+    expect(issue({ tin: "" })).toBe("Tax identification number is required");
+    expect(issue({ tin: "123456789" })).toBe("Enter the RSIN: 9 digits, as on your KvK extract");
+    expect(issue({ tin: "123456782" })).toBeUndefined();
+  });
+
+  test("elsewhere in the EU any single-line tax number will do", () => {
+    const r = billingDetailsSchema.safeParse({ ...valid, countryCode: "BE", vatId: "BE0123456789", tin: " 0123.456.789 " });
+    expect(r.success).toBe(true);
+    expect(r.data?.tin).toBe("0123.456.789");
+    expect(billingDetailsSchema.safeParse({ ...valid, countryCode: "BE", vatId: "BE0123456789", tin: "a\nb" }).success).toBe(false);
   });
 
   test("text fields must be a single line", () => {
@@ -89,5 +111,17 @@ describe("VAT number check", () => {
     expect(viesRequester({ VIES_REQUESTER_VAT: "NL 1234.56.789 B01" })).toEqual({ countryCode: "NL", vatNumber: "123456789B01" });
     expect(viesRequester({})).toBeNull();
     expect(viesRequester({ VIES_REQUESTER_VAT: "BE0123456789" })).toBeNull();
+  });
+});
+
+describe("storeCompanyTin", () => {
+  test("writes org_profile.tin for the organisation, creating the row if there is none", async () => {
+    const sink: unknown[][] = [];
+    const texts: string[] = [];
+    const db = { query: async (t: string, v?: unknown[]) => (texts.push(t), sink.push(v ?? []), { rows: [] }) };
+    await storeCompanyTin(db, "org-1", "123456782", "Hotel BV");
+    expect(sink).toEqual([["org-1", "123456782", "Hotel BV"]]);
+    expect(texts[0]).toContain("INSERT INTO org_profile");
+    expect(texts[0]).toContain("ON CONFLICT (organization_id) DO UPDATE SET tin = EXCLUDED.tin");
   });
 });

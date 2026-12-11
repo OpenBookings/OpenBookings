@@ -63,11 +63,14 @@ export default async function BillingPage() {
   }
 
   const canUpdate = roleAllows(scope.memberRole, { billing: ["update"] }, false);
-  const [profile, invoices, upcoming, properties] = await Promise.all([
+  const [profile, invoices, upcoming, properties, tin] = await Promise.all([
     getBillingProfile(scope.db, scope.organizationId),
     listInvoices(scope),
     upcomingInvoice(scope, new Date()),
     organizationReadiness(scope),
+    scope.db
+      .query(`SELECT tin FROM org_profile WHERE organization_id = $1`, [scope.organizationId])
+      .then(({ rows }) => (rows[0] as { tin: string | null } | undefined)?.tin ?? ""),
   ]);
 
   let vatStatus: VatStatus = { state: "none", checkedOn: null };
@@ -94,6 +97,7 @@ export default async function BillingPage() {
     countryCode: profile?.countryCode ?? "",
     vatId: profile?.vatId ?? "",
     kvkNumber: profile?.kvkNumber ?? "",
+    tin,
     billingEmail: profile?.billingEmail ?? "",
   };
 

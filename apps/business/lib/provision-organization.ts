@@ -1,8 +1,14 @@
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
-import { isCurrentHostAgreement } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { recordViesResult, upsertBillingProfile } from "@openbookings/billing/profiles";
+import { isCurrentHostAgreement, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import type { PoolClient } from "pg";
-import type { LegalNBoringData } from "@/app/(onboarding)/onboarding/actions";
+import {
+  compactVat,
+  type CompanyData,
+  type CompanyVies,
+  type LegalNBoringData,
+} from "@/app/(onboarding)/onboarding/_lib/step-data";
 
 /**
  * Org provisioning (handoff task 9). One transactional function, called on
@@ -45,8 +51,13 @@ export function slugifyOrgName(name: string): string {
 
 export type ProvisionInput = {
   userId: string;
+  /** The finished company step: legal name, VAT, registration number, TIN, registered address, signer. */
+  company: CompanyData & { vies?: CompanyVies };
+  /** The legal step: the Host Agreement acceptance, and the old wizard's rates statement if given there. */
   legal: LegalNBoringData;
   stripeAccountId: string | null;
+  /** Where commission invoices go: the host's own address. */
+  billingEmail: string;
 };
 
 export type ProvisionResult = {
@@ -87,7 +98,7 @@ export async function provisionOrganizationTx(
     };
   }
 
-  const orgName = input.legal.legalCompanyName.trim();
+  const orgName = input.company.legalName.trim();
   if (!orgName) throw new Error("Legal company name is required to provision an organization");
 
   // 1. Organization + unique slug.
@@ -109,19 +120,43 @@ export async function provisionOrganizationTx(
   );
   const organizationId = org.rows[0]!.id;
 
-  // 2. Legal/financial profile — typed columns, not plugin metadata JSON.
+  // 2. Legal/financial profile — typed columns, not plugin metadata JSON. The
+  // TIN (RSIN for a Dutch company) is what DAC7 reporting needs.
   await client.query(
     `INSERT INTO org_profile
-       (organization_id, legal_entity_name, kvk_number, vat_number, stripe_account_id)
-     VALUES ($1, $2, $3, $4, $5)`,
+       (organization_id, legal_entity_name, kvk_number, vat_number, tin, stripe_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
     [
       organizationId,
       orgName,
-      input.legal.cocNumber ?? null,
-      input.legal.vatNumber || null,
+      input.company.registrationNumber || null,
+      input.company.vatNumber || null,
+      input.company.tin || null,
       input.stripeAccountId,
     ],
   );
+
+  // The buyer on commission invoices, from the same step, with the VIES
+  // answer the step got for this VAT number.
+  const vatId = compactVat(input.company.vatNumber);
+  await upsertBillingProfile(client, organizationId, {
+    legalName: orgName,
+    addressLine1: input.company.registeredAddress.line1,
+    postalCode: input.company.registeredAddress.postalCode,
+    city: input.company.registeredAddress.city,
+    countryCode: input.company.registeredAddress.countryCode,
+    vatId,
+    kvkNumber: input.company.registrationNumber || null,
+    billingEmail: input.billingEmail,
+  });
+  const vies = input.company.vies;
+  if (vies && vies.vatNumber === vatId) {
+    await recordViesResult(client, organizationId, {
+      valid: vies.valid,
+      requestId: vies.requestId,
+      checkedAt: new Date(vies.checkedAt),
+    });
+  }
 
   // 3. Owner membership.
   await client.query(
@@ -130,35 +165,31 @@ export async function provisionOrganizationTx(
     [organizationId, input.userId],
   );
 
-  // 4. Consent rows from the legal step. The Host Agreement row's doc_id
-  // carries the version accepted (`host-agreement@1.2`); the DPA is part of
-  // it. Legacy `partnerAgreement` / `dpa` clicks showed no text and are not
-  // carried over.
+  // 4. Consent rows. The Host Agreement row's doc_id carries the version
+  // accepted (`host-agreement@1.2`); the DPA is part of it. Legacy
+  // `partnerAgreement` / `dpa` clicks showed no text and are not carried over.
   const hostAgreement = isCurrentHostAgreement(input.legal.hostAgreement)
     ? input.legal.hostAgreement!
     : undefined;
-  // The Host Agreement row also keeps where the accepted text was published:
-  // it is evidence, kept as long as the acceptance, not in the 2-year audit log.
-  for (const [docId, signature, documentUrl] of [
-    [hostAgreement?.docId, hostAgreement, hostAgreement?.documentUrl ?? null],
-    // Confirmed in the same step; without it the organisation cannot set prices.
-    [RATES_TAX_INCLUSIVE_DOC_ID, input.legal.ratesInclusive, null],
-  ] as const) {
-    if (!signature || !docId) continue;
+  if (hostAgreement) await insertAgreementConsentTx(client, organizationId, input, hostAgreement);
+  // The old wizard asked for the rates statement too; new hosts give it on
+  // the rates page. Without it the organisation cannot set prices.
+  const rates = input.legal.ratesInclusive;
+  if (rates) {
     await client.query(
       `INSERT INTO org_consent
          (organization_id, doc_id, signed_by_user_id, signer_full_name,
-          signer_role_title, signer_ip, signed_at, document_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          signer_role_title, signer_ip, signed_at, signer_email, signed_via)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'self')`,
       [
         organizationId,
-        docId,
+        RATES_TAX_INCLUSIVE_DOC_ID,
         input.userId,
-        input.legal.fullName,
-        input.legal.roleTitle || null,
-        signature.signerIp,
-        signature.signedAt,
-        documentUrl,
+        input.legal.fullName || input.company.fullName,
+        input.legal.roleTitle || input.company.roleTitle || null,
+        rates.signerIp,
+        rates.signedAt,
+        input.billingEmail,
       ],
     );
   }
@@ -173,9 +204,16 @@ export async function provisionOrganizationTx(
       JSON.stringify({
         slug,
         stripeAccountId: input.stripeAccountId,
-        // Which version was accepted. Where its text was published is kept in
-        // org_consent.document_url: this row goes after 2 years.
-        ...(hostAgreement && { hostAgreement: { docId: hostAgreement.docId } }),
+        // Which version was accepted, by whom and how. Where its text was
+        // published is kept in org_consent.document_url: this row goes after
+        // 2 years.
+        ...(hostAgreement && {
+          hostAgreement: {
+            docId: hostAgreement.docId,
+            ...(hostAgreement.signerEmail && { signerEmail: hostAgreement.signerEmail }),
+            ...(hostAgreement.signedVia && { signedVia: hostAgreement.signedVia }),
+          },
+        }),
       }),
     ],
   );
@@ -189,4 +227,74 @@ export async function provisionOrganizationTx(
   );
 
   return { organizationId, slug, alreadyProvisioned: false };
+}
+
+/**
+ * The org_consent row for a Host Agreement acceptance. For an acceptance
+ * through a link, `signed_by_user_id` is the host who asked (the "Host
+ * account" of 11.6) and the signer is named by `signer_full_name`,
+ * `signer_role_title` and `signer_email`. Acceptances from before 2026-12
+ * carry no signer in the record; the old legal step's names stand in.
+ */
+export async function insertAgreementConsentTx(
+  client: PoolClient,
+  organizationId: string,
+  input: Pick<ProvisionInput, "userId" | "company" | "legal">,
+  record: LegalSignatureRecord,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO org_consent
+       (organization_id, doc_id, signed_by_user_id, signer_full_name,
+        signer_role_title, signer_ip, signed_at, document_url, signer_email, signed_via)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      organizationId,
+      record.docId,
+      input.userId,
+      record.signerName || input.legal.fullName || input.company.fullName,
+      record.signerRole || input.legal.roleTitle || input.company.roleTitle || null,
+      record.signerIp,
+      record.signedAt,
+      record.documentUrl ?? null,
+      record.signerEmail ?? null,
+      record.signedVia ?? null,
+    ],
+  );
+}
+
+/**
+ * What of an acceptance record org_consent does not hold for `organizationId`
+ * (empty when everything is there). completeOnboarding checks this before it
+ * deletes the wizard row, the record's only other copy.
+ */
+export async function missingAgreementEvidenceTx(
+  client: PoolClient,
+  organizationId: string,
+  record: LegalSignatureRecord,
+): Promise<string[]> {
+  const { rows } = await client.query<{
+    signer_full_name: string | null;
+    signer_role_title: string | null;
+    signer_ip: string | null;
+    signed_at: Date;
+    document_url: string | null;
+    signer_email: string | null;
+    signed_via: string | null;
+  }>(
+    `SELECT signer_full_name, signer_role_title, signer_ip, signed_at, document_url, signer_email, signed_via
+       FROM org_consent WHERE organization_id = $1 AND doc_id = $2
+      ORDER BY signed_at DESC`,
+    [organizationId, record.docId],
+  );
+  const row = rows.find((r) => new Date(r.signed_at).getTime() === new Date(record.signedAt).getTime());
+  if (!row) return ["row"];
+  const missing: string[] = [];
+  if (!row.signer_full_name) missing.push("signer_full_name");
+  if (row.signer_ip !== record.signerIp) missing.push("signer_ip");
+  if ((row.document_url ?? undefined) !== record.documentUrl) missing.push("document_url");
+  if (record.signerRole && row.signer_role_title !== record.signerRole) missing.push("signer_role_title");
+  if (record.signerName && row.signer_full_name !== record.signerName) missing.push("signer_full_name");
+  if ((row.signer_email ?? undefined) !== record.signerEmail) missing.push("signer_email");
+  if ((row.signed_via ?? undefined) !== record.signedVia) missing.push("signed_via");
+  return missing;
 }

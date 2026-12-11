@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { query } from "@openbookings/db";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
+import { deleteExpiredSignRequests } from "@/lib/onboarding/sign-requests";
+import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +12,10 @@ export const dynamic = "force-dynamic";
  * needs them), but notes and cancellation reasons are contact-detail-shaped
  * PII with no retention justification.
  *
- * It only ever updates two columns of `bookings`. It never reads or writes the
+ * It also deletes expired requests to accept the Host Agreement on a host's
+ * behalf (`host_agreement_sign_requests`, lib/onboarding/sign-requests.ts).
+ *
+ * Otherwise it only updates two columns of `bookings`. It never reads or writes the
  * billing tables (`billing_profiles`, `commission_entries`, `invoices`,
  * `invoice_sequences`, `invoice_runs`): those are fiscal records, kept 7 years
  * as a legal obligation and left out of every deletion run. Keep it that way.
@@ -42,5 +47,9 @@ export async function POST(request: Request) {
     [String(RETENTION_MONTHS)],
   );
 
-  return NextResponse.json({ ok: true, redactedBookings: redacted.length });
+  // Requests to accept the Host Agreement on a host's behalf hold the
+  // signer's name, role and email; they go once expired (SIGN_REQUEST_TTL_DAYS).
+  const expiredSignRequests = await deleteExpiredSignRequests(signRequestDeps().db);
+
+  return NextResponse.json({ ok: true, redactedBookings: redacted.length, expiredSignRequests });
 }

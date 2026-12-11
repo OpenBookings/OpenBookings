@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CONSENT_RETENTION_YEARS,
+  ENQUIRY_NOTE_ACTIONS,
+  ENQUIRY_NOTE_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  SMALL_HOTEL_ENQUIRY_ACTION,
   SECURITY_LOG_ACTIONS,
   SECURITY_LOG_RETENTION_YEARS,
   SUPPORT_BOT_RECORD_RETENTION_DAYS,
@@ -14,6 +17,8 @@ import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redactio
 import { MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { HOST_SESSION_EXPIRES_IN_SECONDS, INVITATION_EXPIRES_IN_SECONDS } from "@openbookings/auth/host";
 import { HOST_PRIVACY_TITLE, HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
+import { MIN_HOTEL_ROOMS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
+import { HANDOFF_REASONS } from "@openbookings/support/handoff-reason";
 import { HOST_PRIVACY_VERSIONS, currentHostPrivacyNotice, getHostPrivacyVersion } from "./host-privacy";
 
 const text = (version: string) =>
@@ -47,9 +52,10 @@ describe("Privacy notice for hosts: registry", () => {
 });
 
 // Every period the notice states, read from the code that applies it, so the
-// text cannot drift from what the jobs do.
-describe("Privacy notice for hosts 2026-12-12 states what the code does", () => {
-  const body = text("2026-12-12");
+// text cannot drift from what the jobs do. Each published version keeps
+// stating them.
+for (const version of ["2026-12-12", "2026-12-13"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+  const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
   test("sessions end after 24 hours without use and are deleted then", () => {
@@ -95,12 +101,83 @@ describe("Privacy notice for hosts 2026-12-12 states what the code does", () => 
     expect(row(body, "Acceptances of the Host Agreement")).toContain("| As long as the agreement runs, then 7 years |");
   });
 
-  test("states only what is built: no Tirreno, no tax number, no emailed signing link or agreement copy", () => {
+});
+
+describe("Privacy notice for hosts 2026-12-12 stated only what was built then", () => {
+  const body = text("2026-12-12");
+
+  test("no Tirreno, no tax number, no emailed signing link or agreement copy", () => {
     expect(body).not.toMatch(/Tirreno/i);
     expect(body).not.toMatch(/RSIN|tax number/);
     expect(body).not.toContain("link we email");
     expect(body).not.toContain("legal@openbookings.co");
-    // The onboarding answers stay with the account today (host_onboarding).
+    // The onboarding answers stayed with the account then (host_onboarding).
     expect(row(body, "Your answers while setting up a hotel")).toContain("| Until your account is deleted |");
+  });
+});
+
+// What the redesigned host onboarding added: the tax number for DAC7, the
+// hotel's room count and phone for guests, someone else accepting through a
+// link, the emailed copy, and deleting the answers when setup finishes.
+describe("Privacy notice for hosts 2026-12-13 states what onboarding keeps", () => {
+  const body = text("2026-12-13");
+
+  test("the tax identification number and registered address, for DAC7", () => {
+    expect(body).toContain("tax identification number (the RSIN, for a Dutch company), registered address");
+    expect(body).toContain("DAC7");
+  });
+
+  test("the VAT number is checked with VIES, the European Commission's service", () => {
+    expect(body).toContain("We check the VAT number with the European Commission's VIES service when you enter it");
+    expect(body).toContain("The European Commission (VIES) gets your hotel's VAT number");
+  });
+
+  test("the hotel's number of rooms and a phone number for guests", () => {
+    expect(body).toContain("Its name, address and number of rooms, and a phone number for guests.");
+  });
+
+  test("the agreement acceptance keeps the email address and how it was given", () => {
+    expect(body).toContain(
+      "their full name, their job title, their email address and their IP address, and whether they accepted in the console or through a link we emailed",
+    );
+  });
+
+  test("the copy and the request come from legal@, never tracked", () => {
+    expect(body).toContain("It comes from legal@openbookings.co, without open or click tracking.");
+    expect(body).toContain("both come from legal@openbookings.co and are never tracked");
+  });
+
+  test("a request for someone else to accept lasts SIGN_REQUEST_TTL_DAYS and is deleted when accepted or expired", () => {
+    expect(body).toContain(`The link works for ${SIGN_REQUEST_TTL_DAYS} days from the last email we sent.`);
+    expect(body).toContain("When they accept, we delete the request");
+    expect(row(body, "Requests for someone else to accept the Host Agreement")).toContain(
+      `| Until they accept, or until the link expires (${SIGN_REQUEST_TTL_DAYS} days after the last email), then deleted within a day |`,
+    );
+  });
+
+  test("the answers are deleted when setup finishes (completeOnboarding deletes host_onboarding)", () => {
+    expect(body).toContain("When setup finishes, we delete them.");
+    expect(row(body, "Your answers while setting up a hotel")).toContain(
+      "| Until setup finishes, then deleted; if you never finish, until your account is deleted |",
+    );
+  });
+
+  test("hotels below the room minimum can tell support about themselves, and a person answers", () => {
+    // openSmallHotelEnquiry hands these to the team with this code; Roy never answers.
+    expect(HANDOFF_REASONS).toContain("small_hotel_enquiry");
+    expect(body).toContain(`OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more, for now.`);
+    expect(body).toContain("become a support conversation that a person answers, not Roy");
+    expect(body).not.toContain("go to our support team by email");
+    expect(row(body, `Enquiries from hotels with fewer than ${MIN_HOTEL_ROOMS} rooms`)).toContain(
+      `| ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after the last message in the conversation; the note that you asked, ${ENQUIRY_NOTE_RETENTION_YEARS} years after the enquiry |`,
+    );
+    // The note is the audit_log row sendSmallHotelEnquiry writes; the
+    // host-retention job deletes it after that time.
+    expect([...ENQUIRY_NOTE_ACTIONS]).toEqual([SMALL_HOTEL_ENQUIRY_ACTION]);
+    expect(SMALL_HOTEL_ENQUIRY_ACTION).toBe("onboarding.small-hotel-enquiry");
+  });
+
+  test("still no Tirreno: it is not live", () => {
+    expect(body).not.toMatch(/Tirreno/i);
   });
 });

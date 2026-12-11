@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 /**
  * Host-account retention, as the Privacy notice for hosts states it: expired
  * sign-in sessions, team invitations 30 days after they were answered or
- * expired, and the security log after 2 years. The periods and the actions
+ * expired, the security log after 2 years, and the note that a small hotel
+ * asked to hear from us 2 years after it asked. The periods and the actions
  * that count as the security log live in packages/db/src/host-retention.ts.
  *
  * It never deletes agreement evidence (org_consent, the `org.provisioned` and

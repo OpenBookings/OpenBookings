@@ -10,20 +10,28 @@ import { EditAccessProvider } from "@/components/dashboard/edit-access";
 import { PageHold, PageLoading } from "@/components/dashboard/page-loaders";
 import { PropertyEditor } from "./_components/property-editor";
 import { loadAmenityCatalog, loadEditorData } from "./_lib/query";
+import { sectionFromParam } from "./_lib/section-param";
+import type { SectionId } from "./_lib/types";
 
-export default function PropertyPage() {
+export default async function PropertyPage({
+  searchParams,
+}: {
+  /** `?section=photos` opens that section (links from the Overview checklist). */
+  searchParams: Promise<{ section?: string | string[] }>;
+}) {
+  const section = sectionFromParam((await searchParams).section);
   return (
     // No header of its own: the listings layout already renders the section
     // name above this, and a second one only steals pane height.
     <div className="flex min-h-0 flex-1 flex-col">
       <Suspense fallback={<PageLoading id="property" />}>
-        <EditorContent />
+        <EditorContent section={section} />
       </Suspense>
     </div>
   );
 }
 
-async function EditorContent() {
+async function EditorContent({ section }: { section: SectionId }) {
   const session = await getServerSession();
   if (!session) redirect("/login");
 
@@ -57,7 +65,7 @@ async function EditorContent() {
   return (
     <PageHold id="property" fill>
       <EditAccessProvider canEdit={access.level === "edit"} hotelName={current?.propertyName}>
-        <PropertyEditor data={data} amenities={amenities} readiness={readiness} />
+        <PropertyEditor data={data} amenities={amenities} readiness={readiness} initialSection={section} />
       </EditAccessProvider>
     </PageHold>
   );

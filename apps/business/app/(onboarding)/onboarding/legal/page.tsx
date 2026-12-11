@@ -1,13 +1,9 @@
-import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
-import { loadStepData } from "../actions";
-import { LegalClient } from "./client";
+import { redirect } from "next/navigation";
 
-export default async function LegalPage() {
-  const stepData = await loadStepData();
-  return (
-    <LegalClient
-      initialValues={stepData["legal-n-boring"]}
-      agreementUrl={hostAgreementUrl()}
-    />
-  );
+/**
+ * A step of the old wizard (before 2026-12). Bookmarks and open tabs land
+ * here; /onboarding sends the host to the step their saved data calls for.
+ */
+export default function OldStepPage() {
+  redirect("/onboarding");
 }

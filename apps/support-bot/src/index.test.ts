@@ -323,6 +323,30 @@ describe("POST /webhooks/chatwoot — host tickets", () => {
     });
   });
 
+  it("leaves a small hotel's enquiry from onboarding to people: it arrives with a person on it", async () => {
+    process.env.CHATWOOT_BUSINESS_INBOX_ID = "9";
+    process.env.SUPPORT_CHAT_ENABLED = "true";
+    process.env.SUPPORT_ASSISTANT_ENABLED = "true";
+
+    const res = await post(
+      hostMessage({
+        sender: { email: "new@hotel.test", identifier: "user_onboarding_1" },
+        conversation: {
+          id: 89,
+          inbox_id: 9,
+          channel: "Channel::Api",
+          // As apps/business/lib/support/server/small-hotel-enquiry.ts creates it.
+          status: "open",
+          custom_attributes: { category: "other", source: "small_hotel_enquiry" },
+        },
+      }),
+    );
+
+    expect(await res.json()).toEqual({ ok: true, ignored: true });
+    expect(enqueued).toHaveLength(0);
+    expect(botTurns).toHaveLength(0);
+  });
+
   it("leaves host tickets to people while the assistant is switched off", async () => {
     process.env.CHATWOOT_BUSINESS_INBOX_ID = "9";
     process.env.SUPPORT_CHAT_ENABLED = "true";

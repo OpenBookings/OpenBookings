@@ -16,19 +16,39 @@ the dev server's terminal.
 | `owner@openbookings.test` | Sanne de Vries | Host dashboard | Owner of Lantern Hotels: every property |
 | `admin@openbookings.test` | Lotte Jansen | Host dashboard | Admin: every property |
 | `manager@openbookings.test` | Daan Bakker | Host dashboard | Manager: Canal Lantern Hotel only |
+| `onboarding@openbookings.test` | Femke Mulder | Host dashboard | Part-way through onboarding, no hotel yet |
 | `guest@openbookings.test` | Emma Visser | Guest site | Guest, the Netherlands |
 | `guest2@openbookings.test` | Lukas Schneider | Guest site | Guest, Germany |
 
+## Onboarding
+
+`onboarding@openbookings.test` opens on onboarding. Her company step is done (**Harbour Light
+Hotels B.V.**, Rotterdam), the hotel step is open with only a name, and the Host Agreement is
+waiting for someone else: Joris Peeters, Director, `signer@openbookings.test`, asked a day ago.
+His link is
+
+```text
+{business}/sign/seed-sign-request-token-for-local-test-only
+```
+
+and works for 14 days from the moment you ran setup, minus that day. The database keeps only its
+sha256, as it does for real requests. `testing/scripts/setup.ts` writes the request for the
+current Host Agreement version, so the link keeps working after the version changes.
+
 ## Hotels
 
-All three belong to **Lantern Hotels B.V.**, a Dutch organisation with a complete billing profile
-and the inclusive-rates confirmation.
+All three belong to **Lantern Hotels B.V.**, a Dutch organisation with a complete billing profile,
+an RSIN (`111222333`, made up but valid) and the inclusive-rates confirmation. None of its staff has
+an onboarding row: finishing onboarding deletes it.
 
 | Hotel | City | State | Cancellation tier | Rooms (units) |
 | --- | --- | --- | --- | --- |
-| Canal Lantern Hotel | Amsterdam | live | Flex: free until 24 h before | Classic Double (8), Canal View Double (4), Family Room (2) |
-| Dom Garden Suites | Utrecht | live | Standard: free until 7 days before | Garden Studio (6), Dom View Suite (2) |
-| Singel Loft House | Amsterdam | draft | Standard | Loft (3). Legal details missing, so not ready. |
+| Canal Lantern Hotel | Amsterdam | live | Flex: free until 24 h before, chosen | Classic Double (8), Canal View Double (4), Family Room (2) |
+| Dom Garden Suites | Utrecht | live | Standard: free until 7 days before, chosen | Garden Studio (6), Dom View Suite (2) |
+| Singel Loft House | Amsterdam | draft | Standard, not chosen yet | Loft (3). No photos and legal details missing, so its checklist on Overview is open. |
+
+The live hotels have 5 photos each (a hero and 4 gallery photos), as Go live asks. Canal Lantern
+declared 20 rooms at onboarding and Singel Loft 24; Dom Garden was set up before onboarding asked.
 
 On the rates grid, relative to today:
 
@@ -43,15 +63,15 @@ On the rates grid, relative to today:
 
 | ID | Status | Guest | Hotel and room | Stay | Use it to test |
 | --- | --- | --- | --- | --- | --- |
-| `5eed4000-…-000000000001` | confirmed | Emma | Canal Lantern, Classic Double | +14 → +17 | Free cancellation; an unread guest message |
-| `5eed4000-…-000000000002` | confirmed | Emma | Canal Lantern, Classic Double (Non-refundable) | +30 → +32 | A non-refundable booking |
-| `5eed4000-…-000000000003` | confirmed | Lukas | Dom Garden, 2 × Garden Studio | +45 → +48 | Two rooms in one booking |
-| `5eed4000-…-000000000004` | checked in | Lukas | Canal Lantern, Canal View Double | −1 → +2 | A guest in house |
-| `5eed4000-…-000000000005` | completed | Emma | Canal Lantern, Family Room | −40 → −37 | A 9/10 review with a host reply |
-| `5eed4000-…-000000000006` | completed | Lukas | Dom Garden, Dom View Suite | −20 → −18 | A 7/10 review waiting for a reply |
-| `5eed4000-…-000000000007` | completed | Emma | Dom Garden, Garden Studio | −3 → −1 | A stay that just ended |
-| `5eed4000-…-000000000008` | cancelled | Emma | Canal Lantern, Classic Double | +20 → +22 | A guest cancellation |
-| `5eed4000-…-000000000009` | no-show | Lukas | Dom Garden, Garden Studio | −10 → −8 | A no-show |
+| `5eed4001-…-000000000001` | confirmed | Emma | Canal Lantern, Classic Double | +14 → +17 | Free cancellation; an unread guest message |
+| `5eed4002-…-000000000002` | confirmed | Emma | Canal Lantern, Classic Double (Non-refundable) | +30 → +32 | A non-refundable booking |
+| `5eed4003-…-000000000003` | confirmed | Lukas | Dom Garden, 2 × Garden Studio | +45 → +48 | Two rooms in one booking |
+| `5eed4004-…-000000000004` | checked in | Lukas | Canal Lantern, Canal View Double | −1 → +2 | A guest in house |
+| `5eed4005-…-000000000005` | completed | Emma | Canal Lantern, Family Room | −40 → −37 | A 9/10 review with a host reply |
+| `5eed4006-…-000000000006` | completed | Lukas | Dom Garden, Dom View Suite | −20 → −18 | A 7/10 review waiting for a reply |
+| `5eed4007-…-000000000007` | completed | Emma | Dom Garden, Garden Studio | −3 → −1 | A stay that just ended |
+| `5eed4008-…-000000000008` | cancelled | Emma | Canal Lantern, Classic Double | +20 → +22 | A guest cancellation |
+| `5eed4009-…-000000000009` | no-show | Lukas | Dom Garden, Garden Studio | −10 → −8 | A no-show |
 
 Each booking goes through the same policy code as a real checkout, so it has cancellation
 windows, per-night prices, tourist tax and a 4.5% commission. None has a Stripe payment or a
@@ -64,8 +84,9 @@ commission-ledger entry.
 | `properties` | `5eed1000-0000-4000-8000-…` |
 | `rooms` | `5eed2000-0000-4000-8000-…` |
 | `rate_plans` | `5eed3000-0000-4000-8000-…` |
-| `bookings` | `5eed4000-0000-4000-8000-…` |
+| `bookings` | `5eed400N-0000-4000-8000-00000000000N`: the number is in the prefix too, because the first 8 characters are the booking reference and must be unique |
 | `reservations` | `5eed5000-0000-4000-8000-…` |
 | `reviews` | `5eed6000-0000-4000-8000-…` |
 | `message_threads` | `5eed7000-0000-4000-8000-…` |
 | `user`, `organization`, `member` | `seed-user-…`, `seed-org-lantern`, `seed-member-…` |
+| `host_onboarding`, `host_agreement_sign_requests` | `seed-user-onboarding` |

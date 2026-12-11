@@ -26,8 +26,10 @@ export const SECURITY_LOG_RETENTION_YEARS = 2;
  * (`auth.*`), team changes (`member.*`), payout account changes (`payout.*`)
  * and opened guest details (`booking.glass-broken`).
  *
- * Everything else stays: the agreement evidence (`org.provisioned`,
- * `rates.inclusive-confirmed`, kept with the acceptance), booking money
+ * Everything else stays, apart from the enquiry notes below: the agreement
+ * evidence (`org.provisioned`, `rates.inclusive-confirmed`, and the old
+ * wizard's acceptance clicks archived at completion as
+ * `onboarding.scratchpad-archived`, kept with the acceptance), booking money
  * (`payment.*`) and the admin console's own trail (`admin.*`).
  *
  * New-device detection (packages/auth/src/host.ts) looks for an earlier
@@ -35,6 +37,18 @@ export const SECURITY_LOG_RETENTION_YEARS = 2;
  * counts as new again and its next sign-in sends an alert.
  */
 export const SECURITY_LOG_ACTIONS = ["auth.%", "member.%", "payout.%", "booking.glass-broken"] as const;
+
+/**
+ * The note that a hotel below the room minimum asked to hear from us
+ * (sendSmallHotelEnquiry in the onboarding actions): the host, the number of
+ * rooms and the city. The conversation itself is a support ticket, kept as
+ * support conversations are.
+ */
+export const SMALL_HOTEL_ENQUIRY_ACTION = "onboarding.small-hotel-enquiry";
+
+/** The audit_log actions kept ENQUIRY_NOTE_RETENTION_YEARS after they were written. */
+export const ENQUIRY_NOTE_ACTIONS = [SMALL_HOTEL_ENQUIRY_ACTION] as const;
+export const ENQUIRY_NOTE_RETENTION_YEARS = 2;
 
 type Query = <T>(text: string, values?: unknown[]) => Promise<T[]>;
 
@@ -45,11 +59,12 @@ type Query = <T>(text: string, values?: unknown[]) => Promise<T[]>;
  *    the IP address and browser);
  *  - team invitations INVITATION_RETENTION_DAYS after they were answered or
  *    expired (their property choices go with them, ON DELETE CASCADE);
- *  - security-log rows older than SECURITY_LOG_RETENTION_YEARS.
+ *  - security-log rows older than SECURITY_LOG_RETENTION_YEARS;
+ *  - enquiry notes older than ENQUIRY_NOTE_RETENTION_YEARS.
  */
 export async function purgeHostAccountData(
   deps: { query?: Query } = {},
-): Promise<{ sessions: number; invitations: number; securityLog: number }> {
+): Promise<{ sessions: number; invitations: number; securityLog: number; enquiryNotes: number }> {
   const run: Query = deps.query ?? query;
   const sessions = await run<{ id: string }>(
     `DELETE FROM "session" WHERE "expiresAt" < now() RETURNING id`,
@@ -69,5 +84,17 @@ export async function purgeHostAccountData(
       RETURNING id`,
     [SECURITY_LOG_RETENTION_YEARS, [...SECURITY_LOG_ACTIONS]],
   );
-  return { sessions: sessions.length, invitations: invitations.length, securityLog: securityLog.length };
+  const enquiryNotes = await run<{ id: string }>(
+    `DELETE FROM audit_log
+      WHERE created_at < now() - make_interval(years => $1)
+        AND action = ANY($2::text[])
+      RETURNING id`,
+    [ENQUIRY_NOTE_RETENTION_YEARS, [...ENQUIRY_NOTE_ACTIONS]],
+  );
+  return {
+    sessions: sessions.length,
+    invitations: invitations.length,
+    securityLog: securityLog.length,
+    enquiryNotes: enquiryNotes.length,
+  };
 }

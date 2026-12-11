@@ -72,6 +72,52 @@ describe("redactUrl: sign-in link tokens", () => {
   });
 });
 
+describe("redactUrl: Host Agreement sign links", () => {
+  test("the signer's page loses its token", () => {
+    expect(redactUrl(`https://business.openbookings.co/sign/${TOKEN}`)).toBe("https://business.openbookings.co/sign/[token]");
+    expect(redactUrl(`/sign/${TOKEN}?_rsc=1x2y#accept`)).toBe("/sign/[token]?_rsc=1x2y#accept");
+    expect(redactUrl(`/login?callbackURL=%2Fsign%2F${TOKEN}`)).toBe("/login?callbackURL=%2Fsign%2F[token]");
+  });
+
+  test("sign-in, sign-up and the route pattern are left alone", () => {
+    for (const url of ["/sign-in", "/sign-up/email", "/api/auth/sign-in/magic-link", "/sign/[token]", "/design/x", "/sign"]) {
+      expect(redactUrl(url)).toBe(url);
+    }
+  });
+
+  test("a $pageview and a Sentry event from the sign page carry no token", () => {
+    const pageview = {
+      event: "$pageview",
+      properties: {
+        $current_url: `https://business.openbookings.co/sign/${TOKEN}`,
+        $pathname: `/sign/${TOKEN}`,
+        $referrer: `https://business.openbookings.co/sign/${TOKEN}`,
+      },
+      $set_once: { $initial_current_url: `https://business.openbookings.co/sign/${TOKEN}` },
+    };
+    expect(JSON.stringify(redactDeep(pageview))).not.toContain(TOKEN);
+    const replay = { event: "$snapshot", properties: { $snapshot_data: [{ type: 4, data: { href: `/sign/${TOKEN}` } }] } };
+    expect(JSON.stringify(redactDeep(replay))).not.toContain(TOKEN);
+    const sentry = {
+      transaction: `/sign/${TOKEN}`,
+      request: { url: `https://business.openbookings.co/sign/${TOKEN}` },
+      breadcrumbs: [{ category: "navigation", data: { from: "/", to: `/sign/${TOKEN}` } }],
+    };
+    expect(JSON.stringify(sentryRedaction.beforeSend(sentry))).not.toContain(TOKEN);
+  });
+
+  test("a Sentry transaction (tracing is on) goes through the same redaction", () => {
+    const transaction = {
+      type: "transaction",
+      transaction: `GET /sign/${TOKEN}`,
+      request: { url: `https://business.openbookings.co/sign/${TOKEN}` },
+      contexts: { trace: { data: { "url.full": `https://business.openbookings.co/sign/${TOKEN}` } } },
+      spans: [{ description: `GET /sign/${TOKEN}`, data: { "http.url": `/sign/${TOKEN}` } }],
+    };
+    expect(JSON.stringify(sentryRedaction.beforeSendTransaction(transaction))).not.toContain(TOKEN);
+  });
+});
+
 describe("redactDeep", () => {
   test("a PostHog $pageview carries no token in any URL property", () => {
     const event = {

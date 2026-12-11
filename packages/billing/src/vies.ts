@@ -17,13 +17,21 @@ const RETRYABLE_ERRORS: ReadonlySet<string> = new Set([
   "TIMEOUT",
 ]);
 
-export type ViesResult = { valid: boolean; requestId: string | null; checkedAt: Date };
+export type ViesResult = {
+  valid: boolean;
+  requestId: string | null;
+  checkedAt: Date;
+  /** The trader name VIES gives for the number, when the member state shares it. */
+  name?: string | null;
+};
 
 export type ViesDeps = {
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   /** How long one call may take before it is aborted and retried (default 15s). */
   timeoutMs?: number;
+  /** Waits before each retry; its length is the number of retries (default 1s, 4s, 16s). A form that waits on the answer passes fewer. */
+  retryDelaysMs?: readonly number[];
   /** OpenBookings' own VAT number: VIES only issues a request identifier (proof of the check) when it is given. */
   requester: { countryCode: "NL"; vatNumber: string };
 };
@@ -53,7 +61,14 @@ type ViesResponse = {
   actionSucceed?: boolean;
   userError?: string;
   errorWrappers?: { error?: string }[];
+  name?: string;
 };
+
+/** VIES says `---` when a member state does not share the name. */
+function traderName(raw: string | undefined): string | null {
+  const name = raw?.trim();
+  return name && name !== "---" ? name : null;
+}
 
 /**
  * Asks VIES whether a VAT id is valid. Network errors, HTTP 5xx and VIES's
@@ -72,9 +87,10 @@ export async function checkVatId(vatId: string, deps: ViesDeps): Promise<ViesRes
     requesterNumber: deps.requester.vatNumber,
   });
 
+  const delays = deps.retryDelaysMs ?? RETRY_DELAYS_MS;
   let lastProblem = "no answer";
-  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-    if (attempt > 0) await sleep(RETRY_DELAYS_MS[attempt - 1]);
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    if (attempt > 0) await sleep(delays[attempt - 1]!);
 
     let res: Response;
     try {
@@ -106,9 +122,14 @@ export async function checkVatId(vatId: string, deps: ViesDeps): Promise<ViesRes
       return { valid: false, requestId: null, checkedAt: new Date() };
     }
     if (typeof json?.valid === "boolean") {
-      return { valid: json.valid, requestId: json.requestIdentifier ?? null, checkedAt: new Date() };
+      return {
+        valid: json.valid,
+        requestId: json.requestIdentifier ?? null,
+        checkedAt: new Date(),
+        name: traderName(json.name),
+      };
     }
     throw new ViesUnavailableError(`Unexpected VIES answer (HTTP ${res.status}${errors.length ? `: ${errors.join(", ")}` : ""})`);
   }
-  throw new ViesUnavailableError(`VIES did not answer after ${RETRY_DELAYS_MS.length + 1} tries (${lastProblem})`);
+  throw new ViesUnavailableError(`VIES did not answer after ${delays.length + 1} tries (${lastProblem})`);
 }

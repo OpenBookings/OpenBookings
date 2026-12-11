@@ -17,7 +17,9 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupCard } from "@/components/ui/radio-group";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Switch } from "@/components/ui/switch";
-import { savePolicies } from "../../_lib/actions";
+import { Button } from "@/components/ui/button";
+import { useEditAccess } from "@/components/dashboard/edit-access";
+import { keepCancellationTier, savePolicies } from "../../_lib/actions";
 import { PAYMENT_METHODS } from "../../_lib/schema";
 import type { FormState, PropertyEditorData } from "../../_lib/types";
 import { InfoTip } from "../info-tip";
@@ -198,6 +200,9 @@ function PoliciesFields({
         </FieldDescription>
         {state.errors?.cancellationTier && <FieldError>{state.errors.cancellationTier[0]}</FieldError>}
       </Field>
+      {property.cancellationTierSetAt === null ? (
+        <KeepTier propertyId={property.id} tier={property.cancellationTier} disabled={pending} />
+      ) : null}
 
       {/* ── Payment ─────────────────────────────────────────────────────── */}
       <FieldSeparator />
@@ -345,5 +350,40 @@ function PoliciesFields({
         {state.errors?.finePrint && <FieldError>{state.errors.finePrint[0]}</FieldError>}
       </Field>
     </FieldGroup>
+  );
+}
+
+/**
+ * Shown until the host has chosen a tier. Every property starts on Standard,
+ * so going live waits for an explicit choice (P3): saving this form with
+ * either tier, or keeping the one it has here, without having to finish the
+ * rest of the form first.
+ */
+function KeepTier({
+  propertyId,
+  tier,
+  disabled,
+}: {
+  propertyId: string;
+  tier: PropertyCancellationTier;
+  disabled: boolean;
+}) {
+  const [pending, startTransition] = React.useTransition();
+  const { canEdit } = useEditAccess();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+      <p className="text-muted-foreground text-sm">
+        You haven&apos;t chosen yet. {TIER_LABELS[tier]} is selected for now.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={disabled || pending || !canEdit}
+        onClick={() => startTransition(async () => void (await keepCancellationTier(propertyId)))}
+      >
+        Keep {TIER_LABELS[tier]}
+      </Button>
+    </div>
   );
 }

@@ -32,10 +32,14 @@ import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import {
   CONSENT_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  ENQUIRY_NOTE_RETENTION_YEARS,
   SECURITY_LOG_RETENTION_YEARS,
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
 import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
+import { STRIPE_STANDARD_EEA_LABEL, stripeStandardFeeCents } from "@openbookings/stripe/stripe-pricing";
+import { applicationFeeCents } from "@openbookings/stripe/fees";
+import { MIN_HOTEL_ROOMS, MIN_LISTING_PHOTOS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 
 const ROOT = join(import.meta.dir, "../content/docs");
 const RELEASE_NOTE_FILE = process.env.RELEASE_NOTE_FILE;
@@ -100,6 +104,19 @@ describe("commission", () => {
     );
     expect(stated.length).toBeGreaterThan(0);
     const wrong = stated.filter((s) => `${s.groups.find(Boolean)!.replace(",", ".")}%` !== DEFAULT_COMMISSION_LABEL);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("stripe fee", () => {
+  test("no page names another standard Stripe card fee", () => {
+    // "1.5% + €0.25" and the like: a percentage plus a fixed euro amount is how
+    // Stripe's card fee is written. Any page or release note that states one must
+    // state the constant the homepage and onboarding use.
+    const stated = sweep(/(\d+(?:[.,]\d+)?)\s?% \+ €\s?(\d+(?:[.,]\d{1,2})?)/g);
+    const wrong = stated.filter(
+      (s) => `${s.groups[0]!.replace(",", ".")}% + €${s.groups[1]!.replace(",", ".")}` !== STRIPE_STANDARD_EEA_LABEL,
+    );
     expect(wrong.map((s) => s.where)).toEqual([]);
   });
 });
@@ -273,6 +290,17 @@ describe("what we keep about the people in the console", () => {
     expect(text).toContain(`Team invitations are deleted ${INVITATION_RETENTION_DAYS} days after they're accepted or expire`);
     expect(text).toContain(`The security log (sign-ins, team changes, payout account changes and opened guest details) is kept for ${SECURITY_LOG_RETENTION_YEARS} years`);
     expect(text).toContain(`Support conversations are deleted ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after their last message`);
+    expect(text).toContain("Your answers while setting up a hotel are deleted when setup finishes.");
+    expect(text).toContain(
+      `A request for someone else to accept the Host Agreement is deleted when they accept it, or when its link expires, ${SIGN_REQUEST_TTL_DAYS} days after the last email.`,
+    );
+  });
+
+  test("the host-retention job deletes what the notice says, when it says", () => {
+    const job = page("self-hosted/how-to/schedule-the-background-jobs.mdx");
+    expect(job).toContain(
+      `older than ${SECURITY_LOG_RETENTION_YEARS} years, and the note that a hotel below the room minimum asked to hear from us ${ENQUIRY_NOTE_RETENTION_YEARS} years after it asked`,
+    );
   });
 
   test("no page names another consent-record period", () => {
@@ -286,5 +314,58 @@ describe("what we keep about the people in the console", () => {
     expect(security.filter((s) => Number(s.groups[0]) !== SECURITY_LOG_RETENTION_YEARS).map((s) => s.where)).toEqual([]);
     const support = sweep(/support conversations[^.|\n]*?(\d+) years/gi);
     expect(support.filter((s) => Number(s.groups[0]) !== SUPPORT_CONVERSATION_RETENTION_YEARS).map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("host onboarding and going live", () => {
+  // The rules come from @openbookings/authz/host-onboarding, which the
+  // onboarding screens, the Overview checklist and the editor read too.
+  const setUp = page("business/start-here/set-up-your-property.mdx");
+
+  test("the set-up page states the room minimum, the photo minimum and the link's lifetime", () => {
+    expect(setUp).toContain(`OpenBookings is for hotels with **${MIN_HOTEL_ROOMS} rooms or more**, for now.`);
+    expect(setUp).toContain(`With fewer than ${MIN_HOTEL_ROOMS} rooms you can't continue for now.`);
+    // apps/business/lib/support/server/small-hotel-enquiry.ts: a ticket a person answers, never Roy.
+    expect(setUp).toContain("becomes a support conversation that a person answers, not the AI assistant");
+    expect(setUp).toContain(`**Add photos**: at least ${MIN_LISTING_PHOTOS}, the hero image and ${MIN_LISTING_PHOTOS - 1} gallery photos`);
+    expect(setUp).toContain(`The link works for ${SIGN_REQUEST_TTL_DAYS} days.`);
+  });
+
+  test("the property page states the photo minimum", () => {
+    expect(page("business/rooms-and-property/your-property-details.mdx")).toContain(
+      `Your hotel needs at least ${MIN_LISTING_PHOTOS} photos before it can go live: the **Hero image** behind your property name, and at least ${MIN_LISTING_PHOTOS - 1} photos in the **Gallery**`,
+    );
+  });
+
+  test("no page names another room minimum", () => {
+    const stated = sweep(/(\d+)\+? rooms or more|fewer than (\d+) rooms|hotels with (\d+)\+ rooms/gi);
+    expect(stated.length).toBeGreaterThan(0);
+    const wrong = stated.filter((s) => Number(s.groups.find(Boolean)) !== MIN_HOTEL_ROOMS);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+
+  test("no page names another photo minimum", () => {
+    const stated = sweep(/at least (\d+)(?: photos)?,? (?:before it can go live|the hero image)|needs at least (\d+) photos/gi);
+    expect(stated.length).toBeGreaterThan(0);
+    const wrong = stated.filter((s) => Number(s.groups.find(Boolean)) !== MIN_LISTING_PHOTOS);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+
+  test("no page gives the signing link another lifetime", () => {
+    const stated = sweep(/link (?:works for|expires(?:, | after )?)(\d+) days/gi);
+    expect(stated.length).toBeGreaterThan(0);
+    const wrong = stated.filter((s) => Number(s.groups[0]) !== SIGN_REQUEST_TTL_DAYS);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+
+  test("the example booking adds up with the commission and Stripe's standard fee", () => {
+    // apps/business/lib/payout-example.ts: three nights at €120.
+    const guestPays = 3 * 12000;
+    const commission = applicationFeeCents(guestPays, DEFAULT_COMMISSION_RATE);
+    const stripe = stripeStandardFeeCents(guestPays);
+    const euros = (cents: number) => `€${(cents / 100).toFixed(2)}`;
+    expect(page("business/getting-paid/how-commission-works.mdx")).toContain(
+      `Setup shows an example booking: three nights at €120.00, so the guest pays ${euros(guestPays)}. The commission is ${euros(commission)}, Stripe's fee at its standard rate for European cards is ${euros(stripe)}, and you receive ${euros(guestPays - commission - stripe)}.`,
+    );
   });
 });

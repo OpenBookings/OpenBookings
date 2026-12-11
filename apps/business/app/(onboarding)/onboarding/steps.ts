@@ -1,17 +1,41 @@
-export const ONBOARDING_STEPS = ["core-info", "address", "legal", "stripe"] as const;
+/**
+ * The four onboarding steps, in order. Each is a page at /onboarding/<step>.
+ * The old wizard's slugs (core-info, address, legal, stripe) redirect.
+ */
+export const ONBOARDING_STEPS = ["company", "hotel", "agreement", "payments"] as const;
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
+/** Where a host without a wizard row starts. */
+export const WELCOME_PATH = "/onboarding/welcome";
+
+export function stepPath(step: OnboardingStep): string {
+  return `/onboarding/${step}`;
+}
+
+/** The rail's step labels. */
 export const STEP_TITLES: Record<OnboardingStep, string> = {
-  "core-info": "Tell us about your property",
-  address: "Where is your property located?",
-  legal: "Legal & agreements",
-  stripe: "Set up Stripe",
+  company: "Company",
+  hotel: "Hotel",
+  agreement: "Agreement",
+  payments: "Payments",
 };
 
-export const STEP_SUBTITLES: Record<OnboardingStep, string> = {
-  "core-info": "This is what guests will see on OpenBookings.",
-  address: "We use this to show your property on the map.",
-  legal: "We need a few details before you can start accepting bookings.",
-  stripe: "Connect your Stripe account to receive payouts.",
+/** Each step page's heading. */
+export const STEP_HEADINGS: Record<OnboardingStep, string> = {
+  company: "Your company",
+  hotel: "Your hotel",
+  agreement: "Host Agreement",
+  payments: "Get paid directly",
 };
+
+/** The line under each heading. The agreement shows its version there instead. */
+export const STEP_SUBTITLES: Record<OnboardingStep, string> = {
+  company: "Who the agreement is with.",
+  hotel: "Photos and rooms come later.",
+  agreement: "",
+  payments: "Guests pay into your own Stripe account.",
+};
+
+/** Where onboarding's "Email support" links go. */
+export const SUPPORT_MAILTO = "mailto:support@openbookings.co";

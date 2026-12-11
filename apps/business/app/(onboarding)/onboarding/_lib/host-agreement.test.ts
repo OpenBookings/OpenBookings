@@ -3,22 +3,23 @@ import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/aut
 import {
   decideHostAgreementSignature,
   isCurrentHostAgreement,
+  type AgreementSigner,
   type HostAgreementState,
-  type SignerDetails,
 } from "./host-agreement";
 
-const signer: SignerDetails = {
+const signer: AgreementSigner = {
+  name: "Jane Doe",
+  role: "Director",
+  email: "jane@example.test",
+  via: "self",
   legalCompanyName: "Acme Hotels BV",
-  fullName: "Jane Doe",
-  roleTitle: "Director",
-  vatNumber: "NL123456789B01",
 };
 const URL_ = "https://example.test/host-agreement-v1.2";
 const now = new Date("2026-11-16T10:00:00.000Z");
 const input = { signer, ip: "203.0.113.7", now, documentUrl: URL_ };
 
 describe("decideHostAgreementSignature", () => {
-  test("a first acceptance stores the version, doc id, URL, time and IP", () => {
+  test("a first acceptance stores the version, doc id, URL, time, IP, and who accepted for whom and how", () => {
     const d = decideHostAgreementSignature({} as HostAgreementState, input);
     expect(d.kind).toBe("sign");
     if (d.kind !== "sign") return;
@@ -28,18 +29,39 @@ describe("decideHostAgreementSignature", () => {
       docId: HOST_AGREEMENT_DOC_ID,
       version: HOST_AGREEMENT_VERSION,
       documentUrl: URL_,
+      signerName: "Jane Doe",
+      signerRole: "Director",
+      signerEmail: "jane@example.test",
+      signedVia: "self",
+      legalCompanyName: "Acme Hotels BV",
     });
-    expect(d.data).toMatchObject({ ...signer, hostAgreement: d.record });
+    expect(d.data).toEqual({ hostAgreement: d.record });
     expect(isCurrentHostAgreement(d.data.hostAgreement)).toBe(true);
   });
 
-  test("accepting the same version again changes nothing, signer details included", () => {
+  test("someone the host asked is recorded as accepting through a link", () => {
+    const d = decideHostAgreementSignature({} as HostAgreementState, {
+      ...input,
+      signer: { ...signer, name: "Piet", email: "piet@example.test", via: "link" },
+    });
+    expect(d.kind === "sign" && d.record).toMatchObject({ signerName: "Piet", signerEmail: "piet@example.test", signedVia: "link" });
+  });
+
+  test("the rest of the legal step is kept", () => {
+    const legal: HostAgreementState & { ratesInclusive: { signedAt: string; signerIp: string } } = {
+      ratesInclusive: { signedAt: "2026-01-01T00:00:00.000Z", signerIp: "x" },
+    };
+    const d = decideHostAgreementSignature(legal, input);
+    expect(d.kind === "sign" && d.data.ratesInclusive).toEqual(legal.ratesInclusive);
+  });
+
+  test("accepting the same version again changes nothing", () => {
     const first = decideHostAgreementSignature({} as HostAgreementState, input);
     if (first.kind !== "sign") throw new Error("expected sign");
 
     const again = decideHostAgreementSignature(first.data, {
       ...input,
-      signer: { ...signer, fullName: "Someone Else" },
+      signer: { ...signer, name: "Someone Else", via: "link" },
       ip: "198.51.100.1",
       now: new Date("2026-12-01T00:00:00.000Z"),
     });
@@ -48,7 +70,6 @@ describe("decideHostAgreementSignature", () => {
 
   test("an older version can be replaced by the current one", () => {
     const legal: HostAgreementState = {
-      ...signer,
       hostAgreement: {
         signedAt: "2026-01-01T00:00:00.000Z",
         signerIp: "198.51.100.1",
@@ -64,7 +85,7 @@ describe("decideHostAgreementSignature", () => {
   });
 
   test("a legacy unversioned record does not count as accepting", () => {
-    const legal = { ...signer, hostAgreement: { signedAt: "2026-01-01T00:00:00.000Z", signerIp: "x" } };
+    const legal = { hostAgreement: { signedAt: "2026-01-01T00:00:00.000Z", signerIp: "x" } };
     expect(isCurrentHostAgreement(legal.hostAgreement)).toBe(false);
     expect(decideHostAgreementSignature(legal, input).kind).toBe("sign");
   });

@@ -14,7 +14,7 @@ export type BillingFormState = {
 };
 
 const BILLING_PATH = "/dashboard/finance/billing";
-const FIELDS = ["legalName", "addressLine1", "addressLine2", "postalCode", "city", "countryCode", "vatId", "kvkNumber", "billingEmail"] as const;
+const FIELDS = ["legalName", "addressLine1", "addressLine2", "postalCode", "city", "countryCode", "vatId", "kvkNumber", "tin", "billingEmail"] as const;
 
 const fail = (message: string, fieldErrors: Record<string, string> = {}): BillingFormState => ({
   ok: false,
@@ -51,6 +51,8 @@ export async function saveBillingDetails(_prev: BillingFormState, formData: Form
 
   const { outcome } = await storeBillingDetails(scope.db, scope.organizationId, parsed.data);
   revalidatePath(BILLING_PATH);
+  // The Overview's "Complete company details" reads the same TIN and address.
+  revalidatePath("/dashboard");
   return { ok: true, message: "Billing details saved.", fieldErrors: {}, vat: outcome };
 }
 

@@ -31,10 +31,10 @@ const aurora = hotel("Hotel Aurora", "Aurora BV", "frontdesk");
 const borealis = hotel("Hotel Borealis", "Aurora BV", "owner,finance");
 const canal = hotel("Hotel Prinsengracht", "Canal Group", "manager");
 
-function header(properties: SwitchableProperty[], current: SwitchableProperty | null) {
+function header(properties: SwitchableProperty[], current: SwitchableProperty | null, live?: boolean) {
   return renderToStaticMarkup(
     <SidebarProvider>
-      <PropertySwitcher properties={properties} current={current} />
+      <PropertySwitcher properties={properties} current={current} currentLive={live} />
     </SidebarProvider>,
   );
 }
@@ -62,6 +62,16 @@ describe("the sidebar header", () => {
     expect(html).toContain("Aurora BV");
     expect(html).toContain("lucide-chevrons-up-down");
     expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  test("a hotel that isn't live says so under its name, for one hotel or many", () => {
+    for (const html of [header([aurora], aurora, false), header([aurora, canal], aurora, false)]) {
+      expect(html).toContain("Hotel Aurora");
+      expect(html).toContain("Not live");
+      expect(html.indexOf("Not live")).toBeGreaterThan(html.indexOf("Hotel Aurora"));
+    }
+    expect(header([aurora], aurora, true)).not.toContain("Not live");
+    expect(header([aurora], aurora)).not.toContain("Not live");
   });
 
   test("no hotel yet: the plain OpenBookings mark", () => {

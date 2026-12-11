@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { allSectionStatuses, canPublish, completedCount, sectionStatus } from "./completion";
+import { allSectionStatuses, canPublish, completedCount, MIN_LISTING_PHOTOS, sectionStatus } from "./completion";
 import type { PropertyEditorData } from "./types";
 
 const LONG = "A quiet coastal house with eleven rooms, a walled garden, and a kitchen that runs on whatever the boats brought in that morning.";
@@ -26,6 +26,7 @@ function complete(): PropertyEditorData {
       checkOutTime: "11:00",
       isActive: false,
       cancellationTier: "standard",
+      cancellationTierSetAt: "2026-12-01T10:00:00.000Z",
     },
     content: {
       overviewHeadline: "Where stillness meets the sea",
@@ -51,6 +52,7 @@ function complete(): PropertyEditorData {
       { id: "i1", url: "u1", group: "gallery", sortOrder: 0, altText: "Terrace" },
       { id: "i2", url: "u2", group: "gallery", sortOrder: 1, altText: "Garden" },
       { id: "i3", url: "u3", group: "gallery", sortOrder: 2, altText: "Kitchen" },
+      { id: "i4", url: "u4", group: "gallery", sortOrder: 3, altText: "Lobby" },
     ],
     highlights: [],
     amenityIds: ["a1"],
@@ -79,7 +81,8 @@ describe("sectionStatus — identity", () => {
 });
 
 describe("sectionStatus — photos", () => {
-  test("is complete with a hero and three captioned gallery images", () => {
+  test("is complete with a hero and four captioned gallery images: five photos (P1)", () => {
+    expect(MIN_LISTING_PHOTOS).toBe(5);
     expect(sectionStatus("photos", complete()).complete).toBe(true);
   });
 
@@ -89,12 +92,11 @@ describe("sectionStatus — photos", () => {
     expect(sectionStatus("photos", d).missing).toContain("Hero image");
   });
 
-  test("requires three gallery images", () => {
+  test("requires four gallery images besides the hero", () => {
     const d = complete();
-    d.images = d.images.filter((i) => i.group !== "gallery").concat([
-      { id: "i1", url: "u1", group: "gallery", sortOrder: 0, altText: "Terrace" },
-    ]);
-    expect(sectionStatus("photos", d).missing).toContain("At least 3 gallery photos");
+    d.images = d.images.filter((i) => i.sortOrder < 3 || i.group !== "gallery");
+    expect(d.images.length).toBe(MIN_LISTING_PHOTOS - 1);
+    expect(sectionStatus("photos", d).missing).toContain("At least 4 gallery photos");
   });
 
   test("requires alt text on every gallery image", () => {

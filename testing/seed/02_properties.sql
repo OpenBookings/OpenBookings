@@ -4,6 +4,11 @@
 --   Dom Garden Suites    Utrecht    live    Standard tier (free cancellation until 7 days before)
 --   Singel Loft House    Amsterdam  draft   not published, legal details missing
 --
+-- The two live hotels chose their tier (cancellation_tier_set_at) and have
+-- the 5 photos Go live asks for. The draft has neither, so its checklist on
+-- Overview starts open. declared_room_count is what onboarding asked; Dom
+-- Garden was set up before it asked.
+--
 -- Money is in whole euros and tax-inclusive, like every rate in the schema.
 -- Stripe accounts are placeholders; testing/scripts/setup.ts puts
 -- STRIPE_CONNECT_ACCOUNT_ID on the Amsterdam hotel when it is set, so that
@@ -13,22 +18,26 @@
 INSERT INTO properties
   (id, name, slug, subtitle, address_line_1, postal_code, city, country, timezone, location,
    check_in_time, check_in_until, check_out_time, is_active, cancellation_tier,
+   cancellation_tier_set_at, declared_room_count,
    organization_id, owner_user_id, stripe_account_id, created_at)
 VALUES
   ('5eed1000-0000-4000-8000-000000000001', 'Canal Lantern Hotel', 'canal-lantern-hotel',
    'A canal house hotel in the Jordaan', 'Testgracht 1', '1015 AA', 'Amsterdam', 'NL', 'Europe/Amsterdam',
    ST_SetSRID(ST_MakePoint(4.8840, 52.3738), 4326)::geography,
    '15:00', '23:00', '11:00', true, 'flex',
+   now() - interval '118 days', 20,
    'seed-org-lantern', 'seed-user-owner', 'acct_seed_canal_lantern', now() - interval '118 days'),
   ('5eed1000-0000-4000-8000-000000000002', 'Dom Garden Suites', 'dom-garden-suites',
    'Suites in the shadow of the Dom tower', 'Testplein 2', '3512 AA', 'Utrecht', 'NL', 'Europe/Amsterdam',
    ST_SetSRID(ST_MakePoint(5.1214, 52.0907), 4326)::geography,
    '14:00', '22:00', '11:00', true, 'standard',
+   now() - interval '110 days', NULL,
    'seed-org-lantern', 'seed-user-owner', 'acct_seed_dom_garden', now() - interval '110 days'),
   ('5eed1000-0000-4000-8000-000000000003', 'Singel Loft House', 'singel-loft-house',
    NULL, 'Testsingel 3', '1012 AA', 'Amsterdam', 'NL', 'Europe/Amsterdam',
    ST_SetSRID(ST_MakePoint(4.8900, 52.3700), 4326)::geography,
    '15:00', NULL, '10:00', false, 'standard',
+   NULL, 24,
    'seed-org-lantern', 'seed-user-owner', NULL, now() - interval '5 days')
 ON CONFLICT (id) DO NOTHING;
 
@@ -58,10 +67,12 @@ INSERT INTO property_images (property_id, url, "group", sort_order, alt_text) VA
   ('5eed1000-0000-4000-8000-000000000001', 'https://cdn.openbookings.co/Public/backgrounds/France-Paris.jpg',         'gallery',    1, 'Canal Lantern Hotel'),
   ('5eed1000-0000-4000-8000-000000000001', 'https://cdn.openbookings.co/Public/backgrounds/Italy-Rome.jpg',           'gallery',    2, 'Canal Lantern Hotel'),
   ('5eed1000-0000-4000-8000-000000000001', 'https://cdn.openbookings.co/Public/backgrounds/Hungary-Budapest.jpg',     'gallery',    3, 'Canal Lantern Hotel'),
+  ('5eed1000-0000-4000-8000-000000000001', 'https://cdn.openbookings.co/Public/backgrounds/Poland-Warsaw.jpg',        'gallery',    4, 'Canal Lantern Hotel'),
   ('5eed1000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Switzerland-Luzern.jpg',   'hero-image', 0, 'Dom Garden Suites'),
   ('5eed1000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Italy-Tuscany.jpg',        'gallery',    1, 'Dom Garden Suites'),
   ('5eed1000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Norway-Bergen.jpg',        'gallery',    2, 'Dom Garden Suites'),
-  ('5eed1000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Italy-Lake-Como.jpg',      'gallery',    3, 'Dom Garden Suites');
+  ('5eed1000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Italy-Lake-Como.jpg',      'gallery',    3, 'Dom Garden Suites'),
+  ('5eed1000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Greece-Milos.jpg',         'gallery',    4, 'Dom Garden Suites');
 
 -- The manager may only work on the Amsterdam hotel.
 INSERT INTO property_access (member_id, property_id) VALUES

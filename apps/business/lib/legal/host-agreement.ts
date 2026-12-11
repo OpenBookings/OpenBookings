@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { MDXProps } from "mdx/types";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
 
 export type HostAgreementVersion = {
   /** Also the archive URL segment: /legal/host-agreement/v/<version>. */
@@ -9,6 +10,19 @@ export type HostAgreementVersion = {
   effectiveFrom: string;
   lastUpdated: string;
   load: () => Promise<{ default: ComponentType<MDXProps>; title: string }>;
+  /**
+   * The self-contained HTML copy emailed after accepting this version
+   * (generated, see lib/legal/host-agreement-copy.ts). Required for the
+   * version hosts accept now.
+   */
+  loadCopy?: () => Promise<{ default: { html: string } }>;
+  /**
+   * "In short": four lines beside the text on onboarding's agreement step and
+   * the signer's page, cut from the version's own Lead. Numbers come from
+   * their constants (lib/legal/host-agreement.test.ts checks them against the
+   * Lead). Required for the version hosts accept now.
+   */
+  inShort?: readonly string[];
 };
 
 /**
@@ -21,16 +35,43 @@ export type HostAgreementVersion = {
  */
 export const HOST_AGREEMENT_VERSIONS: readonly HostAgreementVersion[] = [
   {
+    version: "1.8",
+    effectiveFrom: "2026-12-13",
+    lastUpdated: "2026-12-13",
+    load: () => import("@/content/legal/host-agreement/1.8/en.mdx"),
+    loadCopy: () => import("@/content/legal/host-agreement/1.8/en.copy.json"),
+    inShort: [
+      "Guests pay you directly",
+      `${DEFAULT_COMMISSION_LABEL} of the room price incl. VAT`,
+      "Never on tourist tax",
+      "Ranked by price, nothing for sale",
+    ],
+  },
+  {
     version: "1.7",
     effectiveFrom: "2026-12-12",
     lastUpdated: "2026-12-12",
     load: () => import("@/content/legal/host-agreement/1.7/en.mdx"),
+    loadCopy: () => import("@/content/legal/host-agreement/1.7/en.copy.json"),
+    inShort: [
+      "Guests pay you directly",
+      `${DEFAULT_COMMISSION_LABEL} of the room price incl. VAT`,
+      "Never on tourist tax",
+      "Ranked by price, nothing for sale",
+    ],
   },
   {
     version: "1.6",
     effectiveFrom: "2026-11-27",
     lastUpdated: "2026-11-27",
     load: () => import("@/content/legal/host-agreement/1.6/en.mdx"),
+    loadCopy: () => import("@/content/legal/host-agreement/1.6/en.copy.json"),
+    inShort: [
+      "Guests pay you directly",
+      `${DEFAULT_COMMISSION_LABEL} of the room price incl. VAT`,
+      "Never on tourist tax",
+      "Ranked by price, nothing for sale",
+    ],
   },
   {
     version: "1.5",

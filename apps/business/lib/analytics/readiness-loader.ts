@@ -61,9 +61,9 @@ export function createReadinessLoader(deps: ReadinessDeps) {
     const host = await deps.queryOne<HostRow>(
       `SELECT p.id,
               p.is_active,
-              COALESCE(p.stripe_account_id, o.step_data->>'stripe_account_id') AS stripe_account_id
+              COALESCE(p.stripe_account_id, op.stripe_account_id) AS stripe_account_id
          FROM properties p
-         LEFT JOIN host_onboarding o ON o.user_id = p.owner_user_id
+         LEFT JOIN org_profile op ON op.organization_id = p.organization_id
         WHERE ${CURRENT_PROPERTY_SQL}`,
       [userId, propertyId],
     );

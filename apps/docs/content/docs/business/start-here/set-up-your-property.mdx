@@ -1,57 +1,130 @@
 ---
 title: Set up your property
-description: The four steps every property completes before the dashboard unlocks.
+description: The four setup steps, then the checklist on Overview and Go live.
 ---
 
-*Last updated: 16 November 2026*
+*Last updated: 13 December 2026*
 
 ## Overview
 
-The first time you sign in, you are taken through a setup process instead of the dashboard. It collects what OpenBookings needs to show your property to guests, invoice correctly, and pay you.
+The first time you sign in, setup opens instead of the dashboard. It has four steps, **Company**, **Hotel**, **Agreement** and **Payments**, and takes about 15 minutes. Your answers are saved as you go, so you can stop and come back later.
 
-## How to provide your property details
+When setup is done, the dashboard opens on **Overview**. A checklist there takes you through what guests need to see, and **Go live** puts your hotel in search.
 
-1. Enter your **Property name**. This is required and is the name guests see.
-2. Optionally add a **Tagline**.
-3. Write a **Description** covering the location and what you offer.
-4. Add **Property photos**. Select the upload area to browse, or drag files onto it. 
-5. Optionally add your **House rules**.
-6. Select the button at the bottom right to continue.
+OpenBookings is for hotels with **20 rooms or more**, for now.
 
-## How to set your location
+## Before you start
 
-1. Start typing your address in **Search address**. 
-2. Choose the matching suggestion to drop a map pin.
-3. Check the **Street address**, **City**, **Postal code** and **Country** fields, and correct anything that came through wrong.
-4. Continue to the next step.
+Handy to have at hand:
 
-## How to accept the Host Agreement
+- your company's KvK, RSIN and VAT numbers (outside the Netherlands: its registration number, tax identification number and VAT number);
+- someone who can sign for the company: you, or someone you ask;
+- a Stripe account, or 10 minutes to create one.
 
-1. Fill in **Legal Company Name**, **Full Name**, **Role / Title** and **VAT Number**.
-2. Add your **CoC Number** if you have one.
-3. Tick the box confirming that your rates include VAT and mandatory fees, with tourist tax added on top from your tourist tax rules.
-4. Select **Read the Host Agreement v1.2** to open the agreement in a new tab, and read it. It includes the data processing agreement and its annexes, such as the cancellation tiers.
-5. Select **Accept the Host Agreement**, check the details in the confirmation window, then select **Accept agreement**.
-6. The button changes to **Host Agreement v1.2 accepted**. Select it to see the date you accepted.
+Select **Start** on the welcome screen. If your hotel has fewer rooms, select **For hotels with 20+ rooms** to tell us about it instead.
+
+## Step 1: Your company
+
+The Host Agreement is with your company, so this step asks who that is.
+
+1. Fill in **Legal name** and **VAT number**.
+2. Fill in **KvK** and **RSIN**. For a company outside the Netherlands these are **Company registration number** and **Tax identification number**; the labels follow the country you pick for the registered address.
+3. Fill in the **Registered address**. It must be in the EU.
+4. Fill in **Your name** and **Your role**. If you accept the agreement yourself, this is who accepts it.
+5. Select **Continue**.
+
+When you leave the VAT number, it is checked with VIES, the European Commission's VAT number check. **✓ VIES** means VIES knows the number. If VIES doesn't know it, you can't continue: check the number, or email support from the link under it. If VIES doesn't answer, you can continue anyway.
+
+The RSIN (or tax identification number) and the registered address are what DAC7, the EU's rules for reporting what hotels earn through platforms, asks for. See [Tax and reporting](/business/getting-paid/tax-and-reporting).
+
+## Step 2: Your hotel
+
+1. Fill in **Hotel name**. This is the name guests see.
+2. Fill in **Rooms**: how many rooms your hotel has.
+3. Fill in **Phone for guests**. It is shown on your hotel's page with your company details.
+4. Start typing the **Address** and pick the match to place the pin on the map, or select **Can't find it? Enter the address yourself**.
+5. Select **Continue**.
+
+With fewer than 20 rooms you can't continue for now. The form under the room count, **Tell us about your hotel**, sends your details to our support team: your message becomes a support conversation that a person answers, not the AI assistant. We reply by email.
+
+Photos, a description and your rooms come later, on the dashboard.
+
+## Step 3: The Host Agreement
+
+The agreement is on the page. The tabs show the parts most hosts check first, **Payments**, **Cancellation** and **Data**, or **All sections**. **In short** sums it up in four lines.
+
+To accept it yourself:
+
+1. Check the line with your name, your role and your company.
+2. Tick **I'm authorised to sign**.
+3. Select **Accept**.
+
+You see a receipt with the version, the time and your name. A copy arrives by email from legal@openbookings.co: what was recorded, with the full text of that version attached.
 
 <Callout type="warn">
-  Accepting is final for that version of the agreement. Your IP address, the time and the agreement version are recorded as evidence of your acceptance, and the legal detail fields are locked. Accepting again does not change the record. When a new version of the Host Agreement is published, you are asked to accept that version separately.
+  Accepting is final for that version of the agreement. The version, the time, your name, role and email address and your IP address are recorded as evidence. After accepting, **Legal name**, **Your name** and **Your role** on step 1 can't be changed. When a new version of the Host Agreement is published, you are asked to accept that version separately.
 </Callout>
 
-## How to connect payouts
+### When someone else signs
 
-1. Select the button to continue. You are taken to the payment processor's secure onboarding.
-2. Complete the details asked for and return to OpenBookings.
-3. The page updates automatically. If it says **Your account is under review**, wait 5 minutes and refresh. 
+If someone else signs for the company, such as a director:
 
-Once approved, you are moved to the dashboard.
+1. Select **Someone else signs**.
+2. Fill in their name, role and email address, and select **Send link**.
+3. They get an email with a personal link to the agreement. They don't need an account. The link works for 14 days.
+
+While you wait, the step shows **Waiting for** and their name:
+
+- **Resend** emails them a new link. The old link stops working.
+- **Cancel** withdraws the request.
+- **I'll sign myself** withdraws it so you can accept yourself.
+
+You can continue to payments meanwhile. When they accept, you both get the copy by email. If the company's legal name changes after you sent the link, they can't accept it: send a new one.
+
+## Step 4: Get paid directly
+
+Guests pay into your own Stripe account. You're the seller, payouts follow your own schedule, and OpenBookings never holds your money.
+
+1. Select **Connect Stripe**. New to Stripe? It takes about 10 minutes.
+2. Fill in what Stripe asks for, such as your company's details and the bank account your payouts go to, and come back to OpenBookings.
+3. If Stripe still needs something, select **Continue with Stripe**.
+
+The step also shows an example booking: what the guest pays, the commission, Stripe's fee and what you receive. See [How commission works](/business/getting-paid/how-commission-works#payment-processing-fees).
+
+Once Stripe has your details and the agreement is accepted, setup finishes and the dashboard opens. You don't wait for Stripe's review: it carries on while you get your hotel ready.
+
+## Get your hotel ready
+
+Until your hotel is live, **Overview** shows **Get** *your hotel* **ready for guests**: a checklist with your progress, such as *4 of 11* (the four setup steps count). Each row opens the place where you do it:
+
+- **Add photos**: at least 5, the hero image and 4 gallery photos, each gallery photo with alt text. See [Your property details](/business/rooms-and-property/your-property-details#photos).
+- **Describe your hotel**: a tagline, the description and the location.
+- **Add your rooms**.
+- **Set your rates**. Your prices include VAT, not tourist tax; the rates page asks you to confirm this once. See [How pricing works](/business/rates-and-availability/how-pricing-works).
+- **Tourist tax**: your city's rules, or **No tourist tax here**.
+- **Cancellation policy**: Flex or Standard. Choose one, or keep Standard.
+- **Check-in times and house rules**.
+- **Invite your team**: optional, and not counted.
+
+Hotels set up before this checklist existed may also see **Phone for guests** and **Complete company details** (the tax number and registered address, under Billing).
+
+Next to the list is your Stripe account:
+
+- **Connected**: Stripe has approved it.
+- **Stripe is checking**: nothing to do; this usually takes a day or two.
+- **More details needed**: select **Continue with Stripe**.
+
+## Go live
+
+When every required row is done and Stripe shows **Connected**, select **Go live**. Your hotel appears in search and guests can book. Until then, **Still needed** lists what is left.
+
+Only an owner or admin can take a hotel live. The publish switch under **Property** follows the same rule. Taking a hotel offline is always possible.
 
 ## Limitations and warnings
 
-- Setup must be completed in order. 
-- You cannot skip ahead to payouts before the earlier steps are done.
-- Once setup is complete, the setup flow is closed permanently. 
-- You cannot accept bookings until your payment account is approved.
+- OpenBookings is for hotels with 20 rooms or more in the EU, for now.
+- Once setup is finished, it closes. Change the company's details under **Billing**, and the hotel's under **Property**.
+- Your setup answers are deleted when setup finishes. What your hotel needs from them is kept with the hotel, the company details and the accepted agreement.
 
 ---
 

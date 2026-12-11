@@ -91,4 +91,11 @@ describe("business proxy: CSRF on /api", () => {
       expect(matches(path)).toBe(false);
     }
   });
+
+  test("the signer's page needs no sign-in: its token is the key", () => {
+    const matches = (path: string) => config.matcher.some((source) => pathToRegexp(source).test(path));
+    for (const path of ["/sign/x", "/sign/abc-DEF_123"]) {
+      expect(matches(path)).toBe(false);
+    }
+  });
 });

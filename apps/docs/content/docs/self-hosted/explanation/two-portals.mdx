@@ -44,3 +44,15 @@ they can do, and on which properties:
 "Chosen" properties are the ones the member has been given access to. The rules live in
 `@openbookings/authz` (`role-guide.ts` and `permissions.ts`), and every request on the host
 dashboard goes through it.
+
+## Before a hotel exists
+
+A new business account has no organisation yet. Until it has one, the host dashboard sends it to
+onboarding (`/onboarding/welcome`, then `/onboarding/company`, `hotel`, `agreement` and
+`payments`). Its answers are kept in `host_onboarding` and deleted when onboarding finishes and the
+organisation is created.
+
+Two pages on the host dashboard need no session at all: the Privacy notice for hosts
+(`/legal/host-privacy`) and `/sign/<token>`, where someone a host asked can accept the Host
+Agreement for the company. The token is the key: only its hash is stored, in
+`host_agreement_sign_requests`, and the row is deleted when it is used or expires.

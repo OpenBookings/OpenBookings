@@ -125,9 +125,9 @@ describe("promoteOnboardingToProperty", () => {
     const { deps, inserts } = fakeDb();
     await promoteOnboardingToProperty(input(), deps);
     const insert = inserts.find((i) => i.text.includes("INSERT INTO properties"))!;
-    // Positional binding ($1..$14): containment alone can't catch a swapped
+    // Positional binding ($1..$15): containment alone can't catch a swapped
     // pair of bindings (e.g. city/country), a dropped parameter, or a wrong
-    // arity, so this pins the exact array — order and all fourteen slots.
+    // arity, so this pins the exact array — order and all fifteen slots.
     expect(insert.values).toEqual([
       "Grand Hotel Amsterdam", // displayName
       "grand-hotel-amsterdam", // slug candidate
@@ -143,6 +143,7 @@ describe("promoteOnboardingToProperty", () => {
       "11:00", // check-out default
       null, // stripe_account_id
       "user-1", // userId
+      null, // declared_room_count: the old wizard never asked
     ]);
     // A promoted property can never be born published.
     expect(insert.text).toMatch(/\$13,\s*\$14,\s*false/);
@@ -201,5 +202,72 @@ describe("promoteOnboardingToProperty", () => {
     const i = input();
     delete i.stepData["legal-n-boring"];
     expect((await promoteOnboardingToProperty(i, deps)).created).toBe(true);
+  });
+
+  test("the new steps: hotel name, address, rooms and phone, company details", async () => {
+    const { deps, inserts } = fakeDb();
+    const result = await promoteOnboardingToProperty(
+      {
+        userId: "user-2",
+        userEmail: "gina@example.com",
+        stepData: {
+          company: {
+            legalName: "De Gouden Leeuw Hotels B.V.",
+            vatNumber: "NL859371246B01",
+            registrationNumber: "71920384",
+            tin: "123456782",
+          },
+          hotel: {
+            name: "Hotel De Gouden Leeuw",
+            rooms: 42,
+            phone: "+31 20 123 4567",
+            address: { streetAddress: "Herengracht 214", city: "Amsterdam", postalCode: "1016 BS", country: "NL" },
+            coordinates: [4.89, 52.37],
+          },
+          stripe_account_id: "acct_new",
+        },
+      },
+      deps,
+    );
+    expect(result).toEqual({ created: true, propertyId: "prop-for-hotel-de-gouden-leeuw", slug: "hotel-de-gouden-leeuw" });
+    const property = inserts.find((i) => i.text.includes("INSERT INTO properties"))!;
+    expect(property.values).toEqual([
+      "Hotel De Gouden Leeuw",
+      "hotel-de-gouden-leeuw",
+      null, // no tagline is asked any more
+      "Herengracht 214",
+      "1016 BS",
+      "Amsterdam",
+      "NL",
+      "Europe/Amsterdam",
+      4.89,
+      52.37,
+      "15:00",
+      "11:00",
+      "acct_new",
+      "user-2",
+      42,
+    ]);
+    const content = inserts.find((i) => i.text.includes("INSERT INTO property_content"))!;
+    expect(content.values).toEqual([
+      "prop-for-hotel-de-gouden-leeuw",
+      null,
+      [],
+      "De Gouden Leeuw Hotels B.V.",
+      "NL859371246B01",
+      "71920384",
+      "gina@example.com",
+      "+31 20 123 4567",
+    ]);
+  });
+
+  test("the old wizard's country name still finds the timezone", async () => {
+    const { deps, inserts } = fakeDb();
+    const i = input();
+    i.stepData["core-info-location"]!.country = "Germany";
+    await promoteOnboardingToProperty(i, deps);
+    const values = inserts.find((x) => x.text.includes("INSERT INTO properties"))!.values;
+    expect(values[6]).toBe("DE");
+    expect(values[7]).toBe("Europe/Berlin");
   });
 });

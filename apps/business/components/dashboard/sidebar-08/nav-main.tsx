@@ -35,14 +35,24 @@ export type NavItem = {
   navKey?: NavKey;
   /** Opens another site in a new tab, marked with the external-link arrow. Top-level items only. */
   external?: boolean;
+  /** Greyed until the first booking (decision 22), but still a link. */
+  muted?: boolean;
   items?: {
     title: string;
     url: string;
     navKey?: NavKey;
     /** A count beside the link, e.g. reviews waiting for a reply. Hidden at 0. */
     badge?: number;
+    /** Greyed until the first booking (decision 22), but still a link. */
+    muted?: boolean;
   }[];
 };
+
+/** Why a page is greyed before the first booking. It still opens, with its own empty state. */
+export const MUTED_REASON = "Fills up after your first booking";
+
+/** Muted, not greyed: the page opens fine, there's just nothing in it yet. */
+const MUTED = "opacity-55";
 
 const ANALYTICS_ROOT = "/dashboard/analytics/";
 
@@ -176,20 +186,23 @@ export function NavMain({
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton
                   asChild
-                  tooltip={item.title}
+                  tooltip={item.muted ? { children: MUTED_REASON, hidden: false } : item.title}
                   isActive={isItemActive(item)}
+                  data-muted={item.muted || undefined}
+                  className={item.muted ? MUTED : undefined}
                 >
                   <Link href={item.url} prefetch={true}>
                     <item.icon />
                     <span>{item.title}</span>
+                    {item.muted ? <span className="sr-only">({MUTED_REASON})</span> : null}
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );
           }
 
-          // Every page in it greyed: the header is muted too, but still opens.
-          const muted = item.items?.every((sub) => isGreyed(sub.navKey)) || undefined;
+          // Every page in it greyed or muted: the header is muted too, but still opens.
+          const muted = item.items?.every((sub) => isGreyed(sub.navKey) || sub.muted) || undefined;
 
           return (
             <Collapsible
@@ -233,6 +246,25 @@ export function NavMain({
                               </SidebarMenuSubButton>
                             </TooltipTrigger>
                             <TooltipContent side="right">{reason(subItem.title)}</TooltipContent>
+                          </Tooltip>
+                        </SidebarMenuSubItem>
+                      ) : subItem.muted ? (
+                        <SidebarMenuSubItem key={subItem.title}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <SidebarMenuSubButton
+                                asChild
+                                isActive={subItem.url === activeLink}
+                                data-muted="true"
+                                className={MUTED}
+                              >
+                                <CarriedLink href={subItem.url} prefetch={!subItem.url.startsWith(ANALYTICS_ROOT)}>
+                                  <span>{subItem.title}</span>
+                                  <span className="sr-only">({MUTED_REASON})</span>
+                                </CarriedLink>
+                              </SidebarMenuSubButton>
+                            </TooltipTrigger>
+                            <TooltipContent side="right">{MUTED_REASON}</TooltipContent>
                           </Tooltip>
                         </SidebarMenuSubItem>
                       ) : (

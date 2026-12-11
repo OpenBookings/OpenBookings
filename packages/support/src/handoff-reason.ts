@@ -27,6 +27,11 @@ export const HANDOFF_REASONS = [
   "cant_answer",
   /** The assistant is switched off, over its limits, or the model failed. */
   "unavailable",
+  /**
+   * A hotel below the room minimum asked about joining, from onboarding. Never
+   * the assistant's: the ticket is created with a person already on it.
+   */
+  "small_hotel_enquiry",
 ] as const;
 
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
@@ -41,6 +46,7 @@ export const HANDOFF_REASON_TEXT: Record<HandoffReason, string> = {
   check_amount: "He wasn't sure of an amount, so a person will check it.",
   cant_answer: "He couldn't find the answer.",
   unavailable: "He can't answer right now.",
+  small_hotel_enquiry: "Enquiries from smaller hotels always go to a person.",
 };
 
 /** The key in a message's `content_attributes` that marks a hand-off. */

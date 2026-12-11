@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { completionPrecheck } from "./onboarding-completion";
+import { completionBlocker, completionPrecheck } from "./onboarding-completion";
 
 describe("completionPrecheck", () => {
   test("a wizard with no Stripe account cannot complete", () => {
@@ -20,5 +20,21 @@ describe("completionPrecheck", () => {
     expect(completionPrecheck({ stripeAccountId: "acct_1", completedOrg: { callerIsMember: true } })).toBe(
       "already-complete",
     );
+  });
+});
+
+describe("completionBlocker", () => {
+  const done = { company: "complete", hotel: "complete", agreement: "accepted", payments: "submitted" } as const;
+
+  test("everything done: onboarding can complete, whatever Stripe's review says", () => {
+    expect(completionBlocker(done)).toBeNull();
+  });
+
+  test("each step that isn't done blocks, in order", () => {
+    expect(completionBlocker({ ...done, company: "open" })).toBe("company");
+    expect(completionBlocker({ ...done, hotel: "below-minimum" })).toBe("hotel");
+    expect(completionBlocker({ ...done, agreement: "awaiting-signer" })).toBe("agreement");
+    expect(completionBlocker({ ...done, agreement: "open" })).toBe("agreement");
+    expect(completionBlocker({ ...done, payments: "started" })).toBe("payments");
   });
 });

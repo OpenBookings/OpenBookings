@@ -16,7 +16,7 @@ export type BrandHotel = { propertyName: string; organizationName: string };
  * glance, and a hotel without one would have nothing to show. With no hotel
  * yet it is the mark beside "OpenBookings".
  */
-export function BrandLockup({ hotel }: { hotel: BrandHotel | null }) {
+export function BrandLockup({ hotel, live = true }: { hotel: BrandHotel | null; live?: boolean }) {
   return (
     <>
       <Image
@@ -34,7 +34,8 @@ export function BrandLockup({ hotel }: { hotel: BrandHotel | null }) {
       <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
         <span className="truncate font-medium">{hotel ? hotel.propertyName : "OpenBookings"}</span>
         <span className="truncate text-xs text-muted-foreground">
-          {hotel ? hotel.organizationName : "Property dashboard"}
+          {/* Until it goes live the line under the name says so (decision 22). */}
+          {hotel ? (live ? hotel.organizationName : "Not live") : "Property dashboard"}
         </span>
       </div>
     </>
@@ -42,11 +43,11 @@ export function BrandLockup({ hotel }: { hotel: BrandHotel | null }) {
 }
 
 /** The header as a link home, for anyone with nothing to switch between (one hotel, or none yet). */
-export function SidebarBrand({ hotel }: { hotel: BrandHotel | null }) {
+export function SidebarBrand({ hotel, live }: { hotel: BrandHotel | null; live?: boolean }) {
   return (
     <SidebarMenuButton size="lg" asChild className="group-data-[collapsible=icon]:hidden">
       <a href="/dashboard">
-        <BrandLockup hotel={hotel} />
+        <BrandLockup hotel={hotel} live={live} />
       </a>
     </SidebarMenuButton>
   );

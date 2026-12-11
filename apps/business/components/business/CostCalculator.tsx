@@ -4,10 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import { animate } from "framer-motion";
 import { formatCents } from "@openbookings/pricing/money";
 import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
+import {
+  STRIPE_STANDARD_EEA_FIXED_CENTS,
+  STRIPE_STANDARD_EEA_LABEL,
+  STRIPE_STANDARD_EEA_PERCENT_BPS,
+} from "@openbookings/stripe/stripe-pricing";
 
 const OB_RATE = DEFAULT_COMMISSION_RATE;
-const STRIPE_RATE = 0.015;
-const STRIPE_FIXED = 0.25;
+/** Stripe's standard EEA card fee, in the calculator's units: a fraction and euros. */
+const STRIPE_RATE = STRIPE_STANDARD_EEA_PERCENT_BPS / 10_000;
+const STRIPE_FIXED = STRIPE_STANDARD_EEA_FIXED_CENTS / 100;
 
 /** The calculator works in euros; it shows whole euros. */
 const eur = (euros: number) => formatCents(Math.round(euros) * 100);
@@ -213,7 +219,7 @@ export function CostCalculator() {
 
             <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/22">
               Competitor figures are typical published commission rates and vary by market and agreement.
-              OpenBookings cost includes Stripe processing (1.5% + €0.25 per booking, standard EEA cards),
+              OpenBookings cost includes Stripe processing ({STRIPE_STANDARD_EEA_LABEL} per booking, standard EEA cards),
               which Stripe charges you directly. We add nothing to it.
             </p>
           </div>

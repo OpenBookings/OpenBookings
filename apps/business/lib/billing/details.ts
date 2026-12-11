@@ -3,6 +3,7 @@ import type { Queryable } from "@openbookings/db";
 import { compactVatId, getBillingProfile, recordViesResult, upsertBillingProfile, type BillingProfile } from "@openbookings/billing/profiles";
 import { EU_COUNTRY_CODES } from "@openbookings/billing/vat";
 import { checkVatId, ViesUnavailableError } from "@openbookings/billing/vies";
+import { compactCompanyNumber, isValidRsin } from "@/lib/onboarding/ids";
 
 /** The VAT prefix VIES and tax offices use for a country (Greece is `EL`, not `GR`). */
 function vatPrefix(country: string): string {
@@ -49,12 +50,28 @@ export const billingDetailsSchema = z
       .transform(compactVatId)
       .refine((v) => /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(v), "Enter the VAT number with its country prefix, for example NL123456789B01"),
     kvkNumber: optional,
+    /**
+     * The company's tax identification number, which DAC7 reporting needs
+     * (org_profile.tin, not printed on invoices). For a Dutch company it is
+     * the RSIN, checked by the elfproef; elsewhere any single line.
+     */
+    tin: z
+      .string()
+      .trim()
+      .min(1, "Tax identification number is required")
+      .max(50)
+      .refine((v) => !MULTILINE.test(v), "Tax identification number must be a single line"),
     billingEmail: z.string().trim().min(1, "Billing email is required").pipe(z.email("Enter a valid email address")),
   })
   .refine((v) => v.vatId.startsWith(vatPrefix(v.countryCode)), {
     path: ["vatId"],
     message: "The VAT number must start with your country's prefix",
-  });
+  })
+  .refine((v) => v.countryCode !== "NL" || v.tin === "" || isValidRsin(v.tin), {
+    path: ["tin"],
+    message: "Enter the RSIN: 9 digits, as on your KvK extract",
+  })
+  .transform((v) => (v.countryCode === "NL" ? { ...v, tin: compactCompanyNumber(v.tin) } : v));
 
 export type BillingDetailsInput = z.infer<typeof billingDetailsSchema>;
 
@@ -97,6 +114,19 @@ export async function runVatCheck(
   }
 }
 
+/**
+ * Saves the company's TIN/RSIN on its org_profile (Q5: hosts from the old
+ * onboarding never gave one). An organisation without a profile row yet gets
+ * one, named after the billing legal name.
+ */
+export async function storeCompanyTin(db: Queryable, organizationId: string, tin: string, legalName: string): Promise<void> {
+  await db.query(
+    `INSERT INTO org_profile (organization_id, legal_entity_name, tin) VALUES ($1, $3, $2)
+     ON CONFLICT (organization_id) DO UPDATE SET tin = EXCLUDED.tin, updated_at = now()`,
+    [organizationId, tin, legalName],
+  );
+}
+
 /** Saves the form's fields, then checks the VAT number when it needs it. Returns the saved profile and how the check ended. */
 export async function storeBillingDetails(
   db: Queryable,
@@ -104,7 +134,9 @@ export async function storeBillingDetails(
   input: BillingDetailsInput,
   deps: VatCheckDeps = {},
 ): Promise<{ profile: BillingProfile; outcome: VatCheckOutcome }> {
-  const saved = await upsertBillingProfile(db, organizationId, input);
+  const { tin, ...fields } = input;
+  const saved = await upsertBillingProfile(db, organizationId, fields);
+  await storeCompanyTin(db, organizationId, tin, input.legalName);
   const outcome = await runVatCheck(db, saved, deps);
   const profile = (await getBillingProfile(db, organizationId)) ?? saved;
   return { profile, outcome };

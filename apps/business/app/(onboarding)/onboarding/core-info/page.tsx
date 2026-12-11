@@ -1,7 +1,9 @@
-import { loadStepData } from "../actions";
-import { CoreInfoClient } from "./client";
+import { redirect } from "next/navigation";
 
-export default async function CoreInfoPage() {
-  const stepData = await loadStepData();
-  return <CoreInfoClient initialValues={stepData["core-info-text"]} />;
+/**
+ * A step of the old wizard (before 2026-12). Bookmarks and open tabs land
+ * here; /onboarding sends the host to the step their saved data calls for.
+ */
+export default function OldStepPage() {
+  redirect("/onboarding");
 }

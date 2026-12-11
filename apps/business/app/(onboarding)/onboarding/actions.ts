@@ -1,83 +1,46 @@
 "use server";
 
 import { getServerSession } from "@/lib/auth";
-import { query, queryOne, withTransaction } from "@openbookings/db";
+import { SMALL_HOTEL_ENQUIRY_ACTION, query, queryOne, withTransaction, type Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { headers } from "next/headers";
-import { CONNECT_OWNER_METADATA_KEY, createConnectAccount, retrieveConnectAccount } from "@openbookings/stripe";
-import { provisionOrganizationTx } from "@/lib/provision-organization";
-import { completionPrecheck } from "@/lib/onboarding-completion";
-import { isStripeAccountReady } from "@/lib/stripe-readiness";
-import { promoteOnboardingToProperty } from "./promotion";
-import { summariseStripeAccount } from "./_lib/status";
-import { euPropertyCountry, parseClientStepData } from "./_lib/step-data";
-import { HOST_AGREEMENT_DOC_ID, hostAgreementUrl } from "@openbookings/authz/host-agreement";
+import { createConnectAccount, retrieveConnectAccount } from "@openbookings/stripe";
+import { completeOnboardingFor, type CompleteOnboardingResult } from "@/lib/onboarding/complete";
+import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { openSmallHotelEnquiry, smallHotelEnquirySchema } from "@/lib/support/server/small-hotel-enquiry";
+import { enquiryOrgId, smallHotelEnquiryDeps } from "@/lib/support/server/small-hotel-enquiry-deps";
+import { supportFlags } from "@openbookings/support";
+import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
-  decideHostAgreementSignature,
-  isCurrentHostAgreement,
-  type LegalSignatureRecord,
-  type SignerDetails,
-} from "./_lib/host-agreement";
+  companyData,
+  euPropertyCountry,
+  hotelData,
+  isClientStep,
+  parseDraft,
+  validateStep,
+  type ClientStep,
+  type CoreInfoLocationData,
+  type CoreInfoTextData,
+  type LegalNBoringData,
+  type OnboardingStepData,
+} from "./_lib/step-data";
+import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
+import { recordSelfAcceptance } from "@/lib/onboarding/self-accept";
+import { clientIp } from "@/lib/client-ip";
+import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
+import {
+  cancelSignRequest,
+  createSignRequest,
+  openSignRequest,
+  resendSignRequest,
+  type OpenSignRequest,
+  type SignRequestResult,
+} from "@/lib/onboarding/sign-requests";
+import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
+import { LOCKED_MESSAGE, lockedChanges, mergeStep, writeCompanyStep } from "@/lib/onboarding/wizard-writes";
 
-interface LegalAttemptRecord {
-  resetAt: string;
-  legalCompanyName: string;
-  fullName: string;
-  roleTitle: string;
-  vatNumber?: string;
-  cocNumber?: string;
-  partnerAgreement?: LegalSignatureRecord;
-  dpa?: LegalSignatureRecord;
-}
-
-export interface LegalNBoringData {
-  legalCompanyName: string;
-  fullName: string;
-  roleTitle: string;
-  vatNumber: string;
-  cocNumber?: string;
-  /** Acceptance of the Host Agreement, with the version accepted (see _lib/host-agreement.ts). */
-  hostAgreement?: LegalSignatureRecord;
-  /**
-   * Legacy: clicks on the unversioned "Partner Agreement" button, which showed
-   * no text. Kept as history; they do not count as accepting the Host Agreement.
-   */
-  partnerAgreement?: LegalSignatureRecord;
-  /** Legacy: never asked for in the UI. The DPA is part of the Host Agreement. */
-  dpa?: LegalSignatureRecord;
-  /**
-   * Confirmation that the host's rates include VAT, with tourist tax added on top (see
-   * RATES_TAX_INCLUSIVE_STATEMENT). Becomes an org_consent row when the
-   * organisation is provisioned.
-   */
-  ratesInclusive?: LegalSignatureRecord;
-  previousAttempts?: LegalAttemptRecord[];
-}
-
-export interface CoreInfoTextData {
-  displayName: string;
-  tagline: string;
-  description: string;
-  houseRulesText: string;
-}
-
-export interface CoreInfoLocationData {
-  streetAddress: string;
-  city: string;
-  country: string;
-  postalCode: string;
-  coordinates: [number, number] | null;
-}
-
-type StepData = {
-  "core-info-text"?: CoreInfoTextData;
-  "core-info-location"?: CoreInfoLocationData;
-  "legal-n-boring"?: LegalNBoringData;
-  [key: string]: unknown;
-};
-
-/** Keys under which step data is persisted in `host_onboarding`. Stable across URL slug renames. */
-export type DbStep = "core-info-text" | "core-info-location" | "legal-n-boring";
+export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
 async function getSession() {
   const session = await getServerSession();
@@ -85,53 +48,202 @@ async function getSession() {
   return session;
 }
 
+/** The shared pool as a Queryable, for the wizard writes. */
+const pool: Queryable = { query: async (text, values) => ({ rows: await query(text, values) }) };
+
 /**
- * Write one step's data and mark it complete. Server-internal: callers pass a
- * step and a value the server itself produced. Not exported, so it is not a
- * server action.
+ * Whether the user already owns an organisation that finished onboarding. Such
+ * a user has nothing left to set up (provisioning would hand them that same
+ * organisation again), so wizard writes are refused: a stale tab saving a
+ * draft must not recreate the scratchpad completeOnboarding deleted.
  */
-async function persistStepData(userId: string, step: DbStep, data: unknown): Promise<void> {
-  await query(
-    `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-     VALUES ($1, ARRAY[$2::text], $3::jsonb)
-     ON CONFLICT (user_id) DO UPDATE SET
-       completed_steps = (
-         SELECT array_agg(DISTINCT elem ORDER BY elem)
-         FROM unnest(
-           array_append(host_onboarding.completed_steps, $2::text)
-         ) AS elem
-       ),
-       step_data = host_onboarding.step_data || $3::jsonb`,
-    [userId, step, JSON.stringify({ [step]: data })]
+async function ownsCompletedOrg(userId: string): Promise<boolean> {
+  const row = await queryOne<{ owns: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM "member" m
+       JOIN org_profile op ON op.organization_id = m."organizationId"
+       WHERE m."userId" = $1 AND m.role = 'owner'
+         AND op.onboarding_completed_at IS NOT NULL
+         AND m."organizationId" <> $2
+     ) AS owns`,
+    [userId, DEMO_ORG_ID],
   );
+  return row?.owns ?? false;
+}
+
+export type StepActionResult =
+  | { ok: true }
+  | { ok: false; error: string; fieldErrors?: Record<string, string> };
+
+const ALREADY_COMPLETE = "Your onboarding is already complete.";
+/**
+ * Save what the host typed so far on `step`, without finishing it. Backs the
+ * rail's "Saved as you go". Also how the welcome screen's Start creates the
+ * wizard row: `saveDraft("company", {})`.
+ *
+ * Callable from the browser, so `step` and `data` are untrusted: only the two
+ * form steps are accepted, each parsed to exactly its draft fields.
+ */
+export async function saveDraft(step: ClientStep, data: unknown): Promise<StepActionResult> {
+  const session = await getSession();
+  const clean = parseDraft(step, data);
+  if (clean === null || !isClientStep(step)) return { ok: false, error: "Invalid onboarding data" };
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+
+  if (step === "company") {
+    // Checked under the row's lock: an acceptance can't land in between.
+    const written = await writeCompanyStep(withTransaction, session.user.id, clean, false);
+    return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
+  }
+  await mergeStep(pool, session.user.id, step, clean, false);
+  return { ok: true };
 }
 
 /**
- * Persist step data from the onboarding forms and mark the step complete.
+ * Finish `step` (the form's Continue): the data must be complete and valid.
  *
- * Callable straight from the browser, so `step` and `data` are untrusted: only
- * the steps the forms save are accepted, parsed to exactly their fields (see
- * _lib/step-data.ts for why — `step` becomes a key in the same JSON that holds
- * the Stripe payout account and the signed legal records).
+ * - Company: once the current Host Agreement is accepted, the legal name and
+ *   the signer's name and role are fixed, because the acceptance names them.
+ * - Hotel: hotels below MIN_HOTEL_ROOMS can't continue (P11); the form offers
+ *   to tell support about the hotel instead.
  */
-export async function saveStepData(step: DbStep, data: unknown): Promise<void> {
+export async function completeStep(step: ClientStep, data: unknown): Promise<StepActionResult> {
   const session = await getSession();
-  const clean = parseClientStepData(step, data);
-  if (clean === null) throw new Error("Invalid onboarding data");
-  await persistStepData(session.user.id, step, clean);
+  if (!isClientStep(step)) return { ok: false, error: "Invalid onboarding data" };
+  const validated = validateStep(step, data);
+  if (!validated.ok) {
+    return { ok: false, error: "Some fields need another look.", fieldErrors: validated.fieldErrors };
+  }
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+
+  if (step === "company") {
+    // Early, so a locked field doesn't cost a VIES call; writeCompanyStep
+    // checks again under the row's lock.
+    const stepData = await loadStepData();
+    const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>);
+    if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
+
+    // The VIES rule holds on the server too: the form checks on blur, but a
+    // number nobody checked yet is checked here before the step counts as done.
+    const vatNumber = (validated.data as { vatNumber: string }).vatNumber;
+    let vies = companyData(stepData).vies;
+    if (vies?.vatNumber !== vatNumber) {
+      const check = await runVatCheck(session.user.id, vatNumber);
+      vies = check.vies;
+    }
+    if (vies?.vatNumber === vatNumber && !vies.valid) {
+      return { ok: false, error: VIES_INVALID_MESSAGE, fieldErrors: { vatNumber: VIES_INVALID_MESSAGE } };
+    }
+    const written = await writeCompanyStep(
+      withTransaction,
+      session.user.id,
+      validated.data as unknown as Record<string, unknown>,
+      true,
+    );
+    return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
+  }
+  if (step === "hotel" && (validated.data as { rooms: number }).rooms < MIN_HOTEL_ROOMS) {
+    const error = `OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more for now.`;
+    return { ok: false, error, fieldErrors: { rooms: error } };
+  }
+
+  await mergeStep(pool, session.user.id, step, validated.data as unknown as Record<string, unknown>, true);
+  return { ok: true };
 }
 
-/** Server-side write of legal data the server built (signatures, resets). */
-async function saveLegalData(data: LegalNBoringData): Promise<void> {
+/** Shown when VIES says it doesn't know the number; the form adds a link to email support. */
+const VIES_INVALID_MESSAGE = "VIES doesn't know this VAT number.";
+
+/** Checks per user, per window: VIES is a shared public service. */
+const VIES_CHECKS_PER_WINDOW = 10;
+const VIES_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Check `vatNumber` against VIES and keep a definite answer under
+ * `company.vies`. Rate-limited per user; over the limit it counts as VIES
+ * being unavailable, which does not block. Not exported.
+ */
+async function runVatCheck(userId: string, vatNumber: string): Promise<CompanyVatCheck> {
+  if (!checkRateLimit(`onboarding-vies:${userId}`, VIES_CHECKS_PER_WINDOW, VIES_WINDOW_MS).allowed) {
+    return { status: "unavailable" };
+  }
+  const check = await checkCompanyVat(vatNumber);
+  if (check.vies) await mergeStep(pool, userId, "company", { vies: check.vies }, false);
+  return check;
+}
+
+export type VerifyCompanyVatResult =
+  | { ok: true; status: CompanyVatCheck["status"]; viesName: string | null }
+  | { ok: false; error: string };
+
+/**
+ * The company step's VIES badge: check the VAT number the host typed (Q2).
+ * `verified` shows "✓ VIES"; `invalid` blocks Continue with
+ * "VIES doesn't know this VAT number"; `unavailable` and `not_configured`
+ * don't block.
+ */
+export async function verifyCompanyVat(vatNumber: string): Promise<VerifyCompanyVatResult> {
   const session = await getSession();
-  await persistStepData(session.user.id, "legal-n-boring", data);
+  if (typeof vatNumber !== "string" || vatNumber.length > 50) return { ok: false, error: "Invalid VAT number" };
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+  const check = await runVatCheck(session.user.id, vatNumber);
+  return { ok: true, status: check.status, viesName: check.vies?.name ?? null };
+}
+
+/**
+ * "Tell us about your hotel" (P11): a hotel below MIN_HOTEL_ROOMS can't
+ * continue, but can tell support about itself. It becomes a host support
+ * ticket with a person on it from the start (Roy doesn't answer it), filed
+ * under the host's organisation when they have one, and an audit row; three
+ * a day per host.
+ */
+export async function sendSmallHotelEnquiry(input: unknown): Promise<StepActionResult> {
+  const session = await getSession();
+  const parsed = smallHotelEnquirySchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) fieldErrors[issue.path.join(".")] ??= issue.message;
+    return { ok: false, error: "Some fields need another look.", fieldErrors };
+  }
+  if (!supportFlags.chatEnabled) {
+    return { ok: false, error: "We can't take messages here right now. Please try again later." };
+  }
+  if (!checkRateLimit(`small-hotel-enquiry:${session.user.id}`, 3, 24 * 60 * 60 * 1000).allowed) {
+    return { ok: false, error: "We have your message already. We'll reply by email." };
+  }
+  const stepData = await loadStepData();
+  const hotel = hotelData(stepData);
+  const host = {
+    userId: session.user.id,
+    name: session.user.name?.trim() || session.user.email,
+    email: session.user.email,
+    hotelName: hotel.name?.trim() || null,
+    country: hotel.address?.country?.trim() || null,
+    legalName: companyData(stepData).legalName?.trim() || null,
+  };
+  try {
+    await openSmallHotelEnquiry(
+      { enquiry: parsed.data, host, orgId: await enquiryOrgId(session) },
+      smallHotelEnquiryDeps(host),
+    );
+  } catch (err) {
+    console.error("[onboarding] small hotel enquiry failed:", err);
+    return { ok: false, error: "We couldn't send your message. Please try again." };
+  }
+  // Deleted after ENQUIRY_NOTE_RETENTION_YEARS by the host-retention job.
+  await query(`INSERT INTO audit_log (action, actor_user_id, detail) VALUES ($1, $2, $3)`, [
+    SMALL_HOTEL_ENQUIRY_ACTION,
+    session.user.id,
+    JSON.stringify({ rooms: parsed.data.rooms, city: parsed.data.city }),
+  ]);
+  return { ok: true };
 }
 
 /** Load all previously saved step data for the current user. */
-export async function loadStepData(): Promise<StepData> {
+export async function loadStepData(): Promise<OnboardingStepData> {
   const session = await getSession();
 
-  const row = await queryOne<{ step_data: StepData }>(
+  const row = await queryOne<{ step_data: OnboardingStepData }>(
     `SELECT step_data FROM host_onboarding WHERE user_id = $1`,
     [session.user.id]
   );
@@ -144,103 +256,101 @@ export type SignHostAgreementResult =
   | { ok: false; error: string };
 
 /**
- * Record that the host accepted the current Host Agreement. Captures the
- * signer's IP server-side and stores the version and where its text was
- * published.
+ * Record that the host accepted the current Host Agreement themselves.
+ *
+ * The browser only confirms the host is authorised to sign
+ * (`{ authorised: true }`). Who signs, in what role and for which company come
+ * from the saved company step on the server; the email from the session; the
+ * IP from the request. The record keeps the version and where its text was
+ * published, and a copy is emailed to the host (from legal@, untracked).
  *
  * Final per version: once this version is accepted, calling again changes
- * nothing (not the date, the IP or the signer details) and returns the
- * original record. Accepting a newer version later is a new record.
+ * nothing (not the date, the IP or the signer) and returns the original
+ * record. Accepting a newer version later is a new record. An open request to
+ * someone else to accept is withdrawn: the host signed instead.
  *
  * Refused when there is no text to link (a malformed HOST_AGREEMENT_URL):
  * accepting an agreement nobody can read is no agreement.
  */
-export async function signHostAgreement(signer: SignerDetails): Promise<SignHostAgreementResult> {
+export async function signHostAgreement(input: { authorised: true }): Promise<SignHostAgreementResult> {
   const session = await getSession();
-  const hdrs = await headers();
+  if (input?.authorised !== true) {
+    return { ok: false, error: "Confirm that you're authorised to sign for the company." };
+  }
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
-  const ip =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    hdrs.get("x-real-ip") ??
-    "unknown";
-
-  const existing = await loadStepData();
-  const legal = existing["legal-n-boring"] ?? ({} as LegalNBoringData);
-
-  // Posted by the browser, so typed only by hope.
-  const details: SignerDetails = {
-    legalCompanyName: String(signer?.legalCompanyName ?? "").trim().slice(0, 200),
-    fullName: String(signer?.fullName ?? "").trim().slice(0, 200),
-    roleTitle: String(signer?.roleTitle ?? "").trim().slice(0, 200),
-    vatNumber: String(signer?.vatNumber ?? "").trim().slice(0, 50),
-    ...(signer?.cocNumber ? { cocNumber: String(signer.cocNumber).trim().slice(0, 50) } : {}),
-  };
-
-  const decision = decideHostAgreementSignature(legal, {
-    signer: details,
+  const ip = clientIp(await headers());
+  const outcome = await recordSelfAcceptance(withTransaction, {
+    userId: session.user.id,
+    email: session.user.email,
     ip,
     now: new Date(),
     documentUrl: hostAgreementUrl(),
   });
-
-  if (
-    decision.kind === "sign" &&
-    !(details.legalCompanyName && details.fullName && details.roleTitle && details.vatNumber)
-  ) {
-    return { ok: false, error: "Fill in your company name, full name, role and VAT number first." };
-  }
-  if (decision.kind === "unavailable") {
+  if (outcome.kind === "already-signed") return { ok: true, signedAt: outcome.signedAt, alreadySigned: true };
+  if (outcome.kind === "unavailable") {
     return { ok: false, error: "The Host Agreement is not published yet, so it cannot be accepted." };
   }
-  if (decision.kind === "already-signed") {
-    return { ok: true, signedAt: decision.record.signedAt, alreadySigned: true };
-  }
+  if (outcome.kind === "company-incomplete") return { ok: false, error: "Finish your company details first." };
+  const record = outcome.record;
 
-  // The read above and this write are not one transaction. The WHERE makes the
-  // write itself refuse to replace an acceptance of this version that landed
-  // in between (a double click from two tabs).
-  const written = await query(
-    `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-     VALUES ($1, ARRAY['legal-n-boring'::text], $2::jsonb)
-     ON CONFLICT (user_id) DO UPDATE SET
-       completed_steps = (
-         SELECT array_agg(DISTINCT elem ORDER BY elem)
-         FROM unnest(array_append(host_onboarding.completed_steps, 'legal-n-boring'::text)) AS elem
-       ),
-       step_data = host_onboarding.step_data || $2::jsonb
-     WHERE host_onboarding.step_data #>> '{legal-n-boring,hostAgreement,docId}' IS DISTINCT FROM $3
-     RETURNING user_id`,
-    [session.user.id, JSON.stringify({ "legal-n-boring": decision.data }), HOST_AGREEMENT_DOC_ID],
-  );
-  if (written.length === 0) {
-    const now = (await loadStepData())["legal-n-boring"]?.hostAgreement;
-    return { ok: true, signedAt: now?.signedAt ?? decision.record.signedAt, alreadySigned: true };
-  }
+  // The host accepted themselves: a request to someone else is moot.
+  await cancelSignRequest({ db: signRequestDeps().db }, session.user.id);
 
-  return { ok: true, signedAt: decision.record.signedAt, alreadySigned: false };
+  // Sent only by the write that recorded the acceptance; never throws.
+  await sendAgreementCopy({
+    record: { ...record, version: record.version! },
+    legalCompanyName: record.legalCompanyName!,
+    to: [session.user.email],
+  });
+
+  return { ok: true, signedAt: record.signedAt, alreadySigned: false };
 }
 
+/** Emails to signers per host per day, requests and resends together. */
+const SIGN_REQUEST_SENDS_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function sessionHost(session: { user: { name?: string | null; email: string } }) {
+  return { name: session.user.name?.trim() || session.user.email, email: session.user.email };
+}
+
+export type SignatureRequestResult = SignRequestResult;
+
 /**
- * Record (or withdraw) the host's confirmation that their rates include tax.
- * Captured like a signature, with time and IP, because guests are told the
- * price includes tax on the strength of it.
+ * "Someone else signs": email `signer` ({ name, role, email }) a personal link
+ * to accept the Host Agreement for the host's company. Replaces any earlier
+ * request. The host can go on to payments meanwhile.
  */
-export async function setInclusiveRatesConfirmation(confirmed: boolean): Promise<void> {
-  await getSession();
-  const hdrs = await headers();
-  const ip =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    hdrs.get("x-real-ip") ??
-    "unknown";
+export async function requestSignature(signer: unknown): Promise<SignatureRequestResult> {
+  const session = await getSession();
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+  if (!checkRateLimit(`sign-request:${session.user.id}`, SIGN_REQUEST_SENDS_PER_DAY, DAY_MS).allowed) {
+    return { ok: false, error: "That's enough emails for today. Try again tomorrow." };
+  }
+  return createSignRequest(signRequestDeps(), { userId: session.user.id, host: sessionHost(session), signer });
+}
 
-  const existing = await loadStepData();
-  const legal = { ...(existing["legal-n-boring"] ?? ({} as LegalNBoringData)) };
-  delete legal.ratesInclusive;
+/** Send the request again (with a new link): once per 10 minutes, five emails a day. */
+export async function resendSignature(): Promise<SignatureRequestResult> {
+  const session = await getSession();
+  if (!checkRateLimit(`sign-request:${session.user.id}`, SIGN_REQUEST_SENDS_PER_DAY, DAY_MS).allowed) {
+    return { ok: false, error: "That's enough emails for today. Try again tomorrow." };
+  }
+  return resendSignRequest(signRequestDeps(), { userId: session.user.id, host: sessionHost(session) });
+}
 
-  await saveLegalData({
-    ...legal,
-    ...(confirmed && { ratesInclusive: { signedAt: new Date().toISOString(), signerIp: ip } }),
-  });
+/** Withdraw the request; also "I'll sign myself". */
+export async function cancelSignature(): Promise<{ ok: true }> {
+  const session = await getSession();
+  await cancelSignRequest(signRequestDeps(), session.user.id);
+  return { ok: true };
+}
+
+/** The open request the agreement step shows ("Waiting for {name}"), or null. */
+export async function loadSignatureRequest(): Promise<OpenSignRequest | null> {
+  const session = await getSession();
+  return openSignRequest(signRequestDeps(), session.user.id);
 }
 
 /** Create a Stripe Connect account for the host (idempotent — skips if already provisioned). */
@@ -254,22 +364,22 @@ export async function provisionStripeAccount(): Promise<string> {
   );
   if (existingRow?.stripe_account_id) return existingRow.stripe_account_id;
 
+  // The new steps, or what the old wizard saved (a host who started there).
   const stepData = await loadStepData();
-  const legal = stepData["legal-n-boring"];
-  const location = stepData["core-info-location"];
+  const legalName = companyData(stepData).legalName?.trim();
+  const hotelCountry = hotelData(stepData).address?.country;
 
-  if (!legal) throw new Error("Legal step data is missing");
-  if (!location) throw new Error("Location step data is missing");
+  if (!legalName) throw new Error("Company step data is missing");
 
   // The country decides which regulator the account sits under and cannot be
   // changed afterwards, so it is never defaulted.
-  if (!location.country) throw new Error("Property country is missing");
-  const country = euPropertyCountry(location.country);
+  if (!hotelCountry) throw new Error("Hotel country is missing");
+  const country = euPropertyCountry(hotelCountry);
   if (!country) throw new Error("OpenBookings is only for properties in the EU");
 
   const accountId = await createConnectAccount({
     email: session.user.email,
-    legalCompanyName: legal.legalCompanyName,
+    legalCompanyName: legalName,
     country,
     userId,
   });
@@ -286,121 +396,20 @@ export async function provisionStripeAccount(): Promise<string> {
 }
 
 /**
- * Mark onboarding as complete: provision the organization and materialise the
- * host's property in the same transaction, so org + profile + owner membership
- * + consent rows + audit event + property land together or not at all. An
- * abandoned or failed completion never leaves partial rows (handoff task 9).
- *
- * Property creation lives in promoteOnboardingToProperty rather than inline:
- * it handles slug collisions and country->timezone mapping, seeds
- * property_content, and is shared with the backfill script. It is given
- * transaction-bound deps so its INSERTs roll back with the org if anything
- * below fails — its ON CONFLICT DO NOTHING is deliberately written to be safe
- * inside a surrounding transaction.
- *
- * This is the only place onboarding is marked complete
- * (`org_profile.onboarding_completed_at`), so it checks for itself what the
- * verify step checks in the browser: the Stripe account must be ready.
+ * Finish onboarding once every step is done and Stripe has the host's details
+ * (decision 19; Stripe may still be reviewing them). Provisions the
+ * organisation and the property in one transaction and deletes the wizard
+ * row; see lib/onboarding/complete.ts. This is the only place onboarding is
+ * marked complete (`org_profile.onboarding_completed_at`).
  */
-export async function completeOnboarding(): Promise<void> {
+export async function completeOnboarding(): Promise<CompleteOnboardingResult> {
   const session = await getSession();
-  const userId = session.user.id;
-  const stepData = await loadStepData();
-  const legal = stepData["legal-n-boring"];
-  if (!legal) throw new Error("Legal step data is missing");
-  if (!isCurrentHostAgreement(legal.hostAgreement)) {
-    throw new Error("The current Host Agreement has not been accepted");
-  }
-
-  const stripeAccountId =
-    (stepData as { stripe_account_id?: string }).stripe_account_id ?? null;
-  const completedOrg = stripeAccountId
-    ? await queryOne<{ caller_is_member: boolean }>(
-        `SELECT EXISTS (
-                  SELECT 1 FROM "member" m
-                  WHERE m."organizationId" = op.organization_id AND m."userId" = $2
-                ) AS caller_is_member
-         FROM org_profile op
-         WHERE op.stripe_account_id = $1 AND op.onboarding_completed_at IS NOT NULL
-         ORDER BY caller_is_member DESC
-         LIMIT 1`,
-        [stripeAccountId, userId],
-      )
-    : null;
-
-  const precheck = completionPrecheck({
-    stripeAccountId,
-    completedOrg: completedOrg && { callerIsMember: completedOrg.caller_is_member },
-  });
-  if (precheck === "already-complete") return;
-  if (precheck === "no-account") throw new Error("Stripe account is missing");
-  if (precheck === "account-taken") {
-    throw new Error("This Stripe account belongs to an organisation you are no longer part of");
-  }
-
-  const stripeAccount = await retrieveConnectAccount(stripeAccountId!);
-  // An account we created is stamped with the user it was created for. One
-  // stamped for somebody else must not become this host's payout destination,
-  // however its id got into step_data. (Accounts from before the stamp existed
-  // carry none and cannot be checked.)
-  const boundTo = stripeAccount.metadata?.[CONNECT_OWNER_METADATA_KEY];
-  if (boundTo && boundTo !== userId) throw new Error("Stripe account belongs to a different user");
-  const account = summariseStripeAccount(stripeAccount);
-  if (!isStripeAccountReady(account)) throw new Error("Stripe account is not ready yet");
-
-  await withTransaction(async (client) => {
-    const txDeps = {
-      query: async <T = unknown>(text: string, values?: unknown[]) =>
-        (await client.query(text, values)).rows as T[],
-      queryOne: async <T = unknown>(text: string, values?: unknown[]) =>
-        ((await client.query(text, values)).rows[0] ?? null) as T | null,
-    };
-
-    const { organizationId } = await provisionOrganizationTx(client, {
-      userId,
-      legal,
-      stripeAccountId,
-    });
-    if (organizationId === DEMO_ORG_ID) {
-      throw new Error("Refusing to complete onboarding into the demo organisation");
-    }
-
-    const result = await promoteOnboardingToProperty(
-      { userId, userEmail: session.user.email, stepData },
-      txDeps,
-    );
-
-    // A promotion that could not run is not a reason to trap the host in the
-    // wizard — they finished it. The editor's empty state picks up from here.
-    if (!result.created && result.reason !== "already-owns-property") {
-      console.error("[onboarding] property promotion skipped", {
-        userId,
-        reason: result.reason,
-      });
-    }
-
-    // promoteOnboardingToProperty predates the org model and only sets
-    // owner_user_id. Link the host's properties to the org they now own;
-    // scoped to NULL so a re-run never moves a property between orgs.
-    await client.query(
-      `UPDATE properties SET organization_id = $1
-        WHERE owner_user_id = $2 AND organization_id IS NULL`,
-      [organizationId, userId],
-    );
-
-    // The completion flag the wall reads. Set on the organisation returned
-    // above, whether it was just created or already existed.
-    await client.query(
-      `UPDATE org_profile SET onboarding_completed_at = NOW()
-        WHERE organization_id = $1 AND onboarding_completed_at IS NULL`,
-      [organizationId],
-    );
-
-    // Transition dual-write: keeps a rollback to the previous code (which
-    // gates on this column) working. Removed with migration 0021.
-    await client.query(
-      `UPDATE host_onboarding SET onboarding_completed_at = NOW() WHERE user_id = $1`,
-      [userId],
-    );
-  });
+  return completeOnboardingFor(
+    {
+      db: { query: async (text, values) => ({ rows: await query(text, values) }) },
+      transaction: withTransaction,
+      retrieveAccount: retrieveConnectAccount,
+    },
+    { id: session.user.id, email: session.user.email },
+  );
 }
