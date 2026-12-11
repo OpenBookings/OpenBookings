@@ -105,6 +105,46 @@ describeWithDb("confirmBookingPolicy against Postgres", () => {
     expect(res.cancellation_tier).toBe("non_refundable");
   });
 
+  test("a once-per-booking tourist tax is on one room of the booking, never on each", async () => {
+    const ids = await seedProperty(db, { tier: "standard" });
+    await db.query(
+      `INSERT INTO tourist_tax_rules (property_id, effective_from, charges)
+       VALUES ($1, '2026-01-01', $2::jsonb)`,
+      [ids.propertyId, JSON.stringify([{ kind: "fixed", amountCents: 500, perPerson: false, perNight: false, perRoom: false }])],
+    );
+    const { bookingId, reservationIds } = await seedBooking(db, ids, { checkIn: "2031-11-10", nights: 2, rooms: 2 });
+    await confirmBookingPolicy(db, {
+      bookingId,
+      confirmedAt: new Date("2031-10-01T10:00:00Z"),
+      perBookingChargesOn: reservationIds[1],
+    });
+    const rows = (
+      await db.query(`SELECT id, tourist_tax_cents::int AS tax, nights FROM reservations WHERE id = ANY($1::uuid[])`, [
+        reservationIds,
+      ])
+    ).rows as { id: string; tax: number; nights: { touristTaxCents: number }[] }[];
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+    expect(byId[reservationIds[0]].nights.map((n) => n.touristTaxCents)).toEqual([0, 0]);
+    expect(byId[reservationIds[1]].nights.map((n) => n.touristTaxCents)).toEqual([500, 0]);
+  });
+
+  test("without saying which room carries it, exactly one room does", async () => {
+    const ids = await seedProperty(db, { tier: "standard" });
+    await db.query(
+      `INSERT INTO tourist_tax_rules (property_id, effective_from, charges)
+       VALUES ($1, '2026-01-01', $2::jsonb)`,
+      [ids.propertyId, JSON.stringify([{ kind: "fixed", amountCents: 500, perPerson: false, perNight: false, perRoom: false }])],
+    );
+    const { bookingId, reservationIds } = await seedBooking(db, ids, { checkIn: "2031-11-10", nights: 2, rooms: 2 });
+    await confirmBookingPolicy(db, { bookingId, confirmedAt: new Date("2031-10-01T10:00:00Z") });
+    const taxes = (
+      await db.query(`SELECT tourist_tax_cents::int AS tax FROM reservations WHERE id = ANY($1::uuid[]) ORDER BY tax`, [
+        reservationIds,
+      ])
+    ).rows.map((r: { tax: number }) => r.tax);
+    expect(taxes).toEqual([0, 500]);
+  });
+
   /** The rules say 600 cents a night (1800); the guest was charged something else, in cents. */
   const chargedTax = async (charged: number, opts: { rules: boolean }) => {
     const ids = await seedProperty(db, { tier: "standard" });

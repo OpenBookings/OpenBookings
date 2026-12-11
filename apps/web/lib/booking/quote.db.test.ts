@@ -192,6 +192,24 @@ describeWithDb("stay quote against Postgres", () => {
     expect(priced.ok && priced.snapshot.totalCents).toBe(37500 + 30750);
   });
 
+  test("a once-per-booking tourist tax is in each rate's price, and charged once for two rooms", async () => {
+    await db.query(
+      `INSERT INTO tourist_tax_rules (property_id, effective_from, charges)
+       VALUES ($1, '2031-01-01', '[{"kind":"fixed","amountCents":500,"perPerson":false,"perNight":false,"perRoom":false}]'::jsonb)`,
+      [ids.propertyId],
+    );
+    const plan = (await quote())!.rooms[0].ratePlans[0];
+    expect(plan.totalCents).toBe(30500);
+    expect(plan.perBookingTaxCents).toBe(500);
+
+    const priced = await select([double(), double()]);
+    if (!priced.ok) throw new Error(priced.detail);
+    expect(priced.rooms.map((r) => r.touristTaxCents)).toEqual([500, 0]);
+    expect(priced.rooms[1].touristTaxLines).toEqual([]);
+    expect(priced.snapshot.touristTaxTotalCents).toBe(500);
+    expect(priced.snapshot.totalCents).toBe(2 * 30000 + 500);
+  });
+
   test("tonight's listing price is the quote's: an override and the tourist tax count", async () => {
     const today = "2031-10-01"; // NOW in Europe/Amsterdam
     await db.query(

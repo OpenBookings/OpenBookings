@@ -101,7 +101,7 @@ export type StaySummary = {
   stripeAccountId: string;
   /**
    * Whether the property's organisation has confirmed, on record, that its
-   * rates include tax. The price is sold as "incl. tax" on the strength of
+   * rates include VAT. The price is sold as "incl. VAT" on the strength of
    * that, so a booking without it is not chargeable.
    */
   ratesConfirmed: boolean;

@@ -1,3 +1,4 @@
+import { MAX_PRICE_LOWERING_PERCENT } from "@openbookings/pricing";
 import { parseEuroInput } from "@openbookings/pricing/money";
 import { z } from "zod";
 
@@ -26,7 +27,8 @@ const MODIFIER_TYPE: Record<RuleKind, "day_of_week" | "length_of_stay" | "early_
 const DISCOUNT_KINDS = new Set<RuleKind>(["length_of_stay", "early_bird"]);
 
 export const RULE_LIMITS = {
-  percent: { min: 1, max: 90 },
+  /** Up or down; down is also the engine's bound for day-of-week rules on one night. */
+  percent: { min: 1, max: MAX_PRICE_LOWERING_PERCENT },
   /** Cents: €0.01 to €9,999 a night. */
   flat: { min: 1, max: 999_900 },
   minNights: { min: 2, max: 60 },

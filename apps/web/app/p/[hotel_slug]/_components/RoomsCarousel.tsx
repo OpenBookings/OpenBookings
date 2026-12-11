@@ -77,6 +77,15 @@ function nightlyPriceCents(plan: DbRatePlan): number {
   return plan.price_per_night_cents ?? plan.bar_cents;
 }
 
+/**
+ * What a rate row's price per night includes, in the guest's words. Rates
+ * include VAT; the quoted and today's all-in prices add tourist tax on top,
+ * but a rate shown at the host's bare rate (not worked out) does not.
+ */
+function nightlyIncludes(plan: DbRatePlan, priced: PricedRate | null | undefined): string {
+  return priced || plan.price_per_night_cents !== undefined ? "incl. VAT and tourist tax" : "incl. VAT";
+}
+
 function tierOf(rate: DbRatePlan) {
   return rate.cancellation_tier ?? (rate.is_refundable ? "standard" : "non_refundable");
 }
@@ -524,9 +533,9 @@ function RateRow({ rate, priced, hasStay, canAdd, lastOne, maxOccupancy, qty, on
             {price}
           </p>
           {/* Only claimed once the host has confirmed, on record, that their
-              rates include tax. Until then the property cannot be booked. */}
+              rates include VAT. Until then the property cannot be booked. */}
           <p className="text-xs text-white/60 mt-1.5">
-            {ratesConfirmed ? "per night · incl. tax & fees" : "per night · not bookable yet"}
+            {ratesConfirmed ? `per night · ${nightlyIncludes(rate, priced)}` : "per night · not bookable yet"}
           </p>
         </div>
         <div className="relative flex items-center gap-1.5">
@@ -813,6 +822,8 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
   const groups: RoomPicks[] = [];
   let nightlyTotal = 0;
   let quotedTotal = 0;
+  let quotedRooms = 0;
+  let perBookingTaxCents = 0;
   let allQuoted = true;
   rooms.forEach((room, roomIndex) => {
     const picks: Selection[] = [];
@@ -822,11 +833,16 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
       picks.push({ rateId: rate.id, roomIndex, roomName: room.name, rateName: rate.name, qty });
       nightlyTotal += qty * nightlyPriceCents(rate);
       const priced = views[roomIndex]?.rates[rate.id];
-      if (priced) quotedTotal += qty * priced.totalCents;
-      else allQuoted = false;
+      if (priced) {
+        quotedTotal += qty * priced.totalCents;
+        perBookingTaxCents = priced.perBookingTaxCents;
+        quotedRooms += qty;
+      } else allQuoted = false;
     }
     if (picks.length > 0) groups.push({ roomIndex, picks });
   });
+  // Each room's price includes the tourist tax owed once per booking; count it once.
+  if (quotedRooms > 1) quotedTotal -= (quotedRooms - 1) * perBookingTaxCents;
   // With dates, the stay's quoted total, each room for its own share of the
   // party (rooms × the largest share's price only while the picks can't be
   // booked); without, today's price for one night.
@@ -953,7 +969,7 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
                   {!ratesConfirmed
                     ? "Not bookable yet"
                     : bookBar.message ?? (stay
-                      ? `total · ${stay.nights} ${stay.nights === 1 ? "night" : "nights"} · incl. tax`
+                      ? `total · ${stay.nights} ${stay.nights === 1 ? "night" : "nights"} · incl. VAT and tourist tax`
                       : "Pick your dates")}
                 </p>
                 {ratesConfirmed && !bookBar.message && bookBar.atHotelCents !== null && (
