@@ -1,10 +1,13 @@
 import { redirect } from "next/navigation";
+import { userOwnsProperty } from "@openbookings/authz";
+import { query } from "@openbookings/db";
 import { todayInZone } from "@openbookings/pricing";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { PageHold } from "@/components/dashboard/page-loaders";
 import { SectionCards } from "@/components/dashboard/section-cards";
 import { SiteHeader } from "@/components/dashboard/site-header";
+import { CompanyDetailsNotice, SetupPanel } from "@/components/dashboard/setup-panel";
 import { ReservationsTabs } from "@/components/dashboard/reservations-tabs";
 import {
   bucketReservations,
@@ -12,6 +15,8 @@ import {
   type ReservationSummary,
 } from "@/components/dashboard/reservation-types";
 import { getServerSession } from "@/lib/auth";
+import { currentPropertyPin } from "@/lib/current-property";
+import { loadGoLiveState, loadPropertyFacts, type GoLiveState } from "@/lib/go-live/server";
 import { pageAccess } from "@/lib/page-access";
 import { loadHostReservations, loadPropertyTimezone } from "@/lib/reservations/query";
 
@@ -65,6 +70,37 @@ function daySummary(buckets: ReservationBuckets): string {
   return `${capitalise(movement)} ${inHouse}`;
 }
 
+/** The Overview gives Stripe this long; past it the panel says "Couldn't check". */
+const STRIPE_TIMEOUT_MS = 2_500;
+
+const globalDb = { query: async (text: string, values?: unknown[]) => ({ rows: await query(text, values) }) };
+
+type Setup =
+  | { kind: "live"; companyDetailsMissing: boolean }
+  | { kind: "setup"; state: GoLiveState; canGoLive: boolean }
+  | { kind: "none" };
+
+/**
+ * Until the current hotel is live, Overview leads with its setup card
+ * (screen F); once it is live the card is gone, and only a missing TIN or
+ * registered address (Q5/P13) still shows, as a notice.
+ */
+async function loadSetup(
+  session: NonNullable<Awaited<ReturnType<typeof getServerSession>>>,
+  propertyId: string | null,
+): Promise<Setup> {
+  if (!propertyId) return { kind: "none" };
+  // pageAccess has checked the user can read the current hotel.
+  const facts = await loadPropertyFacts(globalDb, propertyId);
+  if (!facts) return { kind: "none" };
+  if (facts.isActive) return { kind: "live", companyDetailsMissing: facts.companyDetailsMissing };
+  const [state, canGoLive] = await Promise.all([
+    loadGoLiveState(session, propertyId, { stripeTimeoutMs: STRIPE_TIMEOUT_MS }),
+    userOwnsProperty(session, propertyId, await currentPropertyPin()),
+  ]);
+  return state ? { kind: "setup", state, canGoLive } : { kind: "none" };
+}
+
 export default async function DashboardPage() {
   const session = await getServerSession();
   if (!session) redirect("/login");
@@ -82,9 +118,10 @@ export default async function DashboardPage() {
     );
   }
   const propertyId = access.current?.propertyId ?? null;
-  const [reservations, timezone] = await Promise.all([
+  const [reservations, timezone, setup] = await Promise.all([
     loadHostReservations(session, propertyId),
     loadPropertyTimezone(session, propertyId),
+    loadSetup(session, propertyId),
   ]);
   const today = todayInZone(timezone ?? "UTC");
   // Only what the strip and the tabs show goes to the client, not each
@@ -113,13 +150,50 @@ export default async function DashboardPage() {
         <div className="@container/main flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-4 md:gap-6 md:py-6">
             <PageHold id="overview">
-              <PageHeader title={todayTitle(today)} description={daySummary(buckets)} className="px-4 lg:px-6" />
-              <SectionCards buckets={buckets} today={today} />
-              <ReservationsTabs buckets={buckets} />
+              {setup.kind === "setup" && summaries.length === 0 ? (
+                // Not live and nothing booked yet: the checklist is the
+                // Overview (on a phone, the whole of it).
+                <>
+                  <PageHeader title="Overview" className="px-4 max-md:hidden lg:px-6" />
+                  <div className="px-4 lg:px-6">
+                    <SetupPanel data={setupData(setup.state)} canGoLive={setup.canGoLive} hairline />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <PageHeader title={todayTitle(today)} description={daySummary(buckets)} className="px-4 lg:px-6" />
+                  {setup.kind === "setup" ? (
+                    // Taken offline after bookings came in: the card leads,
+                    // and the strip below keeps the view's one hairline.
+                    <div className="px-4 lg:px-6">
+                      <SetupPanel data={setupData(setup.state)} canGoLive={setup.canGoLive} hairline={false} />
+                    </div>
+                  ) : null}
+                  {setup.kind === "live" && setup.companyDetailsMissing ? (
+                    <div className="px-4 lg:px-6">
+                      <CompanyDetailsNotice />
+                    </div>
+                  ) : null}
+                  <SectionCards buckets={buckets} today={today} />
+                  <ReservationsTabs buckets={buckets} />
+                </>
+              )}
             </PageHold>
           </div>
         </div>
       </div>
     </>
   );
+}
+
+/** Only what the card shows goes to the client. */
+function setupData(state: GoLiveState) {
+  return {
+    propertyId: state.propertyId,
+    hotelName: state.hotelName,
+    rows: state.rows,
+    progress: state.progress,
+    stripe: state.stripe,
+    blockers: state.blockers,
+  };
 }

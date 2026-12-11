@@ -146,9 +146,12 @@ export function pickHotel(property: SwitchableProperty, currentId: string, retur
 export function PropertySwitcher({
   properties,
   current,
+  currentLive,
 }: {
   properties: SwitchableProperty[];
   current: SwitchableProperty | null;
+  /** Whether the current hotel is live; false shows "Not live" under its name. */
+  currentLive?: boolean;
 }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
@@ -156,7 +159,7 @@ export function PropertySwitcher({
   const [target, setTarget] = useState<SwitchableProperty | null>(null);
   const [switching, startSwitch] = useTransition();
 
-  if (!current || properties.length < 2) return <SidebarBrand hotel={current} />;
+  if (!current || properties.length < 2) return <SidebarBrand hotel={current} live={currentLive} />;
 
   const select = (property: SwitchableProperty) =>
     pickHotel(property, current.propertyId, pathname, {
@@ -182,7 +185,7 @@ export function PropertySwitcher({
             size="lg"
             className="group-data-[collapsible=icon]:hidden data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           >
-            <BrandLockup hotel={current} />
+            <BrandLockup hotel={current} live={currentLive} />
             <ChevronsUpDown className="ml-auto text-muted-foreground" />
             <span className="sr-only">Switch hotel</span>
           </SidebarMenuButton>

@@ -11,6 +11,7 @@ import { getCurrentProperty, getSwitchableProperties } from "@/lib/current-prope
 import { accessLevels } from "@/lib/page-access";
 import { loadSupportBootstrap } from "@/lib/support/server/bootstrap";
 import { countReviewsNeedingReply } from "@/lib/reviews/query";
+import { loadHotelState } from "@/lib/hotel-state";
 
 // Auth + onboarding gating happens in proxy.ts before this ever renders, so
 // there is no redirect here — a null session simply means no current hotel
@@ -26,10 +27,11 @@ export default async function DashboardLayout({
     getSwitchableProperties(),
   ]);
   const propertyId = current?.propertyId ?? null;
-  const [support, reviewsWaiting] = await Promise.all([
+  const [support, reviewsWaiting, hotel] = await Promise.all([
     // Null unless SUPPORT_CHAT_ENABLED and the session has a verified org.
     loadSupportBootstrap(),
     session?.user.account_type === "business" ? countReviewsNeedingReply(session, propertyId) : Promise.resolve(0),
+    loadHotelState(current),
   ]);
 
   const shell = (
@@ -40,6 +42,7 @@ export default async function DashboardLayout({
         current={current}
         access={accessLevels(current)}
         reviewsWaiting={reviewsWaiting}
+        currentLive={hotel.live}
       />
       <SidebarInset>
         <CurrentPropertyWatch renderedPropertyId={propertyId} />

@@ -101,6 +101,7 @@ export function DashboardSidebar({
   current,
   access,
   reviewsWaiting = 0,
+  currentLive,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   /** Every hotel the user can switch to (lib/current-property.ts). */
@@ -110,6 +111,8 @@ export function DashboardSidebar({
   /** What the role at the current hotel may open (lib/page-access.ts). */
   access: Record<NavKey, AccessLevel>;
   reviewsWaiting?: number;
+  /** Whether the current hotel is live (properties.is_active). */
+  currentLive?: boolean;
 }) {
   const support = useOptionalSupport();
   const { setOpenMobile } = useSidebar();
@@ -145,7 +148,7 @@ export function DashboardSidebar({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem className="flex items-center gap-1">
-            <PropertySwitcher properties={properties} current={current} />
+            <PropertySwitcher properties={properties} current={current} currentLive={currentLive} />
             <SidebarTrigger className="shrink-0 group-data-[collapsible=icon]:mx-auto" />
           </SidebarMenuItem>
         </SidebarMenu>
