@@ -65,6 +65,7 @@
     # full repo at the same paths, read at startup. A missing one fails the boot.
     COPY --from=pruner --chown=hono:nodejs /app/apps/docs/content/docs/business ./apps/docs/content/docs/business
     COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-agreement ./apps/business/content/legal/host-agreement
+    COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-privacy ./apps/business/content/legal/host-privacy
     COPY --from=pruner --chown=hono:nodejs /app/apps/web/content/legal ./apps/web/content/legal
     COPY --from=pruner --chown=hono:nodejs /app/apps/web/lib/legal/documents.ts ./apps/web/lib/legal/documents.ts
 

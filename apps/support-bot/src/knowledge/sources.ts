@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_PRIVACY_TITLE, HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
 import { parseMdx, splitLong } from "./mdx";
 import { KnowledgeIndex, type KnowledgeChunk } from "./search";
 
@@ -8,7 +9,8 @@ import { KnowledgeIndex, type KnowledgeChunk } from "./search";
  * What each assistant may search. Each audience gets the texts that bind it,
  * and nothing else:
  *
- *  - hosts: the Business help docs and the current Host Agreement;
+ *  - hosts: the Business help docs, the current Host Agreement and the
+ *    current Privacy notice for hosts;
  *  - guests: the current Terms of Service and Privacy Policy (English: the
  *    other locales are unreviewed drafts). There are no guest help docs yet
  *    (apps/docs/content/docs/guest says so); add them here when there are.
@@ -23,7 +25,8 @@ import { KnowledgeIndex, type KnowledgeChunk } from "./search";
  *
  * Every text here is checked against the code's constants by its own tests
  * (apps/docs/lib/claims.test.ts, apps/web/lib/legal/*.test.ts,
- * apps/business/lib/legal/host-agreement.test.ts), which is what makes it safe
+ * apps/business/lib/legal/host-agreement.test.ts and host-privacy.test.ts),
+ * which is what makes it safe
  * for the bot to repeat.
  */
 
@@ -35,6 +38,7 @@ export const KNOWLEDGE_PATHS = {
   legalRegistry: "apps/web/lib/legal/documents.ts",
   guestLegal: "apps/web/content/legal",
   hostAgreement: "apps/business/content/legal/host-agreement",
+  hostPrivacy: "apps/business/content/legal/host-privacy",
 } as const;
 
 /** Longest passage the search returns; longer sections are split. */
@@ -105,7 +109,17 @@ export function hostChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] 
     () => `${urls.business}/legal/host-agreement/v/${HOST_AGREEMENT_VERSION}`,
     HOST_AGREEMENT_VERSION,
   );
-  return [...docs, ...agreement];
+  const privacyFile = join(root, KNOWLEDGE_PATHS.hostPrivacy, HOST_PRIVACY_VERSION, "en.mdx");
+  // Versioned, like the guest texts: the text the bot read is the text the link shows.
+  const privacyPage = `${urls.business}/legal/host-privacy/v/${HOST_PRIVACY_VERSION}`;
+  const privacy = chunksOf(
+    HOST_PRIVACY_TITLE,
+    readFileSync(privacyFile, "utf8"),
+    HOST_PRIVACY_TITLE,
+    (anchor) => (anchor ? `${privacyPage}#${anchor}` : privacyPage),
+    HOST_PRIVACY_VERSION,
+  );
+  return [...docs, ...agreement, ...privacy];
 }
 
 export function guestChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] {
