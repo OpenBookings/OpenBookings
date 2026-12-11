@@ -1,7 +1,7 @@
 "use server";
 
 import { getServerSession } from "@/lib/auth";
-import { query, queryOne, withTransaction, type Queryable } from "@openbookings/db";
+import { SMALL_HOTEL_ENQUIRY_ACTION, query, queryOne, withTransaction, type Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { headers } from "next/headers";
 import { createConnectAccount, retrieveConnectAccount } from "@openbookings/stripe";
@@ -232,10 +232,12 @@ export async function sendSmallHotelEnquiry(input: unknown): Promise<StepActionR
     console.error("[onboarding] small hotel enquiry failed:", err);
     return { ok: false, error: "We couldn't send your message. Please try again." };
   }
-  await query(
-    `INSERT INTO audit_log (action, actor_user_id, detail) VALUES ('onboarding.small-hotel-enquiry', $1, $2)`,
-    [session.user.id, JSON.stringify({ rooms: parsed.data.rooms, city: parsed.data.city })],
-  );
+  // Deleted after ENQUIRY_NOTE_RETENTION_YEARS by the host-retention job.
+  await query(`INSERT INTO audit_log (action, actor_user_id, detail) VALUES ($1, $2, $3)`, [
+    SMALL_HOTEL_ENQUIRY_ACTION,
+    session.user.id,
+    JSON.stringify({ rooms: parsed.data.rooms, city: parsed.data.city }),
+  ]);
   return { ok: true };
 }
 

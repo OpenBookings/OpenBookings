@@ -32,6 +32,7 @@ import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import {
   CONSENT_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  ENQUIRY_NOTE_RETENTION_YEARS,
   SECURITY_LOG_RETENTION_YEARS,
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
@@ -292,6 +293,13 @@ describe("what we keep about the people in the console", () => {
     expect(text).toContain("Your answers while setting up a hotel are deleted when setup finishes.");
     expect(text).toContain(
       `A request for someone else to accept the Host Agreement is deleted when they accept it, or when its link expires, ${SIGN_REQUEST_TTL_DAYS} days after the last email.`,
+    );
+  });
+
+  test("the host-retention job deletes what the notice says, when it says", () => {
+    const job = page("self-hosted/how-to/schedule-the-background-jobs.mdx");
+    expect(job).toContain(
+      `older than ${SECURITY_LOG_RETENTION_YEARS} years, and the note that a hotel below the room minimum asked to hear from us ${ENQUIRY_NOTE_RETENTION_YEARS} years after it asked`,
     );
   });
 

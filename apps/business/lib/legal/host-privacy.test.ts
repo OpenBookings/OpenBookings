@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CONSENT_RETENTION_YEARS,
+  ENQUIRY_NOTE_ACTIONS,
+  ENQUIRY_NOTE_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  SMALL_HOTEL_ENQUIRY_ACTION,
   SECURITY_LOG_ACTIONS,
   SECURITY_LOG_RETENTION_YEARS,
   SUPPORT_BOT_RECORD_RETENTION_DAYS,
@@ -166,8 +169,12 @@ describe("Privacy notice for hosts 2026-12-13 states what onboarding keeps", () 
     expect(body).toContain("become a support conversation that a person answers, not Roy");
     expect(body).not.toContain("go to our support team by email");
     expect(row(body, `Enquiries from hotels with fewer than ${MIN_HOTEL_ROOMS} rooms`)).toContain(
-      `| ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after the last message in the conversation; the note that you asked, 2 years after the enquiry |`,
+      `| ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after the last message in the conversation; the note that you asked, ${ENQUIRY_NOTE_RETENTION_YEARS} years after the enquiry |`,
     );
+    // The note is the audit_log row sendSmallHotelEnquiry writes; the
+    // host-retention job deletes it after that time.
+    expect([...ENQUIRY_NOTE_ACTIONS]).toEqual([SMALL_HOTEL_ENQUIRY_ACTION]);
+    expect(SMALL_HOTEL_ENQUIRY_ACTION).toBe("onboarding.small-hotel-enquiry");
   });
 
   test("still no Tirreno: it is not live", () => {

@@ -7,7 +7,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import {
+  ENQUIRY_NOTE_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  SMALL_HOTEL_ENQUIRY_ACTION,
   SECURITY_LOG_ACTIONS,
   SECURITY_LOG_RETENTION_YEARS,
   purgeHostAccountData,
@@ -144,6 +146,19 @@ describeWithDb("purgeHostAccountData", () => {
     expect(await exists("audit_log", recent)).toBe(true);
     for (const id of kept) expect(await exists("audit_log", id)).toBe(true);
     expect(result.securityLog).toBeGreaterThanOrEqual(purged.length);
+  });
+
+  test(`deletes the note that a small hotel asked ${ENQUIRY_NOTE_RETENTION_YEARS} years after the enquiry`, async () => {
+    const old = await audit(SMALL_HOTEL_ENQUIRY_ACTION, 365 * ENQUIRY_NOTE_RETENTION_YEARS + 2);
+    const recent = await audit(SMALL_HOTEL_ENQUIRY_ACTION, 365 * ENQUIRY_NOTE_RETENTION_YEARS - 2);
+    // Old-wizard acceptance clicks archived at completion are agreement
+    // evidence, kept with the acceptance.
+    const archived = await audit("onboarding.scratchpad-archived", 365 * ENQUIRY_NOTE_RETENTION_YEARS + 2);
+    const result = await purge();
+    expect(await exists("audit_log", old)).toBe(false);
+    expect(await exists("audit_log", recent)).toBe(true);
+    expect(await exists("audit_log", archived)).toBe(true);
+    expect(result.enquiryNotes).toBeGreaterThanOrEqual(1);
   });
 
   test("the security log is the actions the notice names, and never the agreement's", () => {
