@@ -57,4 +57,19 @@ describe("the signer's page", () => {
   test("never indexed", () => {
     expect(metadata.robots).toMatchObject({ index: false, follow: false });
   });
+
+  test("the link's token never leaves in a Referer header", async () => {
+    expect(metadata.referrer).toBe("no-referrer");
+    const { default: config } = await import("../../../next.config");
+    const rules = await config.headers!();
+    const policy = (path: string) =>
+      rules
+        .filter((r) => new RegExp(`^${r.source.replace(":path*", ".*").replace("(.*)", ".*")}$`).test(path))
+        .flatMap((r) => r.headers)
+        .filter((h) => h.key === "Referrer-Policy")
+        .at(-1)?.value;
+    // Next applies matching rules in order; the last one with a key wins.
+    expect(policy("/sign/abc")).toBe("no-referrer");
+    expect(policy("/dashboard")).toBe("strict-origin-when-cross-origin");
+  });
 });

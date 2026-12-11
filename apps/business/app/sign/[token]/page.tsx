@@ -16,6 +16,10 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Accept the Host Agreement | OpenBookings",
   robots: { index: false, follow: false, nocache: true },
+  // The token in this URL accepts the agreement: no Referer carries it to the
+  // links on the page, the /ingest proxy or anywhere else. next.config.ts
+  // sends the same policy as a header.
+  referrer: "no-referrer",
 };
 
 type Props = { params: Promise<{ token: string }> };

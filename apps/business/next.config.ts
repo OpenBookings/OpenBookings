@@ -127,6 +127,14 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      // The signer's page: its URL holds the token that accepts the Host
+      // Agreement, so no request from it sends a Referer, same-origin ones
+      // (the /ingest proxy to PostHog) included. After the rule above, so
+      // this Referrer-Policy wins.
+      {
+        source: "/sign/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

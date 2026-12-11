@@ -1,12 +1,14 @@
 /**
- * Keeps bearer tokens that live in page URLs out of telemetry: review links
- * and sign-in link tokens (`?token=`).
+ * Keeps bearer tokens that live in page URLs out of telemetry: review links,
+ * Host Agreement sign links and sign-in link tokens (`?token=`).
  *
  * The emailed review link is /review/<token> (and /review/<token>/stop), and
  * the token alone lets whoever holds it post the guest's review. Browsers put
  * that URL into location.href, so PostHog ($current_url, $pathname, $referrer,
  * $initial_* ...) and Sentry (request.url, breadcrumbs, span url attributes)
- * would otherwise store it. Every string in an outgoing payload goes through
+ * would otherwise store it. The business app's /sign/<token> is the same
+ * kind of key: whoever holds it can accept the Host Agreement for a company.
+ * Every string in an outgoing payload goes through
  * redactUrl, which swaps the token for "[token]".
  *
  * Dependency-free on purpose: imported by the browser, Node and edge Sentry
@@ -18,13 +20,20 @@
 // idempotent; the route /bookings/<ref>/review has nothing after "review".
 const REVIEW_TOKEN = /(\/|%2F)review(\/|%2F)[A-Za-z0-9_-]+/gi;
 
+// `/sign/<token>`: the link a host's signer gets to accept the Host
+// Agreement. A slash must follow "sign", so /sign-in and /sign-up don't match.
+const SIGN_TOKEN = /(\/|%2F)sign(\/|%2F)[A-Za-z0-9_-]+/gi;
+
 // A `token` query parameter, plain or percent-encoded inside another URL: the
 // magic-link verify URL and its confirm pages (/auth/confirm, /login/confirm)
 // carry a single-use sign-in token there.
 const TOKEN_PARAM = /([?&]|%3F|%26)token(=|%3D)[^&#\s"'%]+/gi;
 
 export function redactUrl(value: string): string {
-  return value.replace(REVIEW_TOKEN, "$1review$2[token]").replace(TOKEN_PARAM, "$1token$2[token]");
+  return value
+    .replace(REVIEW_TOKEN, "$1review$2[token]")
+    .replace(SIGN_TOKEN, "$1sign$2[token]")
+    .replace(TOKEN_PARAM, "$1token$2[token]");
 }
 
 // Payloads are small JSON-ish trees; anything deeper is not ours to walk.
@@ -80,9 +89,14 @@ export function redactDeep<T>(value: T): T {
   }
 }
 
-/** Spread into Sentry.init: errors, streamed spans and breadcrumbs all pass through redactDeep. */
+/**
+ * Spread into Sentry.init: errors, transactions (tracing samples every
+ * request), streamed spans and breadcrumbs all pass through redactDeep.
+ * Transactions skip `beforeSend`, so they need their own hook.
+ */
 export const sentryRedaction = {
   beforeSend: redactDeep,
+  beforeSendTransaction: redactDeep,
   beforeSendSpan: redactDeep,
   beforeBreadcrumb: redactDeep,
 };
