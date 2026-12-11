@@ -140,6 +140,21 @@ describe("Non-refundable rates", () => {
   });
 });
 
+describe("tourist tax charged once per booking", () => {
+  // calculateTouristTax / perBookingCharges: a fixed amount with no "per" goes on one room of a booking.
+  test("the pricing page says it is charged once, however many rooms", () => {
+    expect(page("business/rates-and-availability/how-pricing-works.mdx")).toContain(
+      "is charged once for the whole booking, however many rooms the guest books",
+    );
+  });
+
+  test("the cancellations page says which room carries it", () => {
+    expect(page("business/reservations/cancellations-and-no-shows.mdx")).toContain(
+      "Tourist tax you charge once per booking is kept with the booking's first room.",
+    );
+  });
+});
+
 describe("early departure", () => {
   test("the reservations page states how many unused nights are kept", () => {
     expect(page("business/reservations/cancellations-and-no-shows.mdx")).toContain(

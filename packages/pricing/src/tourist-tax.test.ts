@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   calculateTouristTax,
   infantsPayTouristTax,
+  perBookingTouristTaxCents,
   ruleInForce,
   touristTaxByNight,
   type TouristTaxCharge,
@@ -151,6 +152,21 @@ describe("calculateTouristTax", () => {
     expect(calculateTouristTax(rules, stay()).totalCents).toBe(500);
   });
 
+  test("a room that doesn't carry the booking's charges leaves the per-booking charge out", () => {
+    const rules = [rule([fixed(500), fixed(200, { perPerson: true, perNight: true })])];
+    // €2 × 2 × 3 only: the €5 is charged on another room of the booking.
+    expect(calculateTouristTax(rules, stay({ perBookingCharges: false }))).toEqual({
+      totalCents: 1200,
+      lines: [{ label: "€2.00 per person per night", amountCents: 1200, effectiveFrom: "2026-01-01" }],
+    });
+    expect(calculateTouristTax(rules, stay({ perBookingCharges: true })).totalCents).toBe(1700);
+  });
+
+  test("per-room and per-person charges stay on every room, also without the booking's charges", () => {
+    const rules = [rule([fixed(500, { perRoom: true }), fixed(100, { perPerson: true })])];
+    expect(calculateTouristTax(rules, stay({ perBookingCharges: false })).totalCents).toBe(700);
+  });
+
   test("nights before the first rule are not taxed", () => {
     const rules = [rule([fixed(200, { perNight: true })], { effectiveFrom: "2026-07-02" })];
     expect(calculateTouristTax(rules, stay()).totalCents).toBe(400);
@@ -271,9 +287,27 @@ describe("touristTaxByNight", () => {
     expect(perNight.reduce((sum, n) => sum + n, 0)).toBe(calculateTouristTax(rules, s).totalCents);
   });
 
+  test("a room without the booking's charges has no per-booking charge on its first night", () => {
+    const rules = [rule([fixed(300, { perPerson: true, perNight: true }), fixed(500)])];
+    expect(touristTaxByNight(rules, stay({ perBookingCharges: false }))).toEqual([600, 600, 600]);
+  });
+
   test("nights past the cap owe nothing", () => {
     const rules = [rule([fixed(300, { perPerson: true, perNight: true })], { maxNights: 2 })];
     expect(touristTaxByNight(rules, stay())).toEqual([600, 600, 0]);
+  });
+});
+
+describe("perBookingTouristTaxCents", () => {
+  test("is the fixed charges with no 'per', under the rule in force on arrival", () => {
+    const rules = [
+      rule([fixed(500), fixed(250), fixed(200, { perPerson: true }), percent(5)], { effectiveFrom: "2026-01-01" }),
+      rule([fixed(900)], { effectiveFrom: "2026-07-02" }),
+    ];
+    expect(perBookingTouristTaxCents(rules, "2026-07-01")).toBe(750);
+    expect(perBookingTouristTaxCents(rules, "2026-07-02")).toBe(900);
+    expect(perBookingTouristTaxCents(rules, "2025-12-31")).toBe(0);
+    expect(perBookingTouristTaxCents([], "2026-07-01")).toBe(0);
   });
 });
 

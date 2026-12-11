@@ -4,7 +4,8 @@
  * Every town sets tourist tax its own way, so a rule here is a list of charges
  * the host combines: a percentage of the room price, or a fixed amount that is
  * multiplied by any of person, room and night. A fixed amount with none of
- * those is charged once per booking.
+ * those is charged once per booking: a booking of several rooms is priced
+ * room by room, and only one of its rooms carries it (`perBookingCharges`).
  *
  * Tourist tax is added on top of the room price. The guest sees one all-in
  * price; OpenBookings' commission is taken on the room price only.
@@ -67,6 +68,13 @@ export interface TouristTaxStay {
   /** Under 2. Counted only where the rule says infants pay. */
   infants?: number;
   rooms: number;
+  /**
+   * Whether this stay carries the charges owed once per booking (a fixed
+   * amount with no `per`). Left out = it does: the stay is the whole booking.
+   * A booking of several rooms prices each room on its own; only its first
+   * room carries them, so they are charged once for the whole booking.
+   */
+  perBookingCharges?: boolean;
 }
 
 export interface TouristTaxLine {
@@ -127,7 +135,7 @@ export function calculateTouristTax(
   // Charges that are not per night are owed once, under the rule on arrival.
   const arrivalRule = ruleInForce(rules, stay.nights[0].date);
   arrivalRule?.charges.forEach((charge, index) => {
-    if (charge.kind === "fixed" && !charge.perNight) {
+    if (charge.kind === "fixed" && !charge.perNight && carries(stay, charge)) {
       add(arrivalRule, index, fixedAmount(charge, guests(arrivalRule), stay.rooms));
     }
   });
@@ -166,12 +174,34 @@ export function touristTaxByNight(rules: TouristTaxRule[], stay: TouristTaxStay)
 
   const arrivalRule = ruleInForce(rules, stay.nights[0].date);
   arrivalRule?.charges.forEach((charge) => {
-    if (charge.kind === "fixed" && !charge.perNight) {
+    if (charge.kind === "fixed" && !charge.perNight && carries(stay, charge)) {
       cents[0] += fixedAmount(charge, guests(arrivalRule), stay.rooms);
     }
   });
 
   return cents;
+}
+
+/** A fixed charge owed once per booking: none of the `per` flags. */
+function isPerBooking(charge: TouristTaxCharge): boolean {
+  return charge.kind === "fixed" && !charge.perPerson && !charge.perNight && !charge.perRoom;
+}
+
+/** Whether `stay` is charged `charge`: always, unless it is per booking and another room carries it. */
+function carries(stay: TouristTaxStay, charge: TouristTaxCharge): boolean {
+  return stay.perBookingCharges !== false || !isPerBooking(charge);
+}
+
+/**
+ * The tourist tax owed once per booking for a stay arriving on `arrivalDate`,
+ * in cents: the fixed charges with no `per`, under the rule in force on
+ * arrival. A room priced on its own includes it; a booking of several rooms
+ * pays it once.
+ */
+export function perBookingTouristTaxCents(rules: TouristTaxRule[], arrivalDate: string): number {
+  const rule = ruleInForce(rules, arrivalDate);
+  if (!rule) return 0;
+  return rule.charges.reduce((sum, c) => (c.kind === "fixed" && isPerBooking(c) ? sum + c.amountCents : sum), 0);
 }
 
 /** The people a per-person charge counts under this rule. */

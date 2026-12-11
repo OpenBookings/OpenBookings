@@ -13,7 +13,8 @@ export type SearchStay = ResolvedRoom & {
  * type, each priced for its own share of the party (evenRoomParties, the
  * property page's split), cheapest total first. `total_price_cents` is what all
  * the rooms cost together, all-in; the other price fields (`room_price_cents`,
- * `tourist_tax`, `priced_nights`…) are the first room's.
+ * `tourist_tax`, `priced_nights`…) are the first room's. Tourist tax owed once
+ * per booking is on the first room only, as booking charges it.
  */
 export function priceSearchStays(
   rows: RoomRow[],
@@ -23,7 +24,9 @@ export function priceSearchStays(
   const parties = evenRoomParties(stay);
   const byHotel = new Map<string, SearchStay>();
   for (const row of rows) {
-    const priced = parties.map((party) => resolveRoom(row, { ...party, arrivalDate: stay.arrivalDate }, today));
+    const priced = parties.map((party, index) =>
+      resolveRoom(row, { ...party, arrivalDate: stay.arrivalDate, perBookingCharges: index === 0 }, today),
+    );
     const total = priced.reduce((sum, r) => sum + r.total_price_cents, 0);
     const existing = byHotel.get(row.hotel_id);
     if (!existing || total < existing.total_price_cents) {

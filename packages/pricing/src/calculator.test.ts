@@ -165,6 +165,19 @@ describe("resolveRoom with tourist tax", () => {
     expect(r.total_price_cents).toBe(29700);
   });
 
+  test("a once-per-booking charge is left off a room that doesn't carry the booking's charges", () => {
+    const perBooking: TouristTaxRule = {
+      ...perPersonPerNight,
+      charges: [{ kind: "fixed", amountCents: 500, perPerson: false, perNight: false, perRoom: false }],
+    };
+    const first = resolveRoom(row({ tourist_tax_rules: [perBooking] }), params, "2026-06-01");
+    const second = resolveRoom(row({ tourist_tax_rules: [perBooking] }), { ...params, perBookingCharges: false }, "2026-06-01");
+    expect(first.tourist_tax.totalCents).toBe(500);
+    expect(first.total_price_cents).toBe(30500);
+    expect(second.tourist_tax).toEqual({ totalCents: 0, lines: [] });
+    expect(second.total_price_cents).toBe(30000);
+  });
+
   test("search results are ranked by the all-in price", () => {
     const cheapRoomHighTax = row({
       hotel_id: "a",

@@ -98,6 +98,12 @@ interface SearchParams {
    */
   cots?: number
   extraBeds?: number
+  /**
+   * Whether this room carries the tourist tax owed once per booking. Left out
+   * = it does: the room is the whole booking. A booking of several rooms
+   * prices each room on its own and only its first room carries it.
+   */
+  perBookingCharges?: boolean
 }
 
 /** A cot or extra bed line the guest pays at the property, fixed at booking. In cents. */
@@ -559,6 +565,7 @@ export function resolveRoom(
     children,
     infants: params.infants ?? 0,
     rooms: 1,
+    perBookingCharges: params.perBookingCharges,
   })
 
   const { tourist_tax_rules: _rules, ...rest } = row
