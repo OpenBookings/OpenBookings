@@ -687,6 +687,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release version counts this week's merges to main, so it
+          # needs the history (.github/scripts/release-version.sh).
+          fetch-depth: 0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: needs.detect.outputs.publish == 'true'
@@ -694,17 +697,21 @@ jobs:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
           password: ${{ secrets.SCW_SECRET_KEY }}
-      # The commit's own date, for the bot's root endpoint (a rollback then
-      # still names the date of the code it runs).
-      - name: Commit date
+      # For the bot's root endpoint: the release version (YEAR.WEEK.N, from
+      # the commit and its history, never the clock) and the commit's own
+      # date. Both follow the commit, so a rollback still names the code it runs.
+      - name: Release version and commit date
         id: commit
-        run: echo "date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(.github/scripts/release-version.sh HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./apps/support-bot/Dockerfile
           push: ${{ needs.detect.outputs.publish == 'true' }}
           build-args: |
+            RELEASE_VERSION=${{ steps.commit.outputs.version }}
             GIT_SHA=${{ github.sha }}
             GIT_COMMIT_DATE=${{ steps.commit.outputs.date }}
           # Layer cache: the dependency install is reused whenever bun.lock and
