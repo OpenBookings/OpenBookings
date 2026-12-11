@@ -1,14 +1,16 @@
-import { readFileSync } from 'node:fs'
-
 /**
- * What is running, served as JSON at the root endpoint: the OpenBookings
- * version, the commit the image was built from and that commit's date. The
- * image gets the commit and its date as build arguments (GIT_SHA,
- * GIT_COMMIT_DATE, see the Dockerfile and ci.yml); a local run has neither,
- * so those two are null.
+ * What is running, served as JSON at the root endpoint: the release version,
+ * the commit the image was built from and that commit's date. The image gets
+ * all three as build arguments (RELEASE_VERSION, GIT_SHA, GIT_COMMIT_DATE, see
+ * the Dockerfile and ci.yml); a local run has none of them, so they are null.
  */
 export type BuildInfo = {
   service: 'OpenBookings support bot'
+  /**
+   * YEAR.WEEK.N in Tesla's style: the ISO week of the commit (UTC) and which
+   * merge to main it is in that week. Worked out from git history by
+   * .github/scripts/release-version.sh, so it goes up with every merge.
+   */
   version: string | null
   /** Full SHA: the image tag in the registry is the same value. */
   commit: string | null
@@ -16,27 +18,16 @@ export type BuildInfo = {
   commitDate: string | null
 }
 
-/** The repository's version, from the root package.json (in the image at /app/package.json). */
-function rootVersion(): string | null {
-  try {
-    const raw = readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')
-    const version = (JSON.parse(raw) as { version?: unknown }).version
-    return typeof version === 'string' && version.trim() ? version.trim() : null
-  } catch {
-    return null
-  }
-}
+const RELEASE_VERSION = /^\d{4}\.([1-9]|[1-4]\d|5[0-3])\.[1-9]\d*$/
 
-export function buildInfo(
-  envVars: Record<string, string | undefined> = process.env,
-  version: string | null = rootVersion(),
-): BuildInfo {
+export function buildInfo(envVars: Record<string, string | undefined> = process.env): BuildInfo {
+  const version = envVars.RELEASE_VERSION?.trim()
   const sha = envVars.GIT_SHA?.trim()
   const date = envVars.GIT_COMMIT_DATE?.trim()
   const parsed = date ? new Date(date) : null
   return {
     service: 'OpenBookings support bot',
-    version,
+    version: version && RELEASE_VERSION.test(version) ? version : null,
     commit: sha && /^[0-9a-f]{7,40}$/i.test(sha) ? sha.toLowerCase() : null,
     commitDate: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null,
   }

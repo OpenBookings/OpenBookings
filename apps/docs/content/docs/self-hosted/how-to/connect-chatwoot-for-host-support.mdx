@@ -708,11 +708,15 @@ restart the tunnel, so update both when it does.
 
    ```bash
    docker build -f apps/support-bot/Dockerfile -t my-platform/support-bot \
+     --build-arg RELEASE_VERSION="$(.github/scripts/release-version.sh)" \
      --build-arg GIT_SHA="$(git rev-parse HEAD)" \
      --build-arg GIT_COMMIT_DATE="$(git show -s --format=%cI HEAD)" .
    ```
 
-   The two build arguments are optional: they only tell you which commit is running (step 4).
+   The three build arguments are optional: they only tell you which release is running (step 4).
+   The version reads year, week and which merge to main it is that week, so `2026.50.17` is the
+   17th merge in week 50 of 2026. It needs the full history: in a shallow clone, run
+   `git fetch --unshallow` first.
 
 2. Run it with the variables from step 2, **without** `TASKS_INLINE` and `TASKS_AUTH_DISABLED`
    (the bot refuses to start with them in production). The container listens on port 8080.
@@ -724,13 +728,13 @@ restart the tunnel, so update both when it does.
    ```json
    {
      "service": "OpenBookings support bot",
-     "version": "0.1.0",
+     "version": "2026.50.17",
      "commit": "d71072a204e605de78e6e475c93ec666c810ee1b",
      "commitDate": "2026-12-09T21:02:42.000Z"
    }
    ```
 
-   Built without the build arguments, `commit` and `commitDate` are `null`.
+   Built without the build arguments, `version`, `commit` and `commitDate` are `null`.
 5. Put the real address in the account webhook and the Agent Bot in Chatwoot (Part 2, steps 1
    and 5).
 

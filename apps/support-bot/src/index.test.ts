@@ -39,7 +39,9 @@ describe("GET /", () => {
     const res = await app.request("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/json");
-    expect(await res.json()).toMatchObject({ service: "OpenBookings support bot", version: expect.any(String) });
+    const body = await res.json();
+    expect(body).toMatchObject({ service: "OpenBookings support bot" });
+    expect(Object.keys(body).sort()).toEqual(["commit", "commitDate", "service", "version"]);
   });
 });
 

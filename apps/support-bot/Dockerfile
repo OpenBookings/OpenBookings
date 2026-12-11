@@ -70,9 +70,11 @@
 
     # What the root endpoint reports (src/build-info.ts). Declared last so a
     # new commit never invalidates the layers above.
+    ARG RELEASE_VERSION=""
     ARG GIT_SHA=""
     ARG GIT_COMMIT_DATE=""
-    ENV GIT_SHA=$GIT_SHA \
+    ENV RELEASE_VERSION=$RELEASE_VERSION \
+        GIT_SHA=$GIT_SHA \
         GIT_COMMIT_DATE=$GIT_COMMIT_DATE
 
     USER hono
