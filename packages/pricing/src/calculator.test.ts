@@ -522,6 +522,27 @@ describe("modifier fixes", () => {
     expect(r.discount?.label).toBe("3+ night discount");
   });
 
+  test("a raised and a lowered last-minute rule: the discount reported is the one taken", () => {
+    // 2 nights at €100, booked on the day: +10% (≤3 days) then −20% (≤1 day).
+    const lm = (value: number, days: number, sort: number): Modifier => ({
+      type: "last_minute",
+      adjustment_type: "percent",
+      adjustment_value: value,
+      trigger_condition: { days_till_arrival: days },
+      sort_order: sort,
+    });
+    const r = resolveRoom(
+      { base_occupancy: 2, nights: nightsFrom(["2026-07-01", "2026-07-02"], 10000), modifiers: [lm(10, 3, 1), lm(-20, 1, 2)] } as unknown as RoomRow,
+      { adults: 2, children: 0, arrivalDate: "2026-07-01" },
+      "2026-07-01",
+    );
+    expect(r.room_price_cents).toBe(17600);
+    expect(r.discount).toEqual({ label: "Last-minute discount", percent: 20, amountCents: 4400 });
+    // Checkout: the rate nights minus the discount are the room price.
+    const rate = r.rate_nights.reduce((sum, n) => sum + n.priceCents, 0);
+    expect(rate - r.discount!.amountCents).toBe(r.room_price_cents);
+  });
+
   test("a lower last-minute fixed amount is not a discount: it is ignored", () => {
     expect(stay([lastMinute(-3000, true)]).room_price_cents).toBe(30000);
   });

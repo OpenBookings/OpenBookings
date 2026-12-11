@@ -245,6 +245,8 @@ interface CalculationState {
   trace: PriceStep[]
   /** The stay discount kept by executeModifiers, if any. */
   discount?: Modifier
+  /** What that discount took off, in cents (zero or negative), as stayDiscount took it. */
+  discountCents?: number
 }
 
 /**
@@ -406,6 +408,7 @@ function stayDiscount(type: ModifierType, label: string): ModifierStepFn {
       total: state.total + discount,
       applied: new Set([...state.applied, type]),
       trace: traceModifier(state, label, modifier, discount),
+      discountCents: discount,
     }
   }
 }
@@ -715,12 +718,15 @@ export function discountLabel(modifier: Pick<Modifier, 'type' | 'trigger_conditi
   return `${minNights}+ night discount`
 }
 
-/** The discount executeModifiers kept, with what it took off. */
+/**
+ * The discount executeModifiers kept, with what it took off. Read from the
+ * state, not found in the trace: a raised last-minute price is a trace step
+ * of the same type.
+ */
 function appliedDiscount(state: CalculationState): AppliedDiscount | null {
   const modifier = state.discount
-  const step = state.trace.find(s => s.modifier_type === modifier?.type)
-  if (!modifier || !step) return null
-  return { label: discountLabel(modifier), percent: Math.abs(modifier.adjustment_value), amountCents: -step.delta_cents }
+  if (!modifier || !state.discountCents) return null
+  return { label: discountLabel(modifier), percent: Math.abs(modifier.adjustment_value), amountCents: -state.discountCents }
 }
 
 /**
