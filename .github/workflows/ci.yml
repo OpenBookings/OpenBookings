@@ -65,7 +65,11 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A cancelled run on main leaves no image for that SHA, so only PRs supersede.
+  # Only PRs cancel the run in progress. On main a run is never stopped once
+  # it started, but GitHub still keeps only one *waiting* run per group: while
+  # a release waits for approval, each new push cancels the one queued before
+  # it. That is why `detect` measures a push from the last release, not from
+  # the push's own `before` (see .github/scripts/release-base.sh).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -357,10 +361,32 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # What "the change" is measured from. In the merge queue: main before
+      # this queue entry, since the queue builds this entry's images only. On a
+      # push to main: the last commit actually released to production, not the
+      # push's `before` -- a push whose run was cancelled while it waited, or
+      # whose release was rejected or failed, is otherwise in no run's diff and
+      # its apps and migrations never ship. Empty when main has no release yet;
+      # then every app counts as affected and migrations run.
+      - name: What the change is measured from
+        id: base
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "merge_group" ]; then
+            base="$QUEUE_BASE"
+          else
+            base="$(.github/scripts/release-base.sh "$HEAD_SHA")"
+          fi
+          echo "sha=${base}" | tee -a "$GITHUB_OUTPUT"
+
       # Which apps the change affects, from Turborepo's package graph: a file
       # in the app, in a workspace package it uses, or in its own bun.lock
-      # entries. See .github/scripts/affected-apps.sh. The base is main before
-      # this queue entry, or before this push.
+      # entries. See .github/scripts/affected-apps.sh.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: github.event_name != 'workflow_dispatch'
         with:
@@ -369,7 +395,7 @@ jobs:
         id: affected
         if: github.event_name != 'workflow_dispatch'
         env:
-          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ steps.base.outputs.sha }}
           HEAD_SHA: ${{ github.sha }}
         run: .github/scripts/affected-apps.sh "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
 
@@ -386,6 +412,9 @@ jobs:
         id: filter
         if: github.event_name != 'workflow_dispatch'
         with:
+          # On a push, the same base as Turborepo. Left empty in the queue,
+          # where paths-filter takes the queue's own base_sha.
+          base: ${{ github.event_name == 'push' && steps.base.outputs.sha || '' }}
           filters: |
             shared: &shared
               - '.github/workflows/ci.yml'
@@ -438,6 +467,7 @@ jobs:
           F_SUPPORT: ${{ steps.filter.outputs.support }}
           F_INVOICE_JOB: ${{ steps.filter.outputs.invoice-job }}
           F_DB: ${{ steps.filter.outputs.db }}
+          BASE_SHA: ${{ steps.base.outputs.sha }}
           T_WEB: ${{ steps.affected.outputs.web }}
           T_BUSINESS: ${{ steps.affected.outputs.business }}
           T_DOCS: ${{ steps.affected.outputs.docs }}
@@ -475,7 +505,11 @@ jobs:
             # build jobs). Only the push releases.
             push_images=true
             if [ "$EVENT" = "push" ]; then
-              migrate=$F_DB publish=true
+              # No release to measure from: paths-filter fell back to the
+              # push's `before`, which may miss a migration. migrate-ci only
+              # applies files the database has not run, so running it is safe.
+              if [ -z "$BASE_SHA" ]; then migrate=true; else migrate=$F_DB; fi
+              publish=true
             else
               migrate=false publish=false
             fi

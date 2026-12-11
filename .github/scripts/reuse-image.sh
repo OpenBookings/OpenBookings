@@ -5,9 +5,11 @@
 # The merge queue builds and pushes <image>:<sha> for the exact commit main
 # then moves to, so on the push there is nothing left to build: point
 # <image>:main at it and skip the build. The image is not there when the
-# commit was not built in the queue (two pull requests merged in one group,
-# and the app changed only in the first; or a push outside the queue). The
-# job then builds it as before.
+# queue did not build this app for this commit: the push is measured from the
+# last release (release-base.sh), so it can include an app that changed only
+# in an earlier merge whose own run was cancelled or never released; or two
+# pull requests merged in one group and the app changed only in the first; or
+# a push outside the queue. The job then builds it as before.
 #
 # Usage: reuse-image.sh <image> <sha>     (image without a tag)
 #   Writes reused=true|false to $GITHUB_OUTPUT (stdout when unset). Needs a
