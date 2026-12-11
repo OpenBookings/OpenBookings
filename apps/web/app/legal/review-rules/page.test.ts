@@ -18,4 +18,12 @@ describe("review rules page", () => {
       "The property's replies to the removed review, and the guest's answers to them, are deleted when the guest writes it again: the property can reply to the new review.",
     );
   });
+
+  test("§6: illegal content with an explanation, the good-faith statement, the location, an email for anyone (createReviewReport)", () => {
+    expect(source).toContain("or because you believe it is illegal. If you report it as illegal, explain why");
+    expect(source).toContain("confirm that it is accurate and complete to the best of your knowledge");
+    expect(source).toContain("the review or reply and the page it is on");
+    expect(source).toContain("If you're not signed in, you can leave an email address for them, or report without one");
+    expect(source).not.toContain("tick to receive updates");
+  });
 });

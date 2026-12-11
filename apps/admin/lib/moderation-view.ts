@@ -1,5 +1,13 @@
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { fragmentRanges, MODERATION_RECORD_RETENTION_MONTHS, REVIEW_RULE_IDS, REVIEW_RULES, type ReviewRuleId } from "@openbookings/pricing";
+import {
+  fragmentRanges,
+  isReviewRuleId,
+  MODERATION_RECORD_RETENTION_MONTHS,
+  reportReasonTitle,
+  REVIEW_RULE_IDS,
+  REVIEW_RULES,
+  type ReviewRuleId,
+} from "@openbookings/pricing";
 import type { QueueRow } from "./moderation";
 
 /**
@@ -67,7 +75,15 @@ export type ItemView = {
   liveText: string | null;
   /** Small and grey: the score, never part of the decision; or the reply's review. */
   footnote: string;
-  reports: Array<{ who: "Host" | "Public"; rule: string; note: string | null; extra: string | null }>;
+  reports: Array<{
+    who: "Host" | "Public";
+    rule: string;
+    /** Illegal content: the note is the reporter's explanation of why. */
+    illegal: boolean;
+    note: string | null;
+    pageUrl: string | null;
+    extra: string | null;
+  }>;
   decision: { label: "Kept" | "Removed"; rules: Rule[]; note: string | null; byline: string } | null;
   /** Null once decided, unless it was kept and reported since. */
   actions: {
@@ -235,11 +251,14 @@ export function itemView(row: QueueRow, now: Date): ItemView {
     footnote: footnote(row),
     reports: row.reports.map((r) => ({
       who: r.reporterKind === "host" ? "Host" : "Public",
-      rule: REVIEW_RULES[r.rule].title,
+      rule: reportReasonTitle(r.reason),
+      illegal: r.reason === "illegal",
       note: r.note,
+      pageUrl: r.pageUrl,
       extra: [
         r.reporterKind === "public" && !r.note ? "no note" : null,
         r.reporterKind === "public" ? (r.emailLeft ? "email left for the outcome" : "no email left") : null,
+        r.goodFaith ? null : "no good-faith statement (made before it was asked)",
         r.status !== "open" ? r.status : null,
       ]
         .filter(Boolean)
@@ -265,7 +284,15 @@ export function itemView(row: QueueRow, now: Date): ItemView {
             removing: `Removing ${itemName(row)}`,
             noteLabel: host ? "Note to the property" : `Note to ${row.authorName}`,
             noteHint: host ? "optional, shown on its Reviews page" : "optional, shown on the review page",
-            preselected: [...new Set([...row.rules, ...row.reports.filter((r) => r.status === "open").map((r) => r.rule)])],
+            preselected: [
+              ...new Set([
+                ...row.rules,
+                ...row.reports
+                  .filter((r) => r.status === "open")
+                  .map((r) => r.reason)
+                  .filter(isReviewRuleId),
+              ]),
+            ],
           },
         },
   };

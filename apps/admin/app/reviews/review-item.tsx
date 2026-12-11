@@ -144,8 +144,21 @@ export function ReviewItem({ view }: { view: ItemView }) {
             {view.reports.map((r, i) => (
               <li key={i}>
                 <strong>{r.who}</strong> reported it as <em>{r.rule}</em>
-                {r.note ? <>: &ldquo;{r.note}&rdquo;</> : null}
+                {r.note ? (
+                  <>
+                    {r.illegal ? ", because: " : ": "}&ldquo;{r.note}&rdquo;
+                  </>
+                ) : null}
                 {r.extra ? <span className="text-muted-foreground"> ({r.extra})</span> : null}
+                {r.pageUrl ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · on{" "}
+                    <a href={r.pageUrl} target="_blank" rel="noreferrer" className="underline">
+                      {r.pageUrl}
+                    </a>
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

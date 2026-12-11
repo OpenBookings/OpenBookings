@@ -120,7 +120,8 @@ describe("itemView", () => {
         fragments: [],
         checkSource: "regex",
         reports: [
-          { id: "r1", reporterKind: "public", rule: "personal_details", note: null, emailLeft: true, status: "open", createdAt: WRITTEN },
+          { id: "r1", reporterKind: "public", reason: "personal_details", note: null, goodFaith: true, pageUrl: "https://ob.example/p/hotel", emailLeft: true, status: "open", createdAt: WRITTEN },
+          { id: "r2", reporterKind: "public", reason: "illegal", note: "Defamation of a named employee under Dutch law.", goodFaith: false, pageUrl: null, emailLeft: false, status: "open", createdAt: WRITTEN },
         ],
       }),
       WRITTEN,
@@ -128,11 +129,21 @@ describe("itemView", () => {
     expect(view.kindLabel).toBe("Reply from the property");
     expect(view.badge).toEqual({ text: "Live while you look", tone: "blue" });
     expect(view.footnote).toBe("Reply · the review it answers is live");
-    expect(view.reports).toEqual([{ who: "Public", rule: "No personal details", note: null, extra: "no note, email left for the outcome" }]);
+    expect(view.reports).toEqual([
+      { who: "Public", rule: "No personal details", illegal: false, note: null, pageUrl: "https://ob.example/p/hotel", extra: "no note, email left for the outcome" },
+      {
+        who: "Public",
+        rule: "Illegal content",
+        illegal: true,
+        note: "Defamation of a named employee under Dutch law.",
+        pageUrl: null,
+        extra: "no email left, no good-faith statement (made before it was asked)",
+      },
+    ]);
     expect(view.actions).toMatchObject({ keepLabel: "Keep · dismiss reports", removeLabel: "Remove · uphold…" });
     expect(view.actions?.remove.title).toBe("Remove Canal Lantern Hotel's reply to Anna's review?");
     expect(view.actions?.remove.summary).toBe(
-      "It disappears from the review's thread. The property gets a short email that it was removed; its Reviews page shows the rules it broke and your note. Its open report closes as upheld.",
+      "It disappears from the review's thread. The property gets a short email that it was removed; its Reviews page shows the rules it broke and your note. Its 2 open reports close as upheld.",
     );
     expect(view.actions?.remove.preselected).toEqual(["personal_details"]);
   });
@@ -158,7 +169,7 @@ describe("itemView", () => {
         decision: { decision: "kept", rules: [], note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test" },
         reopened: true,
         reports: [
-          { id: "r1", reporterKind: "host", rule: "personal_details", note: "Names our staff", emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },
+          { id: "r1", reporterKind: "host", reason: "personal_details", note: "Names our staff", goodFaith: true, pageUrl: null, emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },
         ],
       }),
       WRITTEN,

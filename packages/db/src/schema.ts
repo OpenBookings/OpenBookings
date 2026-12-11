@@ -1430,9 +1430,16 @@ export const reviewReports = pgTable(
     reporterUserId: text("reporter_user_id"),
     reporterOrgId: text("reporter_org_id"),
     reporterEmail: text("reporter_email"),
-    /** One of REVIEW_RULE_IDS (@openbookings/pricing), enforced by a DB check. */
-    rule: text("rule").notNull(),
+    /** 'rule' | 'illegal' (0068), enforced by a DB check. */
+    reasonKind: text("reason_kind").notNull().default("rule"),
+    /** One of REVIEW_RULE_IDS (@openbookings/pricing) for a 'rule' report; NULL for 'illegal' (0068). */
+    rule: text("rule"),
+    /** The reporter's note; for an 'illegal' report, their explanation (at least 30 characters, 0068). */
     note: text("note"),
+    /** The reporter confirmed the report is accurate and complete (DSA art. 16(2)(d), 0068). */
+    goodFaith: boolean("good_faith").notNull().default(false),
+    /** The public page the item was on when reported (0068). */
+    pageUrl: text("page_url"),
     /** 'open' | 'upheld' | 'dismissed', enforced by a DB check. */
     status: text("status").notNull().default("open"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),

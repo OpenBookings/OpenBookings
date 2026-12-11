@@ -13,10 +13,11 @@ import {
   postReviewReply,
   setReplySkipped,
 } from "@openbookings/db/reviews";
+import { bookingMailUrls } from "@openbookings/mailing/booking-send";
 import { sendReviewReplied } from "@openbookings/mailing/review-send";
 import { deliverMessageToRecipient, detectCircumvention } from "@openbookings/messaging";
 import { checkText } from "@openbookings/moderation";
-import { REPLY_BODY_MAX, type TextCheck } from "@openbookings/pricing";
+import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, type TextCheck } from "@openbookings/pricing";
 import { getServerSession } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { messageFor, reviewActor } from "./actor";
@@ -143,19 +144,34 @@ export type ReportActionResult = { ok: true } | { ok: false; message: string };
 const REPORT_MESSAGES = {
   not_found: "This can't be reported. It may be held for a check, taken down, or deleted by the guest.",
   already_open: "You've already reported this. We'll email you the outcome.",
-  invalid: "Choose the rule it breaks, and keep your note under 1,000 characters. Your own replies can't be reported.",
+  invalid: "Choose what's wrong with it, and keep your note under 1,000 characters. Your own replies can't be reported.",
+  explanation_required: `Explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters.`,
+  good_faith_required: "Confirm that your report is accurate and complete.",
+  invalid_email: "Your account's email address can't be used. Contact support.",
   rate_limited: "You're going a bit fast. Wait a few minutes and try again.",
 } as const;
 
+export type ReportInput = {
+  /** A review rule id, or "illegal". */
+  rule: string;
+  /** Optional; for illegal content, the explanation of why (required). */
+  note: string;
+  /** The good-faith statement, ticked. */
+  goodFaith: boolean;
+};
+
 /**
  * Report a published review of the current hotel, or a guest's published
- * answer under one, against one rule. Only a member who can see the
- * property's bookings (./actor, as for replies), never a property's own reply
- * (createReviewReport refuses it), and one open report per organization per
- * item. It stays on the page until a person at OpenBookings decides; the
- * outcome is emailed to the member and shows on the Reviews page.
+ * answer under one, against one rule or as illegal content (with an
+ * explanation): a notice under the EU Digital Services Act (art. 16), with
+ * the member's statement that it is accurate and complete. Only a member who
+ * can see the property's bookings (./actor, as for replies), never a
+ * property's own reply (createReviewReport refuses it), and one open report
+ * per organization per item. It stays on the page until a person at
+ * OpenBookings decides; the outcome is emailed to the member and shows on the
+ * Reviews page.
  */
-async function reportAs(target: { reviewId: string } | { replyId: string }, input: { rule: string; note: string }): Promise<ReportActionResult> {
+async function reportAs(target: { reviewId: string } | { replyId: string }, input: ReportInput): Promise<ReportActionResult> {
   const actor = await reviewActor(await getServerSession(), target);
   if (!actor) return { ok: false, message: REPORT_MESSAGES.not_found };
   if (!checkRateLimit(`review-report:${actor.userId}`, 20, 60 * 60 * 1000).allowed) return { ok: false, message: REPORT_MESSAGES.rate_limited };
@@ -164,6 +180,8 @@ async function reportAs(target: { reviewId: string } | { replyId: string }, inpu
     reporter: { kind: "host", userId: actor.userId },
     rule: input?.rule,
     note: input?.note,
+    goodFaith: input?.goodFaith,
+    siteUrl: bookingMailUrls().webUrl,
     now: new Date(),
   });
   if (!result.ok) return { ok: false, message: REPORT_MESSAGES[result.error] };
@@ -171,11 +189,11 @@ async function reportAs(target: { reviewId: string } | { replyId: string }, inpu
   return { ok: true };
 }
 
-export async function reportReview(reviewId: string, input: { rule: string; note: string }): Promise<ReportActionResult> {
+export async function reportReview(reviewId: string, input: ReportInput): Promise<ReportActionResult> {
   return reportAs({ reviewId }, input);
 }
 
 /** A guest's answer to the property's reply. */
-export async function reportGuestAnswer(replyId: string, input: { rule: string; note: string }): Promise<ReportActionResult> {
+export async function reportGuestAnswer(replyId: string, input: ReportInput): Promise<ReportActionResult> {
   return reportAs({ replyId }, input);
 }

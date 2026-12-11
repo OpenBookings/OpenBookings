@@ -12,7 +12,7 @@ let sessionError: Error | null = null;
 const captured: unknown[] = [];
 let ip = '';
 const verified: { token: unknown; ip: string | null; action: string }[] = [];
-const reported: { item: unknown; reporter: unknown; rule: unknown; note: unknown }[] = [];
+const reported: { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown }[] = [];
 let reportResult: unknown = { ok: true, reportId: 'report-1' };
 
 await mockModules(
@@ -51,7 +51,8 @@ const input = (over: Record<string, unknown> = {}) => ({
   item: { kind: 'review', id: 'review-1' },
   rule: 'abuse',
   note: 'Insults the staff.',
-  updates: false,
+  goodFaith: true,
+  email: '',
   turnstileToken: 'token',
   ...over,
 });
@@ -84,26 +85,41 @@ describe('reportReviewPublic', () => {
     expect(await reportReviewPublic(input())).toEqual({ ok: true, emailStored: false });
   });
 
-  it("a signed-out reporter gets no updates, whatever the form says", async () => {
-    await reportReviewPublic(input({ updates: true }));
-    expect(reported[0]?.reporter).toEqual({ kind: 'public', userId: null, email: null });
-  });
-
-  it("a signed-in reporter's updates go to the account's email, and only when ticked", async () => {
-    session = { user: { id: 'guest-1', email: 'lisa@example.test' } };
-    expect(await reportReviewPublic(input({ updates: true, email: 'someone-else@example.test' }))).toEqual({ ok: true, emailStored: true });
-    expect(await reportReviewPublic(input({ updates: false }))).toEqual({ ok: true, emailStored: false });
+  it('a signed-out reporter may leave an email; without one nobody is told anything', async () => {
+    expect(await reportReviewPublic(input({ email: '  reader@example.test ' }))).toEqual({ ok: true, emailStored: true });
+    expect(await reportReviewPublic(input({ email: '' }))).toEqual({ ok: true, emailStored: false });
+    expect(await reportReviewPublic(input({ email: 42 }))).toEqual({ ok: true, emailStored: false });
     expect(reported.map((r) => r.reporter)).toEqual([
-      { kind: 'public', userId: 'guest-1', email: 'lisa@example.test' },
-      { kind: 'public', userId: 'guest-1', email: null },
+      { kind: 'public', userId: null, email: 'reader@example.test' },
+      { kind: 'public', userId: null, email: null },
+      { kind: 'public', userId: null, email: null },
     ]);
   });
 
-  it("a session that can't be read goes to Sentry; the report is made without updates, and says so", async () => {
+  it("a signed-in reporter is told at the account's email, never a typed one", async () => {
+    session = { user: { id: 'guest-1', email: 'lisa@example.test' } };
+    expect(await reportReviewPublic(input({ email: 'someone-else@example.test' }))).toEqual({ ok: true, emailStored: true });
+    expect(reported.map((r) => r.reporter)).toEqual([{ kind: 'public', userId: 'guest-1', email: 'lisa@example.test' }]);
+  });
+
+  it("a session that can't be read goes to Sentry; the report is made with the typed email, if any", async () => {
     sessionError = new Error('auth store down');
-    expect(await reportReviewPublic(input({ updates: true }))).toEqual({ ok: true, emailStored: false });
+    expect(await reportReviewPublic(input())).toEqual({ ok: true, emailStored: false });
     expect(captured).toEqual([sessionError]);
     expect(reported[0]?.reporter).toEqual({ kind: 'public', userId: null, email: null });
+  });
+
+  it('passes the good-faith statement and the site on, and explains each refusal', async () => {
+    await reportReviewPublic(input({ rule: 'illegal', note: 'Defamation of a named employee under Dutch law.' }));
+    expect(reported[0]).toMatchObject({ rule: 'illegal', goodFaith: true, siteUrl: expect.stringMatching(/^https?:\/\//) });
+    for (const [error, pattern] of [
+      ['explanation_required', /why it's illegal/],
+      ['good_faith_required', /accurate and complete/],
+      ['invalid_email', /email address/],
+    ] as const) {
+      reportResult = { ok: false, error };
+      expect(await reportReviewPublic(input())).toEqual({ ok: false, message: expect.stringMatching(pattern) });
+    }
   });
 
   it("passes the item, rule and note on, and says when it's already reported", async () => {

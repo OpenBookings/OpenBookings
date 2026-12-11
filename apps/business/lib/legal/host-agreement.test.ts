@@ -37,6 +37,11 @@ describe("Host Agreement registry", () => {
 // The facts the agreement states, checked against the code that implements
 // them, so the text cannot quietly drift from the product again.
 describe("Host Agreement registry keeps old versions", () => {
+  test("1.6 stays registered, with the report clause that had no illegal-content reason", () => {
+    expect(getHostAgreementVersion("1.6")).toBeDefined();
+    expect(text("1.6")).toContain("The Host may report a review, or a Guest's answer to its reply,");
+  });
+
   test("1.5 stays registered, with the report clause that named no route", () => {
     expect(getHostAgreementVersion("1.5")).toBeDefined();
     expect(text("1.5")).toContain(
@@ -57,8 +62,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.6 states what the code does", () => {
-  const body = text("1.6");
+describe("Host Agreement 1.7 states what the code does", () => {
+  const body = text("1.7");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -139,6 +144,12 @@ describe("Host Agreement 1.6 states what the code does", () => {
     expect(reviews).toContain("using **Report** on it in **Reviews**");
     expect(reviews).toContain("A reported review stays visible while OpenBookings assesses it");
     expect(reviews).toContain("tell the Host the outcome by email and on its **Reviews** page");
+  });
+
+  test("6.5 lets the host report illegal content with an explanation, and asks for the good-faith statement", () => {
+    expect(reviews).toContain("that it considers breaches the review rules or is illegal");
+    expect(reviews).toContain("A report of illegal content must explain why the content is illegal");
+    expect(reviews).toContain("every report must confirm that it is accurate and complete to the best of the Host's knowledge");
   });
 
   test("6.5 keeps the host out of moderation, and nobody edits a review", () => {

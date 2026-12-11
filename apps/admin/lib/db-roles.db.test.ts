@@ -445,7 +445,7 @@ describeWithDb("admin console as its own database roles", () => {
       const reported = await loadModerationQueue(db, "reported", later(2 * HOUR));
       expect(reported.map((r) => r.id)).toEqual([q.masked.id, q.reported.id]);
       expect(reported[1]!.reports).toEqual([
-        { id: q.publicReport, reporterKind: "public", rule: "abuse", note: null, emailLeft: true, status: "open", createdAt: later(2 * HOUR) },
+        { id: q.publicReport, reporterKind: "public", reason: "abuse", note: null, goodFaith: false, pageUrl: null, emailLeft: true, status: "open", createdAt: later(2 * HOUR) },
       ]);
 
       const deadline = await loadModerationQueue(db, "deadline", later(2 * HOUR));

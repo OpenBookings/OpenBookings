@@ -15,7 +15,7 @@ import type { LegalDocument as LegalDocumentMeta, LegalVersion } from "@/lib/leg
 export const metadata: Metadata = {
   title: "Review rules | OpenBookings",
   description:
-    "The rules every review, reply and answer on OpenBookings follows, how we check them, and how to report a review.",
+    "The rules every review, reply and answer on OpenBookings follows, how we check them, and how to report a review, including illegal content.",
   alternates: { canonical: "/legal/review-rules" },
 };
 
@@ -127,14 +127,21 @@ export default function ReviewRulesPage() {
 
       <Section id="reporting" number="6" title="Reporting a review">
         <P>
+          You can report a review, reply or answer for breaking one of these rules, or because you believe it is
+          illegal. If you report it as illegal, explain why, for example which law it breaks. Every report asks you
+          to confirm that it is accurate and complete to the best of your knowledge. We keep where the item is (the
+          review or reply and the page it is on) with the report.
+        </P>
+        <P>
           Properties report a review, or a guest&apos;s answer to their reply, with <Strong>Report</Strong> on it, in
-          Reviews in their dashboard. We email them the outcome, and it shows on their Reviews page.
+          Reviews in their dashboard. We email them a confirmation and the outcome, and the outcome shows on their
+          Reviews page.
         </P>
         <P>
           Anyone can report a review from the property&apos;s page, with <Strong>Report this review</Strong>. If
-          you&apos;re signed in, you can tick to receive updates by email, and we send the outcome to your
-          account&apos;s email address. If you&apos;re not signed in, you can still report, but we can&apos;t tell
-          you the outcome.
+          you&apos;re signed in, we send a confirmation and the outcome to your account&apos;s email address. If
+          you&apos;re not signed in, you can leave an email address for them, or report without one; then we
+          can&apos;t tell you the outcome.
         </P>
         <P>A reported review stays visible while a person checks it.</P>
       </Section>

@@ -48,8 +48,41 @@ export const REVIEW_RULES: Record<ReviewRuleId, { title: string; description: st
   },
 };
 
+// ── Reports (notices under the EU Digital Services Act, art. 16) ────────────
+
+/**
+ * A report's reason besides the review rules: the reporter believes the
+ * content is illegal. It needs an explanation of why (at least
+ * REPORT_EXPLANATION_MIN characters), as a notice under DSA art. 16(2)(a)
+ * must explain why the content is illegal.
+ */
+export const ILLEGAL_CONTENT = "illegal" as const;
+
+export type ReportReason = ReviewRuleId | typeof ILLEGAL_CONTENT;
+
+export const ILLEGAL_CONTENT_LABEL = {
+  title: "Illegal content",
+  description: "It breaks the law, for example defamation, a criminal threat or someone else's private data. Explain which law and why.",
+} as const;
+
+/** The fewest characters an illegal-content report's explanation has (also a CHECK in migration 0068). */
+export const REPORT_EXPLANATION_MIN = 30;
+
+/** What every reporter confirms before a report is sent (DSA art. 16(2)(d)). */
+export const REPORT_GOOD_FAITH_STATEMENT =
+  "I confirm the information in this report is accurate and complete, to the best of my knowledge.";
+
+export function isReportReason(x: unknown): x is ReportReason {
+  return x === ILLEGAL_CONTENT || isReviewRuleId(x);
+}
+
+/** A report reason's title, as the forms, the emails and the admin queue name it. */
+export function reportReasonTitle(reason: ReportReason): string {
+  return reason === ILLEGAL_CONTENT ? ILLEGAL_CONTENT_LABEL.title : REVIEW_RULES[reason].title;
+}
+
 /** The date on the public rules page (/legal/review-rules). Change it with REVIEW_RULES' wording or the process the page describes. */
-export const REVIEW_RULES_LAST_UPDATED = "2026-11-27";
+export const REVIEW_RULES_LAST_UPDATED = "2026-12-12";
 
 /** A held item publishes this many hours after submission if nobody decided. */
 export const MODERATION_DEADLINE_HOURS = 72;

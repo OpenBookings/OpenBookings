@@ -8,6 +8,11 @@ import {
   isReviewRuleId,
   maskFragments,
   authorNotice,
+  ILLEGAL_CONTENT,
+  isReportReason,
+  REPORT_EXPLANATION_MIN,
+  REPORT_GOOD_FAITH_STATEMENT,
+  reportReasonTitle,
   type AuthorModeration,
   type ReviewRuleId,
 } from "./moderation";
@@ -159,5 +164,26 @@ describe("authorNotice", () => {
     expect(authorNotice("published", { ...base, publishedByDeadline: true })).toBeNull();
     expect(authorNotice("hidden", base)).toBeNull();
     expect(authorNotice("deleted", base)).toBeNull();
+  });
+});
+
+describe("report reasons (DSA notices)", () => {
+  test("a reason is a review rule or illegal content, nothing else", () => {
+    for (const id of REVIEW_RULE_IDS) expect(isReportReason(id)).toBe(true);
+    expect(isReportReason(ILLEGAL_CONTENT)).toBe(true);
+    expect(isReportReason("spam")).toBe(false);
+    expect(isReportReason(undefined)).toBe(false);
+  });
+
+  test("titles: the rule's, or Illegal content", () => {
+    expect(reportReasonTitle("abuse")).toBe(REVIEW_RULES.abuse.title);
+    expect(reportReasonTitle(ILLEGAL_CONTENT)).toBe("Illegal content");
+  });
+
+  test("illegal content needs an explanation, and every report a good-faith statement", () => {
+    expect(REPORT_EXPLANATION_MIN).toBeGreaterThanOrEqual(20);
+    expect(REPORT_GOOD_FAITH_STATEMENT).toBe(
+      "I confirm the information in this report is accurate and complete, to the best of my knowledge.",
+    );
   });
 });

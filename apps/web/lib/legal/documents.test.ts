@@ -6,7 +6,7 @@ import { SUPPORT_BOT_RECORD_RETENTION_DAYS, SUPPORT_CONTEXT_RETENTION_HOURS } fr
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-11";
+const CURRENT = "2026-12-12";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -39,6 +39,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-11-27")).toBeDefined();
     expect(getVersion(doc, "2026-12-06")).toBeDefined();
     expect(getVersion(doc, "2026-12-10")).toBeDefined();
+    expect(getVersion(doc, "2026-12-11")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -134,6 +135,15 @@ describe("current privacy policy content", () => {
       // the conversation reference, timing, outcome and errors, never message text.
       expect(source).toMatch(/conversation's reference number|referentienummer van het gesprek|numéro de référence de la conversation/);
       expect(source).toMatch(/Never the text of your messages|Nooit de tekst van uw berichten|Jamais le texte de vos messages/);
+    });
+
+    test(`${locale}: 2.9 states what a report keeps: the page, the reason, the good-faith statement, a typed email`, () => {
+      const source = read(CURRENT, locale);
+      expect(source).toMatch(/the page it was on|op welke pagina die stond|la page où ils se trouvaient/);
+      expect(source).toMatch(/reported it as illegal|als illegaal meldde|signalé comme illégal/);
+      expect(source).toMatch(/accurate and complete|juist en volledig|exact et complet/);
+      expect(source).toMatch(/leave an email address|e-mailadres achterlaten|laisser une adresse e-mail/);
+      expect(source).not.toMatch(/If you ask for updates|Vraagt u om updates|Si vous demandez des nouvelles/);
     });
 
     test(`${locale}: points hosts at the Host Agreement, not the old Partner Agreement`, () => {
@@ -255,8 +265,8 @@ const MODERATION: Record<(typeof LEGAL_LOCALES)[number], {
     afterDecision: "after the decision",
     afterMade: "after it was made",
     deadline: `If nobody has decided within ${MODERATION_DEADLINE_HOURS} hours`,
-    reporterAccount: /If you're signed in, we also keep your account with the report/,
-    reporterEmail: /If you ask for updates, we also keep your account's email address/,
+    reporterAccount: /If you're signed in, we also keep your account and its email address with the report/,
+    reporterEmail: /If you're not signed in, you can leave an email address for the same purpose/,
     ipNotSaved: /When you report from the property's page, signed in or not, Cloudflare checks that the form is sent by a person, and that check receives your IP address\. We also use your IP address to limit how many reports can be sent from it\. It isn't saved with the report\./,
     reporterDeleted: /After you delete your account, your reports stay without your account or email address, and we no longer email you the outcome/,
     hostReports: /Properties report from their dashboard, which uses neither: their reports are limited per account\./,
@@ -278,8 +288,8 @@ const MODERATION: Record<(typeof LEGAL_LOCALES)[number], {
     afterDecision: "na het besluit",
     afterMade: "nadat ze is gedaan",
     deadline: `Heeft niemand binnen ${MODERATION_DEADLINE_HOURS} uur besloten`,
-    reporterAccount: /Bent u ingelogd, dan bewaren wij ook uw account bij de melding/,
-    reporterEmail: /Vraagt u om updates, dan bewaren wij ook het e-mailadres van uw account/,
+    reporterAccount: /Bent u ingelogd, dan bewaren wij ook uw account en het e-mailadres ervan bij de melding/,
+    reporterEmail: /Bent u niet ingelogd, dan kunt u daarvoor een e-mailadres achterlaten/,
     ipNotSaved: /Meldt u vanaf de pagina van de accommodatie, ingelogd of niet, dan controleert Cloudflare dat het formulier door een mens wordt verstuurd, en die controle ontvangt uw IP-adres\. Wij gebruiken uw IP-adres ook om te beperken hoeveel meldingen ervandaan kunnen worden verstuurd\. Het wordt niet bij de melding opgeslagen\./,
     reporterDeleted: /Na het verwijderen van uw account blijven uw meldingen bewaard zonder uw account of e-mailadres, en mailen wij u de uitkomst niet meer/,
     hostReports: /Accommodaties melden vanuit hun dashboard, waar geen van beide gebeurt: hun meldingen zijn per account beperkt\./,
@@ -301,8 +311,8 @@ const MODERATION: Record<(typeof LEGAL_LOCALES)[number], {
     afterDecision: "après la décision",
     afterMade: "après sa création",
     deadline: `Si personne n'a décidé dans les ${MODERATION_DEADLINE_HOURS} heures`,
-    reporterAccount: /Si vous êtes connecté, nous conservons aussi votre compte avec le signalement/,
-    reporterEmail: /Si vous demandez des nouvelles, nous conservons aussi l'adresse e-mail de votre compte/,
+    reporterAccount: /Si vous êtes connecté, nous conservons aussi votre compte et son adresse e-mail avec le signalement/,
+    reporterEmail: /Si vous n'êtes pas connecté, vous pouvez laisser une adresse e-mail à cette fin/,
     ipNotSaved: /Lorsque vous signalez depuis la page de l'établissement, connecté ou non, Cloudflare vérifie que le formulaire est envoyé par une personne, et cette vérification reçoit votre adresse IP\. Nous utilisons aussi votre adresse IP pour limiter le nombre de signalements envoyés depuis celle-ci\. Elle n'est pas enregistrée avec le signalement\./,
     reporterDeleted: /Après la suppression de votre compte, vos signalements sont conservés sans votre compte ni votre adresse e-mail, et nous ne vous envoyons plus le résultat/,
     hostReports: /Les établissements signalent depuis leur tableau de bord, qui n'utilise ni l'une ni l'autre : leurs signalements sont limités par compte\./,

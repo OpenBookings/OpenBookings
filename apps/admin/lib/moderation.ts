@@ -1,7 +1,10 @@
 import { deadlineMaySql, decideItem, moderationVersionSql, type ModerationItem } from "@openbookings/db/reviews";
 import {
+  ILLEGAL_CONTENT,
+  isReportReason,
   isReviewRuleId,
   MODERATION_DEADLINE_HOURS,
+  type ReportReason,
   projectedCheckOutAt,
   reviewWindow,
   type ReviewRuleId,
@@ -31,8 +34,13 @@ export const isModerationTab = (v: unknown): v is ModerationTab =>
 export type QueueReport = {
   id: string;
   reporterKind: "host" | "public";
-  rule: ReviewRuleId;
+  /** A review rule, or illegal content (then `note` is the reporter's explanation). */
+  reason: ReportReason;
   note: string | null;
+  /** The reporter confirmed it is accurate and complete (false on reports from before 0068). */
+  goodFaith: boolean;
+  /** The public page it was on when reported. */
+  pageUrl: string | null;
   /** A public reporter left an email for the outcome (the address itself isn't loaded). */
   emailLeft: boolean;
   status: "open" | "upheld" | "dismissed";
@@ -193,8 +201,11 @@ type Row = {
   reports: Array<{
     id: string;
     reporter_kind: "host" | "public";
-    rule: string;
+    reason_kind: "rule" | "illegal";
+    rule: string | null;
     note: string | null;
+    good_faith: boolean;
+    page_url: string | null;
     email_left: boolean;
     status: QueueReport["status"];
     created_at: string;
@@ -215,13 +226,16 @@ const rulesOf = (ids: readonly string[]) => [...new Set(ids.filter(isReviewRuleI
 function toRow(r: Row, now: Date): QueueRow {
   const reasons = (r.flagged_reason ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const fragments = Array.isArray(r.flagged_fragments) ? r.flagged_fragments.filter((f): f is string => typeof f === "string" && f !== "") : [];
+  const reasonOf = (p: NonNullable<Row["reports"]>[number]) => (p.reason_kind === "illegal" ? ILLEGAL_CONTENT : p.rule);
   const reports: QueueReport[] = (r.reports ?? [])
-    .filter((p) => isReviewRuleId(p.rule))
+    .filter((p) => isReportReason(reasonOf(p)))
     .map((p) => ({
       id: p.id,
       reporterKind: p.reporter_kind,
-      rule: p.rule as ReviewRuleId,
+      reason: reasonOf(p) as ReportReason,
       note: p.note,
+      goodFaith: p.good_faith === true,
+      pageUrl: p.page_url,
       emailLeft: p.email_left,
       status: p.status,
       createdAt: new Date(p.created_at),
@@ -282,7 +296,8 @@ export async function loadModerationQueue(db: Queryable, tab: ModerationTab, now
             to_char(p.check_out_time, 'HH24:MI') AS check_out_time, p.timezone,
             u.email AS decided_by_email,
             (SELECT json_agg(json_build_object(
-                      'id', rp.id, 'reporter_kind', rp.reporter_kind, 'rule', rp.rule, 'note', rp.note,
+                      'id', rp.id, 'reporter_kind', rp.reporter_kind, 'reason_kind', rp.reason_kind, 'rule', rp.rule, 'note', rp.note,
+                      'good_faith', rp.good_faith, 'page_url', rp.page_url,
                       'email_left', rp.reporter_email IS NOT NULL, 'status', rp.status, 'created_at', rp.created_at)
                     ORDER BY rp.created_at)
                FROM review_reports rp

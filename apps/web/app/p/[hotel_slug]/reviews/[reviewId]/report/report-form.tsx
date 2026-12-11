@@ -3,7 +3,14 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Loader2 } from 'lucide-react';
-import { REVIEW_RULE_IDS, REVIEW_RULES } from '@openbookings/pricing';
+import {
+  ILLEGAL_CONTENT,
+  ILLEGAL_CONTENT_LABEL,
+  REPORT_EXPLANATION_MIN,
+  REPORT_GOOD_FAITH_STATEMENT,
+  REVIEW_RULE_IDS,
+  REVIEW_RULES,
+} from '@openbookings/pricing';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { reportReviewPublic } from '@/lib/reviews/report-actions';
@@ -15,10 +22,13 @@ const NOTE_MAX = 1000;
 const FIELD = 'w-full rounded-[10px] border border-white/18 bg-white/5 px-3 text-[15px] text-white outline-none focus-visible:ring-2 focus-visible:ring-white/40';
 
 /**
- * The public report form. Turnstile runs invisibly (it only draws a box when
- * Cloudflare wants a click); every attempt spends its token, so a refused one
- * mints a fresh token before the next try. Updates by email are only offered
- * to a signed-in reader, at their account's address, shown read-only.
+ * The public report form: a notice under the EU Digital Services Act
+ * (art. 16). A reason (a review rule, or illegal content with an explanation
+ * of why), the good-faith statement, and an email for the receipt and the
+ * outcome: the account's when signed in (shown, not editable), else one they
+ * may type. Turnstile runs invisibly (it only draws a box when Cloudflare
+ * wants a click); every attempt spends its token, so a refused one mints a
+ * fresh token before the next try. The server checks all of it again.
  */
 export function ReportForm({
   item,
@@ -36,10 +46,11 @@ export function ReportForm({
 }) {
   const [rule, setRule] = useState('');
   const [note, setNote] = useState('');
-  const [updates, setUpdates] = useState(false);
+  const [typedEmail, setTypedEmail] = useState('');
+  const [goodFaith, setGoodFaith] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Sent; `emailed`: the action stored the account email for the outcome. */
-  const [done, setDone] = useState<{ emailed: boolean } | null>(null);
+  /** Sent; `emailedTo`: where the receipt and the outcome go, if anywhere. */
+  const [done, setDone] = useState<{ emailedTo: string | null } | null>(null);
   const [pending, startTransition] = useTransition();
   const {
     token,
@@ -47,13 +58,16 @@ export function ReportForm({
     containerRef: turnstileRef,
     reset: resetTurnstile,
   } = useTurnstileToken({ enabled: done === null, action: TURNSTILE_ACTIONS.reviewReport });
+  const illegal = rule === ILLEGAL_CONTENT;
 
   if (done) {
     return (
       <div className="flex flex-col gap-3 text-[15px]">
-        <p className="font-medium">Thanks. A person will check this review against our review rules.</p>
+        <p className="font-medium">Thanks. A person will check what you reported.</p>
         <p className="text-white/65">
-          {done.emailed && email ? `We'll email the outcome to ${email}.` : 'It stays on the page while we check it.'}
+          {done.emailedTo
+            ? `We've sent a confirmation to ${done.emailedTo}, and we'll email you the outcome there.`
+            : 'It stays on the page while we check it.'}
         </p>
         <Link href={backHref} className="text-sm text-white/80 underline underline-offset-4 hover:text-white">
           {backLabel}
@@ -64,11 +78,22 @@ export function ReportForm({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!rule) return setError('Choose the rule it breaks.');
+    if (!rule) return setError('Choose what is wrong with it.');
+    if (illegal && note.trim().length < REPORT_EXPLANATION_MIN) {
+      return setError(`Explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters.`);
+    }
+    if (!goodFaith) return setError('Confirm that your report is accurate and complete.');
     startTransition(async () => {
       setError(null);
-      const result = await reportReviewPublic({ item, rule, note, updates: email !== null && updates, turnstileToken: token });
-      if (result.ok) setDone({ emailed: result.emailStored });
+      const result = await reportReviewPublic({
+        item,
+        rule,
+        note,
+        goodFaith,
+        email: email ? null : typedEmail,
+        turnstileToken: token,
+      });
+      if (result.ok) setDone({ emailedTo: result.emailStored ? (email ?? typedEmail.trim()) : null });
       else {
         setError(result.message);
         // The token was spent at Cloudflare either way.
@@ -91,50 +116,76 @@ export function ReportForm({
                 {REVIEW_RULES[id].title}
               </option>
             ))}
+            <option value={ILLEGAL_CONTENT} className="bg-[#111]">
+              {ILLEGAL_CONTENT_LABEL.title}
+            </option>
           </select>
           <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-white/50" />
         </span>
+        {illegal ? <span className="text-[13px] text-white/55">{ILLEGAL_CONTENT_LABEL.description}</span> : null}
       </label>
 
       <label className="flex flex-col gap-2">
         <span className="text-sm font-medium">
-          Anything we should know? <span className="font-normal text-white/50">(optional)</span>
+          {illegal ? (
+            <>
+              Why is it illegal? <span className="font-normal text-white/50">(at least {REPORT_EXPLANATION_MIN} characters)</span>
+            </>
+          ) : (
+            <>
+              Anything we should know? <span className="font-normal text-white/50">(optional)</span>
+            </>
+          )}
         </span>
         <Textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
           maxLength={NOTE_MAX}
-          rows={3}
+          minLength={illegal ? REPORT_EXPLANATION_MIN : undefined}
+          required={illegal}
+          rows={illegal ? 5 : 3}
           className="border-white/15 bg-white/5 text-white placeholder:text-white/40 dark:bg-white/5"
         />
       </label>
 
       {email ? (
-        <div className="flex flex-col gap-2">
-          <label className="flex items-start gap-2.5">
-            <input type="checkbox" checked={updates} onChange={(e) => setUpdates(e.target.checked)} className="mt-1 size-4 accent-white" />
-            <span>
-              <span className="text-sm font-medium">Receive updates by email</span>
-              <span className="block text-[13px] text-white/55">Only about this report, as far as the law allows us to share.</span>
-            </span>
+        <p className="text-[13px] text-white/65">
+          We&apos;ll confirm we got your report, and email you the outcome, at <span className="text-white/85">{email}</span>.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="report-email" className="text-sm font-medium">
+            Your email <span className="font-normal text-white/50">(optional)</span>
           </label>
-          {updates ? (
-            <div className="flex flex-col gap-1.5 pl-6.5">
-              <label htmlFor="report-email" className="text-[13px] text-white/65">
-                We&apos;ll write to
-              </label>
-              <input id="report-email" type="email" value={email} readOnly aria-readonly="true" className={`${FIELD} h-11 border-white/10 text-white/75`} />
-              <span className="text-xs text-white/50">
-                To use another address, change it in{' '}
-                <Link href="/account/security" className="underline underline-offset-4 hover:text-white">
-                  your account
-                </Link>
-                .
-              </span>
-            </div>
-          ) : null}
+          <input
+            id="report-email"
+            type="email"
+            autoComplete="email"
+            value={typedEmail}
+            onChange={(e) => setTypedEmail(e.target.value)}
+            maxLength={254}
+            className={`${FIELD} h-11`}
+          />
+          <span className="text-xs text-white/50">
+            To confirm we got your report and tell you the outcome. Leave it empty to report without it, or{' '}
+            <Link href={signInHref} className="underline underline-offset-4 hover:text-white">
+              sign in
+            </Link>{' '}
+            to use your account&apos;s address.
+          </span>
         </div>
-      ) : null}
+      )}
+
+      <label className="flex items-start gap-2.5">
+        <input
+          type="checkbox"
+          required
+          checked={goodFaith}
+          onChange={(e) => setGoodFaith(e.target.checked)}
+          className="mt-1 size-4 accent-white"
+        />
+        <span className="text-sm">{REPORT_GOOD_FAITH_STATEMENT}</span>
+      </label>
 
       {/* Turnstile draws here only when Cloudflare wants a click. */}
       <div ref={turnstileRef} />
@@ -156,16 +207,6 @@ export function ReportForm({
           Send report
         </Button>
       </div>
-
-      {email ? null : (
-        <p className="text-[13px] text-white/55">
-          Not signed in? You can still report.{' '}
-          <Link href={signInHref} className="underline underline-offset-4 hover:text-white">
-            Sign in
-          </Link>{' '}
-          to get updates.
-        </p>
-      )}
     </form>
   );
 }

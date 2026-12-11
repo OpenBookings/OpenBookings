@@ -9,7 +9,7 @@ import {
 } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-11-27";
+const CURRENT = "2026-12-12";
 const REVIEW_RULES_PATH = "/legal/review-rules";
 const DIR = join(import.meta.dir, "../../content/legal/terms");
 const readVersion = (version: string, locale: string) =>
@@ -29,6 +29,8 @@ describe("terms of service registry", () => {
   });
 
   test("the superseded versions stay registered for their archive URLs", () => {
+    expect(getVersion(doc, "2026-11-27")).toBeDefined();
+    expect(readVersion("2026-11-27", "en")).toContain("If you're signed in, you can ask for updates by email");
     expect(getVersion(doc, "2026-11-20")).toBeDefined();
     expect(readVersion("2026-11-20", "en")).toContain("A review that contains contact details or links is held until our team has checked it.");
     expect(getVersion(doc, "2026-11-16")).toBeDefined();
@@ -138,12 +140,19 @@ describe("current terms of service content", () => {
       expect(removal).toMatch(/people who reported it hear the outcome|wie ze heeft gemeld, hoort de uitkomst|qui l'ont signalé sont informées du résultat/);
     });
 
-    test(`${locale}: anyone can report; only a signed-in reporter can get the outcome; the review stays visible`, () => {
+    test(`${locale}: anyone can report, as illegal content too; a confirmation and the outcome go to an email they leave`, () => {
       const removal = clause(source, "10.12");
       expect(removal).toMatch(/Anyone can report|Iedereen kan een beoordeling melden|Tout le monde peut signaler/);
-      expect(removal).toMatch(/signed in|ingelogd|connecté/);
+      expect(removal).toMatch(/illegal content|illegale inhoud|contenu illégal/);
       expect(removal).toMatch(/account's email address|e-mailadres van uw account|adresse e-mail de votre compte/);
+      expect(removal).toMatch(/leave an email address|e-mailadres achterlaten|laisser une adresse e-mail/);
       expect(removal).toMatch(/stays visible|blijft zichtbaar|reste visible/);
+      expect(removal).not.toMatch(/ask for updates|om updates per e-mail vragen|demander à recevoir des nouvelles/);
+      // DSA art. 16: where it is, why it is illegal, the good-faith statement, a receipt.
+      const notice = clause(source, "10.5");
+      expect(notice).toMatch(/explain why|leg uit waarom|expliquez pourquoi/);
+      expect(notice).toMatch(/accurate and complete|juist en volledig|exact et complet/);
+      expect(notice).toMatch(/confirm that we received|bevestigen wij dat wij uw melding hebben ontvangen|confirmons la réception/);
     });
 
     test(`${locale}: does not promise account deletion "at any time"`, () => {

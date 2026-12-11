@@ -3,10 +3,15 @@
 import * as React from "react";
 import { toast } from "sonner";
 import {
+  ILLEGAL_CONTENT,
+  ILLEGAL_CONTENT_LABEL,
+  REPORT_EXPLANATION_MIN,
+  REPORT_GOOD_FAITH_STATEMENT,
   REVIEW_RULE_IDS,
   REVIEW_RULES,
-  type ReviewRuleId,
+  type ReportReason,
 } from "@openbookings/pricing";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,8 +30,10 @@ import { RULES_PAGE } from "./labels";
 const NOTE_MAX = 1000;
 
 /**
- * Report a review, or a guest's answer, against one rule, with an optional
- * note. A person at OpenBookings decides; it stays on the page meanwhile.
+ * Report a review, or a guest's answer, against one rule (with an optional
+ * note) or as illegal content (with an explanation of why), and confirm it is
+ * accurate and complete: a notice under the EU Digital Services Act. A person
+ * at OpenBookings decides; it stays on the page meanwhile.
  */
 export function ReportDialog({
   target,
@@ -38,18 +45,21 @@ export function ReportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [rule, setRule] = React.useState<ReviewRuleId | "">("");
+  const [rule, setRule] = React.useState<ReportReason | "">("");
   const [note, setNote] = React.useState("");
+  const [goodFaith, setGoodFaith] = React.useState(false);
+  const illegal = rule === ILLEGAL_CONTENT;
+  const ready = rule !== "" && goodFaith && (!illegal || note.trim().length >= REPORT_EXPLANATION_MIN);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, startTransition] = React.useTransition();
 
   const send = () =>
     startTransition(async () => {
       setError(null);
-      const input = { rule, note };
+      const input = { rule, note, goodFaith };
       const result = target.kind === "review" ? await reportReview(target.id, input) : await reportGuestAnswer(target.id, input);
       if (!result.ok) return setError(result.message);
-      toast.success("Reported. We'll email you the outcome.");
+      toast.success("Reported. We've emailed you a confirmation, and we'll email you the outcome.");
       onOpenChange(false);
     });
 
@@ -68,18 +78,19 @@ export function ReportDialog({
             >
               review rules
             </a>
-            . It stays on your page while we check. You can&apos;t remove
-            reviews yourself, and a low score alone isn&apos;t a reason.
+            , and against the law if you report it as illegal. It stays on
+            your page while we check. You can&apos;t remove reviews
+            yourself, and a low score alone isn&apos;t a reason.
           </DialogDescription>
         </DialogHeader>
 
         <fieldset className="grid gap-2.5">
           <legend className="mb-2 text-sm font-semibold">
-            Which rule does it break?
+            What&apos;s wrong with it?
           </legend>
           <RadioGroup
             value={rule}
-            onValueChange={(v) => setRule(v as ReviewRuleId)}
+            onValueChange={(v) => setRule(v as ReportReason)}
             className="gap-2.5"
           >
             {REVIEW_RULE_IDS.map((id) => (
@@ -93,23 +104,44 @@ export function ReportDialog({
                 </Label>
               </div>
             ))}
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id={`report-${target.id}-${ILLEGAL_CONTENT}`} value={ILLEGAL_CONTENT} />
+              <Label htmlFor={`report-${target.id}-${ILLEGAL_CONTENT}`} className="font-normal">
+                {ILLEGAL_CONTENT_LABEL.title}
+              </Label>
+            </div>
           </RadioGroup>
+          {illegal ? (
+            <p className="text-xs text-muted-foreground">{ILLEGAL_CONTENT_LABEL.description}</p>
+          ) : null}
         </fieldset>
 
         <div className="grid gap-1.5">
           <Label htmlFor={`report-${target.id}-note`}>
-            What should we know?{" "}
+            {illegal ? "Why is it illegal?" : "What should we know?"}{" "}
             <span className="font-normal text-muted-foreground">
-              (optional)
+              {illegal ? `(at least ${REPORT_EXPLANATION_MIN} characters)` : "(optional)"}
             </span>
           </Label>
           <Textarea
             id={`report-${target.id}-note`}
-            rows={3}
+            rows={illegal ? 5 : 3}
             maxLength={NOTE_MAX}
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
+        </div>
+
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id={`report-${target.id}-good-faith`}
+            checked={goodFaith}
+            onCheckedChange={(checked) => setGoodFaith(checked === true)}
+            className="mt-0.5"
+          />
+          <Label htmlFor={`report-${target.id}-good-faith`} className="font-normal leading-snug">
+            {REPORT_GOOD_FAITH_STATEMENT}
+          </Label>
         </div>
 
         {error ? (
@@ -126,7 +158,7 @@ export function ReportDialog({
           >
             Cancel
           </Button>
-          <Button onClick={send} disabled={busy || rule === ""}>
+          <Button onClick={send} disabled={busy || !ready}>
             Send report
           </Button>
         </DialogFooter>

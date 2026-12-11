@@ -1,6 +1,10 @@
 /**
- * Reports (0061): a host, or anyone on the property page, reports a published
- * review or reply against one rule. A report never holds or hides anything:
+ * Reports (0061, 0068): a host, or anyone on the property page, reports a
+ * published review or reply against one rule, or as illegal content with an
+ * explanation of why. Each is a notice under the EU Digital Services Act
+ * (art. 16(2)): the item's exact location (its ids and the page it is on), the
+ * reason and explanation, the reporter's contact when they leave one, and
+ * their statement that it is accurate and complete. A report never holds or hides anything:
  * the item stays visible until a moderator decides it (decideItem, which
  * closes its reports). One open report per reporter per item (the unique
  * index): a host by its organization, a member of the public by the email
@@ -15,7 +19,7 @@
  * uses RETURNING on review_reports: the id is made here, and a lost insert
  * is told apart by the row count.
  */
-import { isReviewRuleId } from "@openbookings/pricing";
+import { ILLEGAL_CONTENT, isReportReason, REPORT_EXPLANATION_MIN } from "@openbookings/pricing";
 import type { Queryable } from "../reservation-policy";
 import type { ModerationItem } from "./moderation";
 
@@ -28,15 +32,29 @@ export type ReportReporter =
   /** A member of the property's team; the organization is the property's. */
   | { kind: "host"; userId: string }
   /**
-   * Anyone on the property page. `userId` when signed in; `email` only when
-   * they asked for updates (their account's address at report time, never a
-   * typed one), else null and nobody is told the outcome.
+   * Anyone on the property page. `userId` when signed in; `email` where the
+   * receipt and the outcome go: a signed-in reporter's account address, or
+   * one a signed-out reporter typed. Null: nobody is told anything.
    */
   | { kind: "public"; userId: string | null; email: string | null };
 
+export type CreateReportError =
+  | "not_found"
+  | "already_open"
+  | "invalid"
+  /** An illegal-content report without an explanation of REPORT_EXPLANATION_MIN characters. */
+  | "explanation_required"
+  /** The reporter didn't confirm the report is accurate and complete. */
+  | "good_faith_required"
+  | "invalid_email";
+
 export type CreateReportResult =
-  | { ok: true; reportId: string }
-  | { ok: false; error: "not_found" | "already_open" | "invalid" };
+  /** `propertyName`: for the receipt email. */
+  | { ok: true; reportId: string; propertyName: string }
+  | { ok: false; error: CreateReportError };
+
+/** The longest address an email column keeps (0068's CHECK). */
+const EMAIL_MAX = 254;
 
 /** What a report form shows of the item: published words only, masked where the deadline masked them. */
 export type ReportTarget = {
@@ -127,23 +145,46 @@ function reportNote(note: unknown): string | null | undefined {
 }
 
 /**
- * Stores a report on a published review or reply. A second open report from
- * the same reporter on the same item is `already_open`; a held, removed or
- * deleted item is `not_found`; an unknown rule, a note over REPORT_NOTE_MAX
- * or a malformed email is `invalid`. A host reports reviews and guests'
- * answers, never a property's reply (its own, or a colleague's): `invalid`.
+ * Stores a report on a published review or reply. `rule` is a review rule id
+ * or ILLEGAL_CONTENT; an illegal-content report needs `note` as its
+ * explanation, at least REPORT_EXPLANATION_MIN characters
+ * (`explanation_required`). Every report needs `goodFaith === true`
+ * (`good_faith_required`). `siteUrl` (the guest site) makes the page URL kept
+ * with it.
+ *
+ * A second open report from the same reporter on the same item is
+ * `already_open`; a held, removed or deleted item is `not_found`; an unknown
+ * rule or a note over REPORT_NOTE_MAX is `invalid`, a malformed email
+ * `invalid_email`. A host reports reviews and guests' answers, never a
+ * property's reply (its own, or a colleague's): `invalid`.
  *
  * A kept item reported again opens again for a moderator (decideItem).
  */
 export async function createReviewReport(
   db: Queryable,
-  i: { item: ModerationItem; reporter: ReportReporter; rule: unknown; note: unknown; now: Date },
+  i: {
+    item: ModerationItem;
+    reporter: ReportReporter;
+    rule: unknown;
+    note: unknown;
+    goodFaith: unknown;
+    siteUrl?: string;
+    now: Date;
+  },
 ): Promise<CreateReportResult> {
   const note = reportNote(i.note);
-  if (!isReviewRuleId(i.rule) || note === undefined) return { ok: false, error: "invalid" };
+  if (!isReportReason(i.rule) || note === undefined) return { ok: false, error: "invalid" };
+  const illegal = i.rule === ILLEGAL_CONTENT;
+  if (illegal && (note?.length ?? 0) < REPORT_EXPLANATION_MIN) return { ok: false, error: "explanation_required" };
+  if (i.goodFaith !== true) return { ok: false, error: "good_faith_required" };
   const reporter = i.reporter;
-  if (reporter.kind === "host" ? !reporter.userId : reporter.email !== null && !/^[^\s@]+@[^\s@]+$/.test(reporter.email)) {
-    return { ok: false, error: "invalid" };
+  if (reporter.kind === "host" && !reporter.userId) return { ok: false, error: "invalid" };
+  if (
+    reporter.kind === "public" &&
+    reporter.email !== null &&
+    (reporter.email.length > EMAIL_MAX || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporter.email))
+  ) {
+    return { ok: false, error: "invalid_email" };
   }
 
   const target = await publishedTarget(db, i.item);
@@ -151,9 +192,11 @@ export async function createReviewReport(
   if (reporter.kind === "host" && target.reply_role === "host") return { ok: false, error: "invalid" };
 
   const id = crypto.randomUUID();
+  const pageUrl = i.siteUrl ? `${i.siteUrl.replace(/\/+$/, "")}/p/${encodeURIComponent(target.property_slug)}` : null;
   const result = (await db.query(
-    `INSERT INTO review_reports (id, review_id, reply_id, reporter_kind, reporter_user_id, reporter_org_id, reporter_email, rule, note, created_at)
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10)
+    `INSERT INTO review_reports (id, review_id, reply_id, reporter_kind, reporter_user_id, reporter_org_id, reporter_email,
+                                 reason_kind, rule, note, good_faith, page_url, created_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, true, $11, $12)
      ON CONFLICT DO NOTHING`,
     [
       id,
@@ -163,12 +206,14 @@ export async function createReviewReport(
       reporter.userId,
       reporter.kind === "host" ? target.organization_id : null,
       reporter.kind === "public" ? reporter.email : null,
-      i.rule,
+      illegal ? "illegal" : "rule",
+      illegal ? null : i.rule,
       note,
+      pageUrl,
       i.now,
     ],
   )) as { rowCount?: number | null };
   // The only conflict is the one-open-report-per-reporter index.
   if (result.rowCount === 0) return { ok: false, error: "already_open" };
-  return { ok: true, reportId: id };
+  return { ok: true, reportId: id, propertyName: target.property_name };
 }

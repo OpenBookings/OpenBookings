@@ -22,6 +22,7 @@ import {
   FREE_CANCELLATION_HOURS,
   MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
+  REPORT_EXPLANATION_MIN,
   NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
   formatCancellationWindow,
   nonRefundableQualifies,
@@ -170,6 +171,15 @@ describe("review moderation", () => {
     expect(text).toContain("If we can't tell which words broke a rule, it waits for a person instead of being published automatically.");
     expect(text).toContain("Your replies to the removed review, and the guest's answers to them, are deleted when the guest writes it again");
     expect(text).toContain('Until then you see them with the parts the check flagged replaced by "[removed]"');
+  });
+
+  test("the reviews page describes reports as the forms take them (createReviewReport)", () => {
+    const text = page("business/reviews/index.mdx");
+    expect(text).toContain("or **Illegal content** if you believe it breaks the law");
+    expect(text).toContain(`explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters`);
+    expect(text).toContain("confirm your report is accurate and complete");
+    expect(text).toContain("We email you a confirmation straight away.");
+    expect(text).toContain("or at an address they leave when they're not");
   });
 
   test("no page gives the deadline another number of hours", () => {
