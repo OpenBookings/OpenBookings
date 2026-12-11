@@ -78,7 +78,7 @@ export interface TouristTaxStay {
 }
 
 export interface TouristTaxLine {
-  /** "€2.50 per person per night" */
+  /** "€2.50 per person per night"; ", from 2 Mar" added for a rule that starts during the stay. */
   label: string;
   amountCents: number;
   /** The rule this charge belongs to, for stays that span a rate change. */
@@ -140,10 +140,15 @@ export function calculateTouristTax(
     }
   });
 
+  // A rule that starts during the stay says from when: its line would
+  // otherwise read like the earlier rule's ("€2.50 per person per night"
+  // twice) when only who pays changed.
+  const arrival = stay.nights[0].date;
   const lines: TouristTaxLine[] = [];
   for (const { rule, charge, amountCents } of byCharge.values()) {
     if (amountCents === 0) continue;
-    lines.push({ label: describeCharge(charge), amountCents, effectiveFrom: rule.effectiveFrom });
+    const from = rule.effectiveFrom > arrival ? `, from ${shortDate(rule.effectiveFrom)}` : "";
+    lines.push({ label: `${describeCharge(charge)}${from}`, amountCents, effectiveFrom: rule.effectiveFrom });
   }
 
   return { totalCents: lines.reduce((sum, line) => sum + line.amountCents, 0), lines };
@@ -244,6 +249,13 @@ function percentOfNight(charge: Extract<TouristTaxCharge, { kind: "percent" }>, 
     ? roundHalfUp((priceCents * 100) / (100 + charge.vatIncludedPercent))
     : priceCents;
   return percentOfCents(Math.max(0, taxable), charge.percent);
+}
+
+/** "2026-03-02" -> "2 Mar". */
+function shortDate(date: string): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
 }
 
 /** "€2.50 per person per night", "12.5% of the room price excl. 9% VAT". */

@@ -236,6 +236,22 @@ describe("calculateTouristTax", () => {
     ]);
   });
 
+  test("a rule that starts during the stay says from when, so its line reads apart", () => {
+    const rules = [
+      rule([fixed(250, { perPerson: true, perNight: true })], { effectiveFrom: "2026-01-01" }),
+      rule([fixed(250, { perPerson: true, perNight: true })], { effectiveFrom: "2026-07-02", childrenExempt: true }),
+    ];
+    expect(calculateTouristTax(rules, stay()).lines).toEqual([
+      { label: "€2.50 per person per night", amountCents: 500, effectiveFrom: "2026-01-01" },
+      { label: "€2.50 per person per night, from 2 Jul", amountCents: 1000, effectiveFrom: "2026-07-02" },
+    ]);
+  });
+
+  test("a rule that started before arrival needs no date", () => {
+    const rules = [rule([fixed(250, { perPerson: true, perNight: true })], { effectiveFrom: "2026-07-01" })];
+    expect(calculateTouristTax(rules, stay()).lines.map((l) => l.label)).toEqual(["€2.50 per person per night"]);
+  });
+
   test("a charge that adds nothing leaves no line", () => {
     const rules = [rule([fixed(200, { perNight: true })], { effectiveFrom: "2026-08-01" })];
     expect(calculateTouristTax(rules, stay()).lines).toEqual([]);
