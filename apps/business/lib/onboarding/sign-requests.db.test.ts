@@ -15,6 +15,7 @@ import {
   openSignRequest,
   resendSignRequest,
   RESEND_INTERVAL_MS,
+  SEND_FAILED_MESSAGE,
   type SignRequestDeps,
 } from "./sign-requests";
 
@@ -52,6 +53,7 @@ describeWithDb("sign requests against Postgres", () => {
   let db: Client;
   let now: Date;
   let sent: { kind: string; to: string | string[]; token?: string }[];
+  let mailFails: boolean;
 
   beforeAll(async () => {
     db = new Client({ connectionString });
@@ -65,6 +67,7 @@ describeWithDb("sign requests against Postgres", () => {
     await applyPendingMigrations(db);
     now = new Date("2026-12-11T10:00:00.000Z");
     sent = [];
+    mailFails = false;
   });
   afterEach(() => db.query("ROLLBACK"));
 
@@ -85,7 +88,10 @@ describeWithDb("sign requests against Postgres", () => {
     },
     now: () => now,
     mail: {
-      request: async (m) => void sent.push({ kind: "request", to: m.to, token: m.token }),
+      request: async (m) => {
+        if (mailFails) throw new Error("smtp down");
+        sent.push({ kind: "request", to: m.to, token: m.token });
+      },
       copy: async (m) => void sent.push({ kind: "copy", to: m.to }),
       accepted: async (m) => void sent.push({ kind: "accepted", to: m.to }),
     },
@@ -277,6 +283,42 @@ describeWithDb("sign requests against Postgres", () => {
     expect(second).not.toBe(first);
     expect(await loadSignRequestByToken(deps(), first)).toBeNull();
     expect(await loadSignRequestByToken(deps(), second)).not.toBeNull();
+  });
+
+  test("a resend whose email fails keeps the old link, and can be tried again straight away", async () => {
+    const h = await host();
+    const first = await ask(h);
+    now = new Date(now.getTime() + RESEND_INTERVAL_MS);
+    mailFails = true;
+    expect(await resendSignRequest(deps(), { userId: h.id, host: h.host })).toEqual({
+      ok: false,
+      error: SEND_FAILED_MESSAGE,
+    });
+    expect(await loadSignRequestByToken(deps(), first)).not.toBeNull();
+    mailFails = false;
+    expect((await resendSignRequest(deps(), { userId: h.id, host: h.host })).ok).toBe(true);
+    expect(await loadSignRequestByToken(deps(), first)).toBeNull();
+    expect(await loadSignRequestByToken(deps(), sent.at(-1)!.token!)).not.toBeNull();
+  });
+
+  test("a new request whose email fails leaves the earlier request and its link as they were", async () => {
+    const h = await host();
+    const first = await ask(h);
+    mailFails = true;
+    const other = { name: "Petra Partner", role: "Partner", email: "petra@example.test" };
+    expect(await createSignRequest(deps(), { userId: h.id, host: h.host, signer: other })).toEqual({
+      ok: false,
+      error: SEND_FAILED_MESSAGE,
+    });
+    expect(await loadSignRequestByToken(deps(), first)).not.toBeNull();
+    expect((await openSignRequest(deps(), h.id))?.signerName).toBe(signer.name);
+  });
+
+  test("a first request whose email fails is not kept", async () => {
+    const h = await host();
+    mailFails = true;
+    expect((await createSignRequest(deps(), { userId: h.id, host: h.host, signer })).ok).toBe(false);
+    expect(await requestCount(h.id)).toBe(0);
   });
 
   test("cancelling withdraws the request", async () => {

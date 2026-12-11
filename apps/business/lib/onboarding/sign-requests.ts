@@ -90,7 +90,7 @@ export type SignRequestDeps = {
   transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>;
   mail: SignRequestMailer;
   now?: () => Date;
-  /** Logs a failed email after the change it reports on is already made. */
+  /** Logs a failed email. */
   log?: (message: string, detail: unknown) => void;
 };
 
@@ -143,86 +143,123 @@ export async function createSignRequest(
   const now = deps.now?.() ?? new Date();
   const expiresAt = new Date(now.getTime() + SIGN_REQUEST_TTL_MS);
   const { token, hash } = newSignToken();
-  await deps.db.query(
-    `INSERT INTO host_agreement_sign_requests
-       (requested_by_user_id, signer_name, signer_role, signer_email, legal_company_name,
-        doc_id, token_hash, created_at, last_sent_at, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
-     ON CONFLICT (requested_by_user_id) DO UPDATE SET
-       signer_name = EXCLUDED.signer_name,
-       signer_role = EXCLUDED.signer_role,
-       signer_email = EXCLUDED.signer_email,
-       legal_company_name = EXCLUDED.legal_company_name,
-       doc_id = EXCLUDED.doc_id,
-       token_hash = EXCLUDED.token_hash,
-       created_at = EXCLUDED.created_at,
-       last_sent_at = EXCLUDED.last_sent_at,
-       expires_at = EXCLUDED.expires_at`,
-    [input.userId, signer.name, signer.role, signer.email, legalCompanyName, HOST_AGREEMENT_DOC_ID, hash, now, expiresAt],
-  );
-
-  await deps.mail.request({
-    to: signer.email,
-    token,
-    hostName: input.host.name,
-    hostEmail: input.host.email,
-    legalCompanyName,
-    signerName: signer.name,
-    expiresAt,
+  // Written and sent in one transaction: when the email fails, the earlier
+  // request (and its link) stays as it was, and nothing new is kept.
+  return sendInTransaction(deps, async (tx) => {
+    await tx.query(
+      `INSERT INTO host_agreement_sign_requests
+         (requested_by_user_id, signer_name, signer_role, signer_email, legal_company_name,
+          doc_id, token_hash, created_at, last_sent_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
+       ON CONFLICT (requested_by_user_id) DO UPDATE SET
+         signer_name = EXCLUDED.signer_name,
+         signer_role = EXCLUDED.signer_role,
+         signer_email = EXCLUDED.signer_email,
+         legal_company_name = EXCLUDED.legal_company_name,
+         doc_id = EXCLUDED.doc_id,
+         token_hash = EXCLUDED.token_hash,
+         created_at = EXCLUDED.created_at,
+         last_sent_at = EXCLUDED.last_sent_at,
+         expires_at = EXCLUDED.expires_at`,
+      [input.userId, signer.name, signer.role, signer.email, legalCompanyName, HOST_AGREEMENT_DOC_ID, hash, now, expiresAt],
+    );
+    return {
+      to: signer.email,
+      token,
+      hostName: input.host.name,
+      hostEmail: input.host.email,
+      legalCompanyName,
+      signerName: signer.name,
+      expiresAt,
+    };
   });
-  return { ok: true, expiresAt };
+}
+
+/** What the host reads when the email with the link could not be sent. */
+export const SEND_FAILED_MESSAGE = "We couldn't send the email. Nothing changed; try again in a moment.";
+
+class SendFailed extends Error {}
+
+/**
+ * Run `write` and then send the request email it returns, in one transaction:
+ * the change is committed only once the email is sent. A failed send rolls the
+ * change back (the earlier link keeps working, and the resend interval isn't
+ * used up) and returns SEND_FAILED_MESSAGE. `write` may return an error
+ * result instead of an email; then nothing is sent and that is returned.
+ */
+async function sendInTransaction(
+  deps: SignRequestDeps,
+  write: (tx: Queryable) => Promise<Parameters<SignRequestMailer["request"]>[0] | Extract<SignRequestResult, { ok: false }>>,
+): Promise<SignRequestResult> {
+  const log = deps.log ?? ((message: string, detail: unknown) => console.error(message, detail));
+  try {
+    return await deps.transaction(async (tx) => {
+      const mail = await write(tx);
+      if ("ok" in mail) return mail;
+      try {
+        await deps.mail.request(mail);
+      } catch (error) {
+        log("[sign-request] request email failed", error instanceof Error ? error.message : error);
+        throw new SendFailed();
+      }
+      return { ok: true as const, expiresAt: mail.expiresAt };
+    });
+  } catch (error) {
+    if (error instanceof SendFailed) return { ok: false, error: SEND_FAILED_MESSAGE };
+    throw error;
+  }
 }
 
 /**
  * Send the request again, with a new link (only the hash of the old one was
  * kept). At most once per RESEND_INTERVAL_MS; the daily cap is the caller's
- * (it counts sends across requests, see the server action).
+ * (it counts sends across requests, see the server action). The row is locked
+ * while it is replaced and sent, so two resends at once send one email.
  */
 export async function resendSignRequest(
   deps: SignRequestDeps,
   input: { userId: string; host: Host },
 ): Promise<SignRequestResult> {
   const now = deps.now?.() ?? new Date();
-  const [current] = await rowsOf<{
-    signer_name: string;
-    signer_email: string;
-    legal_company_name: string;
-    last_sent_at: Date;
-    expires_at: Date;
-  }>(
-    deps.db,
-    `SELECT signer_name, signer_email, legal_company_name, last_sent_at, expires_at
-       FROM host_agreement_sign_requests WHERE requested_by_user_id = $1`,
-    [input.userId],
-  );
-  if (!current || current.expires_at <= now) return { ok: false, error: "There is no open request to send again." };
-  if (now.getTime() - current.last_sent_at.getTime() < RESEND_INTERVAL_MS) {
-    return { ok: false, error: "We sent it a moment ago. Try again in a few minutes." };
-  }
+  // Locked, replaced and sent in one transaction: a failed email leaves the
+  // old link working and last_sent_at as it was, so the host can try again.
+  return sendInTransaction(deps, async (tx) => {
+    const [current] = await rowsOf<{
+      signer_name: string;
+      signer_email: string;
+      legal_company_name: string;
+      last_sent_at: Date;
+      expires_at: Date;
+    }>(
+      tx,
+      `SELECT signer_name, signer_email, legal_company_name, last_sent_at, expires_at
+         FROM host_agreement_sign_requests WHERE requested_by_user_id = $1
+         FOR UPDATE`,
+      [input.userId],
+    );
+    if (!current || current.expires_at <= now) return { ok: false, error: "There is no open request to send again." };
+    if (now.getTime() - current.last_sent_at.getTime() < RESEND_INTERVAL_MS) {
+      return { ok: false, error: "We sent it a moment ago. Try again in a few minutes." };
+    }
 
-  const { token, hash } = newSignToken();
-  const expiresAt = new Date(now.getTime() + SIGN_REQUEST_TTL_MS);
-  const updated = await rowsOf<{ id: string }>(
-    deps.db,
-    `UPDATE host_agreement_sign_requests
-        SET token_hash = $2, last_sent_at = $3, expires_at = $4
-      WHERE requested_by_user_id = $1 AND last_sent_at = $5
-      RETURNING id`,
-    [input.userId, hash, now, expiresAt, current.last_sent_at],
-  );
-  // Another resend got in first.
-  if (updated.length === 0) return { ok: false, error: "We sent it a moment ago. Try again in a few minutes." };
-
-  await deps.mail.request({
-    to: current.signer_email,
-    token,
-    hostName: input.host.name,
-    hostEmail: input.host.email,
-    legalCompanyName: current.legal_company_name,
-    signerName: current.signer_name,
-    expiresAt,
+    const { token, hash } = newSignToken();
+    const expiresAt = new Date(now.getTime() + SIGN_REQUEST_TTL_MS);
+    await tx.query(
+      `UPDATE host_agreement_sign_requests
+          SET token_hash = $2, last_sent_at = $3, expires_at = $4
+        WHERE requested_by_user_id = $1`,
+      [input.userId, hash, now, expiresAt],
+    );
+    return {
+      to: current.signer_email,
+      token,
+      hostName: input.host.name,
+      hostEmail: input.host.email,
+      legalCompanyName: current.legal_company_name,
+      signerName: current.signer_name,
+      expiresAt,
+    };
   });
-  return { ok: true, expiresAt };
 }
 
 /** Withdraw the host's request (also "I'll sign myself"). The link stops working. */
