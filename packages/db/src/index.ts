@@ -8,6 +8,7 @@ export * from "./support";
 export * from "./support-bot-turns";
 export * from "./support-tickets";
 export * from "./consent";
+export * from "./host-retention";
 export * from "./booking-events";
 export * from "./outside-refunds";
 export * from "./booking-reference";

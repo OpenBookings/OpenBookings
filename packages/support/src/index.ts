@@ -30,5 +30,6 @@ export { ClientApiError } from "./client-api";
 export { handOffToHuman } from "./handoff";
 export * from "./handoff-reason";
 export * from "./assistant-card";
+export { chatwootRetention } from "./retention";
 export { identifierHash } from "./identity";
 export { SIGNATURE_TOLERANCE_SECONDS, verifyChatwootSignature } from "./signature";

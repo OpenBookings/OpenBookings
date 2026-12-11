@@ -6,6 +6,7 @@ const calls: Call[] = [];
 
 await mockModules(import.meta.dir, {
   "@openbookings/db": () => ({
+    CONSENT_RETENTION_YEARS: 5,
     query: async (text: string, values: unknown[]) => {
       calls.push({ text, values });
       return [{ id: "c1" }, { id: "c2" }];

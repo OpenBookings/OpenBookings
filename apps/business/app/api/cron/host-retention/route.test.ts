@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mockModules } from "@/lib/mock-modules";
+
+let purges = 0;
+
+await mockModules(import.meta.dir, {
+  "@openbookings/db": () => ({
+    purgeHostAccountData: async () => {
+      purges += 1;
+      return { sessions: 3, invitations: 2, securityLog: 1 };
+    },
+  }),
+});
+
+const { POST } = await import("./route");
+
+const cron = (headers: Record<string, string> = { authorization: "Bearer test-cron-secret" }) =>
+  new Request("http://localhost/api/cron/host-retention", { method: "POST", headers });
+
+describe("host retention", () => {
+  beforeEach(() => {
+    purges = 0;
+    process.env.CRON_SECRET = "test-cron-secret";
+  });
+
+  test("purges expired sessions, old invitations and the old security log", async () => {
+    const res = await POST(cron());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, deleted: { sessions: 3, invitations: 2, securityLog: 1 } });
+    expect(purges).toBe(1);
+  });
+
+  test("requires the cron secret", async () => {
+    expect((await POST(cron({}))).status).toBe(401);
+    expect((await POST(cron({ authorization: "Bearer wrong" }))).status).toBe(401);
+    delete process.env.CRON_SECRET;
+    expect((await POST(cron())).status).toBe(401);
+    expect(purges).toBe(0);
+  });
+});

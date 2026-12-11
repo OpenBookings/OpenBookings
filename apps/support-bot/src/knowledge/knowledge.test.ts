@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
 import { parseMdx, plainText, splitLong } from "./mdx";
 import { searchHelp } from "./index";
 import { KnowledgeIndex } from "./search";
@@ -61,12 +62,17 @@ describe("sources", () => {
     }
   });
 
-  it("gives hosts the Business help docs and the Host Agreement they accept now, nothing self-hosted", () => {
-    expect(new Set(knowledge.host.chunks.map((c) => c.source))).toEqual(new Set(["Help docs", "Host Agreement"]));
+  it("gives hosts the Business help docs, the Host Agreement they accept now and the Privacy notice for hosts, nothing self-hosted", () => {
+    expect(new Set(knowledge.host.chunks.map((c) => c.source))).toEqual(
+      new Set(["Help docs", "Host Agreement", "Privacy notice for hosts"]),
+    );
     for (const c of knowledge.host.chunks) {
       if (c.source === "Host Agreement") {
         expect(c.version).toBe(HOST_AGREEMENT_VERSION);
         expect(c.url).toBe(`https://biz.example/legal/host-agreement/v/${HOST_AGREEMENT_VERSION}`);
+      } else if (c.source === "Privacy notice for hosts") {
+        expect(c.version).toBe(HOST_PRIVACY_VERSION);
+        expect(c.url.startsWith(`https://biz.example/legal/host-privacy/v/${HOST_PRIVACY_VERSION}`)).toBe(true);
       } else {
         expect(c.url.startsWith("https://docs.example/business")).toBe(true);
       }

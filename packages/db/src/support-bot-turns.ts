@@ -144,7 +144,8 @@ export async function lastSupportBotModelRef(conversationId: number): Promise<st
  * The context cache is the assistant's working copy of a conversation's
  * recent messages; the bot reads it for 6 hours (CONTEXT_CACHE_TTL_MS in
  * apps/support-bot) and nothing needs it after that. The conversation itself
- * stays in Chatwoot, under Chatwoot's own retention setting.
+ * stays in Chatwoot until SUPPORT_CONVERSATION_RETENTION_YEARS after its last
+ * message (support-tickets.ts).
  */
 export const SUPPORT_CONTEXT_RETENTION_HOURS = 24;
 

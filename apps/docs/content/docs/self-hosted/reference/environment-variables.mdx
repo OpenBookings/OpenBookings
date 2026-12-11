@@ -94,7 +94,7 @@ I = invoice job, R = root scripts.
 | `REALTIME_WORKER_URL` / `NEXT_PUBLIC_REALTIME_WORKER_URL` | W, B | no | The realtime worker that pushes new messages. Without it, messages save but don't push live. |
 | `REALTIME_TOKEN_SECRET` / `REALTIME_SERVICE_SECRET` | W, B | with realtime | Secrets shared with the realtime worker. |
 | `MESSAGE_RETENTION_DAYS` | W, B | no | How long message text is kept before it's redacted. |
-| `CRON_SECRET` | W, B, S | for jobs | Bearer token for `/api/cron/*` and the support bot's `/cron/support-retention`. See [Schedule the background jobs](/self-hosted/how-to/schedule-the-background-jobs). |
+| `CRON_SECRET` | W, B, S | for jobs | Bearer token for `/api/cron/*` and the support bot's `/cron/support-retention` and `/cron/support-conversation-retention`. See [Schedule the background jobs](/self-hosted/how-to/schedule-the-background-jobs). |
 | `MISTRAL_API_KEY` / `MISTRAL_MODEL` | W, B, S | no | Mistral. In W and B it checks review and reply texts before they publish. Without a key they can't be checked automatically: each one waits up to 72 hours, then publishes with only the automatic contact-detail finds masked. The support bot uses the key for every `mistral:` model in `AI_MODELS`, and answers with `MISTRAL_MODEL` when `AI_MODELS` is not set. |
 | `PII_RETENTION_MONTHS` | B | no | Months after a stay before guest notes are redacted. Default `18`. |
 
@@ -183,6 +183,7 @@ ROLE admin_reader;` (or `admin_writer`).
 | `CHATWOOT_BASE_URL` / `CHATWOOT_ACCOUNT_ID` | yes | The Chatwoot instance and account. |
 | `CHATWOOT_BOT_ACCESS_TOKEN` / `CHATWOOT_BOT_WEBHOOK_SECRET` | yes | The agent bot's token and webhook secret. |
 | `CHATWOOT_VERIFIED_INBOX_IDS` | no | Inboxes with mandatory identity validation. There the signed contact identifier must be the guest's user id, and the bot lists bookings by that account's own email (never the contact's). |
+| `CHATWOOT_ADMIN_ACCESS_TOKEN` | for the retention job | The access token of an administrator of the Chatwoot account, used only by `POST /cron/support-conversation-retention` to delete conversations and contacts 2 years after their last activity (the agent bot's token can't). Use a user kept for this alone. Without it that job answers `503`. |
 | `SERVICE_BASE_URL` | yes | The bot's own public URL. |
 | `TASKS_INLINE` / `TASKS_AUTH_DISABLED` | local only | Run tasks in-process without a queue. Only accepted with a local `SERVICE_BASE_URL`. |
 | `QSTASH_URL` / `QSTASH_TOKEN` / `QSTASH_CURRENT_SIGNING_KEY` / `QSTASH_NEXT_SIGNING_KEY` | when deployed | Upstash QStash task queue. |

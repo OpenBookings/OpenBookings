@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { Client, type PoolClient } from "pg";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
+import { applyPendingMigrations } from "@openbookings/db/testing";
 import { provisionOrganizationTx } from "./provision-organization";
 
 const connectionString = process.env.DATABASE_URL;
@@ -16,7 +17,10 @@ describeWithDb("provisionOrganizationTx", () => {
   afterAll(async () => {
     await db.end();
   });
-  beforeEach(() => db.query("BEGIN"));
+  beforeEach(async () => {
+    await db.query("BEGIN");
+    await applyPendingMigrations(db);
+  });
   afterEach(() => db.query("ROLLBACK"));
 
   const user = async () => {
@@ -105,16 +109,20 @@ describeWithDb("provisionOrganizationTx", () => {
       stripeAccountId: null,
     });
 
-    const consents = await db.query<{ doc_id: string; signer_ip: string }>(
-      `SELECT doc_id, signer_ip FROM org_consent WHERE organization_id = $1 ORDER BY doc_id`,
+    const consents = await db.query<{ doc_id: string; signer_ip: string; document_url: string | null }>(
+      `SELECT doc_id, signer_ip, document_url FROM org_consent WHERE organization_id = $1 ORDER BY doc_id`,
       [result.organizationId],
     );
-    expect(consents.rows).toEqual([{ doc_id: HOST_AGREEMENT_DOC_ID, signer_ip: "203.0.113.7" }]);
+    // Where the accepted text was published is part of the acceptance, which
+    // outlives the 2-year security log.
+    expect(consents.rows).toEqual([
+      { doc_id: HOST_AGREEMENT_DOC_ID, signer_ip: "203.0.113.7", document_url: "https://example.test/host-agreement" },
+    ]);
 
-    const audit = await db.query<{ detail: { hostAgreement?: { documentUrl: string } } }>(
+    const audit = await db.query<{ detail: { hostAgreement?: { docId: string; documentUrl?: string } } }>(
       `SELECT detail FROM audit_log WHERE organization_id = $1 AND action = 'org.provisioned'`,
       [result.organizationId],
     );
-    expect(audit.rows[0]?.detail.hostAgreement?.documentUrl).toBe("https://example.test/host-agreement");
+    expect(audit.rows[0]?.detail.hostAgreement).toEqual({ docId: HOST_AGREEMENT_DOC_ID });
   });
 });

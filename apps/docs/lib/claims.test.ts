@@ -29,6 +29,12 @@ import {
   nonRefundableQualifies,
 } from "@openbookings/pricing";
 import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
+import {
+  CONSENT_RETENTION_YEARS,
+  INVITATION_RETENTION_DAYS,
+  SECURITY_LOG_RETENTION_YEARS,
+  SUPPORT_CONVERSATION_RETENTION_YEARS,
+} from "@openbookings/db";
 import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 
 const ROOT = join(import.meta.dir, "../content/docs");
@@ -252,5 +258,33 @@ describe("a guest who deletes their account", () => {
     expect(text).toContain(`Messages** keeps the conversation, closed, under **${FORMER_GUEST_LABEL}**`);
     expect(text).toContain(`Reviews** they wrote stay on your property page as **${FORMER_GUEST_LABEL}**, without their name or country.`);
     expect(text).toContain(`are no longer sent to the guest. Your own notification emails name them **${FORMER_GUEST_LABEL}**.`);
+  });
+});
+
+describe("what we keep about the people in the console", () => {
+  // The Privacy notice for hosts states these periods; the help page repeats
+  // the ones a host asks about, read from the constants the jobs use
+  // (packages/db/src/host-retention.ts, support-tickets.ts, consent.ts).
+  const text = page("business/account-and-access/your-data-and-privacy.mdx");
+
+  test("the privacy page links the notice and states its periods", () => {
+    expect(text).toContain("](https://business.openbookings.co/legal/host-privacy)");
+    expect(text).toContain("Sign-in sessions are deleted when they expire");
+    expect(text).toContain(`Team invitations are deleted ${INVITATION_RETENTION_DAYS} days after they're accepted or expire`);
+    expect(text).toContain(`The security log (sign-ins, team changes, payout account changes and opened guest details) is kept for ${SECURITY_LOG_RETENTION_YEARS} years`);
+    expect(text).toContain(`Support conversations are deleted ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after their last message`);
+  });
+
+  test("no page names another consent-record period", () => {
+    const stated = sweep(/consent records?[^.|\n]*?(\d+) years/gi);
+    const wrong = stated.filter((s) => Number(s.groups[0]) !== CONSENT_RETENTION_YEARS);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+
+  test("no page names another period for the security log or support conversations", () => {
+    const security = sweep(/security log[^.|\n]*?(\d+) years/gi);
+    expect(security.filter((s) => Number(s.groups[0]) !== SECURITY_LOG_RETENTION_YEARS).map((s) => s.where)).toEqual([]);
+    const support = sweep(/support conversations[^.|\n]*?(\d+) years/gi);
+    expect(support.filter((s) => Number(s.groups[0]) !== SUPPORT_CONVERSATION_RETENTION_YEARS).map((s) => s.where)).toEqual([]);
   });
 });

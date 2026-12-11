@@ -49,6 +49,17 @@ export type FakeTurn = {
 export const botTurns: FakeTurn[] = [];
 /** Times pruneSupportBotData ran. */
 export const pruneCalls: number[] = [];
+/**
+ * The Chatwoot side of the conversation-retention job: whether the admin
+ * token is set, what the filters return (page 1 only) and what was deleted.
+ */
+export const chatwootRetentionState = {
+  configured: true,
+  conversations: [] as { id: number; contactId: number | null }[],
+  contacts: [] as number[],
+  deleted: [] as string[],
+  forgotten: [] as string[],
+};
 /** In-memory stand-in for support_context_cache. */
 export const contextCache = new Map<number, CachedTurn[]>();
 /** In-memory stand-in for the bookings a reservation lookup can reach, by reference. */
@@ -101,6 +112,11 @@ export function resetMocks(): void {
   conversationStatuses.clear();
   botTurns.length = 0;
   pruneCalls.length = 0;
+  chatwootRetentionState.configured = true;
+  chatwootRetentionState.conversations = [];
+  chatwootRetentionState.contacts = [];
+  chatwootRetentionState.deleted = [];
+  chatwootRetentionState.forgotten = [];
   sqlCalls.length = 0;
   sqlResults.length = 0;
   supportTickets.clear();
@@ -262,6 +278,16 @@ mock.module("@openbookings/db", () => ({
 
   lastSupportBotModelRef: async (conversationId: number) =>
     botTurns.findLast((r) => r.conversationId === conversationId && r.modelRef)?.modelRef ?? null,
+  SUPPORT_CONVERSATION_RETENTION_YEARS: 2,
+  forgetSupportConversations: async (ids: number[]) => {
+    chatwootRetentionState.forgotten.push(...ids.map((id) => `ticket ${id}`));
+    return ids.length;
+  },
+  forgetSupportContacts: async (ids: number[]) => {
+    chatwootRetentionState.forgotten.push(...ids.map((id) => `contact ${id}`));
+    return ids.length;
+  },
+  purgeStaleSupportTickets: async () => 0,
   pruneSupportBotData: async () => {
     pruneCalls.push(Date.now());
     return { contexts: 1, turns: 2, events: 3 };
@@ -293,6 +319,19 @@ mock.module("@openbookings/db", () => ({
 let nextIncomingId = 9000;
 
 mock.module("../chatwoot/client", () => ({
+  chatwootRetention: {
+    configured: () => chatwootRetentionState.configured,
+    inactiveConversations: async (_cutoff: Date, page: number) =>
+      page === 1 ? chatwootRetentionState.conversations : [],
+    inactiveContacts: async (_cutoff: Date, page: number) => (page === 1 ? chatwootRetentionState.contacts : []),
+    contactHasConversations: async () => false,
+    deleteConversation: async (id: number) => {
+      chatwootRetentionState.deleted.push(`conversation ${id}`);
+    },
+    deleteContact: async (id: number) => {
+      chatwootRetentionState.deleted.push(`contact ${id}`);
+    },
+  },
   getConversationMessages: async () => [],
   getConversationStatus: async (conversationId: number) => {
     const status = conversationStatuses.get(conversationId) ?? "pending";

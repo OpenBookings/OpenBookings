@@ -6,6 +6,7 @@ import {
     CardHeader,
     CardTitle,
 } from "@/components/ui/card"
+import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy"
 import { AuthFormWelcomeTitle } from "./AuthFormFields"
 
 export function SS_AuthForm({
@@ -27,6 +28,13 @@ export function SS_AuthForm({
             </CardHeader>
             <CardContent className="flex flex-col gap-4 items-center">
                 {children}
+                {/* Signing in is also signing up: say what we keep before anyone types an address. */}
+                <p className="text-xs text-muted-foreground text-center">
+                    What we keep about you, and why:{" "}
+                    <a href={HOST_PRIVACY_PATH} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
+                        {HOST_PRIVACY_TITLE}
+                    </a>
+                </p>
             </CardContent>
         </Card>
     )

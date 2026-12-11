@@ -797,8 +797,11 @@ that text, and the ticket stays with the assistant until the host picks one.
 ## Before you go live
 
 - **Privacy.** Chatwoot now stores your hosts' names, email addresses, messages and attachments.
-  Hosts will sometimes paste guest details into a ticket. Mention support in your privacy policy,
-  and set a retention period for conversations and attachments in Chatwoot.
+  Hosts will sometimes paste guest details into a ticket. Mention support in your privacy policy.
+  Chatwoot itself deletes nothing: the support bot's daily
+  [support conversation retention job](/self-hosted/how-to/schedule-the-background-jobs) deletes
+  conversations 2 years after their last activity. Give the bot an administrator's access token as
+  `CHATWOOT_ADMIN_ACCESS_TOKEN` (create a separate administrator for it), and schedule the job.
 - **AI wording.** If you turn on the assistant, have the wording that tells hosts they're talking
   to an AI (`apps/business/lib/support/copy.ts`) checked once.
 - **Backups.** Back up Chatwoot's database and its `storage_data` volume, like your main database.

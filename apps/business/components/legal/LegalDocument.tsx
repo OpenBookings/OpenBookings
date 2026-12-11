@@ -16,7 +16,8 @@ function formatDate(iso: string): string {
 /**
  * The page around a legal document: the layout of the guest Privacy Policy
  * and Terms (apps/web/components/legal/LegalDocument.tsx), so the Host
- * Agreement reads like the rest of our legal texts.
+ * Agreement and the Privacy notice for hosts read like the rest of our legal
+ * texts.
  *
  * English only: the agreement is authoritative in English and has no
  * translations, so the language switcher and draft-translation banner of the
@@ -26,11 +27,20 @@ export function LegalDocument({
   version,
   title,
   isArchived,
+  currentHref = HOST_AGREEMENT_PATH,
+  archivedReason = "because it governs anything agreed while it was in force",
+  backHref = "/dashboard",
   children,
 }: {
-  version: HostAgreementVersion;
+  version: Pick<HostAgreementVersion, "version" | "effectiveFrom" | "lastUpdated">;
   title: string;
   isArchived: boolean;
+  /** Where the current version lives, for the superseded-version notice. */
+  currentHref?: string;
+  /** Why a superseded version is still published, after "kept available". */
+  archivedReason?: string;
+  /** Logo and Back. A public page sends visitors home, not to the dashboard's sign-in. */
+  backHref?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -47,7 +57,7 @@ export function LegalDocument({
       {/* Top nav */}
       <header className="sticky top-0 z-30 border-b border-white/6 bg-[oklch(0.1405_0.0044_285.8238)]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <Link href="/dashboard" className="flex items-center gap-2">
+          <Link href={backHref} className="flex items-center gap-2">
             <Image
               src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
               width={96}
@@ -59,7 +69,7 @@ export function LegalDocument({
           </Link>
 
           <Link
-            href="/dashboard"
+            href={backHref}
             className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/60 transition-all hover:bg-white/10 hover:text-white"
           >
             <svg
@@ -112,9 +122,8 @@ export function LegalDocument({
               <div className="mb-10 rounded-2xl border border-white/10 bg-white/4 p-5">
                 <p className="mb-1 font-medium text-white/85">Superseded version</p>
                 <p className="text-sm text-white/50">
-                  You are reading version {version.version}, kept available because it governs
-                  anything agreed while it was in force. The{" "}
-                  <Link href={HOST_AGREEMENT_PATH} className="underline underline-offset-2 text-white/70">
+                  You are reading version {version.version}, kept available {archivedReason}. The{" "}
+                  <Link href={currentHref} className="underline underline-offset-2 text-white/70">
                     current version
                   </Link>{" "}
                   applies to everything else.

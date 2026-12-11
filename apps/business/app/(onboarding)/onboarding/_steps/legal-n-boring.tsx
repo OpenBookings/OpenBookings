@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { RATES_TAX_INCLUSIVE_STATEMENT } from "@openbookings/authz/rates-doc";
 import { HOST_AGREEMENT_TITLE, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy";
 import { Checkbox } from "@/components/ui/checkbox";
 import { setInclusiveRatesConfirmation, signHostAgreement } from "../actions";
 
@@ -306,7 +307,11 @@ export function LegalNBoringStep({ values, agreementUrl, onChange }: LegalNBorin
         <div className="flex gap-3 rounded-lg border border-ob-brand/20 bg-ob-brand/5 px-4 py-3">
           <InfoIcon className="mt-0.5 size-4 shrink-0 text-ob-brand-light/70" />
           <p className="text-sm text-white/50 leading-relaxed">
-            Your <span className="text-white/70 font-medium">IP address</span>, the time and the agreement version are recorded when you accept, as evidence of your acceptance. Your details can no longer be edited afterwards.
+            Your <span className="text-white/70 font-medium">IP address</span>, the time and the agreement version are recorded when you accept, as evidence of your acceptance. Your details can no longer be edited afterwards. How long we keep them:{" "}
+            <a href={HOST_PRIVACY_PATH} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white/70">
+              {HOST_PRIVACY_TITLE}
+            </a>
+            .
           </p>
         </div>
 

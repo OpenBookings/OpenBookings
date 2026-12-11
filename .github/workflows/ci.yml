@@ -411,6 +411,7 @@ jobs:
               # a docs or legal change must reach the bot's image too.
               - 'apps/docs/content/docs/business/**'
               - 'apps/business/content/legal/host-agreement/**'
+              - 'apps/business/content/legal/host-privacy/**'
               - 'apps/web/content/legal/**'
               - 'apps/web/lib/legal/documents.ts'
             invoice-job:

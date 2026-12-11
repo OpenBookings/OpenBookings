@@ -1,5 +1,12 @@
 import { query } from "./index";
 
+/**
+ * Consent records (the cookie choices in `consent_log`) are proof of the
+ * choice made, kept this long and then deleted (apps/business, POST
+ * /api/cron/consent-retention). Both privacy texts state the number.
+ */
+export const CONSENT_RETENTION_YEARS = 5;
+
 export type ConsentEventType = "granted" | "denied" | "withdrawn" | "linked";
 
 export type ConsentEventRow = {

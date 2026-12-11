@@ -121,7 +121,7 @@ export const HOST_TOOLS = {
   },
   search_help: {
     description:
-      "Search the OpenBookings Business help docs and the Host Agreement: how to use the app (rates, availability, rooms, bookings, reviews, users), getting paid and commission, disputes, limits, and the host's contractual rights and duties. Call it for any question about how the app or OpenBookings works, before answering. Not for a specific booking: use the booking tools for that. Write the query in English.",
+      "Search the OpenBookings Business help docs, the Host Agreement and the Privacy notice for hosts: how to use the app (rates, availability, rooms, bookings, reviews, users), getting paid and commission, disputes, limits, the host's contractual rights and duties, and what OpenBookings keeps about the people using the console. Call it for any question about how the app or OpenBookings works, before answering. Not for a specific booking: use the booking tools for that. Write the query in English.",
     schema: searchHelpArgs,
     execute: async (args: z.infer<typeof searchHelpArgs>) => searchHelp(getKnowledge().host, args.query),
   },

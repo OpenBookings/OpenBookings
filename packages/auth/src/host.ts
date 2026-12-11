@@ -80,6 +80,13 @@ export type HostInvitationEmail = {
   expiresAt: Date;
 };
 
+/**
+ * Idle host sessions end after this long; activity extends them hourly. The
+ * Privacy notice for hosts states it, and the host-retention job deletes the
+ * rows once they have expired.
+ */
+export const HOST_SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24;
+
 /** How long an invitation stays open. */
 export const INVITATION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
 
@@ -249,7 +256,7 @@ export function createHostAuth(config: HostAuthConfig) {
       freshAge: sharedSessionOptions.freshAge,
       // Shorter lifetime than the guest app (task 17): idle host sessions
       // die after 24h; activity extends them hourly.
-      expiresIn: 60 * 60 * 24,
+      expiresIn: HOST_SESSION_EXPIRES_IN_SECONDS,
       updateAge: 60 * 60,
       // Shorter cache than the guest app's 5 minutes: a demoted admin
       // retains the permissions baked into the signed cookie until it

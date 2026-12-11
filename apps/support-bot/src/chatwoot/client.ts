@@ -4,6 +4,7 @@
  * single import point inside the bot, which is also what the tests mock.
  */
 export {
+  chatwootRetention,
   getConversationMessages,
   getConversationStatus,
   handOffToHuman,

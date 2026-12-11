@@ -72,6 +72,12 @@ describe("renderInvitation", () => {
       "https://business.example/invite/abc%20123",
     );
   });
+
+  test("links the Privacy notice for hosts: the invitee learns here what we keep about them", () => {
+    expect(renderInvitation(invite, "https://business.example").html).toMatch(
+      /<a href="https:\/\/business\.example\/legal\/host-privacy"[^>]*>Privacy notice for hosts<\/a>/,
+    );
+  });
 });
 
 describe("sendInvitationEmail tracking", () => {

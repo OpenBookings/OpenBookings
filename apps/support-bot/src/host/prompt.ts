@@ -39,7 +39,7 @@ ${SCOPE_RULES.host}
  * it gives up.
  */
 export function helpContentsNote(index: { contents(): string }): string {
-  return `What the help docs and the Host Agreement cover, page by page (title: sections). This is a map, not an answer: search_help for the text before you answer, using the words these titles use.\n\n${index.contents()}`;
+  return `What the help docs, the Host Agreement and the Privacy notice for hosts cover, page by page (title: sections). This is a map, not an answer: search_help for the text before you answer, using the words these titles use.\n\n${index.contents()}`;
 }
 
 /** The ticket facts the business app recorded, as a second system message. */
