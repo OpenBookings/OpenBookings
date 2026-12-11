@@ -9,7 +9,8 @@ export const docsContentRoute = '/llms.mdx';
  * Top-level segments owned by route handlers rather than the docs catch-all.
  * The proxy skips these so markdown negotiation only applies to docs pages.
  */
-// `downloads` holds static files from public/ (such as worksheets).
+// `downloads` holds static files from public/ (such as worksheets). `changelog` is
+// read from GitHub Releases by its own routes (see lib/changelog.ts).
 export const reservedRoutes = [
   '_next',
   '_search',
@@ -18,6 +19,7 @@ export const reservedRoutes = [
   'llms.txt',
   'llms-full.txt',
   'downloads',
+  'changelog',
 ];
 
 export const gitConfig = {

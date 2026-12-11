@@ -20,6 +20,11 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - `EMAIL_TRANSPORT=console`, which prints outgoing emails (sign-in links included) to the terminal
   instead of sending them, so the apps run locally without an email provider.
 - Self-hosting documentation, organised as tutorials, how-to guides, reference and explanation.
+- Docs site: a changelog for hosts at `/changelog`, with the newest entries on the home page. Each
+  pull request has a `## Release note` (a title and text for hosts, or `None`), checked by the
+  `Release note` workflow and the docs claims sweeps. When a release is approved, the release job
+  publishes the notes of every pull request since the last release as a GitHub Release named after
+  the release version, and the docs site shows them within 15 minutes.
 - Business console: one login can work across several hotels, also in different organisations.
   Pick the hotel from the sidebar; every page and save stays on that hotel, menu items your role
   can't open are greyed out, and a tab left on another hotel tells you. Needs migration `0055`.

@@ -792,6 +792,11 @@ jobs:
     # reach them. Moving them onto the environment would make that structural
     # rather than a property of how the jobs happen to be wired today.
     environment: production
+    # contents: write is for the GitHub Release at the end (the changelog);
+    # nothing else in this job writes to the repository.
+    permissions:
+      contents: write
+      pull-requests: read
     env:
       SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
       SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
@@ -806,6 +811,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release notes need main's history and the earlier releases'
+          # tags: the release version and "every merge since the last release".
+          fetch-depth: 0
 
       # ---- Migrations, before any container moves ----------------------------
       #
@@ -813,8 +821,9 @@ jobs:
       # so every migration must be backward-compatible -- expand/contract, never
       # a drop or a rename in the same release that stops writing the column.
 
+      # Also for the release notes at the end, which need Bun but no install.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: needs.detect.outputs.migrate == 'true'
+        if: needs.detect.outputs.migrate == 'true' || needs.detect.outputs.publish == 'true'
         with:
           bun-version: 1.3.13
 
@@ -924,6 +933,29 @@ jobs:
       - name: Log the admin revision
         if: needs.detect.outputs.publish == 'true' && needs.detect.outputs.admin == 'true' && vars.SCW_CONTAINER_ID_ADMIN != ''
         run: echo "Rolled the admin console to ${GITHUB_SHA} (openbookings-admin:${GITHUB_SHA}); not probed, it is behind Cloudflare Access."
+
+      # ---- Release notes -----------------------------------------------------
+      #
+      # The changelog: a GitHub Release named after this commit's release
+      # version, with the release notes of every pull request merged since the
+      # last release (see apps/docs/lib/release-notes.ts). The docs site shows
+      # it within CHANGELOG_REVALIDATE_SECONDS, without a rebuild.
+      #
+      # After the roll and the probe, so a release that did not hold is never
+      # announced. continue-on-error for the same reason as the prune below:
+      # production is already on this commit, and pull requests left out by a
+      # failed publish are picked up by the next release.
+      - name: Publish the release notes
+        if: needs.detect.outputs.publish == 'true'
+        continue-on-error: true
+        working-directory: apps/docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(../../.github/scripts/release-version.sh "$GITHUB_SHA")
+          bun scripts/publish-release.ts "$GITHUB_SHA" "$version"
 
       # ---- Registry ----------------------------------------------------------
       #

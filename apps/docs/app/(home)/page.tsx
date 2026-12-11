@@ -1,6 +1,15 @@
 import Link from 'next/link';
 import { Building2, Server } from 'lucide-react';
 import { InkField } from '@/components/ink-field';
+import { LatestChanges } from '@/components/changelog';
+import { changelogEntries, getChangelog } from '@/lib/changelog';
+
+// The latest changes come from GitHub Releases. Must be a literal for Next;
+// keep it equal to CHANGELOG_REVALIDATE_SECONDS.
+export const revalidate = 900;
+
+/** How many changelog entries the home page shows before "Full changelog". */
+const LATEST_CHANGES = 3;
 
 const areas = [
   {
@@ -17,7 +26,9 @@ const areas = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const latest = changelogEntries(await getChangelog()).slice(0, LATEST_CHANGES);
+
   return (
     <main className="flex flex-1 flex-col">
       <section className="relative isolate flex min-h-[min(84vh,46rem)] items-end overflow-hidden">
@@ -80,6 +91,34 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
+
+        {latest.length > 0 && (
+          <section className="mt-24" aria-labelledby="latest-changes">
+            <div className="flex items-baseline justify-between gap-6">
+              <h2
+                id="latest-changes"
+                className="font-body text-fd-muted-foreground text-xs tracking-[0.22em] uppercase"
+              >
+                What changed
+              </h2>
+              <Link
+                href="/changelog"
+                className="group font-body text-fd-muted-foreground hover:text-fd-foreground text-sm transition-colors"
+              >
+                Full changelog
+                <span
+                  aria-hidden
+                  className="ml-1.5 inline-block transition-transform duration-300 ease-out group-hover:translate-x-1"
+                >
+                  →
+                </span>
+              </Link>
+            </div>
+            <div className="mt-8">
+              <LatestChanges entries={latest} />
+            </div>
+          </section>
+        )}
       </div>
     </main>
   );

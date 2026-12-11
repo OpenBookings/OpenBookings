@@ -22,7 +22,13 @@ Then check, and update where they no longer hold:
   published version: add a new dated version and register it;
 - the Host Agreement: `apps/business/content/legal/host-agreement`. Same rule: a new version;
 - the copy on the sites: the home pages, FAQs, calculators, checkout and email text;
+- the pull request's `## Release note`, which becomes the changelog;
 - the test data and its description: `testing/seed`, `apps/docs/content/docs/self-hosted/reference/test-data.mdx`.
+
+Every pull request description has a `## Release note`: what hosts read in the changelog on the
+docs site once it is released. One `### ` title and a short text per change, in the hosts' words,
+or `None` when hosts won't notice. Link to the help page rather than repeating a rule's number.
+The `Release note` check refuses a pull request without one; see `apps/docs/lib/release-notes.ts`.
 
 Put each number such a rule depends on in one named constant (in `@openbookings/pricing`,
 `@openbookings/stripe/commission-rate` and so on) and have code and UI copy import it
