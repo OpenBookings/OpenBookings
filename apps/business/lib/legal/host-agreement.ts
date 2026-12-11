@@ -39,6 +39,13 @@ export const HOST_AGREEMENT_VERSIONS: readonly HostAgreementVersion[] = [
     effectiveFrom: "2026-12-12",
     lastUpdated: "2026-12-12",
     load: () => import("@/content/legal/host-agreement/1.7/en.mdx"),
+    loadCopy: () => import("@/content/legal/host-agreement/1.7/en.copy.json"),
+    inShort: [
+      "Guests pay you directly",
+      `${DEFAULT_COMMISSION_LABEL} of the room price incl. VAT`,
+      "Never on tourist tax",
+      "Ranked by price, nothing for sale",
+    ],
   },
   {
     version: "1.6",
