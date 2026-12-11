@@ -2,6 +2,7 @@ import { claimSupportReplyNotification } from "@openbookings/db";
 import { escapeHtml, getEmailClient, sender } from "@openbookings/mailing";
 import { trackMail } from "@openbookings/mailing/tracking";
 import { env } from "../env";
+import { reportError } from "../observability";
 import type { SupportReplyNotifyPayload } from "../tasks";
 import { trace } from "../trace";
 
@@ -86,5 +87,6 @@ export async function sendSupportReplyNotification(
     // The claim is already stamped, so a retry would be refused anyway; the
     // in-app dot still shows the reply.
     console.error("[notify] reply email for conversation %s failed:", payload.conversationId, err);
+    reportError(err, { area: "reply-email", conversationId: payload.conversationId });
   }
 }

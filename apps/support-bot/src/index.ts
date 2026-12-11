@@ -16,7 +16,7 @@ import { buildInfo } from './build-info'
 import { assertRequiredEnv, env } from './env'
 import { getKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
-import { reportRequestError, sentryRequests, withTurn } from './observability'
+import { reportError, reportRequestError, sentryRequests, withTurn } from './observability'
 import { processConversation } from './process'
 import { sendSupportReplyNotification } from './support/notify'
 import { handleSupportEvent, type SupportWebhookPayload } from './support/webhook'
@@ -217,7 +217,10 @@ app.post('/webhooks/chatwoot', async (c) => {
         : {}),
     })
   } catch (err) {
-    await forgetProcessedEvent(eventId).catch((e) => console.error('Releasing event %s failed', eventId, e))
+    await forgetProcessedEvent(eventId).catch((e) => {
+      console.error('Releasing event %s failed', eventId, e)
+      reportError(e, { area: 'release-event', conversationId, eventId })
+    })
     throw err
   }
   trace('webhook', 'enqueued', { eventId })

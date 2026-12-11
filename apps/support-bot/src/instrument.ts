@@ -4,21 +4,25 @@
  * `SENTRY_DSN` it stays off (local runs, tests).
  *
  * What reaches Sentry:
- *  - every `console.error`, as an event: the bot swallows some failures on
- *    purpose (recording usage, the hand-off notice) and logs them, and those
- *    are exactly the ones nobody would otherwise see;
- *  - unhandled errors in a request or task (src/observability.ts);
+ *  - errors a request or task throws, and the failures the bot swallows on
+ *    purpose (recording usage, the hand-off notice), reported where they
+ *    happen (src/observability.ts, reportError);
  *  - a trace per request and a span per bot turn, with the conversation id,
  *    outcome, model, queue delay and retry count as attributes, so a slow or
  *    retried turn is one search away;
- *  - warnings and errors as logs, plus one summary log line per turn.
+ *  - one summary log line per turn.
  *
  * Never message text: no request bodies or headers, no prompts or replies,
  * no tool results, no query data, no local variables (`dataCollection`
- * below, plus `beforeSend` as a backstop). Conversation and event ids only, which lead to the conversation in
- * Chatwoot for someone who may read it.
+ * below). Errors go as a copy with only their class name, a cleaned message
+ * and stack frames (src/redact.ts), never their other properties, and
+ * `beforeSend` cleans whatever reaches Sentry another way. No console output
+ * either: `console.error` arguments can hold the agent loop's tool log.
+ * Conversation and event ids only, which lead to the conversation in Chatwoot
+ * for someone who may read it.
  */
 import * as Sentry from "@sentry/bun";
+import { safeMessage } from "./redact";
 
 const dsn = process.env.SENTRY_DSN?.trim();
 
@@ -37,7 +41,8 @@ if (dsn) {
     // value the root endpoint reports, so an error names the code it came from.
     release: process.env.GIT_SHA?.trim() || undefined,
     tracesSampleRate: tracesSampleRate(),
-    // Logs (Sentry.logger and the console integration below) are on by default in this SDK.
+    // Logs are on by default in this SDK; only Sentry.logger calls send any
+    // (src/observability.ts), console output never does.
     // Collect nothing a message could be in. This SDK collects most of it by
     // default, and webhooks, tasks, prompts, query parameters and local
     // variables all carry guests' and hosts' messages or personal data.
@@ -54,16 +59,20 @@ if (dsn) {
       queues: false,
       stackFrameVariables: false,
     },
-    integrations: [
-      Sentry.captureConsoleIntegration({ levels: ["error"] }),
-      Sentry.consoleLoggingIntegration({ levels: ["warn", "error"] }),
-    ],
+    // Console lines as breadcrumbs would carry console.error arguments.
+    beforeBreadcrumb: (breadcrumb) => (breadcrumb.category === "console" ? null : breadcrumb),
+    // Backstop for anything that reaches Sentry without reportError, such as
+    // an unhandled rejection: no request data at all, and cleaned messages.
     beforeSend(event) {
       if (event.request) {
-        delete event.request.data;
-        delete event.request.cookies;
-        delete event.request.query_string;
+        event.request = { method: event.request.method, url: event.request.url?.split("?")[0] };
       }
+      delete event.extra;
+      for (const value of event.exception?.values ?? []) {
+        if (value.value) value.value = safeMessage(value.value);
+      }
+      if (event.message) event.message = safeMessage(event.message);
+      if (event.logentry?.message) event.logentry = { message: safeMessage(event.logentry.message) };
       return event;
     },
   });

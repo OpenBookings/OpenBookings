@@ -37,7 +37,7 @@ import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { escalationNote } from "./escalation-note";
-import { turnFinished } from "./observability";
+import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
 import { HOST_AGENT } from "./host/tools";
@@ -176,7 +176,10 @@ export async function processConversation(
       helpSearchMisses: searches.misses,
       toolCalls: toolLog.length,
       latencyMs: Date.now() - startedAt,
-    }).catch((err) => console.error("Recording usage for %s failed", eventId, err));
+    }).catch((err) => {
+      console.error("Recording usage for %s failed", eventId, err);
+      reportError(err, { area: "usage", conversationId, eventId });
+    });
   };
 
   /**
@@ -198,6 +201,7 @@ export async function processConversation(
       await postReply(conversationId, notice).catch((err) => {
         notice = null;
         console.error("Hand-off notice to conversation %d failed", conversationId, err);
+        reportError(err, { area: "handoff-notice", conversationId, eventId });
       });
     }
     await markEventReplied(eventId);
@@ -320,6 +324,7 @@ export async function processConversation(
     // can answer now. Errors talking to Chatwoot or the database still throw
     // below, so the queue retries those.
     console.error("Agent loop failed for conversation %d", conversationId, err);
+    reportError(err, { area: "agent-loop", conversationId, eventId });
     // Keep what the turn already spent and looked up: the budget sums it, and
     // the note shows the team what the assistant found before it failed.
     const partial = err instanceof AgentLoopError ? err : null;

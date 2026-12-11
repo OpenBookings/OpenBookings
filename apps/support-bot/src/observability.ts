@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/bun";
 import type { Context, MiddlewareHandler } from "hono";
+import { safeError, safeMessage } from "./redact";
 
 /**
  * Sentry around the bot's requests and turns (set up in src/instrument.ts).
@@ -24,9 +25,29 @@ export const sentryRequests: MiddlewareHandler = (c, next) =>
  * retries (each handler is idempotent).
  */
 export function reportRequestError(err: Error, c: Context): Response {
-  Sentry.captureException(err, { tags: { route: c.req.path } });
-  console.warn("Request %s %s failed: %s", c.req.method, c.req.path, err.message);
+  Sentry.captureException(safeError(err), { tags: { route: c.req.path } });
+  console.error("Request %s %s failed: %s", c.req.method, c.req.path, safeMessage(err.message));
   return c.text("Internal Server Error", 500);
+}
+
+/**
+ * A failure the bot handles and carries on from (the turn still gets its
+ * answer), reported so it isn't only a log line nobody reads. Only a cleaned
+ * copy of the error goes (src/redact.ts).
+ */
+export function reportError(
+  err: unknown,
+  context: { area: string; conversationId?: number; eventId?: string; tool?: string },
+): void {
+  Sentry.captureException(safeError(err), {
+    level: "warning",
+    tags: {
+      area: context.area,
+      ...(context.conversationId !== undefined ? { conversation_id: context.conversationId } : {}),
+      ...(context.eventId ? { event_id: context.eventId } : {}),
+      ...(context.tool ? { tool: context.tool } : {}),
+    },
+  });
 }
 
 /**
@@ -75,6 +96,15 @@ export function turnFinished(summary: {
     "support.tool_calls": summary.toolCalls,
     "support.latency_ms": summary.latencyMs,
   };
-  Sentry.getActiveSpan()?.setAttributes(attributes);
-  Sentry.logger.info("support turn finished", attributes);
+  const span = Sentry.getActiveSpan();
+  span?.setAttributes(attributes);
+  // The log gets what the turn's span knows too (audience, retries, queue
+  // delay), so a log line alone answers "was this slow, and why".
+  // Static spans call them `data`, streamed spans (this SDK's default) `attributes`.
+  const json = span ? (Sentry.spanToJSON(span) as { data?: Record<string, unknown>; attributes?: Record<string, unknown> }) : {};
+  const fromSpan = json.data ?? json.attributes ?? {};
+  const carried = Object.fromEntries(
+    Object.entries(fromSpan).filter(([key]) => key.startsWith("support.") || key.startsWith("messaging.")),
+  );
+  Sentry.logger.info("support turn finished", { ...carried, ...attributes });
 }

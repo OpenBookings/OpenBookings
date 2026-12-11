@@ -6,6 +6,7 @@ import {
   type SupportReservation,
 } from "@openbookings/db";
 import { getPaymentSummary } from "@openbookings/stripe";
+import { reportError } from "../observability";
 import { trace } from "../trace";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { policyView } from "../policy-view";
@@ -342,6 +343,9 @@ export async function runTool<Ctx>(
     return { ok: true, result: await def.execute(parsed.data as never, ctx) };
   } catch (err) {
     console.error("Tool %s failed", name, err);
+    // The turn carries on (the model is told, and may hand off): reported so
+    // a broken lookup is seen. The turn's span tags it with the conversation.
+    reportError(err, { area: "tool", tool: name });
     trace("tools", `${name} threw`, { err: String(err) });
     return {
       ok: false,
