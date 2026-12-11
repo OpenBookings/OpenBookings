@@ -1,7 +1,7 @@
 import { retrieveConnectAccount } from "@openbookings/stripe";
 import { getOnboardingFacts } from "@/lib/onboarding-facts";
 import type { StripeAccountSummary } from "@/lib/stripe-readiness";
-import type { DbStep } from "../actions";
+type DbStep = "core-info-text" | "core-info-location" | "legal-n-boring";
 
 const SLUG_FOR_DB_STEP: Record<DbStep, string> = {
   "core-info-text": "core-info",

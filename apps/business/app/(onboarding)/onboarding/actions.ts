@@ -10,74 +10,29 @@ import { completionPrecheck } from "@/lib/onboarding-completion";
 import { isStripeAccountReady } from "@/lib/stripe-readiness";
 import { promoteOnboardingToProperty } from "./promotion";
 import { summariseStripeAccount } from "./_lib/status";
-import { euPropertyCountry, parseClientStepData } from "./_lib/step-data";
+import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
+import {
+  changedAgreementFields,
+  companyData,
+  euPropertyCountry,
+  hotelData,
+  isClientStep,
+  parseDraft,
+  validateStep,
+  type ClientStep,
+  type CoreInfoLocationData,
+  type CoreInfoTextData,
+  type LegalNBoringData,
+  type OnboardingStepData,
+} from "./_lib/step-data";
 import { HOST_AGREEMENT_DOC_ID, hostAgreementUrl } from "@openbookings/authz/host-agreement";
 import {
   decideHostAgreementSignature,
   isCurrentHostAgreement,
-  type LegalSignatureRecord,
   type SignerDetails,
 } from "./_lib/host-agreement";
 
-interface LegalAttemptRecord {
-  resetAt: string;
-  legalCompanyName: string;
-  fullName: string;
-  roleTitle: string;
-  vatNumber?: string;
-  cocNumber?: string;
-  partnerAgreement?: LegalSignatureRecord;
-  dpa?: LegalSignatureRecord;
-}
-
-export interface LegalNBoringData {
-  legalCompanyName: string;
-  fullName: string;
-  roleTitle: string;
-  vatNumber: string;
-  cocNumber?: string;
-  /** Acceptance of the Host Agreement, with the version accepted (see _lib/host-agreement.ts). */
-  hostAgreement?: LegalSignatureRecord;
-  /**
-   * Legacy: clicks on the unversioned "Partner Agreement" button, which showed
-   * no text. Kept as history; they do not count as accepting the Host Agreement.
-   */
-  partnerAgreement?: LegalSignatureRecord;
-  /** Legacy: never asked for in the UI. The DPA is part of the Host Agreement. */
-  dpa?: LegalSignatureRecord;
-  /**
-   * Confirmation that the host's rates include VAT, with tourist tax added on top (see
-   * RATES_TAX_INCLUSIVE_STATEMENT). Becomes an org_consent row when the
-   * organisation is provisioned.
-   */
-  ratesInclusive?: LegalSignatureRecord;
-  previousAttempts?: LegalAttemptRecord[];
-}
-
-export interface CoreInfoTextData {
-  displayName: string;
-  tagline: string;
-  description: string;
-  houseRulesText: string;
-}
-
-export interface CoreInfoLocationData {
-  streetAddress: string;
-  city: string;
-  country: string;
-  postalCode: string;
-  coordinates: [number, number] | null;
-}
-
-type StepData = {
-  "core-info-text"?: CoreInfoTextData;
-  "core-info-location"?: CoreInfoLocationData;
-  "legal-n-boring"?: LegalNBoringData;
-  [key: string]: unknown;
-};
-
-/** Keys under which step data is persisted in `host_onboarding`. Stable across URL slug renames. */
-export type DbStep = "core-info-text" | "core-info-location" | "legal-n-boring";
+export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
 async function getSession() {
   const session = await getServerSession();
@@ -85,53 +40,140 @@ async function getSession() {
   return session;
 }
 
+/** The nested object of each step, merged field by field rather than replaced. */
+const NESTED_KEY: Record<ClientStep, string> = { company: "registeredAddress", hotel: "address" };
+
 /**
- * Write one step's data and mark it complete. Server-internal: callers pass a
- * step and a value the server itself produced. Not exported, so it is not a
- * server action.
+ * Merge `values` into the user's `step` and, with `complete`, mark the step
+ * finished. Atomic in SQL, so a draft saved on blur and the server's own write
+ * to the same step (the VIES answer) never overwrite each other. Not exported,
+ * so it is not a server action.
  */
-async function persistStepData(userId: string, step: DbStep, data: unknown): Promise<void> {
+async function mergeStep(
+  userId: string,
+  step: ClientStep,
+  values: Record<string, unknown>,
+  complete: boolean,
+): Promise<void> {
   await query(
     `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-     VALUES ($1, ARRAY[$2::text], $3::jsonb)
+     VALUES ($1, CASE WHEN $5 THEN ARRAY[$2::text] ELSE ARRAY[]::text[] END, jsonb_build_object($2::text, $3::jsonb))
      ON CONFLICT (user_id) DO UPDATE SET
-       completed_steps = (
+       completed_steps = CASE WHEN $5 THEN (
          SELECT array_agg(DISTINCT elem ORDER BY elem)
-         FROM unnest(
-           array_append(host_onboarding.completed_steps, $2::text)
-         ) AS elem
-       ),
-       step_data = host_onboarding.step_data || $3::jsonb`,
-    [userId, step, JSON.stringify({ [step]: data })]
+         FROM unnest(array_append(host_onboarding.completed_steps, $2::text)) AS elem
+       ) ELSE host_onboarding.completed_steps END,
+       step_data = host_onboarding.step_data || jsonb_build_object(
+         $2::text,
+         COALESCE(host_onboarding.step_data -> $2::text, '{}'::jsonb) || $3::jsonb
+         || CASE WHEN $3::jsonb ? $4::text
+              THEN jsonb_build_object(
+                $4::text,
+                COALESCE(host_onboarding.step_data -> $2::text -> $4::text, '{}'::jsonb) || ($3::jsonb -> $4::text)
+              )
+              ELSE '{}'::jsonb
+            END
+       )`,
+    [userId, step, JSON.stringify(values), NESTED_KEY[step], complete],
   );
 }
 
 /**
- * Persist step data from the onboarding forms and mark the step complete.
- *
- * Callable straight from the browser, so `step` and `data` are untrusted: only
- * the steps the forms save are accepted, parsed to exactly their fields (see
- * _lib/step-data.ts for why — `step` becomes a key in the same JSON that holds
- * the Stripe payout account and the signed legal records).
+ * Whether the user already owns an organisation that finished onboarding. Such
+ * a user has nothing left to set up (provisioning would hand them that same
+ * organisation again), so wizard writes are refused: a stale tab saving a
+ * draft must not recreate the scratchpad completeOnboarding deleted.
  */
-export async function saveStepData(step: DbStep, data: unknown): Promise<void> {
-  const session = await getSession();
-  const clean = parseClientStepData(step, data);
-  if (clean === null) throw new Error("Invalid onboarding data");
-  await persistStepData(session.user.id, step, clean);
+async function ownsCompletedOrg(userId: string): Promise<boolean> {
+  const row = await queryOne<{ owns: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM "member" m
+       JOIN org_profile op ON op.organization_id = m."organizationId"
+       WHERE m."userId" = $1 AND m.role = 'owner'
+         AND op.onboarding_completed_at IS NOT NULL
+         AND m."organizationId" <> $2
+     ) AS owns`,
+    [userId, DEMO_ORG_ID],
+  );
+  return row?.owns ?? false;
 }
 
-/** Server-side write of legal data the server built (signatures, resets). */
-async function saveLegalData(data: LegalNBoringData): Promise<void> {
+export type StepActionResult =
+  | { ok: true }
+  | { ok: false; error: string; fieldErrors?: Record<string, string> };
+
+const ALREADY_COMPLETE = "Your onboarding is already complete.";
+const LOCKED_MESSAGE = "This is in the Host Agreement you accepted, so it can't be changed here.";
+
+/** The agreement-named fields a company draft or step would change after acceptance. */
+function lockedChanges(stepData: OnboardingStepData, next: Record<string, unknown>): Record<string, string> {
+  if (!isCurrentHostAgreement(stepData["legal-n-boring"]?.hostAgreement)) return {};
+  const current = companyData(stepData);
+  const merged = {
+    legalName: String(next.legalName ?? current.legalName ?? ""),
+    fullName: String(next.fullName ?? current.fullName ?? ""),
+    roleTitle: String(next.roleTitle ?? current.roleTitle ?? ""),
+  };
+  return Object.fromEntries(changedAgreementFields(current, merged).map((key) => [key, LOCKED_MESSAGE]));
+}
+
+/**
+ * Save what the host typed so far on `step`, without finishing it. Backs the
+ * rail's "Saved as you go". Also how the welcome screen's Start creates the
+ * wizard row: `saveDraft("company", {})`.
+ *
+ * Callable from the browser, so `step` and `data` are untrusted: only the two
+ * form steps are accepted, each parsed to exactly its draft fields.
+ */
+export async function saveDraft(step: ClientStep, data: unknown): Promise<StepActionResult> {
   const session = await getSession();
-  await persistStepData(session.user.id, "legal-n-boring", data);
+  const clean = parseDraft(step, data);
+  if (clean === null || !isClientStep(step)) return { ok: false, error: "Invalid onboarding data" };
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+
+  if (step === "company") {
+    const locked = lockedChanges(await loadStepData(), clean);
+    if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
+  }
+  await mergeStep(session.user.id, step, clean, false);
+  return { ok: true };
+}
+
+/**
+ * Finish `step` (the form's Continue): the data must be complete and valid.
+ *
+ * - Company: once the current Host Agreement is accepted, the legal name and
+ *   the signer's name and role are fixed, because the acceptance names them.
+ * - Hotel: hotels below MIN_HOTEL_ROOMS can't continue (P11); the form offers
+ *   to tell support about the hotel instead.
+ */
+export async function completeStep(step: ClientStep, data: unknown): Promise<StepActionResult> {
+  const session = await getSession();
+  if (!isClientStep(step)) return { ok: false, error: "Invalid onboarding data" };
+  const validated = validateStep(step, data);
+  if (!validated.ok) {
+    return { ok: false, error: "Some fields need another look.", fieldErrors: validated.fieldErrors };
+  }
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+
+  if (step === "company") {
+    const locked = lockedChanges(await loadStepData(), validated.data as unknown as Record<string, unknown>);
+    if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
+  }
+  if (step === "hotel" && (validated.data as { rooms: number }).rooms < MIN_HOTEL_ROOMS) {
+    const error = `OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more for now.`;
+    return { ok: false, error, fieldErrors: { rooms: error } };
+  }
+
+  await mergeStep(session.user.id, step, validated.data as unknown as Record<string, unknown>, true);
+  return { ok: true };
 }
 
 /** Load all previously saved step data for the current user. */
-export async function loadStepData(): Promise<StepData> {
+export async function loadStepData(): Promise<OnboardingStepData> {
   const session = await getSession();
 
-  const row = await queryOne<{ step_data: StepData }>(
+  const row = await queryOne<{ step_data: OnboardingStepData }>(
     `SELECT step_data FROM host_onboarding WHERE user_id = $1`,
     [session.user.id]
   );
@@ -220,29 +262,6 @@ export async function signHostAgreement(signer: SignerDetails): Promise<SignHost
   return { ok: true, signedAt: decision.record.signedAt, alreadySigned: false };
 }
 
-/**
- * Record (or withdraw) the host's confirmation that their rates include tax.
- * Captured like a signature, with time and IP, because guests are told the
- * price includes tax on the strength of it.
- */
-export async function setInclusiveRatesConfirmation(confirmed: boolean): Promise<void> {
-  await getSession();
-  const hdrs = await headers();
-  const ip =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    hdrs.get("x-real-ip") ??
-    "unknown";
-
-  const existing = await loadStepData();
-  const legal = { ...(existing["legal-n-boring"] ?? ({} as LegalNBoringData)) };
-  delete legal.ratesInclusive;
-
-  await saveLegalData({
-    ...legal,
-    ...(confirmed && { ratesInclusive: { signedAt: new Date().toISOString(), signerIp: ip } }),
-  });
-}
-
 /** Create a Stripe Connect account for the host (idempotent — skips if already provisioned). */
 export async function provisionStripeAccount(): Promise<string> {
   const session = await getSession();
@@ -254,22 +273,22 @@ export async function provisionStripeAccount(): Promise<string> {
   );
   if (existingRow?.stripe_account_id) return existingRow.stripe_account_id;
 
+  // The new steps, or what the old wizard saved (a host who started there).
   const stepData = await loadStepData();
-  const legal = stepData["legal-n-boring"];
-  const location = stepData["core-info-location"];
+  const legalName = companyData(stepData).legalName?.trim();
+  const hotelCountry = hotelData(stepData).address?.country;
 
-  if (!legal) throw new Error("Legal step data is missing");
-  if (!location) throw new Error("Location step data is missing");
+  if (!legalName) throw new Error("Company step data is missing");
 
   // The country decides which regulator the account sits under and cannot be
   // changed afterwards, so it is never defaulted.
-  if (!location.country) throw new Error("Property country is missing");
-  const country = euPropertyCountry(location.country);
+  if (!hotelCountry) throw new Error("Hotel country is missing");
+  const country = euPropertyCountry(hotelCountry);
   if (!country) throw new Error("OpenBookings is only for properties in the EU");
 
   const accountId = await createConnectAccount({
     email: session.user.email,
-    legalCompanyName: legal.legalCompanyName,
+    legalCompanyName: legalName,
     country,
     userId,
   });

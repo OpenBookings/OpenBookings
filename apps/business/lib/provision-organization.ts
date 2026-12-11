@@ -2,7 +2,7 @@ import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { isCurrentHostAgreement } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import type { PoolClient } from "pg";
-import type { LegalNBoringData } from "@/app/(onboarding)/onboarding/actions";
+import type { LegalNBoringData } from "@/app/(onboarding)/onboarding/_lib/step-data";
 
 /**
  * Org provisioning (handoff task 9). One transactional function, called on
@@ -87,7 +87,7 @@ export async function provisionOrganizationTx(
     };
   }
 
-  const orgName = input.legal.legalCompanyName.trim();
+  const orgName = (input.legal.legalCompanyName ?? "").trim();
   if (!orgName) throw new Error("Legal company name is required to provision an organization");
 
   // 1. Organization + unique slug.
@@ -154,7 +154,7 @@ export async function provisionOrganizationTx(
         organizationId,
         docId,
         input.userId,
-        input.legal.fullName,
+        input.legal.fullName ?? "",
         input.legal.roleTitle || null,
         signature.signerIp,
         signature.signedAt,
