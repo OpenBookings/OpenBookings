@@ -13,11 +13,9 @@ export default async function OnboardingPage() {
   // this user straight back here.
   if (target === "no-access") {
     return (
-      <div className="flex flex-col items-center gap-4 py-12 text-center">
-        <h2 className="text-lg font-semibold text-white">
-          You no longer have access to this organisation
-        </h2>
-        <p className="text-sm text-white/45 max-w-sm">
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-4 text-center">
+        <h1 className="font-serif text-[30px] leading-[1.1]">You no longer have access to this organisation</h1>
+        <p className="text-sm text-muted-foreground">
           You were removed from the organisation you set up. Ask one of its owners to invite
           you again if you still need access.
         </p>
