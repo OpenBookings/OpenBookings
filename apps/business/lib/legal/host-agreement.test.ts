@@ -11,6 +11,7 @@ import {
 } from "@openbookings/pricing";
 import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-privacy";
 import { HOST_AGREEMENT_VERSIONS, currentHostAgreement, getHostAgreementVersion } from "./host-agreement";
 
 const text = (version: string) =>
@@ -64,6 +65,11 @@ describe("In short (the onboarding agreement step)", () => {
 // The facts the agreement states, checked against the code that implements
 // them, so the text cannot quietly drift from the product again.
 describe("Host Agreement registry keeps old versions", () => {
+  test("1.7 stays registered, with the acceptance clause that had no link or emailed copy", () => {
+    expect(getHostAgreementVersion("1.7")).toBeDefined();
+    expect(text("1.7")).toContain("the Host account identifier, the name and role of the person accepting, and the IP address");
+  });
+
   test("1.6 stays registered, with the report clause that had no illegal-content reason", () => {
     expect(getHostAgreementVersion("1.6")).toBeDefined();
     expect(text("1.6")).toContain("The Host may report a review, or a Guest's answer to its reply,");
@@ -89,8 +95,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.7 states what the code does", () => {
-  const body = text("1.7");
+describe("Host Agreement 1.8 states what the code does", () => {
+  const body = text("1.8");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -210,5 +216,51 @@ describe("Host Agreement 1.7 states what the code does", () => {
 
   test("names no retired providers", () => {
     expect(body).not.toMatch(/Postmark|Google Cloud/);
+  });
+});
+
+describe("Host Agreement 1.8: the new onboarding", () => {
+  const body = text("1.8");
+  const clause = (from: string, to: string) => body.slice(body.indexOf(from), body.indexOf(to));
+  const onboarding = clause("### 2.2", "### 2.3");
+  const taxes = clause("### 4.6", "### 4.7");
+  const acceptance = clause("### 11.6", "### 11.7");
+  const providers = clause("### A.4", "### A.5");
+
+  test("is the version hosts accept now", () => {
+    expect(HOST_AGREEMENT_VERSION).toBe("1.8");
+  });
+
+  test("2.2: the portal opens once Stripe has the details; going live needs a connected account (completeOnboarding, goLiveBlockers)", () => {
+    expect(onboarding).toContain("The business portal opens to the Host once Stripe has the Host's details, before Stripe's verification is complete");
+    expect(onboarding).toContain("A Listing cannot go live, and Bookings cannot be made, until the Host's Stripe Account is connected");
+    expect(onboarding).not.toContain("completing Stripe's verification;");
+  });
+
+  test("2.2 and 4.6: the rates confirmation is given on the rates page, by an owner or admin, before setting rates", () => {
+    expect(onboarding).toContain("through an owner or administrator of the Host's organisation and on the rates page of the business portal");
+    expect(onboarding).toContain("do not include Tourist Tax");
+    expect(taxes).toContain("on the rates page of the business portal, before it can set its rates");
+  });
+
+  test("4.6: DAC7 names the TIN/RSIN and registered address collected at onboarding", () => {
+    expect(taxes).toContain("its tax identification number (for a Dutch company, its RSIN) and its registered address, which the Host gives during onboarding");
+    expect(onboarding).toContain("tax identification number (for a Dutch company, its RSIN) and registered address");
+  });
+
+  test("11.6: an authorised signatory may accept through a personal link; what is recorded; a copy is emailed", () => {
+    expect(acceptance).toContain("by an authorised signatory of the Host, such as a director, through a personal link that a user of the Host's account sends to the signatory from the business portal");
+    expect(acceptance).toContain("the timestamp, the IP address, the name, role and email address of the person accepting");
+    expect(acceptance).toContain("the identifier of the Host account that accepted or, for acceptance through a link, that asked for it");
+    expect(acceptance).toContain("OpenBookings emails a copy of the accepted version to the person accepting and, for acceptance through a link, to the Host account that asked for it");
+    expect(body).toContain("or through a personal link sent from it, as set out in Section 11.6");
+  });
+
+  test("A.4 points to the Privacy notice for hosts for the host's own people", () => {
+    expect(providers).toContain(`[Privacy notice for hosts](https://business.openbookings.co${HOST_PRIVACY_PATH})`);
+  });
+
+  test("the Lead is unchanged from 1.7, so the In short lines still hold", () => {
+    expect(body.split("</Lead>")[0]).toBe(text("1.7").split("</Lead>")[0]!);
   });
 });
