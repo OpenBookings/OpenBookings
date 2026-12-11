@@ -7,6 +7,12 @@
  * Two kinds of check: the pages that explain a rule must state it, and a sweep
  * over every page finds any other place that names the rule with a different
  * number. When a sweep fails, fix the page, not the pattern.
+ *
+ * The sweeps also read a pull request's release note, which becomes the
+ * changelog on the docs site: the release-note check writes it to a file and
+ * passes its path as RELEASE_NOTE_FILE (see lib/release-notes.ts). A note that
+ * names a rule must name it with the number the code uses. Better still, it
+ * links to the help page instead of repeating it.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -24,6 +30,7 @@ import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 
 const ROOT = join(import.meta.dir, "../content/docs");
+const RELEASE_NOTE_FILE = process.env.RELEASE_NOTE_FILE;
 
 function mdxFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -33,8 +40,11 @@ function mdxFiles(dir: string): string[] {
   });
 }
 
-const pages = mdxFiles(ROOT).map((path) => ({
-  name: relative(ROOT, path),
+const pages = [
+  ...mdxFiles(ROOT).map((path) => ({ name: relative(ROOT, path), path })),
+  ...(RELEASE_NOTE_FILE ? [{ name: "release note", path: RELEASE_NOTE_FILE }] : []),
+].map(({ name, path }) => ({
+  name,
   text: readFileSync(path, "utf8"),
 }));
 
@@ -58,6 +68,7 @@ function hours(amount: string, unit: string): number {
 
 test("the docs are found", () => {
   expect(pages.length).toBeGreaterThan(20);
+  if (RELEASE_NOTE_FILE) expect(pages.some((p) => p.name === "release note")).toBe(true);
 });
 
 describe("commission", () => {

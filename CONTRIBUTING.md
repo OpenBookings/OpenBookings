@@ -44,7 +44,7 @@ accounts and hotels.
    ```
 
 5. Commit with a sign-off (see below) and open a pull request. The template asks for a short
-   description and how you tested it.
+   description, a release note for hosts and how you tested it.
 
 ### Conventions
 
@@ -57,6 +57,10 @@ accounts and hotels.
 - **Authorization:** tenant isolation lives in `@openbookings/authz`. Don't write your own ownership
   checks in an endpoint.
 - **Changelog:** user-visible changes get a line under `Unreleased` in [CHANGELOG.md](./CHANGELOG.md).
+- **Release note:** the `## Release note` section of the pull request is what hosts read in the
+  changelog on the docs site once the change is released: a `### ` title and a short text per
+  change, or `None`. A check refuses a pull request without one. See
+  [`apps/docs/lib/release-notes.ts`](./apps/docs/lib/release-notes.ts).
 
 ## Sign-off and CLA
 
