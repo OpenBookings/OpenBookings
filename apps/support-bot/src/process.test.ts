@@ -4,6 +4,7 @@ import { CONVERSATION_LIMIT, CONVERSATION_TOKEN_LIMIT } from "./limits";
 import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
 import { cardText } from "@openbookings/support/assistant-card";
+import { GUEST_AI_NOTICE, withGuestAiNotice } from "./ai-notice";
 
 /**
  * Async-processor tests. The DB and the Chatwoot API are mocked so the whole
@@ -70,7 +71,7 @@ describe("processConversation idempotency", () => {
     await processConversation(payload(), { chat });
 
     expect(chatwootCalls).toEqual([
-      { kind: "reply", conversationId: 77, content: "Check-in is from 15:00." },
+      { kind: "reply", conversationId: 77, content: withGuestAiNotice("Check-in is from 15:00.") },
     ]);
     expect(processedEvents.get(EVENT_ID)?.repliedAt).toBe(true);
   });
@@ -303,7 +304,7 @@ describe("a person has taken over", () => {
     conversationStatuses.set(77, new Error("Chatwoot 502"));
     await processConversation(payload(), { chat: scriptedChat([{ content: "Check-in is from 15:00." }]) });
 
-    expect(handoffState().publicReplies).toEqual(["Check-in is from 15:00."]);
+    expect(handoffState().publicReplies).toEqual([withGuestAiNotice("Check-in is from 15:00.")]);
   });
 });
 
@@ -471,7 +472,7 @@ describe("amount check", () => {
         { content: "You paid €207.00, including €16.50 tourist tax." },
       ]),
     });
-    expect(handoffState().publicReplies).toEqual(["You paid €207.00, including €16.50 tourist tax."]);
+    expect(handoffState().publicReplies).toEqual([withGuestAiNotice("You paid €207.00, including €16.50 tourist tax.")]);
   });
 
   it("holds back a reply with an amount nobody gave the bot, and hands off", async () => {
@@ -509,7 +510,7 @@ describe("partial answer before a hand-off", () => {
         { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Change dates", reply: "Check-in is from 15:00." })] },
       ]),
     });
-    expect(handoffState()).toEqual({ ...ESCALATED, publicReplies: ["Check-in is from 15:00.", HANDOFF_MESSAGES.en] });
+    expect(handoffState()).toEqual({ ...ESCALATED, publicReplies: [withGuestAiNotice("Check-in is from 15:00."), HANDOFF_MESSAGES.en] });
   });
 
   it("holds back a partial answer with an amount nobody gave the bot, but still hands off", async () => {
@@ -578,7 +579,7 @@ describe("Stripe payouts card", () => {
       ]),
     });
     expect(chatwootCalls.some((c) => c.kind === "card")).toBe(false);
-    expect(handoffState().publicReplies).toEqual(["Refunds take 5 to 10 days."]);
+    expect(handoffState().publicReplies).toEqual([withGuestAiNotice("Refunds take 5 to 10 days.")]);
   });
 });
 
@@ -591,5 +592,25 @@ describe("helpSearchCounts", () => {
       { name: "get_reservation", args: {}, result: { found: false } },
     ]);
     expect(counts).toEqual({ searches: 3, misses: 2 });
+  });
+});
+
+describe("AI notice (EU AI Act art. 50)", () => {
+  it("ends every guest reply with the fixed AI notice, added by the code", async () => {
+    await processConversation(payload(), { chat: scriptedChat([{ content: "Check-in is from 15:00." }]) });
+    expect(handoffState().publicReplies).toEqual([withGuestAiNotice("Check-in is from 15:00.")]);
+  });
+
+  it("keeps the notice out of what the model sees next turn", async () => {
+    await processConversation(payload(), { chat: scriptedChat([{ content: "Check-in is from 15:00." }]) });
+    const cached = contextCache.get(77) ?? [];
+    expect(JSON.stringify(cached)).not.toContain(GUEST_AI_NOTICE);
+  });
+
+  it("leaves host replies alone: the panel labels the assistant itself", async () => {
+    await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1" }), {
+      chat: scriptedChat([{ content: "Payouts run weekly." }]),
+    });
+    expect(handoffState().publicReplies).toEqual(["Payouts run weekly."]);
   });
 });

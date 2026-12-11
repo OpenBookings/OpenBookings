@@ -1,3 +1,4 @@
+import { withGuestAiNotice } from "./ai-notice";
 import { beforeEach, describe, expect, it } from "bun:test";
 import { chatwootCalls, reservations, resetMocks } from "./testing/mocks";
 import { HANDOFF_MESSAGES } from "./handoff-message";
@@ -186,7 +187,7 @@ describe("unauthorized booking lookup", () => {
     expect(chatwootCalls).toContainEqual({
       kind: "reply",
       conversationId: 77,
-      content: "You're staying at Test Villa in Amsterdam.",
+      content: withGuestAiNotice("You're staying at Test Villa in Amsterdam."),
     });
   });
 });
