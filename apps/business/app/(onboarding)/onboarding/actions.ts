@@ -11,6 +11,8 @@ import { isStripeAccountReady } from "@/lib/stripe-readiness";
 import { promoteOnboardingToProperty } from "./promotion";
 import { summariseStripeAccount } from "./_lib/status";
 import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
   changedAgreementFields,
   companyData,
@@ -157,8 +159,21 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   if (step === "company") {
-    const locked = lockedChanges(await loadStepData(), validated.data as unknown as Record<string, unknown>);
+    const stepData = await loadStepData();
+    const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>);
     if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
+
+    // The VIES rule holds on the server too: the form checks on blur, but a
+    // number nobody checked yet is checked here before the step counts as done.
+    const vatNumber = (validated.data as { vatNumber: string }).vatNumber;
+    let vies = companyData(stepData).vies;
+    if (vies?.vatNumber !== vatNumber) {
+      const check = await runVatCheck(session.user.id, vatNumber);
+      vies = check.vies;
+    }
+    if (vies?.vatNumber === vatNumber && !vies.valid) {
+      return { ok: false, error: VIES_INVALID_MESSAGE, fieldErrors: { vatNumber: VIES_INVALID_MESSAGE } };
+    }
   }
   if (step === "hotel" && (validated.data as { rooms: number }).rooms < MIN_HOTEL_ROOMS) {
     const error = `OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more for now.`;
@@ -167,6 +182,45 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
 
   await mergeStep(session.user.id, step, validated.data as unknown as Record<string, unknown>, true);
   return { ok: true };
+}
+
+/** Shown when VIES says it doesn't know the number; the form adds a link to email support. */
+const VIES_INVALID_MESSAGE = "VIES doesn't know this VAT number.";
+
+/** Checks per user, per window: VIES is a shared public service. */
+const VIES_CHECKS_PER_WINDOW = 10;
+const VIES_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Check `vatNumber` against VIES and keep a definite answer under
+ * `company.vies`. Rate-limited per user; over the limit it counts as VIES
+ * being unavailable, which does not block. Not exported.
+ */
+async function runVatCheck(userId: string, vatNumber: string): Promise<CompanyVatCheck> {
+  if (!checkRateLimit(`onboarding-vies:${userId}`, VIES_CHECKS_PER_WINDOW, VIES_WINDOW_MS).allowed) {
+    return { status: "unavailable" };
+  }
+  const check = await checkCompanyVat(vatNumber);
+  if (check.vies) await mergeStep(userId, "company", { vies: check.vies }, false);
+  return check;
+}
+
+export type VerifyCompanyVatResult =
+  | { ok: true; status: CompanyVatCheck["status"]; viesName: string | null }
+  | { ok: false; error: string };
+
+/**
+ * The company step's VIES badge: check the VAT number the host typed (Q2).
+ * `verified` shows "✓ VIES"; `invalid` blocks Continue with
+ * "VIES doesn't know this VAT number"; `unavailable` and `not_configured`
+ * don't block.
+ */
+export async function verifyCompanyVat(vatNumber: string): Promise<VerifyCompanyVatResult> {
+  const session = await getSession();
+  if (typeof vatNumber !== "string" || vatNumber.length > 50) return { ok: false, error: "Invalid VAT number" };
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
+  const check = await runVatCheck(session.user.id, vatNumber);
+  return { ok: true, status: check.status, viesName: check.vies?.name ?? null };
 }
 
 /** Load all previously saved step data for the current user. */

@@ -122,4 +122,25 @@ describe("checkVatId", () => {
     ).rejects.toBeInstanceOf(ViesUnavailableError);
     expect(calls).toBe(4);
   });
+
+  test("retryDelaysMs sets how often and after how long a check is retried", async () => {
+    sleeps.length = 0;
+    const { fn, calls } = fakeFetch(json({}, 503));
+    await expect(
+      checkVatId("BE0123456789", { fetch: fn, sleep, requester, retryDelaysMs: [1000] }),
+    ).rejects.toBeInstanceOf(ViesUnavailableError);
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([1000]);
+  });
+
+  test("the company name VIES gives is passed on; its placeholder for none is not", async () => {
+    const named = await checkVatId("BE0123456789", {
+      fetch: fakeFetch(json({ ...valid, name: "ACME HOTELS NV" })).fn,
+      sleep,
+      requester,
+    });
+    expect(named.name).toBe("ACME HOTELS NV");
+    const unnamed = await checkVatId("DE123456789", { fetch: fakeFetch(json({ ...valid, name: "---" })).fn, sleep, requester });
+    expect(unnamed.name).toBeNull();
+  });
 });
