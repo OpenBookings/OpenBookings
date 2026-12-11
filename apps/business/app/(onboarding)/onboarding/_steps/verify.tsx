@@ -32,10 +32,10 @@ export function VerifyStep({ initialStatus }: { initialStatus: OnboardingStatus 
   // aren't met; this only reacts to status changes picked up while polling.
   useEffect(() => {
     if (!data) return;
-    if (!data.steps.coreInfoText) { router.replace("/onboarding/core-info"); return; }
-    if (!data.steps.coreInfoLocation) { router.replace("/onboarding/address"); return; }
-    if (!data.steps.legalNBoring) { router.replace("/onboarding/legal"); return; }
-    if (!data.stripe) { router.replace("/onboarding/legal"); return; }
+    if (data.progress.company !== "complete" || data.progress.hotel !== "complete" || !data.stripe) {
+      router.replace("/onboarding");
+      return;
+    }
     if (data.onboardingCompleted) { router.replace("/dashboard"); return; }
 
     // Clean — complete onboarding. The server checks readiness again and may

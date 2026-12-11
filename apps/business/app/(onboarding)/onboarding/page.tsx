@@ -26,5 +26,5 @@ export default async function OnboardingPage() {
     );
   }
 
-  redirect(target ?? "/onboarding/stripe");
+  redirect(target);
 }

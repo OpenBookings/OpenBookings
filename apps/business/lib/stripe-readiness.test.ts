@@ -7,6 +7,7 @@ const ready = {
   eventuallyDue: ["company.tax_id"],
   chargesEnabled: true,
   payoutsEnabled: true,
+  detailsSubmitted: true,
 };
 
 describe("isStripeAccountReady", () => {

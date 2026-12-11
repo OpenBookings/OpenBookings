@@ -9,6 +9,8 @@ export type StripeAccountSummary = {
   eventuallyDue: string[];
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
+  /** Stripe has the host's details (`details_submitted`); it may still be reviewing them. */
+  detailsSubmitted: boolean;
 };
 
 export function isStripeAccountReady(account: StripeAccountSummary): boolean {
