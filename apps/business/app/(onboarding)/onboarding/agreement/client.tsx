@@ -13,13 +13,20 @@ import { FIELD_INPUT, FormField } from "../_components/form-field";
 import { OnboardingShell, StepHeading } from "../_components/shell";
 import { SignPanel } from "../_components/sign-panel";
 import { StepBar } from "../_components/step-bar";
-import { formatAcceptedAt, formatLinkExpiry } from "../_lib/agreement-view";
+import {
+  formatAcceptedAt,
+  formatLinkExpiry,
+  localAgreementState,
+  shownAgreementState,
+  type AgreementChange,
+  type AgreementRequest,
+  type AgreementState,
+} from "../_lib/agreement-view";
 import type { OnboardingProgress } from "../_lib/progress";
 import type { OnboardingStatus } from "../_lib/status";
 import { STEP_HEADINGS, stepPath } from "../steps";
 
-export type AgreementAccepted = { version: string; signedAt: string; by: string };
-export type AgreementRequest = { signerName: string; signerRole: string; signerEmail: string; expiresAt: string };
+export type { AgreementAccepted, AgreementRequest } from "../_lib/agreement-view";
 
 const STATUS_ENDPOINT = "/api/onboarding/status";
 const fetchStatus = () =>
@@ -36,21 +43,26 @@ export function AgreementStep({
   version,
   inShort,
   signer,
-  accepted: initialAccepted,
-  request: initialRequest,
+  accepted: serverAccepted,
+  request: serverRequest,
   document,
 }: {
   progress: OnboardingProgress;
   version: string;
   inShort: readonly string[];
   signer: { name: string; role: string; company: string };
-  accepted: AgreementAccepted | null;
-  request: AgreementRequest | null;
+  accepted: AgreementState["accepted"];
+  request: AgreementState["request"];
   document: ReactNode;
 }) {
   const router = useRouter();
-  const [accepted, setAccepted] = useState(initialAccepted);
-  const [request, setRequest] = useState(initialRequest);
+  // The props are the server's answer and change on every refresh; a change
+  // the host makes here shows until the next one.
+  const server: AgreementState = { accepted: serverAccepted, request: serverRequest };
+  const [change, setChange] = useState<AgreementChange | null>(null);
+  const { accepted, request } = shownAgreementState(server, change);
+  const update = (next: Partial<AgreementState>) =>
+    setChange(localAgreementState(server, { accepted, request, ...next }));
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -69,8 +81,7 @@ export function AgreementStep({
         setError(result.error);
         return;
       }
-      setAccepted({ version, signedAt: result.signedAt, by: signer.name });
-      setRequest(null);
+      update({ accepted: { version, signedAt: result.signedAt, by: signer.name }, request: null });
       router.refresh();
     });
   }
@@ -84,9 +95,9 @@ export function AgreementStep({
     panel = (
       <WaitingPanel
         request={request}
-        onResent={(expiresAt) => setRequest({ ...request, expiresAt })}
+        onResent={(expiresAt) => update({ request: { ...request, expiresAt } })}
         onCancelled={() => {
-          setRequest(null);
+          update({ request: null });
           router.refresh();
         }}
       />
@@ -135,7 +146,7 @@ export function AgreementStep({
         onOpenChange={setAsking}
         company={signer.company}
         onSent={(sent) => {
-          setRequest(sent);
+          update({ request: sent });
           setAsking(false);
           router.refresh();
         }}

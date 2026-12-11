@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { AGREEMENT_TABS, formatAcceptedAt, sectionShown, signerErrorMessage } from "./agreement-view";
+import {
+  AGREEMENT_TABS,
+  formatAcceptedAt,
+  localAgreementState,
+  sectionShown,
+  shownAgreementState,
+  signerErrorMessage,
+} from "./agreement-view";
 
 describe("the agreement's tabs", () => {
   test("Payments, Cancellation, Data and All sections, in that order", () => {
@@ -41,5 +48,30 @@ describe("what the signer's page says when accepting fails", () => {
 
   test("not confirmed as authorised", () => {
     expect(msg("not-authorised")).toBe("Confirm that you're authorised to sign for Leeuw B.V.");
+  });
+});
+
+describe("what the agreement step shows: the server's answer, or the host's own change to it", () => {
+  const request = { signerName: "Dirk", signerRole: "Director", signerEmail: "dirk@example.test", expiresAt: "2026-12-25T10:00:00.000Z" };
+  const accepted = { version: "1.8", signedAt: "2026-12-11T10:00:00.000Z", by: "Dirk" };
+  const waiting = { accepted: null, request };
+
+  test("without a change of its own, the server's", () => {
+    expect(shownAgreementState(waiting, null)).toEqual(waiting);
+  });
+
+  test("the signer accepted: a refresh shows it, though the page was waiting", () => {
+    // The page mounted while waiting; polling noticed the acceptance and
+    // refreshed, so the server now says accepted.
+    expect(shownAgreementState({ accepted, request: null }, null)).toEqual({ accepted, request: null });
+    const resent = localAgreementState(waiting, { accepted: null, request: { ...request, expiresAt: "2026-12-26T10:00:00.000Z" } });
+    expect(shownAgreementState({ accepted, request: null }, resent)).toEqual({ accepted, request: null });
+  });
+
+  test("the host's change shows until the server's answer changes", () => {
+    const cancelled = localAgreementState(waiting, { accepted: null, request: null });
+    expect(shownAgreementState(waiting, cancelled)).toEqual({ accepted: null, request: null });
+    // The same answer again (a refresh of the same state) keeps the change.
+    expect(shownAgreementState({ accepted: null, request: { ...request } }, cancelled)).toEqual({ accepted: null, request: null });
   });
 });

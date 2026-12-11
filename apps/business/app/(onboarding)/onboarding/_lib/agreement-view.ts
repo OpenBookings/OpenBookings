@@ -69,3 +69,30 @@ export function signerErrorMessage(reason: SignerFailure, who: { hostName: strin
       return `Confirm that you're authorised to sign for ${who.company}${who.company.endsWith(".") ? "" : "."}`;
   }
 }
+
+export type AgreementAccepted = { version: string; signedAt: string; by: string };
+export type AgreementRequest = { signerName: string; signerRole: string; signerEmail: string; expiresAt: string };
+
+/** The agreement step's state: accepted (by whom), or someone asked (who), or neither. */
+export type AgreementState = { accepted: AgreementAccepted | null; request: AgreementRequest | null };
+
+/** A change the host made on the page, and the server's state it was made on. */
+export type AgreementChange = AgreementState & { basis: string };
+
+const stateKey = (state: AgreementState) => JSON.stringify([state.accepted, state.request]);
+
+/** Record the host's change (`next`) made while the server said `server`. */
+export function localAgreementState(server: AgreementState, next: AgreementState): AgreementChange {
+  return { accepted: next.accepted, request: next.request, basis: stateKey(server) };
+}
+
+/**
+ * What the step shows. The server's state comes in as props and changes on
+ * every router.refresh() (polling notices the signer accepted, or the host's
+ * own action refreshes); the host's own change shows only until then, so the
+ * page never keeps saying "Waiting" after the other person signed.
+ */
+export function shownAgreementState(server: AgreementState, change: AgreementChange | null): AgreementState {
+  if (!change || change.basis !== stateKey(server)) return server;
+  return { accepted: change.accepted, request: change.request };
+}
