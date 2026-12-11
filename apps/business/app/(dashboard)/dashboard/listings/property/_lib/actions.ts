@@ -2,15 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { userOwnsProperty } from "@openbookings/authz";
-import { query, queryOne, type Queryable } from "@openbookings/db";
-import { retrieveConnectAccount } from "@openbookings/stripe";
+import { query, queryOne } from "@openbookings/db";
 import type { z } from "zod";
 import { getServerSession } from "@/lib/auth";
 import { currentPropertyPin } from "@/lib/current-property";
 import { purgePropertyPageBySlug } from "@/lib/purge-property-page";
-import { canPublish } from "./completion";
-import { publishBlocker } from "./publish-readiness";
-import { loadEditorData } from "./query";
+import { goLiveDeps, runGoLive } from "@/lib/go-live/go-live";
 import * as touristTax from "./tourist-tax-mutations";
 import {
   identitySchema,
@@ -343,16 +340,11 @@ export async function saveHighlights(
   return { ok: true };
 }
 
-const globalDb: Queryable = {
-  query: async (text, values) => ({ rows: await query(text, values) }),
-};
-
 /**
- * Publishing is gated on the same completeness rule the rail shows, re-checked
- * here against freshly loaded data: the client's view of completeness is a
- * convenience, not an authority. It also needs the property to be ready to be
- * paid for: a Stripe account that can charge, confirmed rates, legal details
- * and a billing profile.
+ * The editor's publish switch. Publishing is going live, so it takes the same
+ * path as Overview's Go live button: one gate (goLiveBlockers, re-checked
+ * here against fresh data and a live Stripe call) and one write. Taking the
+ * listing offline is never gated.
  */
 export async function setPublished(
   propertyId: string,
@@ -361,24 +353,14 @@ export async function setPublished(
   const session = await authorize(propertyId);
 
   if (published) {
-    const data = await loadEditorData(session, propertyId);
-    if (!data || !canPublish(data)) {
-      return { ok: false, error: "Finish every section before publishing." };
-    }
-    const blocker = await publishBlocker(
-      globalDb,
-      propertyId,
-      async (accountId) => (await retrieveConnectAccount(accountId)).charges_enabled === true,
-    );
-    if (blocker) return { ok: false, error: blocker };
+    const result = await runGoLive(goLiveDeps(session, propertyId, session.user.id));
+    return result.ok ? { ok: true } : { ok: false, error: result.error };
   }
 
-  await query(`UPDATE properties SET is_active = $1, updated_at = NOW() WHERE id = $2`, [
-    published,
-    propertyId,
-  ]);
+  await query(`UPDATE properties SET is_active = false, updated_at = NOW() WHERE id = $1`, [propertyId]);
 
   await revalidateBoth(propertyId);
+  revalidatePath("/dashboard");
   return { ok: true };
 }
 

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { Client } from "pg";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { applyPendingMigrations, connectionString, describeWithDb, seedGuest, seedProperty } from "@openbookings/db/testing";
+import { ACTIVATE_SQL } from "./go-live";
 import { loadPropertyFacts, loadReadiness } from "./server";
 
 describeWithDb("Go live facts against Postgres", () => {
@@ -132,5 +133,18 @@ describeWithDb("Go live facts against Postgres", () => {
     expect(missing).not.toContain("stripe_account");
     expect(missing).toContain("rates_confirmed");
     expect(await loadReadiness(db, propertyId, { PROPERTY_READINESS_ENFORCE: "off" })).toEqual([]);
+  });
+
+  test("going live flips is_active once and records who did it", async () => {
+    const first = await db.query(ACTIVATE_SQL, [propertyId, ownerId]);
+    expect(first.rows).toEqual([{ ok: true }]);
+    expect((await loadPropertyFacts(db, propertyId))?.isActive).toBe(true);
+    // A second click finds it live: no second audit row.
+    expect((await db.query(ACTIVATE_SQL, [propertyId, ownerId])).rows).toEqual([]);
+    const audit = await db.query(
+      `SELECT actor_user_id, organization_id, detail FROM audit_log WHERE action = 'property.went-live' AND detail->>'propertyId' = $1`,
+      [propertyId],
+    );
+    expect(audit.rows).toEqual([{ actor_user_id: ownerId, organization_id: orgId, detail: { propertyId } }]);
   });
 });
