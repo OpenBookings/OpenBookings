@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { queryOne } from "@openbookings/db";
 import { ROLE_INFO, roleLabel } from "@openbookings/authz/role-guide";
 import type { HostRole } from "@openbookings/authz/permissions";
+import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy";
 import { getServerSession } from "@/lib/auth";
 import { InviteButtons, SwitchAccountButton } from "./invite-buttons";
 
@@ -84,6 +85,12 @@ export default async function InvitePage({ params }: { params: Promise<{ id: str
           </div>
         ) : null}
         <InviteButtons invitationId={invitation.id} />
+        <p className="text-xs text-muted-foreground">
+          What we keep about you as a team member, and why:{" "}
+          <a href={HOST_PRIVACY_PATH} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+            {HOST_PRIVACY_TITLE}
+          </a>
+        </p>
       </>
     );
   }

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCookieConsent } from '@openbookings/analytics/client'
+import { HOST_PRIVACY_PATH } from '@openbookings/authz/host-privacy'
 
 // Browser-only, so it is false on the server. That doubles as the hydration
 // gate the old `mounted` flag provided: the banner is portalled to document.body
@@ -28,7 +29,7 @@ export function CookieBanner() {
         We use analytics cookies and session recording to understand how you use
         our service and improve it. You can decline and nothing will be set.{' '}
         <a
-          href="https://openbookings.co/legal/en/privacy"
+          href={`${HOST_PRIVACY_PATH}#cookies`}
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-2 hover:text-white"

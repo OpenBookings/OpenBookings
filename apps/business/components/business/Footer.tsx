@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-privacy";
 import { CookieSettingsButton } from "@/components/CookieSettingsButton";
 
 type FooterLink = { label: string; href: string };
@@ -12,7 +13,8 @@ const companyLinks: FooterLink[] = [
   { label: "About", href: "/#why" },
   { label: "Contact", href: "mailto:support@openbookings.co" },
   { label: "Host Agreement", href: "/legal/host-agreement" },
-  { label: "Privacy", href: "https://openbookings.co/legal/en/privacy" },
+  // The guest Privacy Policy does not cover the console; this notice does.
+  { label: "Privacy", href: HOST_PRIVACY_PATH },
   { label: "Terms", href: "https://openbookings.co/legal/en/terms" },
 ];
 

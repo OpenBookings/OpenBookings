@@ -2,6 +2,7 @@ import { escapeHtml, getEmailClient, loadTemplate, sender } from "@openbookings/
 import type { HostInvitationEmail } from "@openbookings/auth/host";
 import { trackMail } from "@openbookings/mailing/tracking";
 import { roleLabel } from "@openbookings/authz/role-guide";
+import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy";
 
 const APP_URL = (process.env.NEXT_PUBLIC_BUSINESS_URL || "https://business.openbookings.co").replace(/\/$/, "");
 
@@ -32,7 +33,9 @@ export function renderInvitation(invite: HostInvitationEmail, appUrl: string = A
       body: `${inviter} invited you to join <strong>${org}</strong> on OpenBookings as <strong>${role}</strong>. Sign in with this email address (${escapeHtml(invite.email)}) to accept.`,
       ctaUrl: invitationUrl(invite.invitationId, appUrl),
       ctaLabel: "View invitation →",
-      footnote: `The invitation is open until ${expiry.format(invite.expiresAt)}. Not expecting it? Ignore this email and nothing happens.`,
+      // The invitee may have no account yet: this is where they learn what we
+      // keep about them (GDPR art. 14).
+      footnote: `The invitation is open until ${expiry.format(invite.expiresAt)}. Not expecting it? Ignore this email and nothing happens. What we keep about you, and why: <a href="${escapeHtml(`${appUrl}${HOST_PRIVACY_PATH}`)}" style="color:#AAAAAA;text-decoration:underline;">${HOST_PRIVACY_TITLE}</a>.`,
       details: "",
     },
     { htmlSlots: ["headline", "body", "footnote"] },

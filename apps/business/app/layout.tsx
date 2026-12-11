@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Gloock, Allura, Libre_Franklin, Cormorant_Garamond, DM_Sans } from "next/font/google";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
+import { consentBannerVersion } from "@openbookings/analytics/consent-events";
+import { HOST_PRIVACY_DOC_ID } from "@openbookings/authz/host-privacy";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
 import { CookieBanner } from "@/components/CookieBanner";
 import "./globals.css";
@@ -54,6 +56,11 @@ export const metadata: Metadata = {
   },
 };
 
+// The wording a host is shown when deciding about cookies: the banner and the
+// version of the Privacy notice for hosts it links to. Stored with every
+// consent event, like the guest site's.
+const BANNER_VERSION = consentBannerVersion(HOST_PRIVACY_DOC_ID);
+
 export default function RootLayout({
   children,
 }: {
@@ -66,7 +73,7 @@ export default function RootLayout({
     >
       <head />
       <body>
-        <CookieConsentProvider>
+        <CookieConsentProvider bannerVersion={BANNER_VERSION}>
           <PostHogProvider>
             <AnalyticsIdentity />
             <CookieBanner />
