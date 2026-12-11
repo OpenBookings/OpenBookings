@@ -35,6 +35,7 @@ import {
 } from "@openbookings/db";
 import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 import { STRIPE_STANDARD_EEA_LABEL } from "@openbookings/stripe/stripe-pricing";
+import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 
 const ROOT = join(import.meta.dir, "../content/docs");
 const RELEASE_NOTE_FILE = process.env.RELEASE_NOTE_FILE;
@@ -233,6 +234,10 @@ describe("what we keep about the people in the console", () => {
     expect(text).toContain(`Team invitations are deleted ${INVITATION_RETENTION_DAYS} days after they're accepted or expire`);
     expect(text).toContain(`The security log (sign-ins, team changes, payout account changes and opened guest details) is kept for ${SECURITY_LOG_RETENTION_YEARS} years`);
     expect(text).toContain(`Support conversations are deleted ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after their last message`);
+    expect(text).toContain("Your answers while setting up a hotel are deleted when setup finishes.");
+    expect(text).toContain(
+      `A request for someone else to accept the Host Agreement is deleted when they accept it, or when its link expires, ${SIGN_REQUEST_TTL_DAYS} days after the last email.`,
+    );
   });
 
   test("no page names another consent-record period", () => {

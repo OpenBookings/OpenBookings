@@ -135,6 +135,7 @@
         "react-dom": "^19.3.1",
       },
       "devDependencies": {
+        "@openbookings/authz": "workspace:*",
         "@openbookings/config": "workspace:*",
         "@openbookings/db": "workspace:*",
         "@openbookings/pricing": "workspace:*",
