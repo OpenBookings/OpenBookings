@@ -28,7 +28,8 @@ import {
 import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
 import { decideHostAgreementSignature } from "./_lib/host-agreement";
 import { deriveProgress } from "./_lib/progress";
-import { requestIp, writeAgreementRecord } from "@/lib/onboarding/agreement-record";
+import { writeAgreementRecord } from "@/lib/onboarding/agreement-record";
+import { clientIp } from "@/lib/client-ip";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
 import {
   cancelSignRequest,
@@ -278,7 +279,7 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
   }
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
-  const ip = requestIp(await headers());
+  const ip = clientIp(await headers());
   const row = await queryOne<{ step_data: OnboardingStepData; completed_steps: string[] }>(
     `SELECT step_data, completed_steps FROM host_onboarding WHERE user_id = $1`,
     [session.user.id],

@@ -23,6 +23,7 @@ import { VERSION_SQL } from "./ari-query";
 import { dateRange, isoDate, MAX_RANGE_DAYS } from "./date-range";
 import { groupConsecutiveDates } from "./runs";
 import { getServerSession } from "@/lib/auth";
+import { clientIpOrNull } from "@/lib/client-ip";
 import { euroCents } from "@/lib/euro-input";
 import {
   currentPropertyPin,
@@ -445,8 +446,7 @@ export async function confirmInclusiveRates(propertyId: string): Promise<ActionR
   }
 
   const hdrs = await headers();
-  const ip =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ?? hdrs.get("x-real-ip") ?? null;
+  const ip = clientIpOrNull(hdrs);
   const user = session.user as { id: string; name?: string | null; email?: string | null };
 
   const signer = user.name?.trim() || user.email || user.id;

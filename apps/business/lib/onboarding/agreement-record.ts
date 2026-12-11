@@ -35,8 +35,3 @@ export async function writeAgreementRecord(
   );
   return written.length > 0;
 }
-
-/** The caller's IP as the proxy in front of the app reports it. */
-export function requestIp(headers: { get(name: string): string | null }): string {
-  return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || headers.get("x-real-ip") || "unknown";
-}
