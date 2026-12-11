@@ -50,7 +50,7 @@ export const HOST_RETRIEVAL_SET: RetrievalCase[] = [
   { query: "upload pictures of a room", expect: ["rooms-and-property/photos"] },
   { query: "add another room type like a family suite", expect: ["rooms-and-property/room-types-and-rooms", "rooms-and-property/how-your-property-is-organised#room-types"] },
   { query: "change the address and check-in time of my hotel", expect: ["rooms-and-property/your-property-details", "start-here/set-up-your-property"] },
-  { query: "connect my bank account for payouts during setup", expect: ["start-here/set-up-your-property#how-to-connect-payouts"] },
+  { query: "connect my bank account for payouts during setup", expect: ["start-here/set-up-your-property#step-4-get-paid-directly"] },
   // Account, team, messages, reviews
   { query: "give my receptionist access without seeing payouts", expect: ["account-and-access/users-and-permissions"] },
   { query: "sign-in link email never arrives", expect: ["somethings-not-right/i-cant-sign-in", "start-here/create-your-account"] },
