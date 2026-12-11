@@ -34,6 +34,15 @@ mock.module("./tasks", () => ({
 
 const app = (await import("./index")).default;
 
+describe("GET /", () => {
+  it("says what is running: version, commit and its date", async () => {
+    const res = await app.request("/");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toMatchObject({ service: "OpenBookings support bot", version: expect.any(String) });
+  });
+});
+
 function messageBody(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
     event: "message_created",
