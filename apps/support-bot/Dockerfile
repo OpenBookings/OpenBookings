@@ -68,6 +68,13 @@
     COPY --from=pruner --chown=hono:nodejs /app/apps/web/content/legal ./apps/web/content/legal
     COPY --from=pruner --chown=hono:nodejs /app/apps/web/lib/legal/documents.ts ./apps/web/lib/legal/documents.ts
 
+    # What the root endpoint reports (src/build-info.ts). Declared last so a
+    # new commit never invalidates the layers above.
+    ARG GIT_SHA=""
+    ARG GIT_COMMIT_DATE=""
+    ENV GIT_SHA=$GIT_SHA \
+        GIT_COMMIT_DATE=$GIT_COMMIT_DATE
+
     USER hono
     # The platform may inject PORT; Bun's default export honours it, and 8080 is the
     # fallback used when running the image directly.

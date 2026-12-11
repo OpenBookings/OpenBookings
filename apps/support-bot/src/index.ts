@@ -10,6 +10,7 @@ import {
 import { bearerAuthorized } from '@openbookings/messaging/cron-auth'
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
+import { buildInfo } from './build-info'
 import { assertRequiredEnv, env } from './env'
 import { getKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
@@ -36,8 +37,12 @@ if (import.meta.main) {
 
 const app = new Hono()
 
+// Read once: what is running doesn't change while it runs.
+const BUILD_INFO = buildInfo()
+
+/** What is running: version, commit and its date (src/build-info.ts). */
 app.get('/', (c) => {
-  return c.text('OpenBookings support bot')
+  return c.json(BUILD_INFO)
 })
 
 /**
