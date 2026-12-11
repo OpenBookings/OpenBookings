@@ -8,7 +8,9 @@ import { createConnectAccount, retrieveConnectAccount } from "@openbookings/stri
 import { completeOnboardingFor, type CompleteOnboardingResult } from "@/lib/onboarding/complete";
 import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { sendSmallHotelEnquiryEmail, smallHotelEnquirySchema } from "@/lib/mailing/small-hotel-enquiry";
+import { openSmallHotelEnquiry, smallHotelEnquirySchema } from "@/lib/support/server/small-hotel-enquiry";
+import { enquiryOrgId, smallHotelEnquiryDeps } from "@/lib/support/server/small-hotel-enquiry-deps";
+import { supportFlags } from "@openbookings/support";
 import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
   changedAgreementFields,
@@ -230,8 +232,10 @@ export async function verifyCompanyVat(vatNumber: string): Promise<VerifyCompany
 
 /**
  * "Tell us about your hotel" (P11): a hotel below MIN_HOTEL_ROOMS can't
- * continue, but can tell support about itself. An internal email to support
- * (reply-to the host) and an audit row; three a day per host.
+ * continue, but can tell support about itself. It becomes a host support
+ * ticket with a person on it from the start (Roy doesn't answer it), filed
+ * under the host's organisation when they have one, and an audit row; three
+ * a day per host.
  */
 export async function sendSmallHotelEnquiry(input: unknown): Promise<StepActionResult> {
   const session = await getSession();
@@ -241,15 +245,31 @@ export async function sendSmallHotelEnquiry(input: unknown): Promise<StepActionR
     for (const issue of parsed.error.issues) fieldErrors[issue.path.join(".")] ??= issue.message;
     return { ok: false, error: "Some fields need another look.", fieldErrors };
   }
+  if (!supportFlags.chatEnabled) {
+    return { ok: false, error: "We can't take messages here right now. Please try again later." };
+  }
   if (!checkRateLimit(`small-hotel-enquiry:${session.user.id}`, 3, 24 * 60 * 60 * 1000).allowed) {
     return { ok: false, error: "We have your message already. We'll reply by email." };
   }
-  const legalName = companyData(await loadStepData()).legalName?.trim() || null;
-  await sendSmallHotelEnquiryEmail(parsed.data, {
+  const stepData = await loadStepData();
+  const hotel = hotelData(stepData);
+  const host = {
+    userId: session.user.id,
     name: session.user.name?.trim() || session.user.email,
     email: session.user.email,
-    legalName,
-  });
+    hotelName: hotel.name?.trim() || null,
+    country: hotel.address?.country?.trim() || null,
+    legalName: companyData(stepData).legalName?.trim() || null,
+  };
+  try {
+    await openSmallHotelEnquiry(
+      { enquiry: parsed.data, host, orgId: await enquiryOrgId(session) },
+      smallHotelEnquiryDeps(host),
+    );
+  } catch (err) {
+    console.error("[onboarding] small hotel enquiry failed:", err);
+    return { ok: false, error: "We couldn't send your message. Please try again." };
+  }
   await query(
     `INSERT INTO audit_log (action, actor_user_id, detail) VALUES ('onboarding.small-hotel-enquiry', $1, $2)`,
     [session.user.id, JSON.stringify({ rooms: parsed.data.rooms, city: parsed.data.city })],

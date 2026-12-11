@@ -15,7 +15,7 @@ import { MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { HOST_SESSION_EXPIRES_IN_SECONDS, INVITATION_EXPIRES_IN_SECONDS } from "@openbookings/auth/host";
 import { HOST_PRIVACY_TITLE, HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
 import { MIN_HOTEL_ROOMS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
-import { SUPPORT_ADDRESS } from "@/lib/mailing/small-hotel-enquiry";
+import { HANDOFF_REASONS } from "@openbookings/support/handoff-reason";
 import { HOST_PRIVACY_VERSIONS, currentHostPrivacyNotice, getHostPrivacyVersion } from "./host-privacy";
 
 const text = (version: string) =>
@@ -159,11 +159,15 @@ describe("Privacy notice for hosts 2026-12-13 states what onboarding keeps", () 
     );
   });
 
-  test("hotels below the room minimum can tell support about themselves", () => {
-    expect(SUPPORT_ADDRESS).toBe("support@openbookings.co");
+  test("hotels below the room minimum can tell support about themselves, and a person answers", () => {
+    // openSmallHotelEnquiry hands these to the team with this code; Roy never answers.
+    expect(HANDOFF_REASONS).toContain("small_hotel_enquiry");
     expect(body).toContain(`OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more, for now.`);
-    expect(body).toContain("go to our support team by email");
-    expect(row(body, `Enquiries from hotels with fewer than ${MIN_HOTEL_ROOMS} rooms`)).toContain("| 2 years after the enquiry |");
+    expect(body).toContain("become a support conversation that a person answers, not Roy");
+    expect(body).not.toContain("go to our support team by email");
+    expect(row(body, `Enquiries from hotels with fewer than ${MIN_HOTEL_ROOMS} rooms`)).toContain(
+      `| ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after the last message in the conversation; the note that you asked, 2 years after the enquiry |`,
+    );
   });
 
   test("still no Tirreno: it is not live", () => {

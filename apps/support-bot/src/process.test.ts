@@ -307,6 +307,33 @@ describe("a person has taken over", () => {
   });
 });
 
+describe("a small hotel's enquiry from onboarding", () => {
+  // The business app (apps/business/lib/support/server/small-hotel-enquiry.ts)
+  // sets the conversation `open` before it posts the host's enquiry, then
+  // hands off with "small_hotel_enquiry". Even when the webhook saw it a
+  // moment too early, the bot must write nothing: a person answers these.
+  const enquiry = payload({
+    audience: "host",
+    guestEmail: null,
+    hostUserId: "user_onboarding_1",
+    ticket: { category: "other", linkedType: null, linkedId: null },
+    content: "Small hotel enquiry\n\nRooms: 8 (the minimum is 20)\nCity: Delft, Netherlands\n\nCan we join?",
+  });
+
+  it("gets no reply, no hand-off and no model call", async () => {
+    seedTurn(EVENT_ID);
+    conversationStatuses.set(77, "open");
+    const chat = scriptedChat([{ content: "Hi! OpenBookings is for hotels with 20 rooms or more." }]);
+
+    await processConversation(enquiry, { chat });
+
+    expect(chat.callCount()).toBe(0);
+    expect(chatwootCalls).toEqual([]);
+    expect(typingCalls).toEqual([]);
+    expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("taken_over");
+  });
+});
+
 describe("message length", () => {
   it("shows the model at most MAX_MESSAGE_CHARS of a message", async () => {
     let seen = "";

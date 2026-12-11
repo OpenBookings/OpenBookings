@@ -263,6 +263,8 @@ describe("host onboarding and going live", () => {
   test("the set-up page states the room minimum, the photo minimum and the link's lifetime", () => {
     expect(setUp).toContain(`OpenBookings is for hotels with **${MIN_HOTEL_ROOMS} rooms or more**, for now.`);
     expect(setUp).toContain(`With fewer than ${MIN_HOTEL_ROOMS} rooms you can't continue for now.`);
+    // apps/business/lib/support/server/small-hotel-enquiry.ts: a ticket a person answers, never Roy.
+    expect(setUp).toContain("becomes a support conversation that a person answers, not the AI assistant");
     expect(setUp).toContain(`**Add photos**: at least ${MIN_LISTING_PHOTOS}, the hero image and ${MIN_LISTING_PHOTOS - 1} gallery photos`);
     expect(setUp).toContain(`The link works for ${SIGN_REQUEST_TTL_DAYS} days.`);
   });

@@ -63,8 +63,12 @@ function logChatwootFailure(step: string, err: unknown) {
   console.error("[support] %s failed:", step, err instanceof ClientApiError ? `${err.status} ${err.message}` : err);
 }
 
-/** The user's Chatwoot contact, created on their first ticket. */
-async function ensureContact(scope: SupportScope) {
+/**
+ * The user's Chatwoot contact, created on their first ticket: identifier =
+ * user id (signed with the inbox's HMAC), name and email. Also used for an
+ * onboarding enquiry, before the user has an org.
+ */
+export async function ensureContact(scope: Pick<SupportScope, "userId" | "userName" | "userEmail">) {
   const existing = await getSupportContact(scope.userId);
   if (existing) return existing;
   const created = await clientApi.createContact({
