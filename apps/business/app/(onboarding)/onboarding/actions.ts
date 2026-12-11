@@ -26,9 +26,7 @@ import {
   type OnboardingStepData,
 } from "./_lib/step-data";
 import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
-import { decideHostAgreementSignature } from "./_lib/host-agreement";
-import { deriveProgress } from "./_lib/progress";
-import { writeAgreementRecord } from "@/lib/onboarding/agreement-record";
+import { recordSelfAcceptance } from "@/lib/onboarding/self-accept";
 import { clientIp } from "@/lib/client-ip";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
 import {
@@ -282,55 +280,31 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   const ip = clientIp(await headers());
-  const row = await queryOne<{ step_data: OnboardingStepData; completed_steps: string[] }>(
-    `SELECT step_data, completed_steps FROM host_onboarding WHERE user_id = $1`,
-    [session.user.id],
-  );
-  const stepData = row?.step_data ?? {};
-  const legal = stepData["legal-n-boring"] ?? ({} as LegalNBoringData);
-
-  const company = companyData(stepData);
-  const decision = decideHostAgreementSignature(legal, {
-    signer: {
-      name: company.fullName?.trim() ?? "",
-      role: company.roleTitle?.trim() ?? "",
-      email: session.user.email,
-      via: "self",
-      legalCompanyName: company.legalName?.trim() ?? "",
-    },
+  const outcome = await recordSelfAcceptance(withTransaction, {
+    userId: session.user.id,
+    email: session.user.email,
     ip,
     now: new Date(),
     documentUrl: hostAgreementUrl(),
   });
-
-  if (decision.kind === "already-signed") {
-    return { ok: true, signedAt: decision.record.signedAt, alreadySigned: true };
-  }
-  if (decision.kind === "unavailable") {
+  if (outcome.kind === "already-signed") return { ok: true, signedAt: outcome.signedAt, alreadySigned: true };
+  if (outcome.kind === "unavailable") {
     return { ok: false, error: "The Host Agreement is not published yet, so it cannot be accepted." };
   }
-  // The acceptance names the company and the signer, so that step must be done.
-  const progress = deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [] });
-  if (progress.company !== "complete") {
-    return { ok: false, error: "Finish your company details first." };
-  }
-
-  if (!(await writeAgreementRecord(query, session.user.id, decision.data))) {
-    const now = (await loadStepData())["legal-n-boring"]?.hostAgreement;
-    return { ok: true, signedAt: now?.signedAt ?? decision.record.signedAt, alreadySigned: true };
-  }
+  if (outcome.kind === "company-incomplete") return { ok: false, error: "Finish your company details first." };
+  const record = outcome.record;
 
   // The host accepted themselves: a request to someone else is moot.
   await cancelSignRequest({ db: signRequestDeps().db }, session.user.id);
 
   // Sent only by the write that recorded the acceptance; never throws.
   await sendAgreementCopy({
-    record: { ...decision.record, version: decision.record.version! },
-    legalCompanyName: decision.record.legalCompanyName!,
+    record: { ...record, version: record.version! },
+    legalCompanyName: record.legalCompanyName!,
     to: [session.user.email],
   });
 
-  return { ok: true, signedAt: decision.record.signedAt, alreadySigned: false };
+  return { ok: true, signedAt: record.signedAt, alreadySigned: false };
 }
 
 /** Emails to signers per host per day, requests and resends together. */
