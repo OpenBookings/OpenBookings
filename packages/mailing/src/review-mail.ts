@@ -1,4 +1,4 @@
-import { MASKED_TEXT, MODERATION_DEADLINE_HOURS } from "@openbookings/pricing";
+import { ILLEGAL_CONTENT, MASKED_TEXT, MODERATION_DEADLINE_HOURS, reportReasonTitle, type ReportReason } from "@openbookings/pricing";
 import { composeActionMail, type ActionMail } from "./action-mail";
 import { formatStayDate } from "./format";
 import { escapeHtml } from "./template";
@@ -205,9 +205,39 @@ export function moderationMaskedNotice(i: NoticeInput): ActionMail {
   });
 }
 
-/** To whoever reported a review or reply: what the person who decided did. */
-export function reportOutcome(i: { upheld: boolean; propertyName: string; itemKind?: ItemKind }): ActionMail {
+/** The line every report outcome carries (DSA art. 16(5)): removal and keep decisions are a person's. */
+export const REPORT_DECIDED_BY_PERSON = "A person at OpenBookings made this decision. No automated means were used to make it.";
+
+const DETAIL = (text: string) => `<p style="margin:0;font-size:14px;line-height:1.6;color:#AAAAAA;">${text}</p>`;
+
+/**
+ * To whoever reported a review or reply, as soon as the report is stored
+ * (DSA art. 16(4)): what they reported, for what, and what happens next.
+ */
+export function reportReceived(i: { propertyName: string; itemKind: ItemKind; reason: ReportReason }): ActionMail {
+  const noun = NOUN[i.itemKind];
+  const illegal = i.reason === ILLEGAL_CONTENT;
+  return composeActionMail({
+    subject: `We received your report about ${i.propertyName}`,
+    preheader: "A person will check it. We'll email you the outcome.",
+    eyebrow: "Review",
+    headline: "We received<br />your report.",
+    body: `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person at OpenBookings will check it against our review rules${illegal ? " and the law" : ""}. It stays visible while we check. We'll email you the outcome.`,
+    details: DETAIL(`You reported it as: ${STRONG(reportReasonTitle(i.reason))}`),
+    ctaUrl: "mailto:support@openbookings.co",
+    ctaLabel: "Add something",
+    footnote: `To add to your report, reply to this email. ${SUPPORT}`,
+  });
+}
+
+/**
+ * To whoever reported a review or reply: what the person who decided did,
+ * and that a person decided it (DSA art. 16(5)). `reason`: what they
+ * reported it as (an illegal-content report hears about the law too).
+ */
+export function reportOutcome(i: { upheld: boolean; propertyName: string; itemKind?: ItemKind; reason?: ReportReason | null }): ActionMail {
   const noun = NOUN[i.itemKind ?? "review"];
+  const illegal = i.reason === ILLEGAL_CONTENT;
   return composeActionMail({
     subject: `Your report about ${i.propertyName}`,
     preheader: i.upheld ? "We removed it." : "We looked, and it stays.",
@@ -215,7 +245,8 @@ export function reportOutcome(i: { upheld: boolean; propertyName: string; itemKi
     headline: i.upheld ? "We removed<br />what you reported." : "We looked at<br />your report.",
     body: i.upheld
       ? `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person looked at it and removed it because it broke our review rules.`
-      : `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person looked at it and decided it follows our review rules, so it stays.`,
+      : `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. A person looked at it and decided it ${illegal ? "isn't illegal and follows" : "follows"} our review rules, so it stays.`,
+    details: DETAIL(REPORT_DECIDED_BY_PERSON),
     ctaUrl: "mailto:support@openbookings.co",
     ctaLabel: "Reply to us",
     footnote: `If you disagree, reply to this email and tell us why. ${SUPPORT}`,

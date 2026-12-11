@@ -14,10 +14,10 @@ import {
   setReplySkipped,
 } from "@openbookings/db/reviews";
 import { bookingMailUrls } from "@openbookings/mailing/booking-send";
-import { sendReviewReplied } from "@openbookings/mailing/review-send";
+import { sendReportReceipt, sendReviewReplied } from "@openbookings/mailing/review-send";
 import { deliverMessageToRecipient, detectCircumvention } from "@openbookings/messaging";
 import { checkText } from "@openbookings/moderation";
-import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, type TextCheck } from "@openbookings/pricing";
+import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, type ReportReason, type TextCheck } from "@openbookings/pricing";
 import { getServerSession } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { messageFor, reviewActor } from "./actor";
@@ -168,11 +168,12 @@ export type ReportInput = {
  * can see the property's bookings (./actor, as for replies), never a
  * property's own reply (createReviewReport refuses it), and one open report
  * per organization per item. It stays on the page until a person at
- * OpenBookings decides; the outcome is emailed to the member and shows on the
- * Reviews page.
+ * OpenBookings decides. The member gets a receipt by email straight away; the
+ * outcome is emailed to them and shows on the Reviews page.
  */
 async function reportAs(target: { reviewId: string } | { replyId: string }, input: ReportInput): Promise<ReportActionResult> {
-  const actor = await reviewActor(await getServerSession(), target);
+  const session = await getServerSession();
+  const actor = await reviewActor(session, target);
   if (!actor) return { ok: false, message: REPORT_MESSAGES.not_found };
   if (!checkRateLimit(`review-report:${actor.userId}`, 20, 60 * 60 * 1000).allowed) return { ok: false, message: REPORT_MESSAGES.rate_limited };
   const result = await createReviewReport(getPool(), {
@@ -185,6 +186,14 @@ async function reportAs(target: { reviewId: string } | { replyId: string }, inpu
     now: new Date(),
   });
   if (!result.ok) return { ok: false, message: REPORT_MESSAGES[result.error] };
+  // DSA art. 16(4): confirm receipt to the reporting member's own address.
+  const to = session?.user?.email;
+  if (to) {
+    await sendReportReceipt(
+      { to, propertyName: result.propertyName, itemKind: "replyId" in target ? "reply" : "review", reason: input.rule as ReportReason },
+      { report: (error) => Sentry.captureException(error, { tags: { area: "reviews", mail: "report_receipt" } }) },
+    );
+  }
   revalidatePath(REVIEWS);
   return { ok: true };
 }

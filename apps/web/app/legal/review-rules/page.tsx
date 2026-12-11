@@ -143,7 +143,11 @@ export default function ReviewRulesPage() {
           you&apos;re not signed in, you can leave an email address for them, or report without one; then we
           can&apos;t tell you the outcome.
         </P>
-        <P>A reported review stays visible while a person checks it.</P>
+        <P>
+          A reported review stays visible while a person checks it. The outcome email says whether automated means
+          were used to decide: they never are. Our automatic check only holds a text, or masks parts of it at the
+          deadline; keeping or removing reported content is always a person&apos;s decision.
+        </P>
       </Section>
 
       <Section id="records" number="7" title="How long we keep records">

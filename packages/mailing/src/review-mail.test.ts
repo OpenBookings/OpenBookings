@@ -9,6 +9,7 @@ import {
   moderationMaskedNotice,
   moderationRemovedNotice,
   reportOutcome,
+  reportReceived,
 } from "./review-mail";
 
 const invitation = {
@@ -124,6 +125,31 @@ describe("moderation mails", () => {
     expect(moderationRemovedNotice(reply).subject).toBe("Your reply of Hotel <Test> was removed");
     expect(moderationMaskedNotice(reply).subject).toBe("Your reply of Hotel <Test> is live with some parts removed");
     expect(moderationRemovedNotice(reply).html).toContain("Open reviews");
+  });
+
+  test("the receipt confirms the report right away: what, where, the reason, what happens next", () => {
+    const rule = reportReceived({ propertyName: "Hotel <Test>", itemKind: "review", reason: "abuse" });
+    expect(rule.subject).toBe("We received your report about Hotel <Test>");
+    expect(rule.html).toContain("Hotel &lt;Test&gt;");
+    expect(rule.html).toContain(REVIEW_RULES.abuse.title);
+    expect(rule.html).toContain("A person at OpenBookings will check it");
+    expect(rule.html).toContain("We'll email you the outcome");
+    const illegal = reportReceived({ propertyName: "Hotel", itemKind: "reply", reason: "illegal" });
+    expect(illegal.html).toContain("Illegal content");
+    expect(illegal.html).toContain("against our review rules and the law");
+    expect(illegal.html).toContain("about a reply at");
+  });
+
+  test("the outcome says a person decided, with no automated means", () => {
+    for (const upheld of [true, false]) {
+      const html = reportOutcome({ upheld, propertyName: "Hotel" }).html;
+      expect(html).toContain("A person at OpenBookings made this decision. No automated means were used to make it.");
+    }
+  });
+
+  test("an illegal-content report that isn't upheld says it was found neither illegal nor against the rules", () => {
+    const html = reportOutcome({ upheld: false, propertyName: "Hotel", reason: "illegal" }).html;
+    expect(html).toContain("decided it isn't illegal and follows our review rules, so it stays");
   });
 
   test("the outcome email says upheld or not", () => {

@@ -13,7 +13,8 @@ const captured: unknown[] = [];
 let ip = '';
 const verified: { token: unknown; ip: string | null; action: string }[] = [];
 const reported: { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown }[] = [];
-let reportResult: unknown = { ok: true, reportId: 'report-1' };
+let reportResult: unknown = { ok: true, reportId: 'report-1', propertyName: 'Canal House' };
+const receipts: unknown[] = [];
 
 await mockModules(
   import.meta.dir,
@@ -26,6 +27,9 @@ await mockModules(
         reported.push(i);
         return reportResult;
       },
+    }),
+    '@openbookings/mailing/review-send': () => ({
+      sendReportReceipt: async (i: unknown) => void receipts.push(i),
     }),
     '@/lib/auth': () => ({
       auth: { api: {} },
@@ -65,7 +69,8 @@ beforeEach(() => {
   ip = `198.51.100.${Math.floor(Math.random() * 250)}-${crypto.randomUUID()}`;
   verified.length = 0;
   reported.length = 0;
-  reportResult = { ok: true, reportId: 'report-1' };
+  reportResult = { ok: true, reportId: 'report-1', propertyName: 'Canal House' };
+  receipts.length = 0;
 });
 
 describe('reportReviewPublic', () => {
@@ -94,6 +99,15 @@ describe('reportReviewPublic', () => {
       { kind: 'public', userId: null, email: null },
       { kind: 'public', userId: null, email: null },
     ]);
+  });
+
+  it('confirms receipt at the email the report keeps, and only then', async () => {
+    await reportReviewPublic(input({ email: 'reader@example.test', item: { kind: 'reply', id: 'reply-1' }, rule: 'illegal' }));
+    expect(receipts).toEqual([{ to: 'reader@example.test', propertyName: 'Canal House', itemKind: 'reply', reason: 'illegal' }]);
+    await reportReviewPublic(input({ email: '' }));
+    reportResult = { ok: false, error: 'already_open' };
+    await reportReviewPublic(input({ email: 'reader@example.test' }));
+    expect(receipts).toHaveLength(1);
   });
 
   it("a signed-in reporter is told at the account's email, never a typed one", async () => {

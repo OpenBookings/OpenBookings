@@ -5,7 +5,8 @@ import * as Sentry from '@sentry/nextjs';
 import { getPool } from '@openbookings/db';
 import { createReviewReport, type ModerationItem } from '@openbookings/db/reviews';
 import { bookingMailUrls } from '@openbookings/mailing/booking-send';
-import { REPORT_EXPLANATION_MIN } from '@openbookings/pricing';
+import { sendReportReceipt } from '@openbookings/mailing/review-send';
+import { REPORT_EXPLANATION_MIN, type ReportReason } from '@openbookings/pricing';
 import { getServerSession } from '@/lib/auth';
 import { checkRateLimit, getClientIP } from '@/lib/rateLimit';
 import { TURNSTILE_ACTIONS, verifyTurnstile } from '@/lib/turnstile';
@@ -23,6 +24,7 @@ import { TURNSTILE_ACTIONS, verifyTurnstile } from '@/lib/turnstile';
  *   3. createReviewReport: the reason, the explanation, the statement, the
  *      email; one open report per reporter per item.
  *
+ * A stored report is confirmed by email straight away (sendReportReceipt).
  * The email the receipt and the outcome go to: a signed-in reporter's
  * account address, read from the session here, never from the form; a
  * signed-out reporter's typed one, if they left one. Without either, nobody
@@ -93,7 +95,15 @@ export async function reportReviewPublic(input: ReportReviewInput): Promise<Repo
       siteUrl: bookingMailUrls().webUrl,
       now: new Date(),
     });
-    return result.ok ? { ok: true, emailStored: email !== null } : fail(result.error);
+    if (!result.ok) return fail(result.error);
+    // DSA art. 16(4): confirm receipt to the address the report keeps, if any.
+    if (email !== null) {
+      await sendReportReceipt(
+        { to: email, propertyName: result.propertyName, itemKind: item.kind, reason: input.rule as ReportReason },
+        { report: (error) => Sentry.captureException(error, { tags: { area: 'reviews', mail: 'report_receipt' } }) },
+      );
+    }
+    return { ok: true, emailStored: email !== null };
   } catch (error) {
     Sentry.captureException(error, { tags: { area: 'reviews', action: 'report' } });
     return { ok: false, message: 'Something went wrong. Try again in a moment.' };

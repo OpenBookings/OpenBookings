@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewMail } from "@openbookings/db/reviews";
-import { sendMaskedPublicationNotices, sendModerationDecision, sendReportOutcomes, sendReviewMail, sendReviewReplied } from "./review-send";
+import { sendMaskedPublicationNotices, sendModerationDecision, sendReportOutcomes, sendReportReceipt, sendReviewMail, sendReviewReplied } from "./review-send";
 import type { trackMail } from "./tracking";
 
 const REVIEW = "11111111-1111-4111-8111-111111111111";
@@ -301,6 +301,14 @@ describe("sendReportOutcomes", () => {
     expect(sent[0]!.html).toContain("so it stays");
   });
 
+  test("an illegal-content report hears that it was found neither illegal nor against the rules", async () => {
+    rows[1] = { ...rows[1]!, reason_kind: "illegal" } as (typeof rows)[number];
+    const { sent, go } = run(false);
+    await go();
+    expect(sent.find((m) => m.to === "pat@example.com")!.html).toContain("decided it isn't illegal");
+    rows[1] = { ...rows[1]!, reason_kind: "rule" } as (typeof rows)[number];
+  });
+
   test("one failed address doesn't stop the next, and nothing throws", async () => {
     const { sent, reported, go } = run(true, "host@example.com");
     await go();
@@ -312,5 +320,25 @@ describe("sendReportOutcomes", () => {
     const { sent, go } = run(true);
     await go([]);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("sendReportReceipt", () => {
+  test("sends the receipt to the address given, from Roy, without reading the database", async () => {
+    const sent: { from: string; to: string; subject: string }[] = [];
+    const deps = {
+      db: { query: async () => Promise.reject(new Error("no reads")) },
+      transport: async (m: { from: string; to: string; subject: string; html: string }) => void sent.push(m),
+      urls,
+    };
+    await sendReportReceipt({ to: "pat@example.com", propertyName: "Canal House", itemKind: "review", reason: "abuse" }, {}, deps);
+    expect(sent).toEqual([{ from: expect.stringContaining("@"), to: "pat@example.com", subject: "We received your report about Canal House", html: expect.any(String) } as never]);
+  });
+
+  test("never throws: a failed send is reported", async () => {
+    const reported: unknown[] = [];
+    const deps = { transport: async () => Promise.reject(new Error("smtp down")), urls };
+    await sendReportReceipt({ to: "pat@example.com", propertyName: "Canal House", itemKind: "reply", reason: "illegal" }, { report: (e) => reported.push(e) }, deps);
+    expect(reported).toHaveLength(1);
   });
 });

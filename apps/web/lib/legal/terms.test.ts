@@ -153,6 +153,7 @@ describe("current terms of service content", () => {
       expect(notice).toMatch(/explain why|leg uit waarom|expliquez pourquoi/);
       expect(notice).toMatch(/accurate and complete|juist en volledig|exact et complet/);
       expect(notice).toMatch(/confirm that we received|bevestigen wij dat wij uw melding hebben ontvangen|confirmons la réception/);
+      expect(notice).toMatch(/whether automated means were used|of daarbij geautomatiseerde middelen zijn gebruikt|si des moyens automatisés ont été utilisés/);
     });
 
     test(`${locale}: does not promise account deletion "at any time"`, () => {

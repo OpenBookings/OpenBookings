@@ -5,7 +5,8 @@ import { bookingMailUrls, type BookingMailUrls } from "./booking-send";
 import { getEmailClient } from "./client";
 import { sender, type SenderRole } from "./senders";
 import { trackMail } from "./tracking";
-import { guestReviewInvitation, guestReviewPosted, guestReviewReminder, guestReviewReplied, hostUnconfirmedStays, moderationMaskedNotice, moderationRemovedNotice, reportOutcome } from "./review-mail";
+import { guestReviewInvitation, guestReviewPosted, guestReviewReminder, guestReviewReplied, hostUnconfirmedStays, moderationMaskedNotice, moderationRemovedNotice, reportOutcome, reportReceived } from "./review-mail";
+import type { ReportReason } from "@openbookings/pricing";
 
 /**
  * Sends the review emails: what the invitation job hands over, and the
@@ -251,6 +252,28 @@ export async function sendMaskedPublicationNotices(
 }
 
 /**
+ * Confirms a report to its reporter as soon as it is stored (DSA art.
+ * 16(4)): to the address the caller knows (a host member's or a signed-in
+ * reporter's account address, or one a signed-out reporter typed). Reads no
+ * database: under the app roles a public reporter can't read a report back.
+ * A service message. Never throws: the report is stored; `report` hears
+ * about failures.
+ */
+export async function sendReportReceipt(
+  i: { to: string; propertyName: string; itemKind: ModerationItem["kind"]; reason: ReportReason },
+  o: { report?: (error: unknown) => void } = {},
+  deps: ReviewSendDeps = {},
+): Promise<void> {
+  try {
+    const c = resolve(deps);
+    const message = reportReceived({ propertyName: i.propertyName, itemKind: i.itemKind, reason: i.reason });
+    await c.transport({ from: sender("roy"), to: i.to, ...message });
+  } catch (error) {
+    o.report?.(error);
+  }
+}
+
+/**
  * Tells each reporter what became of their report: upheld (the item was
  * removed) or not. A host reporter is the reporting member's own address; a
  * public reporter only at the email they left on the form. Service messages, sent whatever the
@@ -267,7 +290,8 @@ export async function sendReportOutcomes(
     const c = resolve(deps);
     const rows = (
       await c.db.query(
-        `SELECT rp.reporter_kind, rp.reporter_email, u.email AS user_email, p.name AS property_name, (rp.reply_id IS NOT NULL) AS is_reply
+        `SELECT rp.reporter_kind, rp.reporter_email, u.email AS user_email, p.name AS property_name, (rp.reply_id IS NOT NULL) AS is_reply,
+                rp.reason_kind
            FROM review_reports rp
            JOIN reviews rv ON rv.id = rp.review_id
            JOIN properties p ON p.id = rv.property_id
@@ -275,12 +299,24 @@ export async function sendReportOutcomes(
           WHERE rp.id = ANY($1::uuid[])`,
         [reportIds],
       )
-    ).rows as { reporter_kind: "host" | "public"; reporter_email: string | null; user_email: string | null; property_name: string; is_reply: boolean }[];
+    ).rows as {
+      reporter_kind: "host" | "public";
+      reporter_email: string | null;
+      user_email: string | null;
+      property_name: string;
+      is_reply: boolean;
+      reason_kind?: "rule" | "illegal";
+    }[];
     for (const r of rows) {
       try {
         const to = r.reporter_kind === "host" ? r.user_email : r.reporter_email;
         if (!to) continue;
-        const message = reportOutcome({ upheld, propertyName: r.property_name, itemKind: r.is_reply ? "reply" : "review" });
+        const message = reportOutcome({
+          upheld,
+          propertyName: r.property_name,
+          itemKind: r.is_reply ? "reply" : "review",
+          reason: r.reason_kind === "illegal" ? "illegal" : null,
+        });
         await c.transport({ from: sender("roy"), to, ...message });
       } catch (error) {
         deps.report?.(error);

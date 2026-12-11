@@ -143,7 +143,8 @@ describe("Host Agreement 1.7 states what the code does", () => {
     expect(reviews).toContain("The Host may report a review, or a Guest's answer to its reply,");
     expect(reviews).toContain("using **Report** on it in **Reviews**");
     expect(reviews).toContain("A reported review stays visible while OpenBookings assesses it");
-    expect(reviews).toContain("tell the Host the outcome by email and on its **Reviews** page");
+    expect(reviews).toContain("OpenBookings confirms receipt by email");
+    expect(reviews).toContain("tells the Host the outcome by email and on its **Reviews** page, including whether automated means were used to decide it");
   });
 
   test("6.5 lets the host report illegal content with an explanation, and asks for the good-faith statement", () => {

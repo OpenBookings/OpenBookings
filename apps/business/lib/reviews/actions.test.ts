@@ -20,6 +20,7 @@ const edited: { body: string; check: Check }[] = [];
 const repliedMail: string[] = [];
 type Report = { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown; now?: Date };
 const reports: Report[] = [];
+const receipts: unknown[] = [];
 const actorTargets: unknown[] = [];
 
 const statusOf = (c: Check) => (c.verdict === "clean" ? "published" : "pending");
@@ -45,7 +46,7 @@ await mockModules(
       setReplySkipped: async () => ({ ok: true }),
       createReviewReport: async (_db: unknown, i: Report) => {
         reports.push(i);
-        return { ok: true, reportId: "report-1" };
+        return { ok: true, reportId: "report-1", propertyName: "Canal House" };
       },
       normalizeReviewBody,
     }),
@@ -53,6 +54,7 @@ await mockModules(
       sendReviewReplied: async (reviewId: string) => {
         repliedMail.push(reviewId);
       },
+      sendReportReceipt: async (i: unknown) => void receipts.push(i),
     }),
     "@openbookings/messaging": () => ({ deliverMessageToRecipient: async () => {}, detectCircumvention: () => null }),
     "@openbookings/moderation": () => ({
@@ -62,7 +64,7 @@ await mockModules(
         return text.includes("0612") ? { ...check, verdict: "flagged", rules: ["links_contact"], fragments: [text.slice(text.indexOf("0612"))] } : check;
       },
     }),
-    "@/lib/auth": () => ({ auth: { api: {} }, getServerSession: async () => ({ user: { id: "host-1" } }) }),
+    "@/lib/auth": () => ({ auth: { api: {} }, getServerSession: async () => ({ user: { id: "host-1", email: "host@example.test" } }) }),
     "@/lib/rateLimit": () => ({ checkRateLimit: () => ({ allowed: true }) }),
     "./actor": () => ({
       messageFor: (error: string) => `failed: ${error}`,
@@ -86,6 +88,7 @@ beforeEach(() => {
   edited.length = 0;
   repliedMail.length = 0;
   reports.length = 0;
+  receipts.length = 0;
   actorTargets.length = 0;
 });
 
@@ -168,6 +171,11 @@ describe("reporting a review", () => {
     const why = "It names our receptionist and accuses her of theft: defamation.";
     expect(await reportReview("review-1", { rule: "illegal", note: why, goodFaith: false })).toEqual({ ok: true });
     expect(reports[0]).toMatchObject({ rule: "illegal", note: why, goodFaith: false });
+  });
+
+  it("confirms receipt to the reporting member's own address", async () => {
+    await reportGuestAnswer("answer-1", { rule: "abuse", note: "", goodFaith: true });
+    expect(receipts).toEqual([{ to: "host@example.test", propertyName: "Canal House", itemKind: "reply", reason: "abuse" }]);
   });
 
   it("a host cannot report another property's review", async () => {
