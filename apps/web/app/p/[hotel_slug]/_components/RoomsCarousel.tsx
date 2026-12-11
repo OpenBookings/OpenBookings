@@ -822,6 +822,8 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
   const groups: RoomPicks[] = [];
   let nightlyTotal = 0;
   let quotedTotal = 0;
+  let quotedRooms = 0;
+  let perBookingTaxCents = 0;
   let allQuoted = true;
   rooms.forEach((room, roomIndex) => {
     const picks: Selection[] = [];
@@ -831,11 +833,16 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
       picks.push({ rateId: rate.id, roomIndex, roomName: room.name, rateName: rate.name, qty });
       nightlyTotal += qty * nightlyPriceCents(rate);
       const priced = views[roomIndex]?.rates[rate.id];
-      if (priced) quotedTotal += qty * priced.totalCents;
-      else allQuoted = false;
+      if (priced) {
+        quotedTotal += qty * priced.totalCents;
+        perBookingTaxCents = priced.perBookingTaxCents;
+        quotedRooms += qty;
+      } else allQuoted = false;
     }
     if (picks.length > 0) groups.push({ roomIndex, picks });
   });
+  // Each room's price includes the tourist tax owed once per booking; count it once.
+  if (quotedRooms > 1) quotedTotal -= (quotedRooms - 1) * perBookingTaxCents;
   // With dates, the stay's quoted total, each room for its own share of the
   // party (rooms × the largest share's price only while the picks can't be
   // booked); without, today's price for one night.
