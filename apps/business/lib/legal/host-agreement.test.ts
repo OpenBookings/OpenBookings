@@ -144,6 +144,7 @@ describe("Host Agreement 1.7 states what the code does", () => {
     expect(reviews).toContain("using **Report** on it in **Reviews**");
     expect(reviews).toContain("A reported review stays visible while OpenBookings assesses it");
     expect(reviews).toContain("OpenBookings confirms receipt by email");
+    expect(reviews).toContain("If the reported content is deleted before OpenBookings decides, the report closes and OpenBookings tells the Host why");
     expect(reviews).toContain("tells the Host the outcome by email and on its **Reviews** page, including whether automated means were used to decide it");
   });
 

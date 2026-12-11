@@ -13,6 +13,11 @@
 --   page_url      the public page the item was on when it was reported. With
 --                 review_id and reply_id it is the item's exact location.
 --
+--   closed_reason a report dismissed with no decision, because the item went:
+--                 'deleted' (its author deleted it, or the review it was
+--                 under) or 'rewritten' (the guest wrote a removed review
+--                 again, which deletes the old thread). Its reporter is told.
+--
 -- reporter_email may now be an address a signed-out reporter typed (it was
 -- only ever a signed-in reporter's account address). It is deleted with the
 -- report after 12 months (purgeModerationRecords), like before.
@@ -43,6 +48,7 @@ SET lock_timeout = '5s';
 -- ---------------------------------------------------------------------------
 
 ALTER TABLE review_reports
+  ADD COLUMN IF NOT EXISTS closed_reason text NULL,
   ADD COLUMN IF NOT EXISTS reason_kind text NOT NULL DEFAULT 'rule',
   ADD COLUMN IF NOT EXISTS good_faith boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS page_url text NULL;
@@ -58,6 +64,9 @@ ALTER TABLE review_reports ADD CONSTRAINT review_reports_reason_check CHECK (
   (reason_kind = 'rule' AND rule IS NOT NULL)
   OR (reason_kind = 'illegal' AND rule IS NULL AND char_length(btrim(coalesce(note, ''))) >= 30)
 );
+
+ALTER TABLE review_reports DROP CONSTRAINT IF EXISTS review_reports_closed_reason_check;
+ALTER TABLE review_reports ADD CONSTRAINT review_reports_closed_reason_check CHECK (closed_reason IN ('deleted', 'rewritten'));
 
 ALTER TABLE review_reports DROP CONSTRAINT IF EXISTS review_reports_page_url_check;
 ALTER TABLE review_reports ADD CONSTRAINT review_reports_page_url_check CHECK (char_length(page_url) <= 2048);
@@ -91,3 +100,53 @@ ALTER TABLE reviews ADD COLUMN IF NOT EXISTS restored_at timestamptz NULL;
 ALTER TABLE review_replies ADD COLUMN IF NOT EXISTS restored_at timestamptz NULL;
 
 GRANT UPDATE (restored_at) ON reviews, review_replies TO ob_admin_write;
+
+-- ---------------------------------------------------------------------------
+-- Closing a deleted item's reports, so their reporters can be told
+-- ---------------------------------------------------------------------------
+
+-- As app.dismiss_deleted_review_reports (0061), which it replaces: the same
+-- checks on who may call it and on what it closes, but it records why
+-- (p_reason: 'deleted' or 'rewritten') and returns the ids it closed, so
+-- the app can tell their reporters. 0061's function stays until no deployed
+-- code calls it; drop it in a later migration.
+CREATE OR REPLACE FUNCTION app.close_deleted_review_reports(p_review_id uuid, p_reply_id uuid, p_now timestamptz, p_reason text)
+RETURNS SETOF uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  invoker text := coalesce(nullif(current_setting('role', true), 'none'), session_user::text);
+BEGIN
+  IF p_reason IS NULL OR p_reason NOT IN ('deleted', 'rewritten') THEN
+    RAISE EXCEPTION 'unknown reason %', p_reason USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_roles r
+        WHERE r.rolname = invoker
+          AND (r.rolsuper OR r.rolbypassrls OR r.oid = (SELECT c.relowner FROM pg_class c WHERE c.oid = 'public.review_reports'::regclass))
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM public.reviews rv
+        WHERE rv.id = p_review_id AND app.user_id() IS NOT NULL
+          AND (rv.guest_user_id = app.user_id() OR rv.property_id = ANY (app.readable_property_ids()))
+     ) THEN
+    RAISE EXCEPTION 'not allowed to close the reports on review %', p_review_id USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  UPDATE public.review_reports rr
+     SET status = 'dismissed', decided_at = p_now, closed_reason = p_reason
+   WHERE rr.status = 'open' AND rr.review_id = p_review_id
+     AND CASE
+           WHEN p_reply_id IS NULL THEN
+             EXISTS (SELECT 1 FROM public.reviews rv WHERE rv.id = p_review_id AND rv.status = 'deleted')
+           ELSE
+             rr.reply_id = p_reply_id
+             AND EXISTS (SELECT 1 FROM public.review_replies x WHERE x.id = p_reply_id AND x.review_id = p_review_id AND x.status = 'deleted')
+         END
+  RETURNING rr.id;
+END
+$$;
+REVOKE ALL ON FUNCTION app.close_deleted_review_reports(uuid, uuid, timestamptz, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.close_deleted_review_reports(uuid, uuid, timestamptz, text) TO ob_app;

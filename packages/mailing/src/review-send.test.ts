@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewMail } from "@openbookings/db/reviews";
-import { sendHoldNotice, sendMaskedPublicationNotices, sendRestoredNotice, sendModerationDecision, sendReportOutcomes, sendReportReceipt, sendReviewMail, sendReviewReplied } from "./review-send";
+import { sendHoldNotice, sendMaskedPublicationNotices, sendReportsClosed, sendRestoredNotice, sendModerationDecision, sendReportOutcomes, sendReportReceipt, sendReviewMail, sendReviewReplied } from "./review-send";
 import type { trackMail } from "./tracking";
 
 const REVIEW = "11111111-1111-4111-8111-111111111111";
@@ -410,5 +410,33 @@ describe("sendReportReceipt", () => {
     const deps = { transport: async () => Promise.reject(new Error("smtp down")), urls };
     await sendReportReceipt({ to: "pat@example.com", propertyName: "Canal House", itemKind: "reply", reason: "illegal" }, { report: (e) => reported.push(e) }, deps);
     expect(reported).toHaveLength(1);
+  });
+});
+
+describe("sendReportsClosed", () => {
+  test("emails each reporter with an address why their report closed; skips the rest; never throws", async () => {
+    const rows = [
+      { reporter_kind: "host", reporter_email: null, user_email: "host@example.com", property_name: "Canal House", is_reply: false, closed_reason: "deleted", review_deleted: true },
+      { reporter_kind: "public", reporter_email: "pat@example.com", user_email: null, property_name: "Canal House", is_reply: true, closed_reason: "rewritten", review_deleted: false },
+      { reporter_kind: "public", reporter_email: null, user_email: null, property_name: "Canal House", is_reply: false, closed_reason: "deleted", review_deleted: true },
+    ];
+    const sent: { to: string; subject: string; html: string }[] = [];
+    const reported: unknown[] = [];
+    const deps = {
+      db: { query: async () => ({ rows }) },
+      transport: async (m: { from: string; to: string; subject: string; html: string }) => {
+        if (m.to === "host@example.com") throw new Error("smtp down");
+        sent.push(m);
+      },
+      urls,
+      report: (e: unknown) => reported.push(e),
+    };
+    await sendReportsClosed([REVIEW, REVIEW, REVIEW], deps);
+    expect(sent.map((m) => m.to)).toEqual(["pat@example.com"]);
+    expect(sent[0]!.html).toContain("wrote their review again");
+    expect(reported).toHaveLength(1);
+    const none: unknown[] = [];
+    await sendReportsClosed([], { db: { query: async () => void none.push(1) as never }, urls });
+    expect(none).toEqual([]);
   });
 });

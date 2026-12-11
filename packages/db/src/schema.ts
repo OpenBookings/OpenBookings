@@ -1454,6 +1454,8 @@ export const reviewReports = pgTable(
     pageUrl: text("page_url"),
     /** 'open' | 'upheld' | 'dismissed', enforced by a DB check. */
     status: text("status").notNull().default("open"),
+    /** 'deleted' | 'rewritten': dismissed because the item went, not by a decision (0068). */
+    closedReason: text("closed_reason"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

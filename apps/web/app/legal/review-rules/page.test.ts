@@ -25,6 +25,8 @@ describe("review rules page", () => {
     expect(source).toContain("the review or reply and the page it is on");
     expect(source).toContain("If you're not signed in, you can leave an email address for them, or report without one");
     expect(source).not.toContain("tick to receive updates");
+    // sendReportsClosed.
+    expect(source).toContain("If it is deleted before anyone decides, by its author or because the guest wrote a removed review again, the report closes and we tell you why.");
     // reportOutcome: REPORT_DECIDED_BY_PERSON.
     expect(source).toContain("The outcome email says whether automated means were used to decide: they never are.");
   });

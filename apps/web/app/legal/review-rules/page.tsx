@@ -148,7 +148,9 @@ export default function ReviewRulesPage() {
           can&apos;t tell you the outcome.
         </P>
         <P>
-          A reported review stays visible while a person checks it. The outcome email says whether automated means
+          A reported review stays visible while a person checks it. If it is deleted before anyone decides, by its
+          author or because the guest wrote a removed review again, the report closes and we tell you why. The
+          outcome email says whether automated means
           were used to decide: they never are. Our automatic check only holds a text, or masks parts of it at the
           deadline; keeping or removing reported content is always a person&apos;s decision.
         </P>

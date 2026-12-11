@@ -266,6 +266,38 @@ export function moderationRestoredNotice(i: Omit<NoticeInput, "statement">): Act
   });
 }
 
+/**
+ * To whoever reported a review or reply that went before anyone decided on
+ * it: its author deleted it (or the review it was under), or the guest wrote
+ * a removed review again, which deletes the old thread. No decision was
+ * made: there is nothing left to decide.
+ */
+export function reportClosed(i: {
+  propertyName: string;
+  itemKind: ItemKind;
+  reason: "deleted" | "rewritten";
+  /** A reply report: the review it was under was deleted (by the guest), not only the reply. */
+  reviewDeleted: boolean;
+}): ActionMail {
+  const noun = NOUN[i.itemKind];
+  const what =
+    i.reason === "rewritten"
+      ? `The guest wrote their review again after it was removed, so the replies under the old one were deleted, including the ${noun} you reported.`
+      : i.itemKind === "reply" && i.reviewDeleted
+        ? "The guest deleted their review, and the replies under it with it, including the reply you reported."
+        : `Its author deleted the ${noun} you reported.`;
+  return composeActionMail({
+    subject: `Your report about ${i.propertyName} is closed`,
+    preheader: "What you reported was deleted.",
+    eyebrow: "Review",
+    headline: "What you reported<br />is gone.",
+    body: `Thanks for your report about a ${noun} at ${STRONG(i.propertyName)}. ${escapeHtml(what)} It is no longer shown, so there is nothing left for us to decide, and your report is closed.`,
+    ctaUrl: "mailto:support@openbookings.co",
+    ctaLabel: "Reply to us",
+    footnote: SUPPORT,
+  });
+}
+
 /** The line every report outcome carries (DSA art. 16(5)): removal and keep decisions are a person's. */
 export const REPORT_DECIDED_BY_PERSON = "A person at OpenBookings made this decision. No automated means were used to make it.";
 

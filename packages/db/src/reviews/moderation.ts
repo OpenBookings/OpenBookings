@@ -281,24 +281,28 @@ export async function restoreItem(
 }
 
 /**
- * Closes a deleted item's open reports as dismissed: there is nothing left to
- * decide. With `replyId` null, every report on the (deleted) review and its
- * replies; otherwise those on the (deleted) reply.
+ * Closes a deleted item's open reports as dismissed, with no decision: there
+ * is nothing left to decide. With `replyId` null, every report on the
+ * (deleted) review and its replies; otherwise those on the (deleted) reply.
+ * `reason` is why the item went ('deleted' by its author, or 'rewritten':
+ * a removed review written again deletes its old thread). Returns the ids it
+ * closed, so their reporters can be told (sendReportsClosed).
  *
- * Through app.dismiss_deleted_review_reports (0061): under the app roles the
+ * Through app.close_deleted_review_reports (0068): under the app roles the
  * guest or host who deleted the item can't see other people's reports
  * (public ones included), so row-level security would quietly skip them.
  */
-export async function dismissReportsOfDeleted(
+export async function closeReportsOfDeleted(
   db: Queryable,
-  i: { reviewId: string; replyId: string | null; now: Date },
-): Promise<number> {
-  const { rows } = await db.query(`SELECT app.dismiss_deleted_review_reports($1::uuid, $2::uuid, $3) AS n`, [
+  i: { reviewId: string; replyId: string | null; now: Date; reason: "deleted" | "rewritten" },
+): Promise<string[]> {
+  const { rows } = await db.query(`SELECT id FROM app.close_deleted_review_reports($1::uuid, $2::uuid, $3, $4) AS id`, [
     i.reviewId,
     i.replyId,
     i.now,
+    i.reason,
   ]);
-  return (rows[0] as { n: number }).n;
+  return (rows as { id: string }[]).map((r) => r.id);
 }
 
 // ── The deadline ─────────────────────────────────────────────────────────────

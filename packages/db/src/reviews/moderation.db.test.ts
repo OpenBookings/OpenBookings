@@ -532,6 +532,12 @@ describeWithDb("review moderation against Postgres", () => {
       bookingId: first.bookingId, via: "session", score: 6, body: "Fine stay, slow check-in.", check: CLEAN, now: later(DAY),
     });
     expect(rewritten).toMatchObject({ ok: true, status: "published" });
+    // The reports it closed, for their reporters to be told why.
+    if (!rewritten.ok) throw new Error("rewrite failed");
+    expect([...rewritten.closedReportIds].sort()).toEqual([onReply, onAnswer].sort());
+    expect(
+      (await db.query(`SELECT DISTINCT closed_reason FROM review_reports WHERE id = ANY($1::uuid[])`, [[onReply, onAnswer]])).rows,
+    ).toEqual([{ closed_reason: "rewritten" }]);
 
     const { rows } = await db.query(
       `SELECT status, body, masked_body, deleted_at FROM review_replies WHERE review_id = $1 ORDER BY created_at`,
@@ -737,7 +743,7 @@ describeWithDb("review moderation against Postgres", () => {
   test("a deleted review drops out: decideItem returns not_found and its open reports are dismissed", async () => {
     const held = await review(UNCHECKED);
     const open = await report(held.reviewId);
-    expect(await deleteGuestReview(db, { bookingId: held.bookingId, guestUserId: held.guestId, now: later(HOUR) })).toBe(true);
+    expect(await deleteGuestReview(db, { bookingId: held.bookingId, guestUserId: held.guestId, now: later(HOUR) })).not.toBeNull();
 
     expect(await reportStatus(open)).toEqual({ status: "dismissed", decided: true });
     expect(await decide(held.item, "removed", later(2 * HOUR))).toEqual({ ok: false, error: "not_found" });
@@ -970,19 +976,23 @@ describeWithDb("review moderation against Postgres", () => {
     const onReview = [await report(published.reviewId, null, "org-other"), await publicReport(published.reviewId)];
 
     // The host deletes their reply: its reports close, the review's stay open.
-    expect(await asApp("ob_business", hostId, () => deleteHostReply(db, { replyId: reply.replyId, now: later(DAY) }))).toMatchObject({
-      ok: true,
-    });
+    const hostDeleted = await asApp("ob_business", hostId, () => deleteHostReply(db, { replyId: reply.replyId, now: later(DAY) }));
+    expect(hostDeleted).toMatchObject({ ok: true });
+    if (!hostDeleted.ok) throw new Error("delete failed");
+    expect([...hostDeleted.reportIds].sort()).toEqual([...onReply].sort());
     for (const id of onReply) expect(await reportStatus(id)).toEqual({ status: "dismissed", decided: true });
     for (const id of onReview) expect(await reportStatus(id)).toEqual({ status: "open", decided: false });
 
     // The guest deletes their review: the rest close.
-    expect(
-      await asApp("ob_web", published.guestId, () =>
-        deleteGuestReview(db, { bookingId: published.bookingId, guestUserId: published.guestId, now: later(2 * DAY) }),
-      ),
-    ).toBe(true);
+    const guestDeleted = await asApp("ob_web", published.guestId, () =>
+      deleteGuestReview(db, { bookingId: published.bookingId, guestUserId: published.guestId, now: later(2 * DAY) }),
+    );
+    expect([...(guestDeleted?.reportIds ?? [])].sort()).toEqual([...onReview].sort());
+    expect(guestDeleted?.propertyId).toBe(ids.propertyId);
     for (const id of onReview) expect(await reportStatus(id)).toEqual({ status: "dismissed", decided: true });
+    expect(
+      (await db.query(`SELECT DISTINCT closed_reason FROM review_reports WHERE id = ANY($1::uuid[])`, [[...onReply, ...onReview]])).rows,
+    ).toEqual([{ closed_reason: "deleted" }]);
   });
 
   test("the dismissal function closes nothing for a stranger, or on an item that isn't deleted", async () => {

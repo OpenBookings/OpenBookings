@@ -22,6 +22,7 @@ type Report = { item: unknown; reporter: unknown; rule: unknown; note: unknown; 
 const reports: Report[] = [];
 const receipts: unknown[] = [];
 const holdNotices: unknown[] = [];
+const closedReports: string[] = [];
 const actorTargets: unknown[] = [];
 
 const statusOf = (c: Check) => (c.verdict === "clean" ? "published" : "pending");
@@ -34,7 +35,7 @@ await mockModules(
     "@openbookings/cache": () => ({ purge: async () => {}, propertyReviewsKey: (id: string) => `reviews:${id}` }),
     "@openbookings/db": () => ({ getPool: () => ({}), withTransaction: async (fn: (tx: unknown) => unknown) => fn({}) }),
     "@openbookings/db/reviews": () => ({
-      deleteHostReply: async () => ({ ok: true, propertyId: "p" }),
+      deleteHostReply: async () => ({ ok: true, propertyId: "p", reportIds: ["report-1"] }),
       editHostReply: async (_tx: unknown, i: { body: string; check: Check }) => {
         edited.push(i);
         return { ok: true, status: statusOf(i.check), propertyId: "p" };
@@ -57,6 +58,7 @@ await mockModules(
       },
       sendReportReceipt: async (i: unknown) => void receipts.push(i),
       sendHoldNotice: async (item: unknown) => void holdNotices.push(item),
+      sendReportsClosed: async (ids: string[]) => void closedReports.push(...ids),
     }),
     "@openbookings/messaging": () => ({ deliverMessageToRecipient: async () => {}, detectCircumvention: () => null }),
     "@openbookings/moderation": () => ({
@@ -81,7 +83,7 @@ await mockModules(
   ["@/lib/auth"],
 );
 
-const { editReviewReply, replyToReview, reportGuestAnswer, reportReview } = await import("./actions");
+const { deleteReviewReply, editReviewReply, replyToReview, reportGuestAnswer, reportReview } = await import("./actions");
 
 beforeEach(() => {
   check = clean();
@@ -92,6 +94,7 @@ beforeEach(() => {
   reports.length = 0;
   receipts.length = 0;
   holdNotices.length = 0;
+  closedReports.length = 0;
   actorTargets.length = 0;
 });
 
@@ -200,5 +203,12 @@ describe("reporting a review", () => {
   it("a host cannot report an answer on another property's review", async () => {
     expect(await reportGuestAnswer("answer-other", { rule: "abuse", note: "", goodFaith: true })).toMatchObject({ ok: false });
     expect(reports).toEqual([]);
+  });
+});
+
+describe("deleting a reply", () => {
+  it("tells the reporters of the deleted reply that their report closed", async () => {
+    expect(await deleteReviewReply("reply-1")).toEqual({ ok: true, status: "published" });
+    expect(closedReports).toEqual(["report-1"]);
   });
 });

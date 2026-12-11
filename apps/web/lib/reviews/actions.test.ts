@@ -15,6 +15,7 @@ const checked: (string | null)[] = [];
 const submitted: { check: unknown }[] = [];
 const replied: { check: unknown; body: string }[] = [];
 const postedMail: unknown[] = [];
+const closedMail: string[] = [];
 let eligibility: { ok: true } | { ok: false; reason: string } = { ok: true };
 // The review's public thread as the guest sees it, and which rate limits refuse.
 let thread: { role: "host" | "guest"; status?: string }[] = [{ role: "host" }];
@@ -47,7 +48,10 @@ await mockModules(import.meta.dir, {
   }),
   "@openbookings/db/reviews": () => ({
     bookingForReviewToken: async () => "booking-1",
-    deleteGuestReview: async () => true,
+    deleteGuestReview: async () => {
+      events.push("delete");
+      return { propertyId: "p", reportIds: ["report-on-review", "report-on-reply"] };
+    },
     getReviewContext: async () => ({
       bookingId: "booking-1",
       guestUserId: "guest-1",
@@ -80,6 +84,10 @@ await mockModules(import.meta.dir, {
       events.push("email");
       postedMail.push({ posted: id });
     },
+    sendReportsClosed: async (ids: string[]) => {
+      events.push("reports closed");
+      closedMail.push(...ids);
+    },
     sendHoldNotice: async (item: unknown, o: { viaLink?: boolean }) => {
       events.push("email");
       postedMail.push({ held: item, viaLink: o.viaLink === true });
@@ -108,7 +116,7 @@ await mockModules(import.meta.dir, {
   }),
 }, ["@/lib/auth"]);
 
-const { answerHostReply, submitReviewAsGuest, submitReviewWithToken } = await import("./actions");
+const { answerHostReply, deleteMyReview, submitReviewAsGuest, submitReviewWithToken } = await import("./actions");
 
 const input = { score: 9, body: "Lovely stay, ask for Jan" };
 
@@ -121,6 +129,7 @@ beforeEach(() => {
   submitted.length = 0;
   replied.length = 0;
   postedMail.length = 0;
+  closedMail.length = 0;
   eligibility = { ok: true };
   thread = [{ role: "host" }];
   reviewStatus = "published";
@@ -272,5 +281,20 @@ describe("one normalised text", () => {
     expect(checked).toEqual(["Call 0612345678\nAnna"]);
     const stored = replied[0] as unknown as { body: string; check: { fragments: string[] } };
     expect(maskFragments(normalizeReviewBody(stored.body)!, stored.check.fragments)).toBe("Call [removed]");
+  });
+});
+
+describe("reports that close because their item went", () => {
+  it("deleting a review tells the reporters of it and of its thread", async () => {
+    expect(await deleteMyReview("booking-1")).toMatchObject({ ok: true });
+    expect(closedMail).toEqual(["report-on-review", "report-on-reply"]);
+  });
+
+  it("a rewrite tells the reporters of the old thread, on both ways in", async () => {
+    storeResult = { ok: true, status: "published", reviewId: "review-1", context: { propertySlug: "hotel" }, closedReportIds: ["r1"] };
+    await submitReviewAsGuest("booking-1", input);
+    session = null;
+    await submitReviewWithToken("tok", input);
+    expect(closedMail).toEqual(["r1", "r1"]);
   });
 });

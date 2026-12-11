@@ -148,6 +148,8 @@ describe("current terms of service content", () => {
       expect(removal).toMatch(/leave an email address|e-mailadres achterlaten|laisser une adresse e-mail/);
       expect(removal).toMatch(/stays visible|blijft zichtbaar|reste visible/);
       expect(removal).not.toMatch(/ask for updates|om updates per e-mail vragen|demander à recevoir des nouvelles/);
+      // closeReportsOfDeleted + sendReportsClosed.
+      expect(removal).toMatch(/your report closes and we tell you why|sluiten wij uw melding en laten wij u weten waarom|votre signalement est clôturé et nous vous en indiquons la raison/);
       // DSA art. 16: where it is, why it is illegal, the good-faith statement, a receipt.
       const notice = clause(source, "10.5");
       expect(notice).toMatch(/explain why|leg uit waarom|expliquez pourquoi/);

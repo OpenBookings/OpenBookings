@@ -15,6 +15,7 @@ import {
   moderationMaskedNotice,
   moderationRemovedNotice,
   moderationRestoredNotice,
+  reportClosed,
   reportOutcome,
   reportReceived,
 } from "./review-mail";
@@ -388,6 +389,61 @@ export async function sendReportOutcomes(
           itemKind: r.is_reply ? "reply" : "review",
           reason: r.reason_kind === "illegal" ? "illegal" : null,
           judgedIllegal: r.judged_illegal === true,
+        });
+        await c.transport({ from: sender("roy"), to, ...message });
+      } catch (error) {
+        deps.report?.(error);
+      }
+    }
+  } catch (error) {
+    deps.report?.(error);
+  }
+}
+
+/**
+ * Tells each reporter that their report closed without a decision because
+ * the item went (closeReportsOfDeleted: deleted by its author, with the
+ * review it was under, or by a rewrite of a removed review). A host reporter
+ * at the reporting member's address, a public one at the email the report
+ * keeps. Service messages. Never throws: one failed address doesn't stop the
+ * others, and `deps.report` hears about each.
+ */
+export async function sendReportsClosed(
+  reportIds: string[],
+  deps: ReviewSendDeps & { report?: (error: unknown) => void } = {},
+): Promise<void> {
+  try {
+    if (reportIds.length === 0) return;
+    const c = resolve(deps);
+    const rows = (
+      await c.db.query(
+        `SELECT rp.reporter_kind, rp.reporter_email, u.email AS user_email, p.name AS property_name,
+                (rp.reply_id IS NOT NULL) AS is_reply, rp.closed_reason, (rv.status = 'deleted') AS review_deleted
+           FROM review_reports rp
+           JOIN reviews rv ON rv.id = rp.review_id
+           JOIN properties p ON p.id = rv.property_id
+           LEFT JOIN "user" u ON u.id = rp.reporter_user_id
+          WHERE rp.id = ANY($1::uuid[]) AND rp.closed_reason IS NOT NULL`,
+        [reportIds],
+      )
+    ).rows as {
+      reporter_kind: "host" | "public";
+      reporter_email: string | null;
+      user_email: string | null;
+      property_name: string;
+      is_reply: boolean;
+      closed_reason: "deleted" | "rewritten";
+      review_deleted: boolean;
+    }[];
+    for (const r of rows) {
+      try {
+        const to = r.reporter_kind === "host" ? r.user_email : r.reporter_email;
+        if (!to) continue;
+        const message = reportClosed({
+          propertyName: r.property_name,
+          itemKind: r.is_reply ? "reply" : "review",
+          reason: r.closed_reason,
+          reviewDeleted: r.review_deleted,
         });
         await c.transport({ from: sender("roy"), to, ...message });
       } catch (error) {

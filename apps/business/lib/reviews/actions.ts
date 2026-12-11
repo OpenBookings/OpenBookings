@@ -14,7 +14,7 @@ import {
   setReplySkipped,
 } from "@openbookings/db/reviews";
 import { bookingMailUrls } from "@openbookings/mailing/booking-send";
-import { sendHoldNotice, sendReportReceipt, sendReviewReplied } from "@openbookings/mailing/review-send";
+import { sendHoldNotice, sendReportReceipt, sendReportsClosed, sendReviewReplied } from "@openbookings/mailing/review-send";
 import { deliverMessageToRecipient, detectCircumvention } from "@openbookings/messaging";
 import { checkText } from "@openbookings/moderation";
 import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, type ReportReason, type TextCheck } from "@openbookings/pricing";
@@ -134,6 +134,10 @@ export async function deleteReviewReply(replyId: string): Promise<ReplyActionRes
   const result = await withTransaction((tx) => deleteHostReply(tx, { replyId, now: new Date() }));
   if (!result.ok) return fail(result.error);
   await refreshPropertyPage(result.propertyId);
+  // Its reporters hear that their report closed: there is nothing left to decide.
+  await sendReportsClosed(result.reportIds, {
+    report: (error) => Sentry.captureException(error, { tags: { area: "reviews", mail: "reports_closed" } }),
+  });
   revalidatePath(REVIEWS);
   return { ok: true, status: "published" };
 }

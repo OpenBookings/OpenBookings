@@ -10,6 +10,7 @@ import {
   moderationRemovedNotice,
   moderationHeldNotice,
   moderationRestoredNotice,
+  reportClosed,
   reportOutcome,
   reportReceived,
 } from "./review-mail";
@@ -144,6 +145,22 @@ describe("moderation mails", () => {
     expect(mail.subject).toBe("Your review of Hotel <Test> is back");
     expect(mail.html).toContain("After your objection, a person at OpenBookings looked at it again");
     expect(mail.html).toContain("https://openbookings.co/bookings/b1/review");
+  });
+
+  test("a report closed because the item went says why, and that nothing is left to decide", () => {
+    const review = reportClosed({ propertyName: "Hotel", itemKind: "review", reason: "deleted", reviewDeleted: true });
+    expect(review.subject).toBe("Your report about Hotel is closed");
+    expect(review.html).toContain("Its author deleted the review you reported.");
+    expect(review.html).toContain("nothing left for us to decide");
+    expect(reportClosed({ propertyName: "Hotel", itemKind: "reply", reason: "deleted", reviewDeleted: true }).html).toContain(
+      "The guest deleted their review, and the replies under it with it",
+    );
+    expect(reportClosed({ propertyName: "Hotel", itemKind: "reply", reason: "deleted", reviewDeleted: false }).html).toContain(
+      "Its author deleted the reply you reported.",
+    );
+    expect(reportClosed({ propertyName: "Hotel", itemKind: "reply", reason: "rewritten", reviewDeleted: false }).html).toContain(
+      "The guest wrote their review again after it was removed",
+    );
   });
 
   test("a reply is called a reply, and a host gets the reviews button", () => {
