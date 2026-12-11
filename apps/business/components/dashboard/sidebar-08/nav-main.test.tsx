@@ -13,7 +13,8 @@ await mockModules(import.meta.dir, {
   }),
 });
 
-const { NavMain, cantOpenReason } = await import("./nav-main");
+const { NavMain, cantOpenReason, MUTED_REASON } = await import("./nav-main");
+type NavItem = import("./nav-main").NavItem;
 const { SidebarProvider } = await import("@/components/ui/sidebar");
 
 const items = [
@@ -52,10 +53,10 @@ const open: Record<NavKey, AccessLevel> = {
   team: "edit",
 };
 
-function render(access: Record<NavKey, AccessLevel>) {
+function render(access: Record<NavKey, AccessLevel>, navItems: NavItem[] = items) {
   return renderToStaticMarkup(
     <SidebarProvider>
-      <NavMain items={items} access={access} hotelName="Hotel Aurora" />
+      <NavMain items={navItems} access={access} hotelName="Hotel Aurora" />
     </SidebarProvider>,
   );
 }
@@ -110,5 +111,35 @@ describe("NavMain", () => {
 
   test("the tooltip names the hotel and the page", () => {
     expect(cantOpenReason("Hotel Aurora", "Payouts")).toBe("Your role at Hotel Aurora can't open Payouts.");
+  });
+
+  describe("before the first booking (decision 22)", () => {
+    const muted: NavItem[] = (items as NavItem[]).map((item) =>
+      item.title === "About"
+        ? { ...item, items: item.items!.map((sub) => ({ ...sub, muted: true })) }
+        : item.title === "Team"
+          ? { ...item, muted: true }
+          : item,
+    );
+
+    test("muted pages are greyed but still links, with the reason for screen readers", () => {
+      const html = render(open, muted);
+      expect(html).toContain('href="/dashboard/listings/rooms"');
+      expect(html).toContain('href="/dashboard/finance/billing"');
+      expect(html).toContain('href="/dashboard/team"');
+      // Not the no-access grey: nothing is disabled.
+      expect(html).not.toContain('aria-disabled="true"');
+      // The group header and its toggle, two pages and Team.
+      expect(html.split('data-muted="true"').length - 1).toBe(5);
+      expect(html.split(`(${MUTED_REASON})`).length - 1).toBe(3);
+    });
+
+    test("the reason", () => {
+      expect(MUTED_REASON).toBe("Fills up after your first booking");
+    });
+
+    test("nothing muted, nothing marked", () => {
+      expect(render(open)).not.toContain(MUTED_REASON);
+    });
   });
 });

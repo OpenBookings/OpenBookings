@@ -43,6 +43,7 @@ export default async function DashboardLayout({
         access={accessLevels(current)}
         reviewsWaiting={reviewsWaiting}
         currentLive={hotel.live}
+        hasBookings={hotel.hasBookings}
       />
       <SidebarInset>
         <CurrentPropertyWatch renderedPropertyId={propertyId} />

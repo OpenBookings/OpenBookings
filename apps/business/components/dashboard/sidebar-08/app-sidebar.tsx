@@ -14,6 +14,7 @@ import type { SwitchableProperty } from "@openbookings/authz";
 import type { AccessLevel, NavKey } from "@openbookings/authz/nav-access";
 import type * as React from "react";
 
+import { muteBeforeFirstBooking } from "@/components/dashboard/sidebar-08/muted-pages";
 import { NavMain, type NavItem } from "@/components/dashboard/sidebar-08/nav-main";
 import {
   NavSecondary,
@@ -102,6 +103,7 @@ export function DashboardSidebar({
   access,
   reviewsWaiting = 0,
   currentLive,
+  hasBookings = true,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   /** Every hotel the user can switch to (lib/current-property.ts). */
@@ -113,6 +115,8 @@ export function DashboardSidebar({
   reviewsWaiting?: number;
   /** Whether the current hotel is live (properties.is_active). */
   currentLive?: boolean;
+  /** The organisation has had a booking; until then some pages are greyed (decision 22). */
+  hasBookings?: boolean;
 }) {
   const support = useOptionalSupport();
   const { setOpenMobile } = useSidebar();
@@ -156,7 +160,7 @@ export function DashboardSidebar({
       </SidebarHeader>
       <SidebarContent>
         <NavMain
-          items={withCounts(navMain, reviewsWaiting)}
+          items={muteBeforeFirstBooking(withCounts(navMain, reviewsWaiting), hasBookings)}
           access={access}
           hotelName={current?.propertyName ?? null}
         />

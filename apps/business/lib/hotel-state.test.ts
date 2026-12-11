@@ -8,15 +8,15 @@ describe("loadHotelState", () => {
     const seen: unknown[][] = [];
     const queryOne = async <T,>(_text: string, values?: unknown[]) => {
       seen.push(values ?? []);
-      return { live: false } as T;
+      return { live: false, has_bookings: false } as T;
     };
-    expect(await loadHotelState(current, queryOne)).toEqual({ live: false });
-    expect(seen[0]).toEqual(["p1"]);
+    expect(await loadHotelState(current, queryOne)).toEqual({ live: false, hasBookings: false });
+    expect(seen[0]).toEqual(["p1", "o1"]);
   });
 
   test("no hotel, or a hotel gone missing, flags nothing", async () => {
     const none = async <T,>() => null as T | null;
-    expect(await loadHotelState(null, none)).toEqual({ live: true });
-    expect(await loadHotelState(current, none)).toEqual({ live: true });
+    expect(await loadHotelState(null, none)).toEqual({ live: true, hasBookings: true });
+    expect(await loadHotelState(current, none)).toEqual({ live: true, hasBookings: true });
   });
 });
