@@ -9,6 +9,12 @@ export type HostAgreementVersion = {
   effectiveFrom: string;
   lastUpdated: string;
   load: () => Promise<{ default: ComponentType<MDXProps>; title: string }>;
+  /**
+   * The self-contained HTML copy emailed after accepting this version
+   * (generated, see lib/legal/host-agreement-copy.ts). Required for the
+   * version hosts accept now.
+   */
+  loadCopy?: () => Promise<{ default: { html: string } }>;
 };
 
 /**
@@ -25,6 +31,7 @@ export const HOST_AGREEMENT_VERSIONS: readonly HostAgreementVersion[] = [
     effectiveFrom: "2026-11-27",
     lastUpdated: "2026-11-27",
     load: () => import("@/content/legal/host-agreement/1.6/en.mdx"),
+    loadCopy: () => import("@/content/legal/host-agreement/1.6/en.copy.json"),
   },
   {
     version: "1.5",

@@ -27,12 +27,11 @@ import {
   type LegalNBoringData,
   type OnboardingStepData,
 } from "./_lib/step-data";
-import { HOST_AGREEMENT_DOC_ID, hostAgreementUrl } from "@openbookings/authz/host-agreement";
-import {
-  decideHostAgreementSignature,
-  isCurrentHostAgreement,
-  type SignerDetails,
-} from "./_lib/host-agreement";
+import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
+import { decideHostAgreementSignature, isCurrentHostAgreement } from "./_lib/host-agreement";
+import { deriveProgress } from "./_lib/progress";
+import { requestIp, writeAgreementRecord } from "@/lib/onboarding/agreement-record";
+import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
 
 export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
@@ -240,78 +239,74 @@ export type SignHostAgreementResult =
   | { ok: false; error: string };
 
 /**
- * Record that the host accepted the current Host Agreement. Captures the
- * signer's IP server-side and stores the version and where its text was
- * published.
+ * Record that the host accepted the current Host Agreement themselves.
+ *
+ * The browser only confirms the host is authorised to sign
+ * (`{ authorised: true }`). Who signs, in what role and for which company come
+ * from the saved company step on the server; the email from the session; the
+ * IP from the request. The record keeps the version and where its text was
+ * published, and a copy is emailed to the host (from legal@, untracked).
  *
  * Final per version: once this version is accepted, calling again changes
- * nothing (not the date, the IP or the signer details) and returns the
- * original record. Accepting a newer version later is a new record.
+ * nothing (not the date, the IP or the signer) and returns the original
+ * record. Accepting a newer version later is a new record. An open request to
+ * someone else to accept is withdrawn: the host signed instead.
  *
  * Refused when there is no text to link (a malformed HOST_AGREEMENT_URL):
  * accepting an agreement nobody can read is no agreement.
  */
-export async function signHostAgreement(signer: SignerDetails): Promise<SignHostAgreementResult> {
+export async function signHostAgreement(input: { authorised: true }): Promise<SignHostAgreementResult> {
   const session = await getSession();
-  const hdrs = await headers();
+  if (input?.authorised !== true) {
+    return { ok: false, error: "Confirm that you're authorised to sign for the company." };
+  }
+  if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
-  const ip =
-    hdrs.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    hdrs.get("x-real-ip") ??
-    "unknown";
+  const ip = requestIp(await headers());
+  const row = await queryOne<{ step_data: OnboardingStepData; completed_steps: string[] }>(
+    `SELECT step_data, completed_steps FROM host_onboarding WHERE user_id = $1`,
+    [session.user.id],
+  );
+  const stepData = row?.step_data ?? {};
+  const legal = stepData["legal-n-boring"] ?? ({} as LegalNBoringData);
 
-  const existing = await loadStepData();
-  const legal = existing["legal-n-boring"] ?? ({} as LegalNBoringData);
-
-  // Posted by the browser, so typed only by hope.
-  const details: SignerDetails = {
-    legalCompanyName: String(signer?.legalCompanyName ?? "").trim().slice(0, 200),
-    fullName: String(signer?.fullName ?? "").trim().slice(0, 200),
-    roleTitle: String(signer?.roleTitle ?? "").trim().slice(0, 200),
-    vatNumber: String(signer?.vatNumber ?? "").trim().slice(0, 50),
-    ...(signer?.cocNumber ? { cocNumber: String(signer.cocNumber).trim().slice(0, 50) } : {}),
-  };
-
+  const company = companyData(stepData);
   const decision = decideHostAgreementSignature(legal, {
-    signer: details,
+    signer: {
+      name: company.fullName?.trim() ?? "",
+      role: company.roleTitle?.trim() ?? "",
+      email: session.user.email,
+      via: "self",
+      legalCompanyName: company.legalName?.trim() ?? "",
+    },
     ip,
     now: new Date(),
     documentUrl: hostAgreementUrl(),
   });
 
-  if (
-    decision.kind === "sign" &&
-    !(details.legalCompanyName && details.fullName && details.roleTitle && details.vatNumber)
-  ) {
-    return { ok: false, error: "Fill in your company name, full name, role and VAT number first." };
+  if (decision.kind === "already-signed") {
+    return { ok: true, signedAt: decision.record.signedAt, alreadySigned: true };
   }
   if (decision.kind === "unavailable") {
     return { ok: false, error: "The Host Agreement is not published yet, so it cannot be accepted." };
   }
-  if (decision.kind === "already-signed") {
-    return { ok: true, signedAt: decision.record.signedAt, alreadySigned: true };
+  // The acceptance names the company and the signer, so that step must be done.
+  const progress = deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [] });
+  if (progress.company !== "complete") {
+    return { ok: false, error: "Finish your company details first." };
   }
 
-  // The read above and this write are not one transaction. The WHERE makes the
-  // write itself refuse to replace an acceptance of this version that landed
-  // in between (a double click from two tabs).
-  const written = await query(
-    `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-     VALUES ($1, ARRAY['legal-n-boring'::text], $2::jsonb)
-     ON CONFLICT (user_id) DO UPDATE SET
-       completed_steps = (
-         SELECT array_agg(DISTINCT elem ORDER BY elem)
-         FROM unnest(array_append(host_onboarding.completed_steps, 'legal-n-boring'::text)) AS elem
-       ),
-       step_data = host_onboarding.step_data || $2::jsonb
-     WHERE host_onboarding.step_data #>> '{legal-n-boring,hostAgreement,docId}' IS DISTINCT FROM $3
-     RETURNING user_id`,
-    [session.user.id, JSON.stringify({ "legal-n-boring": decision.data }), HOST_AGREEMENT_DOC_ID],
-  );
-  if (written.length === 0) {
+  if (!(await writeAgreementRecord(query, session.user.id, decision.data))) {
     const now = (await loadStepData())["legal-n-boring"]?.hostAgreement;
     return { ok: true, signedAt: now?.signedAt ?? decision.record.signedAt, alreadySigned: true };
   }
+
+  // Sent only by the write that recorded the acceptance; never throws.
+  await sendAgreementCopy({
+    record: { ...decision.record, version: decision.record.version! },
+    legalCompanyName: decision.record.legalCompanyName!,
+    to: [session.user.email],
+  });
 
   return { ok: true, signedAt: decision.record.signedAt, alreadySigned: false };
 }

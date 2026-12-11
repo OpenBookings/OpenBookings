@@ -19,6 +19,8 @@ const SENDERS = {
   billing: { name: "OpenBookings Billing", mailbox: "billing" },
   /** Replies on host support tickets. */
   support: { name: "OpenBookings Support", mailbox: "support" },
+  /** Copies of accepted agreements and requests to accept one. Never tracked: they are records. */
+  legal: { name: "OpenBookings Legal", mailbox: "legal" },
   /** Internal reports nobody outside OpenBookings sees. */
   noreply: { name: "no-reply", mailbox: "noreply" },
 } as const;

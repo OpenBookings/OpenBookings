@@ -16,6 +16,7 @@ describe("sender", () => {
     expect(sender("roy")).toBe("Roy at OpenBookings <roy@openbookings.co>");
     expect(sender("billing")).toBe("OpenBookings Billing <billing@openbookings.co>");
     expect(sender("support")).toBe("OpenBookings Support <support@openbookings.co>");
+    expect(sender("legal")).toBe("OpenBookings Legal <legal@openbookings.co>");
     expect(sender("noreply")).toBe("no-reply <noreply@openbookings.co>");
   });
 
