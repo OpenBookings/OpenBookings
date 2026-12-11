@@ -11,7 +11,7 @@ import { ILLEGAL_CONTENT, REPORT_EXPLANATION_MIN, type TextCheck } from "@openbo
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedGuest, seedProperty } from "../testing/db-harness";
 import { deleteGuestReview, postReviewReply, submitReview } from "./index";
 import { decideItem, type ModerationItem } from "./moderation";
-import { createReviewReport, loadReportTarget, type ReportReporter } from "./reports";
+import { createReviewReport, loadReportTarget, REPORTER_NAME_MAX, type ReportReporter } from "./reports";
 
 const HOUR = 3_600_000;
 const CHECK_IN = "2031-11-10";
@@ -44,8 +44,14 @@ describeWithDb("review reports against Postgres", () => {
   }
 
   const host = (userId = hostId): ReportReporter => ({ kind: "host", userId });
-  const report = (item: ModerationItem, reporter: ReportReporter, rule: unknown = "personal_details", note: unknown = null, goodFaith: unknown = true) =>
-    createReviewReport(db, { item, reporter, rule, note, goodFaith, siteUrl: "https://ob.example", now: later(2 * HOUR) });
+  const report = (
+    item: ModerationItem,
+    reporter: ReportReporter,
+    rule: unknown = "personal_details",
+    note: unknown = null,
+    goodFaith: unknown = true,
+    name: unknown = undefined,
+  ) => createReviewReport(db, { item, reporter, rule, note, goodFaith, name, siteUrl: "https://ob.example", now: later(2 * HOUR) });
   const stored = (id: string) =>
     one<Record<string, unknown>>(
       `SELECT review_id, reply_id, reporter_kind, reporter_user_id, reporter_org_id, reporter_email, rule, note, status, created_at
@@ -195,6 +201,22 @@ describeWithDb("review reports against Postgres", () => {
     const result = await report(item, host(), "abuse", null, true);
     if (!result.ok) throw new Error(`report failed: ${result.error}`);
     expect(await notice(result.reportId)).toMatchObject({ reason_kind: "rule", rule: "abuse", good_faith: true, page_url: expect.stringMatching(/^https:\/\/ob\.example\/p\//) });
+  });
+
+  test("an optional name (DSA art. 16(2)(c)): trimmed, empty is none, too long or not text is invalid", async () => {
+    const { item } = await review();
+    const nameOf = async (id: string) => (await one<{ reporter_name: string | null }>(`SELECT reporter_name FROM review_reports WHERE id = $1`, [id])).reporter_name;
+    const named = await report(item, { kind: "public", userId: null, email: null }, "abuse", null, true, "  Pat Jansen  ");
+    if (!named.ok) throw new Error(`report failed: ${named.error}`);
+    expect(await nameOf(named.reportId)).toBe("Pat Jansen");
+    const blank = await report(item, { kind: "public", userId: null, email: null }, "abuse", null, true, "   ");
+    if (!blank.ok) throw new Error(`report failed: ${blank.error}`);
+    expect(await nameOf(blank.reportId)).toBeNull();
+    expect(await report(item, host(), "abuse", null, true, "x".repeat(REPORTER_NAME_MAX + 1))).toEqual({ ok: false, error: "invalid_name" });
+    expect(await report(item, host(), "abuse", null, true, 42)).toEqual({ ok: false, error: "invalid_name" });
+    const hostNamed = await report(item, host(), "abuse", null, true, "Front desk, Anna");
+    if (!hostNamed.ok) throw new Error(`report failed: ${hostNamed.error}`);
+    expect(await nameOf(hostNamed.reportId)).toBe("Front desk, Anna");
   });
 
   test("a signed-out reporter may leave an email: stored for the receipt and the outcome, one open report per address", async () => {

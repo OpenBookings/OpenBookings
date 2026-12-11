@@ -19,7 +19,9 @@
  * uses RETURNING on review_reports: the id is made here, and a lost insert
  * is told apart by the row count.
  */
-import { ILLEGAL_CONTENT, isReportReason, REPORT_EXPLANATION_MIN } from "@openbookings/pricing";
+import { ILLEGAL_CONTENT, isReportReason, REPORT_EXPLANATION_MIN, REPORTER_NAME_MAX } from "@openbookings/pricing";
+
+export { REPORTER_NAME_MAX };
 import type { Queryable } from "../reservation-policy";
 import type { ModerationItem } from "./moderation";
 
@@ -46,7 +48,9 @@ export type CreateReportError =
   | "explanation_required"
   /** The reporter didn't confirm the report is accurate and complete. */
   | "good_faith_required"
-  | "invalid_email";
+  | "invalid_email"
+  /** A name over REPORTER_NAME_MAX characters, or not text. */
+  | "invalid_name";
 
 export type CreateReportResult =
   /** `propertyName`: for the receipt email. */
@@ -144,13 +148,23 @@ function reportNote(note: unknown): string | null | undefined {
   return text || null;
 }
 
+/** The optional name, trimmed; null when absent or empty; undefined when too long or not text. */
+function reporterName(name: unknown): string | null | undefined {
+  if (name === null || name === undefined) return null;
+  if (typeof name !== "string") return undefined;
+  const text = name.trim();
+  if (text.length > REPORTER_NAME_MAX) return undefined;
+  return text || null;
+}
+
 /**
  * Stores a report on a published review or reply. `rule` is a review rule id
  * or ILLEGAL_CONTENT; an illegal-content report needs `note` as its
  * explanation, at least REPORT_EXPLANATION_MIN characters
  * (`explanation_required`). Every report needs `goodFaith === true`
- * (`good_faith_required`). `siteUrl` (the guest site) makes the page URL kept
- * with it.
+ * (`good_faith_required`). `name` is optional, at most REPORTER_NAME_MAX
+ * characters (`invalid_name`). `siteUrl` (the guest site) makes the page URL
+ * kept with it.
  *
  * A second open report from the same reporter on the same item is
  * `already_open`; a held, removed or deleted item is `not_found`; an unknown
@@ -168,6 +182,8 @@ export async function createReviewReport(
     rule: unknown;
     note: unknown;
     goodFaith: unknown;
+    /** The reporter's name, optional (DSA art. 16(2)(c)). */
+    name?: unknown;
     siteUrl?: string;
     now: Date;
   },
@@ -177,6 +193,8 @@ export async function createReviewReport(
   const illegal = i.rule === ILLEGAL_CONTENT;
   if (illegal && (note?.length ?? 0) < REPORT_EXPLANATION_MIN) return { ok: false, error: "explanation_required" };
   if (i.goodFaith !== true) return { ok: false, error: "good_faith_required" };
+  const name = reporterName(i.name);
+  if (name === undefined) return { ok: false, error: "invalid_name" };
   const reporter = i.reporter;
   if (reporter.kind === "host" && !reporter.userId) return { ok: false, error: "invalid" };
   if (
@@ -195,8 +213,8 @@ export async function createReviewReport(
   const pageUrl = i.siteUrl ? `${i.siteUrl.replace(/\/+$/, "")}/p/${encodeURIComponent(target.property_slug)}` : null;
   const result = (await db.query(
     `INSERT INTO review_reports (id, review_id, reply_id, reporter_kind, reporter_user_id, reporter_org_id, reporter_email,
-                                 reason_kind, rule, note, good_faith, page_url, created_at)
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, true, $11, $12)
+                                 reason_kind, rule, note, good_faith, page_url, created_at, reporter_name)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9, $10, true, $11, $12, $13)
      ON CONFLICT DO NOTHING`,
     [
       id,
@@ -211,6 +229,7 @@ export async function createReviewReport(
       note,
       pageUrl,
       i.now,
+      name,
     ],
   )) as { rowCount?: number | null };
   // The only conflict is the one-open-report-per-reporter index.

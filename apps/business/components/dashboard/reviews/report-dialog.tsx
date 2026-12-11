@@ -7,11 +7,14 @@ import {
   ILLEGAL_CONTENT_LABEL,
   REPORT_EXPLANATION_MIN,
   REPORT_GOOD_FAITH_STATEMENT,
+  REPORTER_NAME_MAX,
   REVIEW_RULE_IDS,
   REVIEW_RULES,
   type ReportReason,
 } from "@openbookings/pricing";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,6 +51,10 @@ export function ReportDialog({
   const [rule, setRule] = React.useState<ReportReason | "">("");
   const [note, setNote] = React.useState("");
   const [goodFaith, setGoodFaith] = React.useState(false);
+  // The member's account name until they change it; they may clear it.
+  const { data: session } = authClient.useSession();
+  const [name, setName] = React.useState<string | null>(null);
+  const shownName = name ?? session?.user?.name ?? "";
   const illegal = rule === ILLEGAL_CONTENT;
   const ready = rule !== "" && goodFaith && (!illegal || note.trim().length >= REPORT_EXPLANATION_MIN);
   const [error, setError] = React.useState<string | null>(null);
@@ -56,7 +63,7 @@ export function ReportDialog({
   const send = () =>
     startTransition(async () => {
       setError(null);
-      const input = { rule, note, goodFaith };
+      const input = { rule, note, goodFaith, name: shownName };
       const result = target.kind === "review" ? await reportReview(target.id, input) : await reportGuestAnswer(target.id, input);
       if (!result.ok) return setError(result.message);
       toast.success("Reported. We've emailed you a confirmation, and we'll email you the outcome.");
@@ -129,6 +136,19 @@ export function ReportDialog({
             maxLength={NOTE_MAX}
             value={note}
             onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+
+        <div className="grid gap-1.5">
+          <Label htmlFor={`report-${target.id}-name`}>
+            Your name{" "}
+            <span className="font-normal text-muted-foreground">(optional)</span>
+          </Label>
+          <Input
+            id={`report-${target.id}-name`}
+            value={shownName}
+            maxLength={REPORTER_NAME_MAX}
+            onChange={(e) => setName(e.target.value)}
           />
         </div>
 

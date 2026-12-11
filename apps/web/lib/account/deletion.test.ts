@@ -51,6 +51,8 @@ describe("anonymizeGuestData", () => {
     expect(calls[4].sql).toContain("author_name = 'Former guest'");
     expect(calls[4].sql).toContain("WHERE guest_user_id = $1");
     // No outcome email to a deleted account: the report keeps neither the account nor its email.
-    expect(calls[5].sql).toContain("UPDATE review_reports SET reporter_user_id = NULL, reporter_email = NULL WHERE reporter_user_id = $1");
+    expect(calls[5].sql).toContain(
+      "UPDATE review_reports SET reporter_user_id = NULL, reporter_email = NULL, reporter_name = NULL WHERE reporter_user_id = $1",
+    );
   });
 });

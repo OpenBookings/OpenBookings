@@ -8,6 +8,7 @@ import {
   ILLEGAL_CONTENT_LABEL,
   REPORT_EXPLANATION_MIN,
   REPORT_GOOD_FAITH_STATEMENT,
+  REPORTER_NAME_MAX,
   REVIEW_RULE_IDS,
   REVIEW_RULES,
 } from '@openbookings/pricing';
@@ -24,7 +25,7 @@ const FIELD = 'w-full rounded-[10px] border border-white/18 bg-white/5 px-3 text
 /**
  * The public report form: a notice under the EU Digital Services Act
  * (art. 16). A reason (a review rule, or illegal content with an explanation
- * of why), the good-faith statement, and an email for the receipt and the
+ * of why), the good-faith statement, an optional name, and an email for the receipt and the
  * outcome: the account's when signed in (shown, not editable), else one they
  * may type. Turnstile runs invisibly (it only draws a box when Cloudflare
  * wants a click); every attempt spends its token, so a refused one mints a
@@ -47,6 +48,7 @@ export function ReportForm({
   const [rule, setRule] = useState('');
   const [note, setNote] = useState('');
   const [typedEmail, setTypedEmail] = useState('');
+  const [name, setName] = useState('');
   const [goodFaith, setGoodFaith] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** Sent; `emailedTo`: where the receipt and the outcome go, if anywhere. */
@@ -91,6 +93,7 @@ export function ReportForm({
         note,
         goodFaith,
         email: email ? null : typedEmail,
+        name,
         turnstileToken: token,
       });
       if (result.ok) setDone({ emailedTo: result.emailStored ? (email ?? typedEmail.trim()) : null });
@@ -147,6 +150,21 @@ export function ReportForm({
           className="border-white/15 bg-white/5 text-white placeholder:text-white/40 dark:bg-white/5"
         />
       </label>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="report-name" className="text-sm font-medium">
+          Your name <span className="font-normal text-white/50">(optional)</span>
+        </label>
+        <input
+          id="report-name"
+          type="text"
+          autoComplete="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={REPORTER_NAME_MAX}
+          className={`${FIELD} h-11`}
+        />
+      </div>
 
       {email ? (
         <p className="text-[13px] text-white/65">

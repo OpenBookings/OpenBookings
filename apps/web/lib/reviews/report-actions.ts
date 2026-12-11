@@ -6,7 +6,7 @@ import { getPool } from '@openbookings/db';
 import { createReviewReport, type ModerationItem } from '@openbookings/db/reviews';
 import { bookingMailUrls } from '@openbookings/mailing/booking-send';
 import { sendReportReceipt } from '@openbookings/mailing/review-send';
-import { REPORT_EXPLANATION_MIN, type ReportReason } from '@openbookings/pricing';
+import { REPORT_EXPLANATION_MIN, REPORTER_NAME_MAX, type ReportReason } from '@openbookings/pricing';
 import { getServerSession } from '@/lib/auth';
 import { checkRateLimit, getClientIP } from '@/lib/rateLimit';
 import { TURNSTILE_ACTIONS, verifyTurnstile } from '@/lib/turnstile';
@@ -15,7 +15,8 @@ import { TURNSTILE_ACTIONS, verifyTurnstile } from '@/lib/turnstile';
  * The public "Report this review" form (/p/[hotel_slug]/reviews/[reviewId]/report).
  * Anyone may report a published review or reply; nobody is identified by it.
  * Each report is a notice under the EU Digital Services Act (art. 16): a
- * reason (a review rule, or illegal content with an explanation), the
+ * reason (a review rule, or illegal content with an explanation), an
+ * optional name, the
  * reporter's statement that it is accurate and complete, and where the item
  * is. In this order, each refusal before the next costs anything:
  *
@@ -41,6 +42,8 @@ export type ReportReviewInput = {
   goodFaith: unknown;
   /** Signed out: an address for the receipt and the outcome (optional). Ignored when signed in. */
   email: unknown;
+  /** Their name, optional (DSA art. 16(2)(c)). */
+  name?: unknown;
   turnstileToken: unknown;
 };
 
@@ -59,6 +62,7 @@ const MESSAGES = {
   explanation_required: `Explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters.`,
   good_faith_required: 'Confirm that your report is accurate and complete.',
   invalid_email: "That email address doesn't look right. Check it, or leave it empty.",
+  invalid_name: `Keep your name under ${REPORTER_NAME_MAX} characters, or leave it empty.`,
 } as const;
 
 const fail = (key: keyof typeof MESSAGES): ReportReviewResult => ({ ok: false, message: MESSAGES[key] });
@@ -92,6 +96,7 @@ export async function reportReviewPublic(input: ReportReviewInput): Promise<Repo
       rule: input.rule,
       note: input.note,
       goodFaith: input.goodFaith,
+      name: input.name,
       siteUrl: bookingMailUrls().webUrl,
       now: new Date(),
     });

@@ -123,8 +123,8 @@ describe("itemView", () => {
         fragments: [],
         checkSource: "regex",
         reports: [
-          { id: "r1", reporterKind: "public", reason: "personal_details", note: null, goodFaith: true, pageUrl: "https://ob.example/p/hotel", emailLeft: true, status: "open", createdAt: WRITTEN },
-          { id: "r2", reporterKind: "public", reason: "illegal", note: "Defamation of a named employee under Dutch law.", goodFaith: false, pageUrl: null, emailLeft: false, status: "open", createdAt: WRITTEN },
+          { id: "r1", reporterKind: "public", reason: "personal_details", note: null, goodFaith: true, pageUrl: "https://ob.example/p/hotel", name: "Pat Jansen", emailLeft: true, status: "open", createdAt: WRITTEN },
+          { id: "r2", reporterKind: "public", reason: "illegal", note: "Defamation of a named employee under Dutch law.", goodFaith: false, pageUrl: null, name: null, emailLeft: false, status: "open", createdAt: WRITTEN },
         ],
       }),
       WRITTEN,
@@ -133,9 +133,10 @@ describe("itemView", () => {
     expect(view.badge).toEqual({ text: "Live while you look", tone: "blue" });
     expect(view.footnote).toBe("Reply · the review it answers is live");
     expect(view.reports).toEqual([
-      { who: "Public", rule: "No personal details", illegal: false, note: null, pageUrl: "https://ob.example/p/hotel", extra: "no note, email left for the outcome" },
+      { who: "Public", name: "Pat Jansen", rule: "No personal details", illegal: false, note: null, pageUrl: "https://ob.example/p/hotel", extra: "no note, email left for the outcome" },
       {
         who: "Public",
+        name: null,
         rule: "Illegal content",
         illegal: true,
         note: "Defamation of a named employee under Dutch law.",
@@ -180,7 +181,7 @@ describe("itemView", () => {
         decision: { decision: "kept", rules: [], illegal: false, trigger: "check", note: null, decidedAt: WRITTEN, decidedBy: "staff@example.test", restoredAt: null },
         reopened: true,
         reports: [
-          { id: "r1", reporterKind: "host", reason: "personal_details", note: "Names our staff", goodFaith: true, pageUrl: null, emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },
+          { id: "r1", reporterKind: "host", reason: "personal_details", note: "Names our staff", goodFaith: true, pageUrl: null, name: null, emailLeft: false, status: "open", createdAt: new Date(WRITTEN.getTime() + 3_600_000) },
         ],
       }),
       WRITTEN,

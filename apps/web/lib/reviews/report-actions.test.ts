@@ -12,7 +12,7 @@ let sessionError: Error | null = null;
 const captured: unknown[] = [];
 let ip = '';
 const verified: { token: unknown; ip: string | null; action: string }[] = [];
-const reported: { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown }[] = [];
+const reported: { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown; name?: unknown }[] = [];
 let reportResult: unknown = { ok: true, reportId: 'report-1', propertyName: 'Canal House' };
 const receipts: unknown[] = [];
 
@@ -99,6 +99,13 @@ describe('reportReviewPublic', () => {
       { kind: 'public', userId: null, email: null },
       { kind: 'public', userId: null, email: null },
     ]);
+  });
+
+  it('passes an optional name on; a too-long one is explained', async () => {
+    await reportReviewPublic(input({ name: '  Pat Jansen ' }));
+    expect(reported[0]).toMatchObject({ name: '  Pat Jansen ' });
+    reportResult = { ok: false, error: 'invalid_name' };
+    expect(await reportReviewPublic(input({ name: 'x'.repeat(200) }))).toEqual({ ok: false, message: expect.stringMatching(/name/) });
   });
 
   it('confirms receipt at the email the report keeps, and only then', async () => {

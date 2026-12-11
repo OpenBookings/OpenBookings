@@ -18,7 +18,7 @@ const checked: string[] = [];
 const posted: { body: string; check: Check }[] = [];
 const edited: { body: string; check: Check }[] = [];
 const repliedMail: string[] = [];
-type Report = { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown; now?: Date };
+type Report = { item: unknown; reporter: unknown; rule: unknown; note: unknown; goodFaith?: unknown; siteUrl?: unknown; name?: unknown; now?: Date };
 const reports: Report[] = [];
 const receipts: unknown[] = [];
 const holdNotices: unknown[] = [];
@@ -171,6 +171,7 @@ describe("reporting a review", () => {
         rule: "abuse",
         note: "Insults our staff.",
         goodFaith: true,
+        name: undefined,
         siteUrl: expect.stringMatching(/^https?:\/\//),
         now: expect.any(Date),
       },
@@ -181,6 +182,11 @@ describe("reporting a review", () => {
     const why = "It names our receptionist and accuses her of theft: defamation.";
     expect(await reportReview("review-1", { rule: "illegal", note: why, goodFaith: false })).toEqual({ ok: true });
     expect(reports[0]).toMatchObject({ rule: "illegal", note: why, goodFaith: false });
+  });
+
+  it("passes the name the dialog sends", async () => {
+    await reportReview("review-1", { rule: "abuse", note: "", goodFaith: true, name: "Anna de Vries" });
+    expect(reports[0]).toMatchObject({ name: "Anna de Vries" });
   });
 
   it("confirms receipt to the reporting member's own address", async () => {

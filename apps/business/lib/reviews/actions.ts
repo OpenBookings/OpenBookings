@@ -17,7 +17,7 @@ import { bookingMailUrls } from "@openbookings/mailing/booking-send";
 import { sendHoldNotice, sendReportReceipt, sendReportsClosed, sendReviewReplied } from "@openbookings/mailing/review-send";
 import { deliverMessageToRecipient, detectCircumvention } from "@openbookings/messaging";
 import { checkText } from "@openbookings/moderation";
-import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, type ReportReason, type TextCheck } from "@openbookings/pricing";
+import { REPLY_BODY_MAX, REPORT_EXPLANATION_MIN, REPORTER_NAME_MAX, type ReportReason, type TextCheck } from "@openbookings/pricing";
 import { getServerSession } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { messageFor, reviewActor } from "./actor";
@@ -161,6 +161,7 @@ const REPORT_MESSAGES = {
   explanation_required: `Explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters.`,
   good_faith_required: "Confirm that your report is accurate and complete.",
   invalid_email: "Your account's email address can't be used. Contact support.",
+  invalid_name: `Keep the name under ${REPORTER_NAME_MAX} characters, or leave it empty.`,
   rate_limited: "You're going a bit fast. Wait a few minutes and try again.",
 } as const;
 
@@ -171,6 +172,8 @@ export type ReportInput = {
   note: string;
   /** The good-faith statement, ticked. */
   goodFaith: boolean;
+  /** The reporter's name, optional (DSA art. 16(2)(c)); the dialog prefills the member's account name. */
+  name?: string;
 };
 
 /**
@@ -195,6 +198,7 @@ async function reportAs(target: { reviewId: string } | { replyId: string }, inpu
     rule: input?.rule,
     note: input?.note,
     goodFaith: input?.goodFaith,
+    name: input?.name,
     siteUrl: bookingMailUrls().webUrl,
     now: new Date(),
   });

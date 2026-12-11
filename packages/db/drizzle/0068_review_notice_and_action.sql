@@ -10,6 +10,11 @@
 --   good_faith    the reporter confirmed the report is accurate and complete
 --                 to the best of their knowledge. Required for new reports
 --                 (createReviewReport); false on reports made before 0068.
+--   reporter_name the name the reporter gave, if any (optional, DSA art.
+--                 16(2)(c); a host's is prefilled with the member's account
+--                 name). Deleted with the report after 12 months, and cleared
+--                 with the account and email when its reporter's account is
+--                 deleted (apps/web/lib/account/deletion.ts).
 --   page_url      the public page the item was on when it was reported. With
 --                 review_id and reply_id it is the item's exact location.
 --
@@ -54,6 +59,7 @@ SET lock_timeout = '5s';
 
 ALTER TABLE review_reports
   ADD COLUMN IF NOT EXISTS closed_reason text NULL,
+  ADD COLUMN IF NOT EXISTS reporter_name text NULL,
   ADD COLUMN IF NOT EXISTS reason_kind text NOT NULL DEFAULT 'rule',
   ADD COLUMN IF NOT EXISTS good_faith boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS page_url text NULL;
@@ -75,6 +81,9 @@ ALTER TABLE review_reports ADD CONSTRAINT review_reports_closed_reason_check CHE
 
 ALTER TABLE review_reports DROP CONSTRAINT IF EXISTS review_reports_page_url_check;
 ALTER TABLE review_reports ADD CONSTRAINT review_reports_page_url_check CHECK (char_length(page_url) <= 2048);
+
+ALTER TABLE review_reports DROP CONSTRAINT IF EXISTS review_reports_reporter_name_check;
+ALTER TABLE review_reports ADD CONSTRAINT review_reports_reporter_name_check CHECK (char_length(reporter_name) <= 100);
 
 ALTER TABLE review_reports DROP CONSTRAINT IF EXISTS review_reports_reporter_email_check;
 ALTER TABLE review_reports ADD CONSTRAINT review_reports_reporter_email_check CHECK (char_length(reporter_email) <= 254);

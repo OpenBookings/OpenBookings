@@ -68,6 +68,9 @@ export const ILLEGAL_CONTENT_LABEL = {
 /** The fewest characters an illegal-content report's explanation has (also a CHECK in migration 0068). */
 export const REPORT_EXPLANATION_MIN = 30;
 
+/** The longest name a reporter may leave (optional, DSA art. 16(2)(c); also a CHECK in migration 0068). */
+export const REPORTER_NAME_MAX = 100;
+
 /** What every reporter confirms before a report is sent (DSA art. 16(2)(d)). */
 export const REPORT_GOOD_FAITH_STATEMENT =
   "I confirm the information in this report is accurate and complete, to the best of my knowledge.";

@@ -192,7 +192,8 @@ export function ReviewItem({ view }: { view: ItemView }) {
           <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
             {view.reports.map((r, i) => (
               <li key={i}>
-                <strong>{r.who}</strong> reported it as <em>{r.rule}</em>
+                <strong>{r.who}</strong>
+                {r.name ? <> ({r.name})</> : null} reported it as <em>{r.rule}</em>
                 {r.note ? (
                   <>
                     {r.illegal ? ", because: " : ": "}&ldquo;{r.note}&rdquo;

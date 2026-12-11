@@ -77,6 +77,8 @@ export type ItemView = {
   footnote: string;
   reports: Array<{
     who: "Host" | "Public";
+    /** The name the reporter gave, if any. */
+    name: string | null;
     rule: string;
     /** Illegal content: the note is the reporter's explanation of why. */
     illegal: boolean;
@@ -280,6 +282,7 @@ export function itemView(row: QueueRow, now: Date): ItemView {
     footnote: footnote(row),
     reports: row.reports.map((r) => ({
       who: r.reporterKind === "host" ? "Host" : "Public",
+      name: r.name,
       rule: reportReasonTitle(r.reason),
       illegal: r.reason === "illegal",
       note: r.note,

@@ -1446,6 +1446,8 @@ export const reviewReports = pgTable(
     reporterUserId: text("reporter_user_id"),
     reporterOrgId: text("reporter_org_id"),
     reporterEmail: text("reporter_email"),
+    /** The name the reporter gave, if any (0068). */
+    reporterName: text("reporter_name"),
     /** 'rule' | 'illegal' (0068), enforced by a DB check. */
     reasonKind: text("reason_kind").notNull().default("rule"),
     /** One of REVIEW_RULE_IDS (@openbookings/pricing) for a 'rule' report; NULL for 'illegal' (0068). */
