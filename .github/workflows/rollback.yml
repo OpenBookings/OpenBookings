@@ -1,13 +1,14 @@
 # Put an app back on an image it was already running.
 #
-# Every CI push tags its images with the commit SHA and those tags are
+# Every image is tagged with its commit SHA (pushed by the merge queue, or by
+# the push to main when the queue did not build it) and those tags are
 # immutable, so a rollback is only ever "point the container at an older tag
 # and deploy" -- there is nothing to rebuild and no dependency on the state of
 # main.
 #
 # Only recent SHAs are there to return to: each release prunes the registry
-# down to the newest three SHA tags per app (plus whatever the container is
-# running) -- see .github/scripts/prune-registry.sh.
+# down to the newest three SHA tags on main per app (plus whatever the
+# container is running) -- see .github/scripts/prune-registry.sh.
 #
 # This rolls back CODE ONLY. Migrations are never reversed: an older image runs
 # against today's schema, which is precisely why every migration in

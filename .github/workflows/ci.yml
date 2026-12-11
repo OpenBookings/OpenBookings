@@ -77,9 +77,9 @@ jobs:
   #
   # Everything that proves a change is correct runs here. On a PR push: lint,
   # typecheck and tests, the quick feedback while working. In the merge queue:
-  # those again, plus every affected image built, on the exact commit main will
-  # move to. A push to main does not re-run any of it, it only builds, pushes
-  # and releases. That is why main's ruleset requires the merge queue rather
+  # those again, plus every affected image built and pushed, on the exact
+  # commit main will move to. A push to main does not re-run any of it: it
+  # reuses those images and releases. That is why main's ruleset requires the merge queue rather
   # than "Require branches to be up to date": a branch never has to be updated
   # and re-run just because something else merged first.
   #
@@ -323,15 +323,20 @@ jobs:
   # ---- Merge queue and main --------------------------------------------------
 
   # What to build, and whether to publish it. In the merge queue or on a push
-  # that is the changed paths; on a manual run it is the boxes ticked. Not on
-  # a PR push: images are built once, in the merge queue, not on every push to
-  # a branch and again after each update from main. Need an image from a
+  # that is the apps the change affects (Turborepo's package graph, plus path
+  # rules for what it cannot see); on a manual run it is the boxes ticked. Not
+  # on a PR push: images are built once, in the merge queue, not on every push
+  # to a branch and again after each update from main. Need an image from a
   # branch? Run the workflow by hand on it.
   #
-  # `publish` = push the images to the registry and roll production. Always on
-  # a push to main, never in the queue, and on a manual run only with
-  # `release`. `migrate` = apply pending migrations to production: on a push
-  # when a migration file changed, on a manual run only with `migrate`.
+  # `push_images` = push the built images to the registry under the commit's
+  # SHA. In the queue and on a push (where the build jobs reuse what the queue
+  # pushed), and on a manual run only with `release`. A queue image whose
+  # commit never reaches main is pruned a day later (prune-registry.sh).
+  # `publish` = roll production to them. Always on a push to main, never in
+  # the queue, and on a manual run only with `release`. `migrate` = apply
+  # pending migrations to production: on a push when a migration file
+  # changed, on a manual run only with `migrate`.
   detect:
     name: Detect changed apps
     if: github.event_name != 'pull_request'
@@ -344,6 +349,7 @@ jobs:
       support: ${{ steps.pick.outputs.support }}
       invoice-job: ${{ steps.pick.outputs.invoice-job }}
       migrate: ${{ steps.pick.outputs.migrate }}
+      push_images: ${{ steps.pick.outputs.push_images }}
       publish: ${{ steps.pick.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -351,50 +357,55 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Which apps the change affects, from Turborepo's package graph: a file
+      # in the app, in a workspace package it uses, or in its own bun.lock
+      # entries. See .github/scripts/affected-apps.sh. The base is main before
+      # this queue entry, or before this push.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          bun-version: 1.3.13
+      - name: Apps the change affects
+        id: affected
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: .github/scripts/affected-apps.sh "$BASE" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+
+      # What Turborepo cannot see. ci.yml and .github/scripts are in every app
+      # filter. ci.yml defines the build args, so changing it changes what
+      # lands in the image. The scripts are not a build input at all -- but
+      # rolling is gated on an image having been rebuilt, so without this a fix
+      # to roll-container.sh or check-release.sh can never reach production.
+      # Both omissions orphan a correction until some unrelated commit happens
+      # to trigger a rebuild. The root package.json and turbo.json change how
+      # every workspace builds. The app's own folder is listed too, so a
+      # Turborepo failure that went unnoticed still cannot skip a changed app.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: github.event_name != 'workflow_dispatch'
         with:
-          # ci.yml and .github/scripts are in every app filter. ci.yml
-          # defines the build args, so changing it changes what lands in the
-          # image. The scripts are not a build input at all -- but rolling is
-          # gated on an image having been rebuilt, so without this a fix to
-          # roll-container.sh or check-release.sh can never reach production.
-          # Both omissions orphan a correction until some unrelated commit
-          # happens to trigger a rebuild.
           filters: |
+            shared: &shared
+              - '.github/workflows/ci.yml'
+              - '.github/scripts/**'
+              - 'package.json'
+              - 'turbo.json'
             web:
+              - *shared
               - 'apps/web/**'
-              - '.github/workflows/ci.yml'
-              - '.github/scripts/**'
-              - 'packages/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
             business:
+              - *shared
               - 'apps/business/**'
-              - '.github/workflows/ci.yml'
-              - '.github/scripts/**'
-              - 'packages/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
             docs:
+              - *shared
               - 'apps/docs/**'
-              - '.github/workflows/ci.yml'
-              - '.github/scripts/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
             admin:
+              - *shared
               - 'apps/admin/**'
-              - '.github/workflows/ci.yml'
-              - '.github/scripts/**'
-              - 'packages/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
             support:
+              - *shared
               - 'apps/support-bot/**'
               # What the assistants search (apps/support-bot/src/knowledge):
               # a docs or legal change must reach the bot's image too.
@@ -402,20 +413,9 @@ jobs:
               - 'apps/business/content/legal/host-agreement/**'
               - 'apps/web/content/legal/**'
               - 'apps/web/lib/legal/documents.ts'
-              - '.github/workflows/ci.yml'
-              - '.github/scripts/**'
-              - 'packages/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
             invoice-job:
+              - *shared
               - 'apps/invoice-job/**'
-              - '.github/workflows/ci.yml'
-              - '.github/scripts/**'
-              - 'packages/**'
-              - 'package.json'
-              - 'bun.lock'
-              - 'turbo.json'
             # Only the migration files, not the whole db package: a schema.ts
             # edit with no accompanying .sql has nothing to apply.
             db:
@@ -437,6 +437,12 @@ jobs:
           F_SUPPORT: ${{ steps.filter.outputs.support }}
           F_INVOICE_JOB: ${{ steps.filter.outputs.invoice-job }}
           F_DB: ${{ steps.filter.outputs.db }}
+          T_WEB: ${{ steps.affected.outputs.web }}
+          T_BUSINESS: ${{ steps.affected.outputs.business }}
+          T_DOCS: ${{ steps.affected.outputs.docs }}
+          T_ADMIN: ${{ steps.affected.outputs.admin }}
+          T_SUPPORT: ${{ steps.affected.outputs.support }}
+          T_INVOICE_JOB: ${{ steps.affected.outputs.invoice-job }}
           I_WEB: ${{ inputs.web }}
           I_BUSINESS: ${{ inputs.business }}
           I_DOCS: ${{ inputs.docs }}
@@ -454,9 +460,19 @@ jobs:
               exit 1
             fi
             web=$I_WEB business=$I_BUSINESS docs=$I_DOCS admin=$I_ADMIN support=$I_SUPPORT invoice_job=$I_INVOICE_JOB
-            migrate=$I_MIGRATE publish=$I_RELEASE
+            migrate=$I_MIGRATE publish=$I_RELEASE push_images=$I_RELEASE
           else
-            web=$F_WEB business=$F_BUSINESS docs=$F_DOCS admin=$F_ADMIN support=$F_SUPPORT invoice_job=$F_INVOICE_JOB
+            either() { if [ "$1" = "true" ] || [ "$2" = "true" ]; then echo true; else echo false; fi; }
+            web=$(either "$F_WEB" "$T_WEB")
+            business=$(either "$F_BUSINESS" "$T_BUSINESS")
+            docs=$(either "$F_DOCS" "$T_DOCS")
+            admin=$(either "$F_ADMIN" "$T_ADMIN")
+            support=$(either "$F_SUPPORT" "$T_SUPPORT")
+            invoice_job=$(either "$F_INVOICE_JOB" "$T_INVOICE_JOB")
+            # Images are built and pushed once, in the merge queue, for the
+            # exact commit main then moves to; the push reuses them (see the
+            # build jobs). Only the push releases.
+            push_images=true
             if [ "$EVENT" = "push" ]; then
               migrate=$F_DB publish=true
             else
@@ -472,6 +488,7 @@ jobs:
             echo "support=$support"
             echo "invoice-job=$invoice_job"
             echo "migrate=$migrate"
+            echo "push_images=$push_images"
             echo "publish=$publish"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -485,36 +502,48 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.publish == 'true'
+        if: needs.detect.outputs.push_images == 'true'
         with:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
           password: ${{ secrets.SCW_SECRET_KEY }}
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
         with:
           context: .
           file: ./apps/web/Dockerfile
-          push: ${{ needs.detect.outputs.publish == 'true' }}
-          # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (a queue run's
-          # cache is scoped to its temporary branch and would just crowd the
-          # 10 GB limit); the merge queue reads main's.
-          cache-from: type=gha,scope=web
-          cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=web,mode=max' || '' }}
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
+          # Layer cache in the registry, one `buildcache` tag per image (never
+          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
+          # write that to its own temporary branch, where no later run finds
+          # it, and the queue is now the only place images are built. The
+          # dependency install is reused whenever bun.lock and the package
+          # manifests did not change.
+          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web:buildcache
+          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-web:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # A mounted secret, not a build arg: build args are recorded in build
           # metadata and provenance attestations, and this token can write to
           # every project in the org. It is only needed to upload source maps --
           # without it the build still succeeds, it just ships minified traces.
-          # Only when publishing: a merge-queue build is a check, not a
-          # release, and main rebuilds and uploads the same commit anyway.
-          secrets: ${{ needs.detect.outputs.publish == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
+          # Whenever the image is pushed: in the merge queue that is the build
+          # main will run, as the push to main reuses it.
+          secrets: ${{ needs.detect.outputs.push_images == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
           # platform to pull something nobody chose.
           tags: |
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web:${{ github.sha }}
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web:main
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-web:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           build-args: |
             # Both origins, under the same names the code reads. Every image
             # gets both because the two apps link at each other.
@@ -551,36 +580,48 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.publish == 'true'
+        if: needs.detect.outputs.push_images == 'true'
         with:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
           password: ${{ secrets.SCW_SECRET_KEY }}
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
         with:
           context: .
           file: ./apps/business/Dockerfile
-          push: ${{ needs.detect.outputs.publish == 'true' }}
-          # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (a queue run's
-          # cache is scoped to its temporary branch and would just crowd the
-          # 10 GB limit); the merge queue reads main's.
-          cache-from: type=gha,scope=business
-          cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=business,mode=max' || '' }}
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
+          # Layer cache in the registry, one `buildcache` tag per image (never
+          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
+          # write that to its own temporary branch, where no later run finds
+          # it, and the queue is now the only place images are built. The
+          # dependency install is reused whenever bun.lock and the package
+          # manifests did not change.
+          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business:buildcache
+          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-business:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # A mounted secret, not a build arg: build args are recorded in build
           # metadata and provenance attestations, and this token can write to
           # every project in the org. It is only needed to upload source maps --
           # without it the build still succeeds, it just ships minified traces.
-          # Only when publishing: a merge-queue build is a check, not a
-          # release, and main rebuilds and uploads the same commit anyway.
-          secrets: ${{ needs.detect.outputs.publish == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
+          # Whenever the image is pushed: in the merge queue that is the build
+          # main will run, as the push to main reuses it.
+          secrets: ${{ needs.detect.outputs.push_images == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
           # platform to pull something nobody chose.
           tags: |
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business:${{ github.sha }}
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business:main
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-business:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           build-args: |
             # Both origins, under the same names the code reads. Every image
             # gets both because the two apps link at each other.
@@ -616,29 +657,41 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.publish == 'true'
+        if: needs.detect.outputs.push_images == 'true'
         with:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
           password: ${{ secrets.SCW_SECRET_KEY }}
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
         with:
           context: .
           file: ./apps/docs/Dockerfile
-          push: ${{ needs.detect.outputs.publish == 'true' }}
-          # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (a queue run's
-          # cache is scoped to its temporary branch and would just crowd the
-          # 10 GB limit); the merge queue reads main's.
-          cache-from: type=gha,scope=docs
-          cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=docs,mode=max' || '' }}
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
+          # Layer cache in the registry, one `buildcache` tag per image (never
+          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
+          # write that to its own temporary branch, where no later run finds
+          # it, and the queue is now the only place images are built. The
+          # dependency install is reused whenever bun.lock and the package
+          # manifests did not change.
+          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs:buildcache
+          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-docs:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
           # platform to pull something nobody chose.
           tags: |
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs:${{ github.sha }}
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs:main
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-docs:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
 
   build-admin:
     needs: detect
@@ -650,29 +703,41 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.publish == 'true'
+        if: needs.detect.outputs.push_images == 'true'
         with:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
           password: ${{ secrets.SCW_SECRET_KEY }}
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
         with:
           context: .
           file: ./apps/admin/Dockerfile
-          push: ${{ needs.detect.outputs.publish == 'true' }}
-          # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (a queue run's
-          # cache is scoped to its temporary branch and would just crowd the
-          # 10 GB limit); the merge queue reads main's.
-          cache-from: type=gha,scope=admin
-          cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=admin,mode=max' || '' }}
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
+          # Layer cache in the registry, one `buildcache` tag per image (never
+          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
+          # write that to its own temporary branch, where no later run finds
+          # it, and the queue is now the only place images are built. The
+          # dependency install is reused whenever bun.lock and the package
+          # manifests did not change.
+          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin:buildcache
+          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-admin:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
           # platform to pull something nobody chose.
           tags: |
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin:${{ github.sha }}
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin:main
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-admin:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           build-args: |
             # The origins the emails the admin sends link to (cancel, refund),
             # under the names the code reads.
@@ -692,7 +757,7 @@ jobs:
           fetch-depth: 0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.publish == 'true'
+        if: needs.detect.outputs.push_images == 'true'
         with:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
@@ -705,28 +770,40 @@ jobs:
         run: |
           echo "version=$(.github/scripts/release-version.sh HEAD)" >> "$GITHUB_OUTPUT"
           echo "date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
         with:
           context: .
           file: ./apps/support-bot/Dockerfile
-          push: ${{ needs.detect.outputs.publish == 'true' }}
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
           build-args: |
             RELEASE_VERSION=${{ steps.commit.outputs.version }}
             GIT_SHA=${{ github.sha }}
             GIT_COMMIT_DATE=${{ steps.commit.outputs.date }}
-          # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (a queue run's
-          # cache is scoped to its temporary branch and would just crowd the
-          # 10 GB limit); the merge queue reads main's.
-          cache-from: type=gha,scope=support-bot
-          cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=support-bot,mode=max' || '' }}
+          # Layer cache in the registry, one `buildcache` tag per image (never
+          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
+          # write that to its own temporary branch, where no later run finds
+          # it, and the queue is now the only place images are built. The
+          # dependency install is reused whenever bun.lock and the package
+          # manifests did not change.
+          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:buildcache
+          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-support:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
           # platform to pull something nobody chose.
           tags: |
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:${{ github.sha }}
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:main
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-support:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
 
   # The monthly commission-invoice job. A Scaleway Serverless Job, not a
   # container: built and pushed here, never rolled. The job definition points
@@ -742,29 +819,41 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.publish == 'true'
+        if: needs.detect.outputs.push_images == 'true'
         with:
           registry: ${{ env.SCW_REGISTRY }}
           username: nologin
           password: ${{ secrets.SCW_SECRET_KEY }}
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
         with:
           context: .
           file: ./apps/invoice-job/Dockerfile
-          push: ${{ needs.detect.outputs.publish == 'true' }}
-          # Layer cache: the dependency install is reused whenever bun.lock and
-          # the package manifests did not change. Only main writes it (a queue run's
-          # cache is scoped to its temporary branch and would just crowd the
-          # 10 GB limit); the merge queue reads main's.
-          cache-from: type=gha,scope=invoice-job
-          cache-to: ${{ needs.detect.outputs.publish == 'true' && 'type=gha,scope=invoice-job,mode=max' || '' }}
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
+          # Layer cache in the registry, one `buildcache` tag per image (never
+          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
+          # write that to its own temporary branch, where no later run finds
+          # it, and the queue is now the only place images are built. The
+          # dependency install is reused whenever bun.lock and the package
+          # manifests did not change.
+          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job:buildcache
+          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-invoice-job:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
           # platform to pull something nobody chose.
           tags: |
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job:${{ github.sha }}
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job:main
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-invoice-job:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
 
   release:
     name: Release
@@ -977,12 +1066,17 @@ jobs:
         env:
           KEEP: 3
           PROTECT_TAGS: ${{ github.sha }}
+          # So "the newest 3" are releases on main, not merge-queue builds of
+          # commits that never landed (see prune-registry.sh).
+          ORPHAN_MIN_AGE_HOURS: 24
           WEB_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_WEB }}
           BUSINESS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_BUSINESS }}
           DOCS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_DOCS }}
           ADMIN_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_ADMIN }}
         run: |
           set -uo pipefail
+          MAIN_SHAS="$(git rev-list --first-parent -n 200 "$GITHUB_SHA" | tr '\n' ' ')"
+          export MAIN_SHAS
 
           failed=0
           .github/scripts/prune-registry.sh openbookings-web      "$WEB_CONTAINER_ID"      || failed=1
