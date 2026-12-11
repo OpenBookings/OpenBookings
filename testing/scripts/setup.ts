@@ -15,9 +15,12 @@
  * points at a shared database, and this script wipes what it connects to.
  */
 
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
+import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
+import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { commissionSplit } from "@openbookings/billing/commission";
 import { confirmBookingPolicy } from "@openbookings/db";
@@ -26,6 +29,12 @@ import { applicationFeeCents } from "@openbookings/stripe/fees";
 
 const LOCAL_DEFAULT = "postgres://postgres:postgres@127.0.0.1:5433/openbookings";
 const COMMISSION_RATE = 0.045;
+/**
+ * The link token of the seeded request to accept the Host Agreement for
+ * seed-user-onboarding's company: open /sign/<token> on the business app.
+ * Only its sha256 is stored, as the app does. Made up; local data only.
+ */
+const SEED_SIGN_TOKEN = "seed-sign-request-token-for-local-test-only";
 /** The hotel that gets STRIPE_CONNECT_ACCOUNT_ID, so it can take a test payment. */
 const CHECKOUT_PROPERTY_ID = "5eed1000-0000-4000-8000-000000000001";
 
@@ -58,6 +67,9 @@ async function withClient<T>(connectionString: string, fn: (db: Client) => Promi
 
 async function reset(db: Client): Promise<void> {
   await db.query(`DROP SCHEMA IF EXISTS drizzle CASCADE`);
+  // The snapshot creates `app` (the RLS helpers, 0048) too; a second run
+  // failed on it until it was dropped here as well.
+  await db.query(`DROP SCHEMA IF EXISTS app CASCADE`);
   await db.query(`DROP SCHEMA IF EXISTS public CASCADE`);
   await db.query(`CREATE SCHEMA public`);
 }
@@ -65,7 +77,7 @@ async function reset(db: Client): Promise<void> {
 async function seedBookings(db: Client): Promise<number> {
   const { rows: bookings } = await db.query<{ id: string; confirmed_at: Date }>(
     `SELECT id, COALESCE(confirmed_at, created_at) AS confirmed_at
-       FROM bookings WHERE id::text LIKE '5eed4000-%' ORDER BY id`,
+       FROM bookings WHERE id::text LIKE '5eed400_-0000-4000-8000-%' ORDER BY id`,
   );
 
   for (const booking of bookings) {
@@ -131,6 +143,16 @@ async function main(): Promise<void> {
        VALUES ('seed-org-lantern', $1, 'seed-user-owner', 'Sanne de Vries', 'Owner', now() - interval '118 days')`,
       [RATES_TAX_INCLUSIVE_DOC_ID],
     );
+    // The open sign request: for the current agreement, expiring like a fresh one.
+    await db.query(
+      `INSERT INTO host_agreement_sign_requests
+         (requested_by_user_id, signer_name, signer_role, signer_email, legal_company_name, doc_id,
+          token_hash, created_at, last_sent_at, expires_at)
+       VALUES ('seed-user-onboarding', 'Joris Peeters', 'Director', 'signer@openbookings.test',
+               'Harbour Light Hotels B.V.', $1, $2, now() - interval '1 day', now() - interval '1 day',
+               now() - interval '1 day' + make_interval(days => $3))`,
+      [HOST_AGREEMENT_DOC_ID, createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
+    );
     const account = process.env.STRIPE_CONNECT_ACCOUNT_ID?.trim();
     if (account) {
       await db.query(`UPDATE properties SET stripe_account_id = $2 WHERE id = $1`, [CHECKOUT_PROPERTY_ID, account]);
@@ -147,6 +169,7 @@ async function main(): Promise<void> {
     );
   });
 
+  console.log(`  sign request /sign/${SEED_SIGN_TOKEN} (for onboarding@openbookings.test's company)`);
   console.log("\nDone. Sign in as owner@openbookings.test (host) or guest@openbookings.test (guest).");
   console.log("The accounts and hotels are listed in testing/README.md.");
 }
