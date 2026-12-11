@@ -11,7 +11,7 @@
  */
 import { $ } from 'bun';
 import { writeFileSync } from 'node:fs';
-import { parsePrReleaseNote, RELEASE_NOTE_HEADING, releaseNoteText } from '../lib/release-notes';
+import { isDependabot, parsePrReleaseNote, RELEASE_NOTE_HEADING, releaseNoteText } from '../lib/release-notes';
 
 const [number, outFile] = Bun.argv.slice(2);
 if (!number || !/^\d+$/.test(number) || !outFile) {
@@ -26,7 +26,7 @@ const pr = (await $`gh pr view ${number} --json body,author`.json()) as {
 
 writeFileSync(outFile, '');
 
-if (/dependabot/i.test(pr.author.login)) {
+if (isDependabot(pr.author)) {
   console.log(`#${number} is from Dependabot: no release note needed.`);
   process.exit(0);
 }

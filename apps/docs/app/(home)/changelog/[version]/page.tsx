@@ -2,15 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChangelogMarkdown, fullDateFormat, isoDay } from '@/components/changelog';
-import { getChangelog, type ChangelogRelease } from '@/lib/changelog';
+import { getChangelog, getRelease, type ChangelogRelease } from '@/lib/changelog';
 
 // Must be a literal for Next; keep it equal to CHANGELOG_REVALIDATE_SECONDS.
 export const revalidate = 900;
 
 async function findRelease(params: Promise<{ version: string }>) {
   const { version } = await params;
-  const wanted = decodeURIComponent(version);
-  return (await getChangelog()).find((release) => release.version === wanted);
+  return getRelease(decodeURIComponent(version));
 }
 
 /** One entry: the page's title. Several: each its own section. */

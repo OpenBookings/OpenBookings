@@ -8,9 +8,18 @@
  * release appears without rebuilding the docs.
  */
 import { gitConfig } from './shared';
-import { parseReleaseBody, slugify, summaryOf } from './release-notes';
+import { parseReleaseBody, summaryOf, uniqueSlugs } from './release-notes';
 
 export const CHANGELOG_REVALIDATE_SECONDS = 900;
+
+/**
+ * GitHub returns releases 100 at a time, newest first. The changelog reads up
+ * to this many pages; a release page further back is still found by its tag
+ * (`getRelease`). Each page is one request per revalidation, against GitHub's
+ * 60 an hour without a token.
+ */
+const PER_PAGE = 100;
+const MAX_PAGES = 5;
 
 export interface ChangelogEntry {
   /** unique across the changelog: the release version and the title's slug */
@@ -55,12 +64,10 @@ export function toChangelog(releases: GitHubRelease[]): ChangelogRelease[] {
     .map((release) => {
       const version = release.tag_name;
       const date = new Date(release.published_at!);
-      const seen = new Map<string, number>();
-      const entries = parseReleaseBody(release.body).map((entry) => {
-        const base = slugify(entry.title);
-        const count = (seen.get(base) ?? 0) + 1;
-        seen.set(base, count);
-        const slug = count === 1 ? base : `${base}-${count}`;
+      const notes = parseReleaseBody(release.body);
+      const slugs = uniqueSlugs(notes.map((entry) => entry.title));
+      const entries = notes.map((entry, i) => {
+        const slug = slugs[i];
         return {
           id: `${version}-${slug}`,
           slug,
@@ -78,33 +85,60 @@ export function toChangelog(releases: GitHubRelease[]): ChangelogRelease[] {
     .sort((a, b) => b.date.getTime() - a.date.getTime());
 }
 
+const RELEASES_API = `https://api.github.com/repos/${gitConfig.user}/${gitConfig.repo}/releases`;
+
+async function github(url: string): Promise<Response> {
+  return fetch(url, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'openbookings-docs',
+    },
+    next: { revalidate: CHANGELOG_REVALIDATE_SECONDS },
+  });
+}
+
 /**
- * The changelog from GitHub. During `next build` a failed request gives an
- * empty changelog rather than a failed build; at run time it throws, so Next
- * keeps serving the last good page instead of caching an empty one.
+ * During `next build` a failed request gives an empty result rather than a
+ * failed build; at run time it throws, so Next keeps serving the last good
+ * page instead of caching an empty one.
  */
-export async function getChangelog(): Promise<ChangelogRelease[]> {
+async function orEmptyDuringBuild<T>(load: () => Promise<T>, empty: T): Promise<T> {
   try {
-    const response = await fetch(
-      `https://api.github.com/repos/${gitConfig.user}/${gitConfig.repo}/releases?per_page=100`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'User-Agent': 'openbookings-docs',
-        },
-        next: { revalidate: CHANGELOG_REVALIDATE_SECONDS },
-      },
-    );
-    if (!response.ok) throw new Error(`GitHub releases: HTTP ${response.status}`);
-    return toChangelog((await response.json()) as GitHubRelease[]);
+    return await load();
   } catch (error) {
     if (process.env.NEXT_PHASE === 'phase-production-build') {
       console.warn(`Changelog left empty in this build: ${String(error)}`);
-      return [];
+      return empty;
     }
     throw error;
   }
+}
+
+/** The changelog from GitHub: up to MAX_PAGES pages of releases. */
+export async function getChangelog(): Promise<ChangelogRelease[]> {
+  return orEmptyDuringBuild(async () => {
+    const releases: GitHubRelease[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const response = await github(`${RELEASES_API}?per_page=${PER_PAGE}&page=${page}`);
+      if (!response.ok) throw new Error(`GitHub releases: HTTP ${response.status}`);
+      const batch = (await response.json()) as GitHubRelease[];
+      releases.push(...batch);
+      if (batch.length < PER_PAGE) break;
+    }
+    return toChangelog(releases);
+  }, []);
+}
+
+/** One release by its version, however old. Undefined when it doesn't exist or has nothing for hosts. */
+export async function getRelease(version: string): Promise<ChangelogRelease | undefined> {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) return undefined;
+  return orEmptyDuringBuild(async () => {
+    const response = await github(`${RELEASES_API}/tags/${version}`);
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw new Error(`GitHub release ${version}: HTTP ${response.status}`);
+    return toChangelog([(await response.json()) as GitHubRelease])[0];
+  }, undefined);
 }
 
 /** Every entry across releases, newest first. */

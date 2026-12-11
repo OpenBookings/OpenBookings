@@ -52,6 +52,7 @@ test('sorts newest first, and keeps two entries with one title apart', () => {
     [
       { title: 'Fix', body: 'One.' },
       { title: 'Fix', body: 'Two.' },
+      { title: 'Fix 2', body: 'Three.' },
     ],
     [1, 2],
   );
@@ -60,7 +61,7 @@ test('sorts newest first, and keeps two entries with one title apart', () => {
     release({ tag_name: '2026.50.2', published_at: '2026-12-08T10:00:00Z', body: twice }),
   ]);
   expect(releases.map((r) => r.version)).toEqual(['2026.50.2', '2026.49.3']);
-  expect(changelogEntries(releases).map((e) => e.slug)).toEqual(['fix', 'fix-2', 'find-any-booking']);
+  expect(changelogEntries(releases).map((e) => e.slug)).toEqual(['fix', 'fix-2', 'fix-2-2', 'find-any-booking']);
 });
 
 test('every page that shows the changelog revalidates as often as the changelog', () => {

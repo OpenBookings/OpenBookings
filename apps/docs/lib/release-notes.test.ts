@@ -2,11 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  editedAfterMerge,
   formatReleaseBody,
+  isDependabot,
   parsePrReleaseNote,
   parseReleaseBody,
   slugify,
   summaryOf,
+  uniqueSlugs,
 } from './release-notes';
 
 const pr = (note: string) => `## What this changes
@@ -63,6 +66,11 @@ describe('parsePrReleaseNote', () => {
 
   test('refuses a # heading inside an entry, which would split it on the release page', () => {
     expect(parsePrReleaseNote(pr('### Title\n\nText.\n\n# Big\n\nMore.')).kind).toBe('invalid');
+  });
+
+  test('comments rebuilt from pieces, or left open, hide their text like on GitHub', () => {
+    expect(parsePrReleaseNote(pr('<!<!---->-- ### Hidden\n\nText. -->'))).toEqual({ kind: 'missing' });
+    expect(parsePrReleaseNote(pr('<!-- ### Hidden\n\nText.'))).toEqual({ kind: 'missing' });
   });
 
   test('refuses text without a ### title', () => {
@@ -125,4 +133,22 @@ test('summaryOf takes the first paragraph as plain text', () => {
 test('slugify', () => {
   expect(slugify('Find any booking — from Réservations!')).toBe('find-any-booking-from-reservations');
   expect(slugify('!!!')).toBe('entry');
+});
+
+test('isDependabot matches Dependabot itself, not a name that contains it', () => {
+  expect(isDependabot({ login: 'app/dependabot', is_bot: true })).toBe(true);
+  expect(isDependabot({ login: 'dependabot[bot]' })).toBe(true);
+  expect(isDependabot({ login: 'app/dependabot', is_bot: false })).toBe(false);
+  expect(isDependabot({ login: 'dependabot-helper' })).toBe(false);
+});
+
+test('editedAfterMerge', () => {
+  const mergedAt = '2026-12-10T21:48:49Z';
+  expect(editedAfterMerge({ mergedAt, lastEditedAt: '2026-12-10T21:43:19Z' })).toBe(false);
+  expect(editedAfterMerge({ mergedAt, lastEditedAt: null })).toBe(false);
+  expect(editedAfterMerge({ mergedAt, lastEditedAt: '2026-12-11T09:00:00Z' })).toBe(true);
+});
+
+test('uniqueSlugs never repeats, also for a title that looks like a suffix', () => {
+  expect(uniqueSlugs(['Fix', 'Fix', 'Fix 2'])).toEqual(['fix', 'fix-2', 'fix-2-2']);
 });

@@ -12,12 +12,22 @@
  * release was never approved, or whose publish failed, is picked up by the next
  * one. With no release yet, only <sha>'s own pull request is included.
  * `--since` overrides the starting point; `--dry-run` prints the body instead.
+ *
+ * A note edited after its pull request merged is left out with a warning: it
+ * was checked and reviewed only while the pull request was open. To change a
+ * published note, edit the GitHub Release itself.
  */
 import { $ } from 'bun';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { formatReleaseBody, parsePrReleaseNote, type NoteEntry } from '../lib/release-notes';
+import {
+  editedAfterMerge,
+  formatReleaseBody,
+  isDependabot,
+  parsePrReleaseNote,
+  type NoteEntry,
+} from '../lib/release-notes';
 
 /** A release spanning more merges than this means the starting point is wrong. */
 const MAX_COMMITS = 60;
@@ -70,15 +80,27 @@ for (const commit of commits) {
 
 const entries: NoteEntry[] = [];
 for (const n of pullRequests) {
-  const pr = (await $`gh pr view ${n} --json body,author`.json()) as {
+  const pr = (await $`gh pr view ${n} --json body,author,mergedAt`.json()) as {
     body: string;
-    author: { login: string };
+    author: { login: string; is_bot?: boolean };
+    mergedAt: string | null;
   };
+  if (isDependabot(pr.author)) {
+    console.log(`#${n}: Dependabot, nothing for hosts.`);
+    continue;
+  }
+  const lastEditedAt = (
+    await $`gh api graphql -F number=${n} -f query=${'query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { lastEditedAt } } }'} -F owner={owner} -F repo={repo} --jq ${'.data.repository.pullRequest.lastEditedAt // ""'}`.text()
+  ).trim();
+  if (editedAfterMerge({ mergedAt: pr.mergedAt, lastEditedAt: lastEditedAt || null })) {
+    console.log(`::warning::#${n}'s description was edited after it merged, so its note is unchecked and left out of ${version}. Add it to the GitHub Release by hand if it is right.`);
+    continue;
+  }
   const note = parsePrReleaseNote(pr.body);
   if (note.kind === 'entries') {
     entries.push(...note.entries);
     console.log(`#${n}: ${note.entries.map((e) => e.title).join('; ')}`);
-  } else if (note.kind === 'none' || /dependabot/i.test(pr.author.login)) {
+  } else if (note.kind === 'none') {
     console.log(`#${n}: nothing for hosts.`);
   } else {
     console.log(`::warning::#${n} has no usable release note (${note.kind}); it is left out of ${version}.`);

@@ -6,10 +6,9 @@
  */
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { createMarkdownRenderer } from 'fumadocs-core/content/md';
-import { remarkGfm } from 'fumadocs-core/mdx-plugins/remark-gfm';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import type { ChangelogEntry } from '@/lib/changelog';
+import { changelogMarkdown } from '@/lib/changelog-markdown';
 
 const monthFormat = new Intl.DateTimeFormat('en-GB', {
   month: 'long',
@@ -32,11 +31,9 @@ export function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-// Raw HTML in a release note is dropped (remark-rehype's default), so a note
-// renders as plain Markdown only.
-const { Markdown } = createMarkdownRenderer({ remarkPlugins: [remarkGfm] });
+const { Markdown } = changelogMarkdown;
 
-/** An entry's Markdown, with the docs' own typography and components. */
+/** An entry's Markdown, plain and inert (see lib/changelog-markdown.ts), with the docs' components. */
 export function ChangelogMarkdown({ children }: { children: string }) {
   return (
     <Suspense>

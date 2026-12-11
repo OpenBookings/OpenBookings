@@ -37,8 +37,19 @@ function normalise(text: string): string {
   return text.replace(/\r\n?/g, '\n');
 }
 
+/**
+ * Removes HTML comments, the template's instructions. Repeated until nothing
+ * changes, so a comment rebuilt from the pieces of others (`<!<!---->--`) goes
+ * too, and an unclosed `<!--` hides the rest, as it does on GitHub.
+ */
 function stripComments(text: string): string {
-  return text.replace(/<!--[\s\S]*?-->/g, '');
+  let current = text;
+  let previous;
+  do {
+    previous = current;
+    current = current.replace(/<!--[\s\S]*?-->/g, '');
+  } while (current !== previous);
+  return current.replace(/<!--[\s\S]*$/, '');
 }
 
 /** The `## Release note` section of a PR description, comments removed. */
@@ -75,6 +86,21 @@ function splitEntries(text: string, marker: string): { before: string; entries: 
   if (current) entries.push({ title: current.title, body: current.lines.join('\n').trim() });
 
   return { before: before.join('\n').trim(), entries };
+}
+
+/** Dependabot's own pull requests need no release note. Its exact identity, not a name match. */
+export function isDependabot(author: { login: string; is_bot?: boolean }): boolean {
+  return author.login === 'dependabot[bot]' || (author.login === 'app/dependabot' && author.is_bot === true);
+}
+
+/**
+ * Whether a merged pull request's description changed after it merged. Its
+ * note was checked (format and claims) only while it was open, so an edit made
+ * later has not been checked or reviewed, and is not published.
+ */
+export function editedAfterMerge(pr: { mergedAt: string | null; lastEditedAt: string | null }): boolean {
+  if (!pr.mergedAt || !pr.lastEditedAt) return false;
+  return new Date(pr.lastEditedAt).getTime() > new Date(pr.mergedAt).getTime();
 }
 
 /** Reads the release note out of a pull request description. */
@@ -151,6 +177,18 @@ export function summaryOf(body: string): string {
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** A distinct URL fragment for each title, in order: "fix", "fix-2", and "fix-2-2" for a later "Fix 2". */
+export function uniqueSlugs(titles: string[]): string[] {
+  const used = new Set<string>();
+  return titles.map((title) => {
+    const base = slugify(title);
+    let slug = base;
+    for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`;
+    used.add(slug);
+    return slug;
+  });
 }
 
 /** A URL fragment for an entry's title. */
