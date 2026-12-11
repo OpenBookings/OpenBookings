@@ -397,6 +397,12 @@ export function reservationPolicy(i: {
   children: number;
   /** Under 2: taxed only where the tourist tax rule says so. */
   infants?: number;
+  /**
+   * Whether this room carries the tourist tax owed once per booking, on its
+   * first night. Left out = it does. In a booking of several rooms only one
+   * room does, so the charge is paid, and refunded, once.
+   */
+  perBookingCharges?: boolean;
 }): { snapshot: PolicySnapshot; nights: NightValue[] } {
   const snapshot = buildPolicySnapshot({
     tier: snapshotTier(i.propertyTier, i.isRefundable),
@@ -412,6 +418,7 @@ export function reservationPolicy(i: {
     infants: i.infants ?? 0,
     // A reservation is one room.
     rooms: 1,
+    perBookingCharges: i.perBookingCharges,
   });
   return { snapshot, nights: i.nightPrices.map((n, idx) => ({ ...n, touristTaxCents: tax[idx] })) };
 }

@@ -67,8 +67,10 @@ export async function anonymizeGuestData(userId: string, run: Run): Promise<void
   await run(`UPDATE message_threads SET status = 'closed', updated_at = now() WHERE guest_id = $1`, [userId]);
   await anonymizeGuestReviews({ query: async (sql, values) => ({ rows: await run(sql, values ?? []) }) }, userId);
   // Their reports about reviews stay (until the moderation purge) without the
-  // account or the email snapshot it left: no outcome email goes to a deleted account.
-  await run(`UPDATE review_reports SET reporter_user_id = NULL, reporter_email = NULL WHERE reporter_user_id = $1`, [userId]);
+  // account, or the email and name snapshot it left: no outcome email goes to a deleted account.
+  await run(`UPDATE review_reports SET reporter_user_id = NULL, reporter_email = NULL, reporter_name = NULL WHERE reporter_user_id = $1`, [
+    userId,
+  ]);
 }
 
 /** Records a deleted guest leaves behind that must be kept: they move to a tombstone. */

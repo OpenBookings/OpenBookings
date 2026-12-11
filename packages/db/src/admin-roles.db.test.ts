@@ -103,11 +103,15 @@ const WRITE = [
   "review_replies.decided_at: UPDATE",
   "review_replies.decided_by: UPDATE",
   "review_replies.decision: UPDATE",
+  "review_replies.decision_illegal: UPDATE", // 0068: the statement of reasons
   "review_replies.decision_note: UPDATE",
   "review_replies.decision_rules: UPDATE",
+  "review_replies.decision_trigger: UPDATE", // 0068
+  "review_replies.escalated_at: UPDATE", // 0068: escalated to the police (DSA art. 18)
   "review_replies.masked_body: UPDATE",
   "review_replies.published_at: UPDATE",
   "review_replies.published_by_deadline: UPDATE",
+  "review_replies.restored_at: UPDATE", // 0068: Restore after an objection
   "review_replies.status: UPDATE",
   "review_replies.updated_at: UPDATE",
   "review_replies: SELECT",
@@ -117,11 +121,15 @@ const WRITE = [
   "reviews.decided_at: UPDATE",
   "reviews.decided_by: UPDATE",
   "reviews.decision: UPDATE",
+  "reviews.decision_illegal: UPDATE", // 0068: the statement of reasons
   "reviews.decision_note: UPDATE",
   "reviews.decision_rules: UPDATE",
+  "reviews.decision_trigger: UPDATE", // 0068
+  "reviews.escalated_at: UPDATE", // 0068: escalated to the police (DSA art. 18)
   "reviews.masked_body: UPDATE",
   "reviews.published_at: UPDATE",
   "reviews.published_by_deadline: UPDATE",
+  "reviews.restored_at: UPDATE", // 0068: Restore after an objection
   "reviews.status: UPDATE",
   "reviews.updated_at: UPDATE",
   "reviews: SELECT",

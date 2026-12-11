@@ -1,5 +1,13 @@
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { fragmentRanges, MODERATION_RECORD_RETENTION_MONTHS, REVIEW_RULE_IDS, REVIEW_RULES, type ReviewRuleId } from "@openbookings/pricing";
+import {
+  fragmentRanges,
+  isReviewRuleId,
+  MODERATION_RECORD_RETENTION_MONTHS,
+  reportReasonTitle,
+  REVIEW_RULE_IDS,
+  REVIEW_RULES,
+  type ReviewRuleId,
+} from "@openbookings/pricing";
 import type { QueueRow } from "./moderation";
 
 /**
@@ -67,8 +75,34 @@ export type ItemView = {
   liveText: string | null;
   /** Small and grey: the score, never part of the decision; or the reply's review. */
   footnote: string;
-  reports: Array<{ who: "Host" | "Public"; rule: string; note: string | null; extra: string | null }>;
-  decision: { label: "Kept" | "Removed"; rules: Rule[]; note: string | null; byline: string } | null;
+  reports: Array<{
+    who: "Host" | "Public";
+    /** The name the reporter gave, if any. */
+    name: string | null;
+    rule: string;
+    /** Illegal content: the note is the reporter's explanation of why. */
+    illegal: boolean;
+    note: string | null;
+    pageUrl: string | null;
+    extra: string | null;
+  }>;
+  decision: {
+    label: "Kept" | "Removed" | "Restored";
+    rules: Rule[];
+    /** Removed as illegal under applicable law. */
+    illegal: boolean;
+    /** "Reported", "Found by the check", or null before 0068. */
+    trigger: string | null;
+    note: string | null;
+    byline: string;
+  } | null;
+  /** "Police told on 12 Dec 2026, 14:05" (RUNBOOK.md; the runtime may join with "at"), or null. */
+  escalated: string | null;
+  /**
+   * A removed item a moderator may put back after its author objected:
+   * removed by a decision, its text not purged.
+   */
+  restore: { title: string; summary: string; restoring: string } | null;
   /** Null once decided, unless it was kept and reported since. */
   actions: {
     keepLabel: string;
@@ -81,6 +115,8 @@ export type ItemView = {
       noteLabel: string;
       noteHint: string;
       preselected: ReviewRuleId[];
+      /** An open report says it is illegal: Illegal content starts ticked. */
+      preselectedIllegal: boolean;
     };
   } | null;
 };
@@ -164,7 +200,8 @@ function badge(row: QueueRow, now: Date): { badge: ItemView["badge"]; explanatio
     };
   }
   if (row.decision) {
-    return { badge: row.decision.decision === "kept" ? { text: "Kept", tone: "green" } : { text: "Removed", tone: "red" }, explanation: null };
+    if (row.decision.decision === "removed") return { badge: { text: "Removed", tone: "red" }, explanation: null };
+    return { badge: { text: row.decision.restoredAt ? "Restored after an objection" : "Kept", tone: "green" }, explanation: null };
   }
   if (row.status === "pending") return heldBadge(row, now);
   if (row.publishedByDeadline && row.maskedBody !== null) {
@@ -197,6 +234,16 @@ function removeSummary(row: QueueRow): string {
   if (open === 1) parts.push("Its open report closes as upheld.");
   else if (open > 1) parts.push(`Its ${open} open reports close as upheld.`);
   return parts.join(" ");
+}
+
+function restoreSummary(row: QueueRow): string {
+  const where = row.kind === "review" ? "on the property page" : "in the review's thread";
+  const who = !row.authorReachable
+    ? "Its author's account is gone, so nobody is emailed."
+    : row.kind === "reply" && row.replyAuthor === "host"
+      ? "The property gets an email that it is back."
+      : `${row.authorName} gets an email that it is back.`;
+  return `It is shown again ${where}, as written, and the decision becomes a Keep. ${who} The reports its removal upheld stay upheld. Only after the author objected and you agree.`;
 }
 
 function footnote(row: QueueRow): string {
@@ -235,11 +282,15 @@ export function itemView(row: QueueRow, now: Date): ItemView {
     footnote: footnote(row),
     reports: row.reports.map((r) => ({
       who: r.reporterKind === "host" ? "Host" : "Public",
-      rule: REVIEW_RULES[r.rule].title,
+      name: r.name,
+      rule: reportReasonTitle(r.reason),
+      illegal: r.reason === "illegal",
       note: r.note,
+      pageUrl: r.pageUrl,
       extra: [
         r.reporterKind === "public" && !r.note ? "no note" : null,
         r.reporterKind === "public" ? (r.emailLeft ? "email left for the outcome" : "no email left") : null,
+        r.goodFaith ? null : "no good-faith statement (made before it was asked)",
         r.status !== "open" ? r.status : null,
       ]
         .filter(Boolean)
@@ -247,12 +298,23 @@ export function itemView(row: QueueRow, now: Date): ItemView {
     })),
     decision: row.decision
       ? {
-          label: row.decision.decision === "kept" ? "Kept" : "Removed",
+          label: row.decision.decision === "removed" ? "Removed" : row.decision.restoredAt ? "Restored" : "Kept",
           rules: row.decision.rules.map(rule),
+          illegal: row.decision.illegal,
+          trigger: row.decision.trigger === "report" ? "Reported" : row.decision.trigger === "check" ? "Found by the check" : null,
           note: row.decision.note,
           byline: `${row.decision.decidedBy ?? "Unknown"} · ${moment(row.decision.decidedAt)}`,
         }
       : null,
+    escalated: row.escalatedAt ? `Police told on ${moment(row.escalatedAt)}` : null,
+    restore:
+      row.decision?.decision === "removed" && row.status === "removed" && !row.textPurged
+        ? {
+            title: `Restore ${itemName(row)}?`,
+            summary: restoreSummary(row),
+            restoring: `Restoring ${itemName(row)}`,
+          }
+        : null,
     actions:
       row.decision && !row.reopened
         ? null
@@ -265,7 +327,16 @@ export function itemView(row: QueueRow, now: Date): ItemView {
             removing: `Removing ${itemName(row)}`,
             noteLabel: host ? "Note to the property" : `Note to ${row.authorName}`,
             noteHint: host ? "optional, shown on its Reviews page" : "optional, shown on the review page",
-            preselected: [...new Set([...row.rules, ...row.reports.filter((r) => r.status === "open").map((r) => r.rule)])],
+            preselected: [
+              ...new Set([
+                ...row.rules,
+                ...row.reports
+                  .filter((r) => r.status === "open")
+                  .map((r) => r.reason)
+                  .filter(isReviewRuleId),
+              ]),
+            ],
+            preselectedIllegal: row.reports.some((r) => r.status === "open" && r.reason === "illegal"),
           },
         },
   };

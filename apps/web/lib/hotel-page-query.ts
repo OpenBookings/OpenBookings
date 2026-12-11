@@ -75,8 +75,8 @@ export interface HotelPageData {
   highlights: { label: string; icon: string; distance: string }[];
 
   /**
-   * Whether the host's organisation has confirmed its rates include tax. The
-   * listing may only say "incl. tax" when this is true.
+   * Whether the host's organisation has confirmed its rates include VAT. The
+   * listing may only say "incl. VAT" when this is true.
    */
   rates_confirmed: boolean;
 }

@@ -59,7 +59,8 @@ export const authorModerationSql = (kind: ModerationItem["kind"], t: string) => 
   'decision_rules', ${t}.decision_rules, 'decision_note', ${t}.decision_note, 'decided_at', ${t}.decided_at,
   'published_by_deadline', ${t}.published_by_deadline, 'masked_body', ${t}.masked_body,
   'text_purged', ${t}.text_purged_at IS NOT NULL, 'deadline_may', ${deadlineMaySql(t)},
-  'held_since', ${heldSinceSql(kind, t)})`;
+  'held_since', ${heldSinceSql(kind, t)}, 'decision_illegal', ${t}.decision_illegal,
+  'decision_trigger', ${t}.decision_trigger, 'check_ran', ${t}.check_source IS DISTINCT FROM 'unchecked')`;
 
 type AuthorModerationJson = {
   written: string | null;
@@ -73,6 +74,9 @@ type AuthorModerationJson = {
   text_purged: boolean;
   deadline_may: boolean;
   held_since: string;
+  decision_illegal: boolean;
+  decision_trigger: "check" | "report" | null;
+  check_ran: boolean;
 };
 
 const knownRules = (ids: readonly string[]): ReviewRuleId[] => [...new Set(ids.map((s) => s.trim()).filter(isReviewRuleId))];
@@ -92,6 +96,9 @@ export function toAuthorModeration(j: AuthorModerationJson): AuthorModeration {
     textPurged: j.text_purged === true,
     deadlineMay: j.deadline_may === true,
     heldSince: isoOf(j.held_since),
+    decisionIllegal: j.decision_illegal === true,
+    decisionTrigger: j.decision_trigger === "check" || j.decision_trigger === "report" ? j.decision_trigger : null,
+    checkRan: j.check_ran !== false,
   };
 }
 
@@ -160,10 +167,14 @@ export function storedCheck(check: TextCheck, now: Date): StoredCheck {
 export type DecideResult =
   /** `propertyId`: whose public page shows (or showed) the item. */
   | { ok: true; reportsClosed: number; reportIds: string[]; propertyId: string }
-  | { ok: false; error: "already_decided" | "changed" | "not_found" | "rules_required" };
+  | { ok: false; error: "already_decided" | "changed" | "not_found" | "rules_required" | "note_required" };
 
 /**
- * Keep or Remove. Remove sets the item 'removed'. Keep means a person judged
+ * Keep or Remove. Remove sets the item 'removed', for the rules it broke
+ * (`rules`), for being illegal under applicable law (`illegal`, which needs
+ * the `note` to say why: DSA art. 17(3)(d)), or both. What brought it to the
+ * moderator is recorded for the statement of reasons: 'report' when it had an
+ * open report, else 'check'. Keep means a person judged
  * the words fine, so it publishes them as written: a deadline-published item
  * loses its mask (published_by_deadline stays true, as history). The item's
  * open reports close as upheld (removed) or dismissed (kept); `reportIds`
@@ -184,6 +195,8 @@ export async function decideItem(
     item: ModerationItem;
     decision: "kept" | "removed";
     rules: ReviewRuleId[];
+    /** Removed as illegal content (with a note saying why). Ignored for a Keep. */
+    illegal?: boolean;
     note: string | null;
     decidedBy: string;
     now: Date;
@@ -193,20 +206,25 @@ export async function decideItem(
   const { kind, id } = i.item;
   if (!Object.hasOwn(TABLE, kind) || !UUID.test(id)) return { ok: false, error: "not_found" };
   const rules = [...new Set(i.rules.filter(isReviewRuleId))];
-  if (i.decision === "removed" && rules.length === 0) return { ok: false, error: "rules_required" };
+  const illegal = i.decision === "removed" && i.illegal === true;
+  if (i.decision === "removed" && rules.length === 0 && !illegal) return { ok: false, error: "rules_required" };
   const table = TABLE[kind];
   const note = i.note?.trim() || null;
+  if (illegal && !note) return { ok: false, error: "note_required" };
 
   const { rows } = await db.query(
     `UPDATE ${table} t
         SET decision = $2, decision_rules = $3::text[], decision_note = $4, decided_by = $5, decided_at = $6, updated_at = $6,
+            decision_illegal = $8,
+            decision_trigger = CASE WHEN EXISTS (SELECT 1 FROM review_reports rp WHERE rp.status = 'open' AND ${reportsOfSql(kind, "t")})
+                                    THEN 'report' ELSE 'check' END,
             status = CASE WHEN $2 = 'removed' THEN 'removed' ELSE 'published' END,
             published_at = CASE WHEN $2 = 'kept' THEN COALESCE(t.published_at, $6) ELSE t.published_at END,
             masked_body = CASE WHEN $2 = 'kept' THEN NULL ELSE t.masked_body END
       WHERE t.id = $1::uuid AND ${openToDecideSql(kind, "t")} AND ${decidableSql(kind, "t")}
         AND ($7::text IS NULL OR ${moderationVersionSql(kind, "t")} = $7::text)
       RETURNING t.id, ${propertyIdSql(kind, "t")} AS property_id`,
-    [id, i.decision, rules, note, i.decidedBy, i.now, i.version ?? null],
+    [id, i.decision, rules, note, i.decidedBy, i.now, i.version ?? null, illegal],
   );
   const decided = rows[0] as { property_id: string } | undefined;
   if (!decided) {
@@ -233,24 +251,75 @@ export async function decideItem(
 }
 
 /**
- * Closes a deleted item's open reports as dismissed: there is nothing left to
- * decide. With `replyId` null, every report on the (deleted) review and its
- * replies; otherwise those on the (deleted) reply.
+ * Restore: a moderator puts a removed item back after its author objected
+ * and a person agreed. It publishes as written (a mask goes, as with Keep),
+ * and the decision becomes a Keep by this moderator, with restored_at set;
+ * the removal stays in the audit log. Only an item a moderator removed
+ * (decision 'removed'), whose text the 12-month purge hasn't deleted, that
+ * its author hasn't deleted or (for a review) written again: else
+ * `not_found`. Compare-and-set on the status, so it happens once. The
+ * reports its removal upheld stay upheld.
+ */
+export async function restoreItem(
+  db: Queryable,
+  i: { item: ModerationItem; decidedBy: string; now: Date },
+): Promise<{ ok: true; propertyId: string } | { ok: false; error: "not_found" }> {
+  const { kind, id } = i.item;
+  if (!Object.hasOwn(TABLE, kind) || !UUID.test(id)) return { ok: false, error: "not_found" };
+  const { rows } = await db.query(
+    `UPDATE ${TABLE[kind]} t
+        SET status = 'published', decision = 'kept', decision_rules = '{}', decision_illegal = false, decision_note = NULL,
+            decided_by = $2, decided_at = $3, restored_at = $3, updated_at = $3, masked_body = NULL,
+            published_at = COALESCE(t.published_at, $3)
+      WHERE t.id = $1::uuid AND t.status = 'removed' AND t.decision = 'removed' AND t.text_purged_at IS NULL
+        AND ${liveSql(kind, "t")}
+      RETURNING ${propertyIdSql(kind, "t")} AS property_id`,
+    [id, i.decidedBy, i.now],
+  );
+  const row = rows[0] as { property_id: string } | undefined;
+  return row ? { ok: true, propertyId: row.property_id } : { ok: false, error: "not_found" };
+}
+
+/**
+ * Staff told the police about an item (DSA art. 18: it suggests a criminal
+ * offence threatening someone's life or safety; apps/admin/RUNBOOK.md).
+ * Records when, once; what was sent and the police's reference go on the
+ * caller's audit row. Any review or reply that exists, whatever its status.
+ * False when it was already marked, or there is no such item.
+ */
+export async function markEscalated(db: Queryable, i: { item: ModerationItem; now: Date }): Promise<boolean> {
+  const { kind, id } = i.item;
+  if (!Object.hasOwn(TABLE, kind) || !UUID.test(id)) return false;
+  const { rows } = await db.query(
+    `UPDATE ${TABLE[kind]} SET escalated_at = $2 WHERE id = $1::uuid AND escalated_at IS NULL RETURNING id`,
+    [id, i.now],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Closes a deleted item's open reports as dismissed, with no decision: there
+ * is nothing left to decide. With `replyId` null, every report on the
+ * (deleted) review and its replies; otherwise those on the (deleted) reply.
+ * `reason` is why the item went ('deleted' by its author, or 'rewritten':
+ * a removed review written again deletes its old thread). Returns the ids it
+ * closed, so their reporters can be told (sendReportsClosed).
  *
- * Through app.dismiss_deleted_review_reports (0061): under the app roles the
+ * Through app.close_deleted_review_reports (0068): under the app roles the
  * guest or host who deleted the item can't see other people's reports
  * (public ones included), so row-level security would quietly skip them.
  */
-export async function dismissReportsOfDeleted(
+export async function closeReportsOfDeleted(
   db: Queryable,
-  i: { reviewId: string; replyId: string | null; now: Date },
-): Promise<number> {
-  const { rows } = await db.query(`SELECT app.dismiss_deleted_review_reports($1::uuid, $2::uuid, $3) AS n`, [
+  i: { reviewId: string; replyId: string | null; now: Date; reason: "deleted" | "rewritten" },
+): Promise<string[]> {
+  const { rows } = await db.query(`SELECT id FROM app.close_deleted_review_reports($1::uuid, $2::uuid, $3, $4) AS id`, [
     i.reviewId,
     i.replyId,
     i.now,
+    i.reason,
   ]);
-  return (rows[0] as { n: number }).n;
+  return (rows as { id: string }[]).map((r) => r.id);
 }
 
 // ── The deadline ─────────────────────────────────────────────────────────────

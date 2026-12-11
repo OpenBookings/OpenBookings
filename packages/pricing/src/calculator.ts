@@ -31,6 +31,8 @@ export interface Night {
 interface NightWithSurcharge extends Night {
   /** Rate modifiers' surcharges on this night, in cents. */
   _surcharge: number
+  /** The day-of-week rules' share of `_surcharge`, in cents, kept within MAX_PRICE_LOWERING_PERCENT. */
+  _dayOfWeek: number
   /** The stay discount's share of this night, in cents (zero or negative). */
   _discount: number
   /** Extra adults and children on this night, in cents. Never discounted. */
@@ -98,6 +100,12 @@ interface SearchParams {
    */
   cots?: number
   extraBeds?: number
+  /**
+   * Whether this room carries the tourist tax owed once per booking. Left out
+   * = it does: the room is the whole booking. A booking of several rooms
+   * prices each room on its own and only its first room carries it.
+   */
+  perBookingCharges?: boolean
 }
 
 /** A cot or extra bed line the guest pays at the property, fixed at booking. In cents. */
@@ -115,6 +123,13 @@ export interface AppliedDiscount {
   percent: number
   amountCents: number
 }
+
+/**
+ * The most a pricing rule may lower a price by, in percent. The host's rule
+ * form refuses more; day-of-week rules that lower the same night together
+ * stop at it too, so a night never costs less than the rest of its base price.
+ */
+export const MAX_PRICE_LOWERING_PERCENT = 90
 
 /** The calendar date it is now at the property, as YYYY-MM-DD. */
 export function todayInZone(timeZone: string, now: Date = new Date()): string {
@@ -230,6 +245,8 @@ interface CalculationState {
   trace: PriceStep[]
   /** The stay discount kept by executeModifiers, if any. */
   discount?: Modifier
+  /** What that discount took off, in cents (zero or negative), as stayDiscount took it. */
+  discountCents?: number
 }
 
 /**
@@ -326,7 +343,8 @@ function addSurcharge(
       ? modifier.adjustment_value
       : percentOfCents(night.base_price_cents, modifier.adjustment_value)
     totalSurcharge += surcharge
-    return { ...night, _surcharge: night._surcharge + surcharge }
+    const dayOfWeek = night._dayOfWeek + (modifier.type === 'day_of_week' ? surcharge : 0)
+    return { ...night, _surcharge: night._surcharge + surcharge, _dayOfWeek: dayOfWeek }
   })
 
   return {
@@ -390,6 +408,7 @@ function stayDiscount(type: ModifierType, label: string): ModifierStepFn {
       total: state.total + discount,
       applied: new Set([...state.applied, type]),
       trace: traceModifier(state, label, modifier, discount),
+      discountCents: discount,
     }
   }
 }
@@ -412,7 +431,7 @@ function executeModifiers(
   const initialSubtotal = nights.reduce((sum, n) => sum + n.base_price_cents, 0)
 
   let state: CalculationState = {
-    nights: nights.map(n => ({ ...n, _surcharge: 0, _discount: 0, _extra: 0 })),
+    nights: nights.map(n => ({ ...n, _surcharge: 0, _dayOfWeek: 0, _discount: 0, _extra: 0 })),
     subtotal: initialSubtotal,
     total: initialSubtotal,
     applied: new Set(),
@@ -438,6 +457,8 @@ function executeModifiers(
     if (stepFn) state = stepFn(state, modifier, context)
   }
 
+  state = limitDayOfWeek(state)
+
   // Then one discount: the one that takes the most off for this guest. A
   // discount always lowers the price, whatever sign it was stored with.
   let best = state
@@ -450,6 +471,43 @@ function executeModifiers(
   }
 
   return best
+}
+
+/**
+ * Together, a night's day-of-week rules lower it by no more than one rule
+ * may (MAX_PRICE_LOWERING_PERCENT of its base price): two "−60%" rules on a
+ * Saturday stop at −90%, not −120%. Taken on their sum, after every price
+ * adjustment, so the order of the rules does not matter. What the limit gives
+ * back is one trace line, so the steps still add up to the price.
+ */
+function limitDayOfWeek(state: CalculationState): CalculationState {
+  let giveBack = 0
+  const nights = state.nights.map(night => {
+    const lowest = -percentOfCents(night.base_price_cents, MAX_PRICE_LOWERING_PERCENT)
+    if (night._dayOfWeek >= lowest) return night
+    const back = lowest - night._dayOfWeek
+    giveBack += back
+    return { ...night, _surcharge: night._surcharge + back, _dayOfWeek: lowest }
+  })
+  if (giveBack === 0) return state
+  const previous = state.trace[state.trace.length - 1]?.result_cents ?? 0
+  return {
+    ...state,
+    nights,
+    subtotal: state.subtotal + giveBack,
+    total: state.total + giveBack,
+    trace: [
+      ...state.trace,
+      {
+        label: `Day-of-week limit (−${MAX_PRICE_LOWERING_PERCENT}%)`,
+        op: 'flat',
+        value: giveBack,
+        delta_cents: giveBack,
+        result_cents: previous + giveBack,
+        modifier_type: 'day_of_week',
+      },
+    ],
+  }
 }
 
 /** Rules that are always a discount, whatever sign they were stored with. */
@@ -559,6 +617,7 @@ export function resolveRoom(
     children,
     infants: params.infants ?? 0,
     rooms: 1,
+    perBookingCharges: params.perBookingCharges,
   })
 
   const { tourist_tax_rules: _rules, ...rest } = row
@@ -659,12 +718,15 @@ export function discountLabel(modifier: Pick<Modifier, 'type' | 'trigger_conditi
   return `${minNights}+ night discount`
 }
 
-/** The discount executeModifiers kept, with what it took off. */
+/**
+ * The discount executeModifiers kept, with what it took off. Read from the
+ * state, not found in the trace: a raised last-minute price is a trace step
+ * of the same type.
+ */
 function appliedDiscount(state: CalculationState): AppliedDiscount | null {
   const modifier = state.discount
-  const step = state.trace.find(s => s.modifier_type === modifier?.type)
-  if (!modifier || !step) return null
-  return { label: discountLabel(modifier), percent: Math.abs(modifier.adjustment_value), amountCents: -step.delta_cents }
+  if (!modifier || !state.discountCents) return null
+  return { label: discountLabel(modifier), percent: Math.abs(modifier.adjustment_value), amountCents: -state.discountCents }
 }
 
 /**

@@ -11,6 +11,7 @@ import {
 import {
   freeCancellationUntil,
   offeredRates,
+  perBookingTouristTaxCents,
   perRoomParty,
   resolveRoom,
   snapshotTier,
@@ -54,6 +55,13 @@ export type QuotedRatePlan = {
   touristTax: TouristTaxResult;
   /** All-in, in cents: `stayTotalCents` plus the tourist tax, for the largest even share. */
   totalCents: number;
+  /**
+   * The tourist tax owed once per booking, in cents (a fixed amount with no
+   * "per"). It is in `touristTax`, `totalCents` and every `partyTotals` value,
+   * as a room booked on its own pays it; a booking of several rooms pays it
+   * once, on its first room (priceSelection), so the page counts it once.
+   */
+  perBookingTaxCents: number;
   freeCancellationUntil: string | null;
   /** The stay discount already in `stayTotalCents`, for the rate row's chip. */
   discount: AppliedDiscount | null;
@@ -297,7 +305,7 @@ type PricedRoom = {
 function priceRooms(
   rows: PlanRow[],
   byRoom: Map<string, RoomAvailability>,
-  party: { adults: number; children: number; infants?: number; cots?: number; extraBeds?: number },
+  party: { adults: number; children: number; infants?: number; cots?: number; extraBeds?: number; perBookingCharges?: boolean },
   arrivalDate: string,
   today: string,
 ): PricedRoom[] {
@@ -370,6 +378,7 @@ export async function quoteStay(
         stayTotalCents: priced.room_price_cents,
         touristTax: priced.tourist_tax,
         totalCents: priced.total_price_cents,
+        perBookingTaxCents: perBookingTouristTaxCents(row.tourist_tax_rules ?? [], checkIn),
         freeCancellationUntil: cancellationUntil(property, row.is_refundable, checkIn, i.now),
         discount: priced.discount,
         partyTotals: Object.fromEntries(
@@ -490,7 +499,7 @@ export async function priceSelection(
 
   type Picked = { s: SelectedRoom; room: PricedRoom; plan: PricedRoom["plans"][number]; a: RoomAvailability };
   const picked: Picked[] = [];
-  for (const s of i.selection) {
+  for (const [index, s] of i.selection.entries()) {
     const roomRows = rows.filter((r) => r.room_id === s.roomId);
     const a = byRoom.get(s.roomId);
     if (roomRows.length === 0 || !a) return invalid(`room ${s.roomId} is not offered at this property`);
@@ -499,7 +508,15 @@ export async function priceSelection(
     const [room] = priceRooms(
       roomRows,
       byRoom,
-      { adults: s.adults, children: s.children, infants: s.infants, cots: s.cots, extraBeds: s.extraBeds },
+      {
+        adults: s.adults,
+        children: s.children,
+        infants: s.infants,
+        cots: s.cots,
+        extraBeds: s.extraBeds,
+        // Tourist tax owed once per booking goes on the first room only.
+        perBookingCharges: index === 0,
+      },
       i.checkIn,
       today,
     );

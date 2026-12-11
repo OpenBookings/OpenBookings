@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { adminKeepItem, adminRemoveItem } from "@/lib/moderation-actions";
+import { adminEscalateItem, adminKeepItem, adminRemoveItem, adminRestoreItem } from "@/lib/moderation-actions";
 import { KEEP_REASON_MAX, RULE_OPTIONS, type ItemView, type Rule, type Segment, type Tone } from "@/lib/moderation-view";
 import { cn } from "@/lib/utils";
 
@@ -78,11 +78,20 @@ export function ReviewItem({ view }: { view: ItemView }) {
   const [keeping, startKeep] = useTransition();
   const [removing, setRemoving] = useState(false);
   const [rules, setRules] = useState<ReviewRuleId[]>(view.actions?.remove.preselected ?? []);
+  const [illegal, setIllegal] = useState(view.actions?.remove.preselectedIllegal ?? false);
   const [note, setNote] = useState("");
   const [keepReason, setKeepReason] = useState("");
+  const [restoring, setRestoring] = useState(false);
+  const [escalating, setEscalating] = useState(false);
+  const [escalationNote, setEscalationNote] = useState("");
+  const [recording, startRecording] = useTransition();
+  const [objection, setObjection] = useState("");
 
   const actions = view.actions;
-  const ruleTitles = RULE_OPTIONS.filter((r) => rules.includes(r.id)).map((r) => r.title);
+  const ruleTitles = [
+    ...(illegal ? ["Illegal content"] : []),
+    ...RULE_OPTIONS.filter((r) => rules.includes(r.id)).map((r) => r.title),
+  ];
 
   const keep = () =>
     startKeep(async () => {
@@ -115,10 +124,14 @@ export function ReviewItem({ view }: { view: ItemView }) {
 
         {view.decision ? (
           <div className="grid gap-1.5 text-sm">
-            <RuleChips rules={view.decision.rules} />
+            <div className="flex flex-wrap gap-1.5">
+              {view.decision.illegal ? <Chip>Illegal content</Chip> : null}
+              <RuleChips rules={view.decision.rules} />
+            </div>
             {view.decision.note ? <p>Note to the author: &ldquo;{view.decision.note}&rdquo;</p> : null}
             <p className="text-xs text-muted-foreground">
               {view.decision.label} by {view.decision.byline}
+              {view.decision.trigger ? ` · ${view.decision.trigger}` : ""}
             </p>
           </div>
         ) : null}
@@ -139,13 +152,63 @@ export function ReviewItem({ view }: { view: ItemView }) {
           <Words segments={view.text} />
         )}
 
+        {view.escalated ? (
+          <p className="text-sm font-semibold text-red-800">{view.escalated} · details in the audit log</p>
+        ) : escalating ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Label htmlFor={`escalation-${view.key}`} className="sr-only">
+              Who you told, and their reference
+            </Label>
+            <Input
+              id={`escalation-${view.key}`}
+              value={escalationNote}
+              onChange={(e) => setEscalationNote(e.target.value)}
+              placeholder="Who you told, and their reference (see RUNBOOK.md)"
+              maxLength={500}
+              disabled={recording}
+              className="h-9 min-w-64 flex-1"
+            />
+            <Button
+              variant="outline"
+              disabled={recording || escalationNote.trim().length < 5}
+              onClick={() =>
+                startRecording(async () => {
+                  setError(null);
+                  const result = await adminEscalateItem(view.item, escalationNote);
+                  if (!result.ok) setError(result.error);
+                  else setEscalating(false);
+                })
+              }
+            >
+              Record
+            </Button>
+            <Button variant="ghost" disabled={recording} onClick={() => setEscalating(false)}>
+              Cancel
+            </Button>
+          </div>
+        ) : null}
+
         {view.reports.length > 0 ? (
           <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
             {view.reports.map((r, i) => (
               <li key={i}>
-                <strong>{r.who}</strong> reported it as <em>{r.rule}</em>
-                {r.note ? <>: &ldquo;{r.note}&rdquo;</> : null}
+                <strong>{r.who}</strong>
+                {r.name ? <> ({r.name})</> : null} reported it as <em>{r.rule}</em>
+                {r.note ? (
+                  <>
+                    {r.illegal ? ", because: " : ": "}&ldquo;{r.note}&rdquo;
+                  </>
+                ) : null}
                 {r.extra ? <span className="text-muted-foreground"> ({r.extra})</span> : null}
+                {r.pageUrl ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · on{" "}
+                    <a href={r.pageUrl} target="_blank" rel="noreferrer" className="underline">
+                      {r.pageUrl}
+                    </a>
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -153,6 +216,24 @@ export function ReviewItem({ view }: { view: ItemView }) {
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-xs text-muted-foreground/70">{view.footnote}</span>
+          {!view.escalated && !escalating ? (
+            <Button variant="link" size="sm" className="h-auto px-0 text-xs text-muted-foreground" onClick={() => setEscalating(true)}>
+              Told the police…
+            </Button>
+          ) : null}
+          {view.restore ? (
+            <span className="ml-auto">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setError(null);
+                  setRestoring(true);
+                }}
+              >
+                Restore…
+              </Button>
+            </span>
+          ) : null}
           {actions ? (
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <Label htmlFor={`keep-reason-${view.key}`} className="sr-only">
@@ -201,12 +282,12 @@ export function ReviewItem({ view }: { view: ItemView }) {
           summary={actions.remove.summary}
           form={{
             title: actions.remove.title,
-            ready: rules.length > 0,
+            ready: (rules.length > 0 || illegal) && (!illegal || note.trim().length > 0),
             continueLabel: view.item.kind === "review" ? "Remove review" : "Remove reply",
             fields: (
               <>
                 <fieldset className="grid gap-2">
-                  <legend className="mb-1.5 text-sm font-semibold">Which rules did it break?</legend>
+                  <legend className="mb-1.5 text-sm font-semibold">Why is it removed?</legend>
                   {RULE_OPTIONS.map((r) => (
                     <div key={r.id} className="flex items-center gap-2">
                       <Checkbox
@@ -221,12 +302,20 @@ export function ReviewItem({ view }: { view: ItemView }) {
                       </Label>
                     </div>
                   ))}
-                  {rules.length === 0 ? <p className="text-xs text-muted-foreground">Pick at least one.</p> : null}
+                  <div className="flex items-center gap-2 border-t pt-2">
+                    <Checkbox id={`illegal-${view.key}`} checked={illegal} onCheckedChange={(checked) => setIllegal(checked === true)} />
+                    <Label htmlFor={`illegal-${view.key}`} className="font-normal">
+                      Illegal content: it breaks the law (say which, and why, in the note)
+                    </Label>
+                  </div>
+                  {rules.length === 0 && !illegal ? <p className="text-xs text-muted-foreground">Pick at least one.</p> : null}
                 </fieldset>
                 <div className="grid gap-2">
                   <Label htmlFor={`note-${view.key}`}>
                     {actions.remove.noteLabel}{" "}
-                    <span className="font-normal text-muted-foreground">({actions.remove.noteHint})</span>
+                    <span className="font-normal text-muted-foreground">
+                      ({illegal ? "required: the law and why it applies; shown to the author" : actions.remove.noteHint})
+                    </span>
                   </Label>
                   <Textarea id={`note-${view.key}`} value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} />
                 </div>
@@ -237,11 +326,50 @@ export function ReviewItem({ view }: { view: ItemView }) {
           confirmLabel="Confirm and remove"
           onConfirm={async (reason, stepUpToken) => {
             const answer = await adminRemoveItem(
-              { item: view.item, version: view.version, rules, note: note.trim() || null },
+              { item: view.item, version: view.version, rules, illegal, note: note.trim() || null },
               { reason, stepUpToken },
             );
             if (!answer.ok) return answer.message;
             // Refused by the item's own state (decided, changed, gone): shown on the card.
+            if (!answer.value.ok) setError(answer.value.error);
+            return null;
+          }}
+        />
+      ) : null}
+      {restoring && view.restore ? (
+        <DangerousDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setRestoring(false);
+          }}
+          action="review.restore"
+          targetId={view.item.id}
+          summary={view.restore.summary}
+          form={{
+            title: view.restore.title,
+            ready: objection.trim().length >= 5,
+            continueLabel: view.item.kind === "review" ? "Restore review" : "Restore reply",
+            fields: (
+              <div className="grid gap-2">
+                <Label htmlFor={`objection-${view.key}`}>
+                  The objection{" "}
+                  <span className="font-normal text-muted-foreground">(required: what the author said, and why it changes the decision)</span>
+                </Label>
+                <Textarea
+                  id={`objection-${view.key}`}
+                  value={objection}
+                  onChange={(e) => setObjection(e.target.value)}
+                  rows={3}
+                  maxLength={2000}
+                />
+              </div>
+            ),
+          }}
+          stepUpSummary={`${view.restore.restoring}.`}
+          confirmLabel="Confirm and restore"
+          onConfirm={async (reason, stepUpToken) => {
+            const answer = await adminRestoreItem({ item: view.item, objection: objection.trim() }, { reason, stepUpToken });
+            if (!answer.ok) return answer.message;
             if (!answer.value.ok) setError(answer.value.error);
             return null;
           }}

@@ -20,8 +20,10 @@ import { join, relative } from "node:path";
 import {
   EARLY_DEPARTURE_KEPT_NIGHTS,
   FREE_CANCELLATION_HOURS,
+  MAX_PRICE_LOWERING_PERCENT,
   MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
+  REPORT_EXPLANATION_MIN,
   NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
   formatCancellationWindow,
   nonRefundableQualifies,
@@ -146,6 +148,36 @@ describe("Non-refundable rates", () => {
   });
 });
 
+describe("day-of-week rules", () => {
+  test("the pricing page states how far a percentage and the day's rules together can lower a night", () => {
+    const text = page("business/rates-and-availability/how-pricing-works.mdx");
+    expect(text).toContain(`A percentage can be at most ${MAX_PRICE_LOWERING_PERCENT}%`);
+    expect(text).toContain(`together never lower it by more than ${MAX_PRICE_LOWERING_PERCENT}%`);
+    expect(text).toContain("a second rule for a day a switched-on rule already prices is refused");
+  });
+
+  test("no page gives another limit", () => {
+    const stated = sweep(/(?:percentage can be at most|lower it by more than) (\d+)\s?%/gi);
+    const wrong = stated.filter((s) => Number(s.groups[0]) !== MAX_PRICE_LOWERING_PERCENT);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("tourist tax charged once per booking", () => {
+  // calculateTouristTax / perBookingCharges: a fixed amount with no "per" goes on one room of a booking.
+  test("the pricing page says it is charged once, however many rooms", () => {
+    expect(page("business/rates-and-availability/how-pricing-works.mdx")).toContain(
+      "is charged once for the whole booking, however many rooms the guest books",
+    );
+  });
+
+  test("the cancellations page says which room carries it", () => {
+    expect(page("business/reservations/cancellations-and-no-shows.mdx")).toContain(
+      "Tourist tax you charge once per booking is kept with the booking's first room.",
+    );
+  });
+});
+
 describe("early departure", () => {
   test("the reservations page states how many unused nights are kept", () => {
     expect(page("business/reservations/cancellations-and-no-shows.mdx")).toContain(
@@ -176,6 +208,28 @@ describe("review moderation", () => {
     expect(text).toContain("If we can't tell which words broke a rule, it waits for a person instead of being published automatically.");
     expect(text).toContain("Your replies to the removed review, and the guest's answers to them, are deleted when the guest writes it again");
     expect(text).toContain('Until then you see them with the parts the check flagged replaced by "[removed]"');
+  });
+
+  test("the reviews page describes reports as the forms take them (createReviewReport)", () => {
+    const text = page("business/reviews/index.mdx");
+    expect(text).toContain("or **Illegal content** if you believe it breaks the law");
+    expect(text).toContain(`explain why it's illegal, in at least ${REPORT_EXPLANATION_MIN} characters`);
+    expect(text).toContain("confirm your report is accurate and complete");
+    expect(text).toContain("We email you a confirmation straight away.");
+    // deleteGuestReview deletes the thread.
+    expect(text).toContain("If the guest deletes their review, your replies to it, and their answers, are deleted with it.");
+    expect(text).toContain("If what you reported is deleted before we decide, by the guest or because they wrote a removed review again, your report closes and we email you why.");
+    expect(text).toContain("which says a person decided it (no automated means are used to keep or remove content)");
+    expect(text).toContain("or at an address they leave when they're not");
+  });
+
+  test("the reviews page gives the statement of reasons the emails and the page show (statementOfReasons)", () => {
+    const text = page("business/reviews/index.mdx");
+    expect(text).toContain("If our check holds one of your replies, we remove it, or it's published at the deadline with parts replaced, we send you a short email.");
+    expect(text).toContain("whether a report or our check brought it up, whether automated means were used");
+    expect(text).toContain("or that they judged it illegal under applicable law, with a note saying why");
+    expect(text).toContain("You can also take the matter to court.");
+    expect(text).toContain("If they agree, we put it back and tell you.");
   });
 
   test("no page gives the deadline another number of hours", () => {

@@ -3,7 +3,7 @@ title: How pricing works
 description: How the final price is calculated from base rates and modifiers.
 ---
 
-*Last updated: 20 November 2026*
+*Last updated: 11 December 2026*
 
 ## Overview
 
@@ -12,6 +12,8 @@ A price is never just a number you typed. It starts from the rate plan's base ra
 ## Rates include VAT, not tourist tax
 
 Enter every rate **including VAT and any mandatory fees**. Don't include tourist tax: OpenBookings adds it on top of the room price, worked out from the tourist tax rules you set up for your property, and shows it to the guest as a separate line. The guest pays your price plus that tourist tax.
+
+A fixed amount without **per person**, **per room** or **per night** is charged once for the whole booking, however many rooms the guest books.
 
 Collecting and paying VAT and tourist tax to the authorities is your responsibility as the host.
 
@@ -26,6 +28,7 @@ Every rate plan has a **base rate** — the starting point for every date. A rat
 Pricing rules move the price for the stays they match. You manage them for the whole property on **Listings → Pricing rules**, and each rule applies to the rate plans you choose: **All rate plans** (including rate plans you add later) or the ones you tick. The page has two kinds:
 
 - **Price adjustments** always apply, to every night they match: a different price on some **days of the week** (higher or lower), or a higher price for **last-minute** bookings.
+  Each day of the week has one day-of-week price per rate plan: a second rule for a day a switched-on rule already prices is refused, so change that rule instead. A percentage can be at most 90%, and a night's day-of-week rules together never lower it by more than 90%.
 - **Discounts**: **length of stay**, **early booking**, or a lower price for **last-minute** bookings. A stay gets at most one discount: if it qualifies for more than one, the guest gets the biggest. A discount is always a percentage.
 
 A guest's price is built like this:

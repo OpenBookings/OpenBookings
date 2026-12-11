@@ -7,11 +7,11 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
-import type { TextCheck } from "@openbookings/pricing";
+import { ILLEGAL_CONTENT, REPORT_EXPLANATION_MIN, type TextCheck } from "@openbookings/pricing";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedGuest, seedProperty } from "../testing/db-harness";
 import { deleteGuestReview, postReviewReply, submitReview } from "./index";
 import { decideItem, type ModerationItem } from "./moderation";
-import { createReviewReport, loadReportTarget, type ReportReporter } from "./reports";
+import { createReviewReport, loadReportTarget, REPORTER_NAME_MAX, type ReportReporter } from "./reports";
 
 const HOUR = 3_600_000;
 const CHECK_IN = "2031-11-10";
@@ -44,14 +44,22 @@ describeWithDb("review reports against Postgres", () => {
   }
 
   const host = (userId = hostId): ReportReporter => ({ kind: "host", userId });
-  const report = (item: ModerationItem, reporter: ReportReporter, rule: unknown = "personal_details", note: unknown = null) =>
-    createReviewReport(db, { item, reporter, rule, note, now: later(2 * HOUR) });
+  const report = (
+    item: ModerationItem,
+    reporter: ReportReporter,
+    rule: unknown = "personal_details",
+    note: unknown = null,
+    goodFaith: unknown = true,
+    name: unknown = undefined,
+  ) => createReviewReport(db, { item, reporter, rule, note, goodFaith, name, siteUrl: "https://ob.example", now: later(2 * HOUR) });
   const stored = (id: string) =>
     one<Record<string, unknown>>(
       `SELECT review_id, reply_id, reporter_kind, reporter_user_id, reporter_org_id, reporter_email, rule, note, status, created_at
          FROM review_reports WHERE id = $1`,
       [id],
     );
+  const notice = (id: string) =>
+    one<Record<string, unknown>>(`SELECT reason_kind, rule, note, good_faith, page_url FROM review_reports WHERE id = $1`, [id]);
 
   beforeAll(async () => {
     db = new Client({ connectionString });
@@ -78,7 +86,7 @@ describeWithDb("review reports against Postgres", () => {
     const { item } = await review();
 
     const first = await report(item, host(), "personal_details", "  Names our receptionist.  ");
-    expect(first).toEqual({ ok: true, reportId: expect.any(String) });
+    expect(first).toEqual({ ok: true, reportId: expect.any(String), propertyName: "Test Property" });
     if (!first.ok) throw new Error("report failed");
     expect(await stored(first.reportId)).toEqual({
       review_id: item.id,
@@ -99,7 +107,7 @@ describeWithDb("review reports against Postgres", () => {
 
     // Once it's decided (kept), the host may report it again, and that reopens it.
     expect(await decideItem(db, { item, decision: "kept", rules: [], note: null, decidedBy: "staff-1", now: later(3 * HOUR) })).toMatchObject({ ok: true });
-    const again = await createReviewReport(db, { item, reporter: host(), rule: "personal_details", note: null, now: later(4 * HOUR) });
+    const again = await createReviewReport(db, { item, reporter: host(), rule: "personal_details", note: null, goodFaith: true, now: later(4 * HOUR) });
     expect(again).toMatchObject({ ok: true });
     expect(
       await decideItem(db, { item, decision: "removed", rules: ["personal_details"], note: null, decidedBy: "staff-1", now: later(5 * HOUR) }),
@@ -159,8 +167,66 @@ describeWithDb("review reports against Postgres", () => {
     const { item } = await review();
     expect(await report(item, host(), "spam")).toEqual({ ok: false, error: "invalid" });
     expect(await report(item, host(), "abuse", "x".repeat(1001))).toEqual({ ok: false, error: "invalid" });
-    expect(await report(item, { kind: "public", userId: null, email: "not an email" })).toEqual({ ok: false, error: "invalid" });
+    expect(await report(item, { kind: "public", userId: null, email: "not an email" })).toEqual({ ok: false, error: "invalid_email" });
     expect(await report(item, host(), "abuse", "x".repeat(1000))).toMatchObject({ ok: true });
+  });
+
+  test("illegal content: an explanation of at least REPORT_EXPLANATION_MIN characters, stored as the note, no rule", async () => {
+    const { item } = await review();
+    const short = "x".repeat(REPORT_EXPLANATION_MIN - 1);
+    expect(await report(item, host(), ILLEGAL_CONTENT)).toEqual({ ok: false, error: "explanation_required" });
+    expect(await report(item, host(), ILLEGAL_CONTENT, `  ${short}  `)).toEqual({ ok: false, error: "explanation_required" });
+    const why = "It accuses our named night porter of theft, which is defamation under Dutch law.";
+    const result = await report(item, { kind: "public", userId: null, email: "reader@example.test" }, ILLEGAL_CONTENT, why);
+    if (!result.ok) throw new Error(`report failed: ${result.error}`);
+    expect(await notice(result.reportId)).toEqual({
+      reason_kind: "illegal",
+      rule: null,
+      note: why,
+      good_faith: true,
+      page_url: `https://ob.example/p/${encodeURIComponent((await one<{ slug: string }>(`SELECT slug FROM properties WHERE id = $1`, [ids.propertyId])).slug)}`,
+    });
+    // The database refuses an illegal-content report without its explanation, whoever writes it.
+    await db.query("SAVEPOINT bare");
+    await expect(
+      db.query(`INSERT INTO review_reports (review_id, reporter_kind, reason_kind, rule) VALUES ($1, 'public', 'illegal', NULL)`, [item.id]),
+    ).rejects.toThrow(/review_reports_reason_check/);
+    await db.query("ROLLBACK TO SAVEPOINT bare");
+  });
+
+  test("every report needs the good-faith statement; a rule report keeps its rule and the page", async () => {
+    const { item } = await review();
+    expect(await report(item, host(), "abuse", null, false)).toEqual({ ok: false, error: "good_faith_required" });
+    expect(await report(item, host(), "abuse", null, "yes")).toEqual({ ok: false, error: "good_faith_required" });
+    const result = await report(item, host(), "abuse", null, true);
+    if (!result.ok) throw new Error(`report failed: ${result.error}`);
+    expect(await notice(result.reportId)).toMatchObject({ reason_kind: "rule", rule: "abuse", good_faith: true, page_url: expect.stringMatching(/^https:\/\/ob\.example\/p\//) });
+  });
+
+  test("an optional name (DSA art. 16(2)(c)): trimmed, empty is none, too long or not text is invalid", async () => {
+    const { item } = await review();
+    const nameOf = async (id: string) => (await one<{ reporter_name: string | null }>(`SELECT reporter_name FROM review_reports WHERE id = $1`, [id])).reporter_name;
+    const named = await report(item, { kind: "public", userId: null, email: null }, "abuse", null, true, "  Pat Jansen  ");
+    if (!named.ok) throw new Error(`report failed: ${named.error}`);
+    expect(await nameOf(named.reportId)).toBe("Pat Jansen");
+    const blank = await report(item, { kind: "public", userId: null, email: null }, "abuse", null, true, "   ");
+    if (!blank.ok) throw new Error(`report failed: ${blank.error}`);
+    expect(await nameOf(blank.reportId)).toBeNull();
+    expect(await report(item, host(), "abuse", null, true, "x".repeat(REPORTER_NAME_MAX + 1))).toEqual({ ok: false, error: "invalid_name" });
+    expect(await report(item, host(), "abuse", null, true, 42)).toEqual({ ok: false, error: "invalid_name" });
+    const hostNamed = await report(item, host(), "abuse", null, true, "Front desk, Anna");
+    if (!hostNamed.ok) throw new Error(`report failed: ${hostNamed.error}`);
+    expect(await nameOf(hostNamed.reportId)).toBe("Front desk, Anna");
+  });
+
+  test("a signed-out reporter may leave an email: stored for the receipt and the outcome, one open report per address", async () => {
+    const { item } = await review();
+    const typed = { kind: "public", userId: null, email: "someone@example.test" } as const;
+    const result = await report(item, typed, "abuse");
+    if (!result.ok) throw new Error(`report failed: ${result.error}`);
+    expect(await stored(result.reportId)).toMatchObject({ reporter_user_id: null, reporter_email: "someone@example.test" });
+    expect(await report(item, typed, "abuse")).toEqual({ ok: false, error: "already_open" });
+    expect(await report(item, { kind: "public", userId: null, email: `${"x".repeat(250)}@example.test` })).toEqual({ ok: false, error: "invalid_email" });
   });
 
   test("the public: one open report per email or account; a signed-out reporter leaves nothing to match on", async () => {

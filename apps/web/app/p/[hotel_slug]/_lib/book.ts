@@ -162,13 +162,16 @@ export function buildBooking(
   const split = splitParty(party, units);
   if (!split.ok) return split;
   let total = 0;
-  for (const r of split.rooms) {
+  split.rooms.forEach((r, index) => {
     const priced = prices.get(r.ratePlanId);
     // The quote prices every party a room can be given. Should one be
     // missing, the largest share's price stands in and booking answers
     // "price changed".
     total += priced?.partyTotals[partyKey(r)] ?? priced?.totalCents ?? 0;
-  }
+    // Each room's price includes the tourist tax owed once per booking; the
+    // booking pays it once, on its first room.
+    if (index > 0) total -= priced?.perBookingTaxCents ?? 0;
+  });
   return { ok: true, rooms: split.rooms, expectedTotalCents: total };
 }
 

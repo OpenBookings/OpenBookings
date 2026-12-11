@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { REVIEW_RULES, type AuthorModeration } from '@openbookings/pricing';
+import { MODERATION_REDRESS, REVIEW_RULES, type AuthorModeration } from '@openbookings/pricing';
 import { bookingReference } from '@openbookings/db/booking-reference';
 import { guestNotice } from './author-notice';
 
@@ -19,6 +19,9 @@ const base: AuthorModeration = {
   textPurged: false,
   deadlineMay: true,
   heldSince: '2026-11-20T10:00:00.000Z',
+  decisionIllegal: false,
+  decisionTrigger: null,
+  checkRan: true,
 };
 const removed: AuthorModeration = {
   ...base,
@@ -26,6 +29,7 @@ const removed: AuthorModeration = {
   decisionRules: ['links_contact', 'abuse'],
   decisionNote: "Your review can mention the staff, but not insult them.",
   decidedAt: '2026-11-28T10:00:00.000Z',
+  decisionTrigger: 'report',
 };
 const masked: AuthorModeration = { ...base, publishedByDeadline: true, maskedBody: 'Lovely stay. Call Jan on [removed].' };
 
@@ -48,15 +52,25 @@ const objection = (subject: string) => ({
 describe('guestNotice', () => {
   test('held: waiting for a person, and when it publishes masked if nobody has, in the property’s time', () => {
     for (const kind of ['review', 'answer'] as const) {
-      expect(notice({ kind, status: 'pending' })).toEqual({
+      expect(notice({ kind, status: 'pending' })).toMatchObject({
         state: 'held',
         text: 'Waiting for a person to check it. If nobody has by 23 Nov 2026, 11:00 CET, it publishes with the flagged parts replaced by [removed].',
+        statement: {
+          restriction: expect.stringContaining(`Held: your ${kind} isn't shown until a person at OpenBookings has checked it.`),
+          facts: 'Our automatic check flagged it when it was posted. Nobody reported it.',
+          automation: expect.stringContaining("Keeping or removing it is a person's decision."),
+          ground: 'It may break these review rules:',
+          rules: ['links_contact'],
+          redress: MODERATION_REDRESS,
+        },
+        rules: [REVIEW_RULES.links_contact],
+        objection: objection(`${kind === 'review' ? 'Review' : 'Answer'} decision, booking ${bookingReference(BOOKING)}`),
       });
     }
   });
 
   test('held past its deadline (waiting for a recheck): no date in the past', () => {
-    expect(notice({ status: 'pending', now: new Date('2026-11-24T09:00:00Z') })).toEqual({
+    expect(notice({ status: 'pending', now: new Date('2026-11-24T09:00:00Z') })).toMatchObject({
       state: 'held',
       text: "Waiting for a person to check it. It isn't shown yet.",
     });
@@ -64,7 +78,7 @@ describe('guestNotice', () => {
 
   test("held, but the deadline can't publish it (the flagged words couldn't be pinpointed): no deadline promised", () => {
     for (const kind of ['review', 'answer'] as const) {
-      expect(notice({ kind, status: 'pending', moderation: { ...base, deadlineMay: false } })).toEqual({
+      expect(notice({ kind, status: 'pending', moderation: { ...base, deadlineMay: false } })).toMatchObject({
         state: 'held',
         text: "A person will check it before it's shown.",
       });
@@ -76,7 +90,14 @@ describe('guestNotice', () => {
       state: 'removed',
       pill: 'Removed',
       byline: 'by a person at OpenBookings on 28 Nov 2026',
-      lead: 'Your review broke these',
+      statement: {
+        restriction: 'Removed: your review is no longer shown.',
+        facts: 'Someone reported it to us.',
+        automation: 'A person at OpenBookings decided to remove it. No automated means were used to make that decision.',
+        ground: 'It broke these review rules:',
+        rules: ['links_contact', 'abuse'],
+        redress: MODERATION_REDRESS,
+      },
       rules: [REVIEW_RULES.links_contact, REVIEW_RULES.abuse],
       note: "Your review can mention the staff, but not insult them.",
       written: { text: 'Lovely stay. Call Jan on 0612345678.', placeholder: false },
@@ -123,9 +144,19 @@ describe('guestNotice', () => {
   test('removed before decisions were recorded: no date, no rule list', () => {
     expect(notice({ status: 'removed', moderation: base, eligibility: OPEN })).toMatchObject({
       byline: 'by a person at OpenBookings',
-      lead: 'Your review broke our',
+      statement: { ground: 'It broke our review rules.', facts: 'Our automatic check flagged it, or someone reported it to us.' },
       rules: [],
       note: null,
+    });
+  });
+
+  test('removed as illegal content: the ground says so, and the note says why', () => {
+    expect(
+      notice({ status: 'removed', moderation: { ...removed, decisionRules: [], decisionIllegal: true, decisionNote: 'Defamation.' }, eligibility: OPEN }),
+    ).toMatchObject({
+      statement: { ground: 'A person judged it illegal under applicable law. The note below says why.' },
+      rules: [],
+      note: 'Defamation.',
     });
   });
 
@@ -134,7 +165,7 @@ describe('guestNotice', () => {
       state: 'removed',
       pill: 'Removed',
       byline: 'by a person at OpenBookings on 28 Nov 2026',
-      lead: 'Your answer broke these',
+      statement: expect.objectContaining({ restriction: 'Removed: your answer is no longer shown.' }),
       rules: [REVIEW_RULES.links_contact, REVIEW_RULES.abuse],
       note: "Your review can mention the staff, but not insult them.",
       written: { text: 'Lovely stay. Call Jan on 0612345678.', placeholder: false },
@@ -148,8 +179,15 @@ describe('guestNotice', () => {
       expect(notice({ kind, status: 'published', moderation: masked })).toEqual({
         state: 'masked',
         pill: 'Published with parts removed',
-        automatic: 'This happened automatically after 72 hours because nobody had checked it yet.',
-        lead: 'The parts replaced by [removed] seemed to break these',
+        statement: {
+          restriction: `Published with parts removed: the parts of your ${kind} that seemed to break a rule are replaced by "[removed]".`,
+          facts: 'Our automatic check flagged it when it was posted, and nobody had checked it within 72 hours.',
+          automation:
+            'Flagging it and replacing the parts were both automatic. No person has decided on it yet, and a person may still keep it as written or remove it.',
+          ground: 'The replaced parts seemed to break these review rules:',
+          rules: ['links_contact'],
+          redress: MODERATION_REDRESS,
+        },
         rules: [REVIEW_RULES.links_contact],
         published: 'Lovely stay. Call Jan on [removed].',
         written: 'Lovely stay. Call Jan on 0612345678.',

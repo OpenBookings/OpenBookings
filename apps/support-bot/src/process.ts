@@ -1,3 +1,4 @@
+import { withGuestAiNotice } from "./ai-notice";
 import {
   finishSupportBotTurn,
   findSupportTicketByConversation,
@@ -396,7 +397,7 @@ export async function processConversation(
   const posted: CachedTurn[] = [];
   if ((outcome.kind === "escalate" || outcome.kind === "card") && outcome.reply) {
     trace("process", "posting the partial answer first", { length: outcome.reply.length });
-    await postReply(conversationId, outcome.reply);
+    await postReply(conversationId, isHost ? outcome.reply : withGuestAiNotice(outcome.reply));
     posted.push({ role: "assistant", content: outcome.reply });
   }
 
@@ -427,7 +428,7 @@ export async function processConversation(
   }
 
   trace("process", "replying", { conversationId, length: outcome.text.length });
-  await postReply(conversationId, outcome.text);
+  await postReply(conversationId, isHost ? outcome.text : withGuestAiNotice(outcome.text));
   await markEventReplied(eventId);
   await setConversationCache(conversationId, [
     ...turns,

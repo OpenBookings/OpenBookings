@@ -8,6 +8,8 @@ export type PricedRate = {
   ratePlanId: string;
   stayTotalCents: number;
   touristTaxCents: number;
+  /** Tourist tax owed once per booking, in cents: in `totalCents` and every `partyTotals` value. See QuotedRatePlan. */
+  perBookingTaxCents: number;
   totalCents: number;
   perNightCents: number;
   freeCancellationUntil: string | null;
@@ -91,6 +93,7 @@ export function mergeQuote(rooms: DbRoom[], state: QuoteState): RoomView[] {
           ratePlanId: plan.id,
           stayTotalCents: qp.stayTotalCents,
           touristTaxCents: qp.touristTax.totalCents,
+          perBookingTaxCents: qp.perBookingTaxCents,
           totalCents: qp.totalCents,
           perNightCents: roundHalfUp(qp.totalCents / nights),
           freeCancellationUntil: qp.freeCancellationUntil,

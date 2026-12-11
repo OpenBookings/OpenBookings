@@ -22,7 +22,10 @@ export function DeleteReviewButton({ bookingId }: { bookingId: string }) {
   }
   return (
     <div className="rounded-xl border border-white/15 bg-white/5 p-4 text-sm">
-      <p className="font-medium text-white">Delete your review? You can&apos;t write a new one for this stay.</p>
+      <p className="font-medium text-white">
+        Delete your review? The property&apos;s replies and your answers go with it, and you can&apos;t write a new one for this
+        stay.
+      </p>
       <div className="mt-3 flex gap-2">
         <Button
           variant="destructive"

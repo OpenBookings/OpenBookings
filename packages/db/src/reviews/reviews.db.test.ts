@@ -120,8 +120,8 @@ describeWithDb("guest reviews against Postgres", () => {
 
   test("the author can delete a review, and the booking stays reviewed", async () => {
     await submit(at(2 * DAY));
-    expect(await deleteGuestReview(db, { bookingId, guestUserId: "someone-else", now: at(3 * DAY) })).toBe(false);
-    expect(await deleteGuestReview(db, { bookingId, guestUserId: guestId, now: at(3 * DAY) })).toBe(true);
+    expect(await deleteGuestReview(db, { bookingId, guestUserId: "someone-else", now: at(3 * DAY) })).toBeNull();
+    expect(await deleteGuestReview(db, { bookingId, guestUserId: guestId, now: at(3 * DAY) })).toMatchObject({ reportIds: [] });
     expect(await one(`SELECT status, score, body FROM reviews WHERE booking_id = $1`, [bookingId])).toEqual({
       status: "deleted",
       score: null,

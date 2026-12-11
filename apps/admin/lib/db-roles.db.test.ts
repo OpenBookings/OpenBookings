@@ -41,7 +41,19 @@ import {
   forceStatus,
   forceUncancelRooms,
 } from "./forced-edits";
-import { keepItem, loadModerationCounts, loadModerationQueue, removeItem, type DecisionDeps, type QueueRow } from "./moderation";
+import {
+  ESCALATION_ERRORS,
+  escalateItem,
+  keepItem,
+  loadModerationCounts,
+  loadModerationQueue,
+  removeItem,
+  RESTORE_ERRORS,
+  restoreRemovedItem,
+  type DecisionDeps,
+  type QueueRow,
+} from "./moderation";
+import { itemView } from "./moderation-view";
 import { searchBookings } from "./search";
 
 const DAY = 86_400_000;
@@ -445,7 +457,7 @@ describeWithDb("admin console as its own database roles", () => {
       const reported = await loadModerationQueue(db, "reported", later(2 * HOUR));
       expect(reported.map((r) => r.id)).toEqual([q.masked.id, q.reported.id]);
       expect(reported[1]!.reports).toEqual([
-        { id: q.publicReport, reporterKind: "public", rule: "abuse", note: null, emailLeft: true, status: "open", createdAt: later(2 * HOUR) },
+        { id: q.publicReport, reporterKind: "public", reason: "abuse", note: null, goodFaith: false, pageUrl: null, name: null, emailLeft: true, status: "open", createdAt: later(2 * HOUR) },
       ]);
 
       const deadline = await loadModerationQueue(db, "deadline", later(2 * HOUR));
@@ -457,9 +469,12 @@ describeWithDb("admin console as its own database roles", () => {
       expect(decided[0]!.decision).toEqual({
         decision: "kept",
         rules: [],
+        illegal: false,
+        trigger: null,
         note: null,
         decidedAt: later(-HOUR),
         decidedBy: `${ownerId}@example.test`,
+        restoredAt: null,
       });
 
       expect(await loadModerationCounts(db)).toEqual({ held: 2, reported: 2, deadline: 1 });
@@ -644,6 +659,78 @@ describeWithDb("admin console as its own database roles", () => {
     expect((await loadModerationQueue(db, "reported", later(4 * HOUR))).map((r) => r.id)).not.toContain(q.decided.id);
   });
 
+  test("removeItem as illegal content: a note is required; with one, the ground is stored and the reporter told it was judged illegal", async () => {
+    const q = await seedQueue();
+    reset();
+    const reported = byId(await loadModerationQueue(db, "reported", later(2 * HOUR)), q.reported.id);
+    await as("ob_admin_write", async () => {
+      expect(await removeItem(decisionDeps(later(3 * HOUR)), { ...item(reported), rules: [], illegal: true, note: " " })).toEqual({
+        ok: false,
+        error: "Illegal content needs a note to the author: which law, and why it applies.",
+      });
+      expect(
+        await removeItem(decisionDeps(later(3 * HOUR)), { ...item(reported), rules: [], illegal: true, note: "Defamation of a named employee." }),
+      ).toEqual({ ok: true });
+    });
+    expect((await db.query(`SELECT decision_illegal, decision_trigger FROM reviews WHERE id = $1`, [q.reported.id])).rows[0]).toEqual({
+      decision_illegal: true,
+      decision_trigger: "report",
+    });
+    expect(sent.map((m) => m.to)).toContain("reporter@example.test");
+  });
+
+  test("restoreRemovedItem runs as ob_admin_write: back on the page as a Keep, the author emailed, the cache purged", async () => {
+    const q = await seedQueue();
+    reset();
+    const reported = byId(await loadModerationQueue(db, "reported", later(2 * HOUR)), q.reported.id);
+    await as("ob_admin_write", async () => {
+      expect(await removeItem(decisionDeps(later(3 * HOUR)), { ...item(reported), rules: ["abuse"], note: null })).toEqual({ ok: true });
+    });
+    const removed = byId(await loadModerationQueue(db, "decided", later(4 * HOUR)), q.reported.id);
+    expect(itemView(removed, later(4 * HOUR)).restore).not.toBeNull();
+    reset();
+    await as("ob_admin_write", async () => {
+      expect(await restoreRemovedItem(decisionDeps(later(5 * HOUR)), { item: { kind: "review", id: q.reported.id }, decidedBy: ownerId })).toEqual({ ok: true });
+      // Once: it isn't removed any more.
+      expect(await restoreRemovedItem(decisionDeps(later(6 * HOUR)), { item: { kind: "review", id: q.reported.id }, decidedBy: ownerId })).toEqual({
+        ok: false,
+        error: RESTORE_ERRORS.not_found,
+      });
+    });
+    expect((await db.query(`SELECT status, decision, restored_at FROM reviews WHERE id = $1`, [q.reported.id])).rows[0]).toEqual({
+      status: "published",
+      decision: "kept",
+      restored_at: later(5 * HOUR),
+    });
+    expect(sent).toEqual([{ to: q.reported.guestEmail, subject: expect.stringMatching(/is back$/) }]);
+    expect(purged).toHaveLength(1);
+    const restored = byId(await loadModerationQueue(db, "decided", later(6 * HOUR)), q.reported.id);
+    const view = itemView(restored, later(6 * HOUR));
+    expect(view.restore).toBeNull();
+    expect(view.badge).toEqual({ text: "Restored after an objection", tone: "green" });
+  });
+
+  test("escalateItem runs as ob_admin_write: escalated_at and an audit row with the note, once", async () => {
+    const q = await seedQueue();
+    const deps = decisionDeps(later(3 * HOUR));
+    const input = { item: { kind: "review" as const, id: q.reported.id }, actorUserId: ownerId, actorEmail: "moderator@example.test" };
+    await as("ob_admin_write", async () => {
+      expect(await escalateItem(deps, { ...input, note: " " })).toEqual({ ok: false, error: ESCALATION_ERRORS.note_required });
+      expect(await escalateItem(deps, { ...input, note: "Politie, 0900-8844, ref. 2026123456" })).toEqual({ ok: true });
+      expect(await escalateItem(deps, { ...input, note: "again" })).toEqual({ ok: false, error: ESCALATION_ERRORS.already });
+    });
+    const rows = (
+      await db.query(`SELECT reason, detail FROM audit_log WHERE action = 'admin.review.escalated' AND detail->>'target_id' = $1`, [q.reported.id])
+    ).rows;
+    expect(rows).toEqual([
+      {
+        reason: "Politie, 0900-8844, ref. 2026123456",
+        detail: { target_type: "review", target_id: q.reported.id, actor_email: "moderator@example.test" },
+      },
+    ]);
+    expect(byId(await loadModerationQueue(db, "reported", later(4 * HOUR)), q.reported.id).escalatedAt).toEqual(later(3 * HOUR));
+  });
+
   test("removeItem without a rule is refused", async () => {
     const q = await seedQueue();
     reset();
@@ -656,7 +743,7 @@ describeWithDb("admin console as its own database roles", () => {
             rules,
             note: "Why",
           }),
-        ).toEqual({ ok: false, error: "Pick at least one rule." });
+        ).toEqual({ ok: false, error: "Pick at least one rule, or Illegal content." });
       }
     });
     expect((await db.query(`SELECT status, decided_at FROM reviews WHERE id = $1`, [q.held.id])).rows[0]).toEqual({
