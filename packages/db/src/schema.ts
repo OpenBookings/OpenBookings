@@ -1363,6 +1363,14 @@ export const reviews = pgTable(
     decision: text("decision"),
     decisionRules: text("decision_rules").array(),
     decisionNote: text("decision_note"),
+    /** 'check' | 'report': what brought it to the moderator (0068), enforced by a DB check. */
+    decisionTrigger: text("decision_trigger"),
+    /** A removal's ground: judged illegal under applicable law (0068). */
+    decisionIllegal: boolean("decision_illegal").notNull().default(false),
+    /** A moderator put the removed item back after an objection (0068). */
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
+    /** Staff told the police about it (DSA art. 18, 0068); details on the audit row. */
+    escalatedAt: timestamp("escalated_at", { withTimezone: true }),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),
@@ -1442,6 +1450,14 @@ export const reviewReplies = pgTable(
     decision: text("decision"),
     decisionRules: text("decision_rules").array(),
     decisionNote: text("decision_note"),
+    /** 'check' | 'report': what brought it to the moderator (0068), enforced by a DB check. */
+    decisionTrigger: text("decision_trigger"),
+    /** A removal's ground: judged illegal under applicable law (0068). */
+    decisionIllegal: boolean("decision_illegal").notNull().default(false),
+    /** A moderator put the removed item back after an objection (0068). */
+    restoredAt: timestamp("restored_at", { withTimezone: true }),
+    /** Staff told the police about it (DSA art. 18, 0068); details on the audit row. */
+    escalatedAt: timestamp("escalated_at", { withTimezone: true }),
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     publishedByDeadline: boolean("published_by_deadline").notNull().default(false),
@@ -1477,11 +1493,22 @@ export const reviewReports = pgTable(
     reporterUserId: text("reporter_user_id"),
     reporterOrgId: text("reporter_org_id"),
     reporterEmail: text("reporter_email"),
-    /** One of REVIEW_RULE_IDS (@openbookings/pricing), enforced by a DB check. */
-    rule: text("rule").notNull(),
+    /** The name the reporter gave, if any (0068). */
+    reporterName: text("reporter_name"),
+    /** 'rule' | 'illegal' (0068), enforced by a DB check. */
+    reasonKind: text("reason_kind").notNull().default("rule"),
+    /** One of REVIEW_RULE_IDS (@openbookings/pricing) for a 'rule' report; NULL for 'illegal' (0068). */
+    rule: text("rule"),
+    /** The reporter's note; for an 'illegal' report, their explanation (at least 30 characters, 0068). */
     note: text("note"),
+    /** The reporter confirmed the report is accurate and complete (DSA art. 16(2)(d), 0068). */
+    goodFaith: boolean("good_faith").notNull().default(false),
+    /** The public page the item was on when reported (0068). */
+    pageUrl: text("page_url"),
     /** 'open' | 'upheld' | 'dismissed', enforced by a DB check. */
     status: text("status").notNull().default("open"),
+    /** 'deleted' | 'rewritten': dismissed because the item went, not by a decision (0068). */
+    closedReason: text("closed_reason"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

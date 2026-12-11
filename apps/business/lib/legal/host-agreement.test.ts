@@ -64,6 +64,11 @@ describe("In short (the onboarding agreement step)", () => {
 // The facts the agreement states, checked against the code that implements
 // them, so the text cannot quietly drift from the product again.
 describe("Host Agreement registry keeps old versions", () => {
+  test("1.6 stays registered, with the report clause that had no illegal-content reason", () => {
+    expect(getHostAgreementVersion("1.6")).toBeDefined();
+    expect(text("1.6")).toContain("The Host may report a review, or a Guest's answer to its reply,");
+  });
+
   test("1.5 stays registered, with the report clause that named no route", () => {
     expect(getHostAgreementVersion("1.5")).toBeDefined();
     expect(text("1.5")).toContain(
@@ -84,8 +89,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.6 states what the code does", () => {
-  const body = text("1.6");
+describe("Host Agreement 1.7 states what the code does", () => {
+  const body = text("1.7");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -155,6 +160,10 @@ describe("Host Agreement 1.6 states what the code does", () => {
     expect(reviews).toContain("If OpenBookings cannot tell which words broke a rule, the text waits for a person instead of being published automatically");
   });
 
+  test("6.5 says a deleted review takes its thread with it (deleteGuestReview)", () => {
+    expect(reviews).toContain("A Guest may delete their own review at any time; the Host's replies to it, and the Guest's answers to them, are deleted with it.");
+  });
+
   test("6.5 says a rewritten review starts a new thread", () => {
     expect(reviews).toContain(
       "The Host's replies to the removed review, and the Guest's answers to them, are deleted when the Guest writes it again, and the Host may reply to the new review",
@@ -165,7 +174,15 @@ describe("Host Agreement 1.6 states what the code does", () => {
     expect(reviews).toContain("The Host may report a review, or a Guest's answer to its reply,");
     expect(reviews).toContain("using **Report** on it in **Reviews**");
     expect(reviews).toContain("A reported review stays visible while OpenBookings assesses it");
-    expect(reviews).toContain("tell the Host the outcome by email and on its **Reviews** page");
+    expect(reviews).toContain("OpenBookings confirms receipt by email");
+    expect(reviews).toContain("If the reported content is deleted before OpenBookings decides, the report closes and OpenBookings tells the Host why");
+    expect(reviews).toContain("tells the Host the outcome by email and on its **Reviews** page, including whether automated means were used to decide it");
+  });
+
+  test("6.5 lets the host report illegal content with an explanation, and asks for the good-faith statement", () => {
+    expect(reviews).toContain("that it considers breaches the review rules or is illegal");
+    expect(reviews).toContain("A report of illegal content must explain why the content is illegal");
+    expect(reviews).toContain("every report must confirm that it is accurate and complete to the best of the Host's knowledge");
   });
 
   test("6.5 keeps the host out of moderation, and nobody edits a review", () => {
@@ -176,10 +193,14 @@ describe("Host Agreement 1.6 states what the code does", () => {
   });
 
   test("6.5 tells authors of removed and deadline-masked content by email, with the details on their page", () => {
-    expect(reviews).toContain("When content is removed, or published at the deadline with parts replaced");
-    expect(reviews).toContain("sends its author a short email");
+    expect(reviews).toContain("When content is held by the automatic check, removed, or published at the deadline with parts replaced");
+    expect(reviews).toContain("sends its author a short email, as a statement of reasons under the EU Digital Services Act");
     expect(reviews).toContain("for the Host on its **Reviews** page");
-    expect(reviews).toContain("whether the decision was automatic");
+    expect(reviews).toContain("whether a report or the automatic check brought it up");
+    expect(reviews).toContain("whether automated means were used, which they are only to hold content and to replace parts at the deadline, never to remove it");
+    expect(reviews).toContain("or that OpenBookings judged the content illegal under applicable law");
+    expect(reviews).toContain("The author may also take the matter to court.");
+    expect(reviews).toContain("looks at it again and, if they agree, puts it back and tells the author");
     expect(reviews).toContain("When content is kept, OpenBookings does not email its author; anyone who reported it is told the outcome");
   });
 

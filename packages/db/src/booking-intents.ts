@@ -654,6 +654,7 @@ export async function convertIntentToBooking(
     const nightPrices: Record<string, NightPrice[]> = {};
     const touristTaxCents: Record<string, number> = {};
     const policy: Record<string, { tier?: PropertyCancellationTier; isRefundable?: boolean }> = {};
+    let firstReservationId: string | undefined;
     for (const r of intent.rooms) {
       const { rows: reservationRows } = await tx.query(
         `INSERT INTO reservations
@@ -682,6 +683,7 @@ export async function convertIntentToBooking(
         ],
       );
       const reservationId = (reservationRows[0] as { id: string }).id;
+      firstReservationId ??= reservationId;
       nightPrices[reservationId] = r.nights;
       touristTaxCents[reservationId] = r.touristTaxCents;
       // Same room and rate, same terms: which of two identical rooms it was does not matter.
@@ -691,7 +693,15 @@ export async function convertIntentToBooking(
 
     // The tax the guest was charged, not what the rules say now: they may have changed before a late payment.
     // Likewise the cancellation terms the guest was shown, not the ones the host has set since.
-    await confirmBookingPolicy(tx, { bookingId, confirmedAt: i.now, nightPrices, touristTaxCents, policy });
+    // The first room carries the tourist tax owed once per booking, as priceSelection charged it.
+    await confirmBookingPolicy(tx, {
+      bookingId,
+      confirmedAt: i.now,
+      nightPrices,
+      touristTaxCents,
+      policy,
+      perBookingChargesOn: firstReservationId,
+    });
     await recordBookingEvent(tx, {
       bookingId,
       kind: "confirmed",

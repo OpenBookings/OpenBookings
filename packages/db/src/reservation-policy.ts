@@ -60,6 +60,11 @@ const DAY = 86_400_000;
  * the host may have changed while the guest was paying. A field missing from
  * it (intents made before the tier was kept) falls back to the live value.
  *
+ * `perBookingChargesOn` is the reservation that carries the tourist tax owed
+ * once per booking (the booking's first room, as checkout charged it). Every
+ * other room leaves it out, so it is stored, and refunded, once. Left out: the
+ * first reservation by id.
+ *
  * Idempotent: a reservation that already has a snapshot is left alone, and
  * `confirmed_at` is only set once.
  */
@@ -71,6 +76,7 @@ export async function confirmBookingPolicy(
     nightPrices?: Record<string, NightPrice[]>;
     touristTaxCents?: Record<string, number>;
     policy?: Record<string, { tier?: PropertyCancellationTier; isRefundable?: boolean }>;
+    perBookingChargesOn?: string;
   },
 ): Promise<void> {
   const { rows } = await db.query(
@@ -92,10 +98,12 @@ export async function confirmBookingPolicy(
      JOIN properties p     ON p.id = b.hotel_id
      JOIN reservations res ON res.booking_id = b.id
      JOIN rate_plans rp    ON rp.id = res.rate_plan_id
-     WHERE b.id = $1 AND res.check_in_at IS NULL`,
+     WHERE b.id = $1 AND res.check_in_at IS NULL
+     ORDER BY res.id`,
     [input.bookingId],
   );
 
+  const carrier = input.perBookingChargesOn ?? (rows as ReservationRow[])[0]?.reservation_id;
   for (const row of rows as ReservationRow[]) {
     const start = Date.parse(`${row.check_in_date}T00:00:00Z`);
     const nightPrices =
@@ -118,6 +126,7 @@ export async function confirmBookingPolicy(
       adults: row.adults,
       children: row.children,
       infants: row.infants,
+      perBookingCharges: row.reservation_id === carrier,
     });
     const charged = input.touristTaxCents?.[row.reservation_id];
     const nights = charged === undefined ? ruled : fitTouristTax(ruled, charged);

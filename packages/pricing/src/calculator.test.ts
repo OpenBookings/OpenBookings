@@ -1,5 +1,6 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import {
+  MAX_PRICE_LOWERING_PERCENT,
   extraGuests,
   hasStayLengthDiscount,
   isStayDiscount,
@@ -163,6 +164,19 @@ describe("resolveRoom with tourist tax", () => {
     expect(r.room_price_cents).toBe(27000);
     expect(r.tourist_tax.totalCents).toBe(2700);
     expect(r.total_price_cents).toBe(29700);
+  });
+
+  test("a once-per-booking charge is left off a room that doesn't carry the booking's charges", () => {
+    const perBooking: TouristTaxRule = {
+      ...perPersonPerNight,
+      charges: [{ kind: "fixed", amountCents: 500, perPerson: false, perNight: false, perRoom: false }],
+    };
+    const first = resolveRoom(row({ tourist_tax_rules: [perBooking] }), params, "2026-06-01");
+    const second = resolveRoom(row({ tourist_tax_rules: [perBooking] }), { ...params, perBookingCharges: false }, "2026-06-01");
+    expect(first.tourist_tax.totalCents).toBe(500);
+    expect(first.total_price_cents).toBe(30500);
+    expect(second.tourist_tax).toEqual({ totalCents: 0, lines: [] });
+    expect(second.total_price_cents).toBe(30000);
   });
 
   test("search results are ranked by the all-in price", () => {
@@ -508,6 +522,27 @@ describe("modifier fixes", () => {
     expect(r.discount?.label).toBe("3+ night discount");
   });
 
+  test("a raised and a lowered last-minute rule: the discount reported is the one taken", () => {
+    // 2 nights at €100, booked on the day: +10% (≤3 days) then −20% (≤1 day).
+    const lm = (value: number, days: number, sort: number): Modifier => ({
+      type: "last_minute",
+      adjustment_type: "percent",
+      adjustment_value: value,
+      trigger_condition: { days_till_arrival: days },
+      sort_order: sort,
+    });
+    const r = resolveRoom(
+      { base_occupancy: 2, nights: nightsFrom(["2026-07-01", "2026-07-02"], 10000), modifiers: [lm(10, 3, 1), lm(-20, 1, 2)] } as unknown as RoomRow,
+      { adults: 2, children: 0, arrivalDate: "2026-07-01" },
+      "2026-07-01",
+    );
+    expect(r.room_price_cents).toBe(17600);
+    expect(r.discount).toEqual({ label: "Last-minute discount", percent: 20, amountCents: 4400 });
+    // Checkout: the rate nights minus the discount are the room price.
+    const rate = r.rate_nights.reduce((sum, n) => sum + n.priceCents, 0);
+    expect(rate - r.discount!.amountCents).toBe(r.room_price_cents);
+  });
+
   test("a lower last-minute fixed amount is not a discount: it is ignored", () => {
     expect(stay([lastMinute(-3000, true)]).room_price_cents).toBe(30000);
   });
@@ -524,6 +559,68 @@ describe("modifier fixes", () => {
     const r = stay([discount("length_of_stay", -5, 1), discount("early_bird", -15, 2)]);
     expect(r.room_price_cents).toBe(25500);
     expect(r.applied_modifiers).toEqual(["early_bird"]);
+  });
+
+  describe("day-of-week rules that lower the same night", () => {
+    const saturdayDown = (value: number, sort: number): Modifier => ({
+      type: "day_of_week",
+      adjustment_type: "percent",
+      adjustment_value: value,
+      trigger_condition: { days_of_week: [6] },
+      sort_order: sort,
+    });
+    // Sat 4 July 2026, one night at €100.
+    const saturday = (modifiers: Modifier[]) =>
+      resolveRoom(
+        { base_occupancy: 2, nights: nightsFrom(["2026-07-04"], 10000), modifiers } as unknown as RoomRow,
+        { adults: 2, children: 0, arrivalDate: "2026-07-04" },
+        "2026-06-01",
+      );
+
+    test("the bound is the most a pricing rule may lower a price by", () => {
+      expect(MAX_PRICE_LOWERING_PERCENT).toBe(90);
+    });
+
+    test("two −60% rules never make a night negative: they stop at the lowest price one rule allows", () => {
+      const r = saturday([saturdayDown(-60, 1), saturdayDown(-60, 2)]);
+      expect(r.room_price_cents).toBe(1000);
+      expect(r.priced_nights).toEqual([{ date: "2026-07-04", priceCents: 1000 }]);
+      // The trace still adds up to the price.
+      expect(r.trace.at(-1)?.result_cents).toBe(1000);
+    });
+
+    test("rules that stay within the bound still add up", () => {
+      expect(saturday([saturdayDown(-30, 1), saturdayDown(-20, 2)]).room_price_cents).toBe(5000);
+    });
+
+    test("a raise on the same night counts before the bound is applied", () => {
+      const up: Modifier = { ...saturdayDown(50, 1), adjustment_value: 50 };
+      // +50 −60 −60 = −70%: within the bound, so €30.
+      expect(saturday([up, saturdayDown(-60, 2), saturdayDown(-60, 3)]).room_price_cents).toBe(3000);
+      // Whatever order the rules were added in.
+      expect(saturday([saturdayDown(-60, 1), saturdayDown(-60, 2), { ...up, sort_order: 3 }]).room_price_cents).toBe(3000);
+    });
+
+    test("the trace says where the bound took over", () => {
+      const r = saturday([saturdayDown(-60, 1), saturdayDown(-60, 2)]);
+      expect(r.trace.map((s) => [s.label, s.delta_cents])).toEqual([
+        ["Base rate", 10000],
+        ["Day of week", -6000],
+        ["Day of week", -6000],
+        ["Day-of-week limit (−90%)", 3000],
+      ]);
+    });
+
+    test("a discount is still taken after the bound", () => {
+      const lastMinute: Modifier = {
+        type: "last_minute",
+        adjustment_type: "percent",
+        adjustment_value: -50,
+        trigger_condition: { days_till_arrival: 40 },
+        sort_order: 9,
+      };
+      expect(saturday([saturdayDown(-60, 1), saturdayDown(-60, 2), lastMinute]).room_price_cents).toBe(500);
+    });
   });
 
   test("weekdays are read from the date itself, not the server's time zone", () => {

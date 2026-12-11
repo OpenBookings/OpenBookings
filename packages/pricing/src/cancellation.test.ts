@@ -425,6 +425,37 @@ describe("reservationPolicy", () => {
   });
 });
 
+describe("reservationPolicy with a once-per-booking tourist tax", () => {
+  const input = {
+    propertyTier: "standard" as const,
+    isRefundable: true,
+    timeZone: "Europe/Amsterdam",
+    checkInTime: "15:00:00",
+    arrivalDate: ARRIVAL,
+    confirmedAt: CONFIRMED_AT,
+    nightPrices: nightsFrom(ARRIVAL, 2).map(({ date, priceCents }) => ({ date, priceCents })),
+    touristTaxRules: [
+      {
+        effectiveFrom: "2026-01-01",
+        charges: [{ kind: "fixed" as const, amountCents: 500, perPerson: false, perNight: false, perRoom: false }],
+        childrenExempt: false,
+        maxNights: null,
+      },
+    ],
+    adults: 2,
+    children: 0,
+  };
+
+  test("the room that carries it has it on its first night", () => {
+    expect(reservationPolicy(input).nights.map((n) => n.touristTaxCents)).toEqual([500, 0]);
+    expect(reservationPolicy({ ...input, perBookingCharges: true }).nights.map((n) => n.touristTaxCents)).toEqual([500, 0]);
+  });
+
+  test("the booking's other rooms don't carry it", () => {
+    expect(reservationPolicy({ ...input, perBookingCharges: false }).nights.map((n) => n.touristTaxCents)).toEqual([0, 0]);
+  });
+});
+
 describe("review fixes", () => {
   const base = {
     checkInAt: CHECK_IN_AT,

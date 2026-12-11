@@ -1,12 +1,15 @@
-import { deadlineMaySql, decideItem, moderationVersionSql, type ModerationItem } from "@openbookings/db/reviews";
+import { deadlineMaySql, decideItem, markEscalated, moderationVersionSql, restoreItem, type ModerationItem } from "@openbookings/db/reviews";
 import {
+  ILLEGAL_CONTENT,
+  isReportReason,
   isReviewRuleId,
   MODERATION_DEADLINE_HOURS,
+  type ReportReason,
   projectedCheckOutAt,
   reviewWindow,
   type ReviewRuleId,
 } from "@openbookings/pricing";
-import { sendModerationDecision, sendReportOutcomes, type ReviewSendDeps } from "@openbookings/mailing/review-send";
+import { sendModerationDecision, sendReportOutcomes, sendRestoredNotice, type ReviewSendDeps } from "@openbookings/mailing/review-send";
 import { AdminReadOnlyError } from "./db";
 import { KEEP_REASON_MAX } from "./moderation-view";
 import type { Queryable } from "./staff";
@@ -31,8 +34,15 @@ export const isModerationTab = (v: unknown): v is ModerationTab =>
 export type QueueReport = {
   id: string;
   reporterKind: "host" | "public";
-  rule: ReviewRuleId;
+  /** A review rule, or illegal content (then `note` is the reporter's explanation). */
+  reason: ReportReason;
   note: string | null;
+  /** The reporter confirmed it is accurate and complete (false on reports from before 0068). */
+  goodFaith: boolean;
+  /** The public page it was on when reported. */
+  pageUrl: string | null;
+  /** The name the reporter gave, if any. */
+  name: string | null;
   /** A public reporter left an email for the outcome (the address itself isn't loaded). */
   emailLeft: boolean;
   status: "open" | "upheld" | "dismissed";
@@ -91,15 +101,23 @@ export type QueueRow = {
   rewriteUsed: boolean;
   /** Open reports; on a decided item, the ones its decision closed too. */
   reports: QueueReport[];
+  /** When staff told the police about it (RUNBOOK.md); null when nobody has. */
+  escalatedAt: Date | null;
   /** Kept, with an open report: it can be decided once more. */
   reopened: boolean;
   decision: {
     decision: "kept" | "removed";
     rules: ReviewRuleId[];
+    /** Removed as illegal under applicable law (the note says why). */
+    illegal: boolean;
+    /** What brought it up: a report or the check. Null before 0068. */
+    trigger: "check" | "report" | null;
     note: string | null;
     decidedAt: Date;
     /** The moderator's email, or their id when it isn't known. */
     decidedBy: string | null;
+    /** A Keep that put a removed item back after an objection (restoreItem). */
+    restoredAt: Date | null;
   } | null;
 };
 
@@ -116,8 +134,8 @@ const ITEMS = `
          rv.score, rv.body, rv.masked_body, rv.flagged_fragments, rv.flagged_reason, rv.check_source, rv.status,
          rv.created_at AS written_at, rv.published_at, rv.published_by_deadline, NULL::text AS review_status,
          rv.guest_user_id IS NOT NULL AS author_reachable, rv.rewrite_used,
-         rv.decision, rv.decision_rules, rv.decision_note, rv.decided_by, rv.decided_at,
-         rv.text_purged_at, ${deadlineMaySql("rv")} AS deadline_may
+         rv.decision, rv.decision_rules, rv.decision_illegal, rv.decision_trigger, rv.decision_note, rv.decided_by, rv.decided_at,
+         rv.text_purged_at, rv.restored_at, rv.escalated_at, ${deadlineMaySql("rv")} AS deadline_may
     FROM reviews rv
    WHERE rv.status IN ('pending', 'published', 'removed')
   UNION ALL
@@ -126,8 +144,8 @@ const ITEMS = `
          NULL::smallint, rr.body, rr.masked_body, rr.flagged_fragments, rr.flagged_reason, rr.check_source, rr.status,
          COALESCE(rr.edited_at, rr.created_at), rr.published_at, rr.published_by_deadline, rv.status,
          rr.author_user_id IS NOT NULL, false,
-         rr.decision, rr.decision_rules, rr.decision_note, rr.decided_by, rr.decided_at,
-         rr.text_purged_at, ${deadlineMaySql("rr")}
+         rr.decision, rr.decision_rules, rr.decision_illegal, rr.decision_trigger, rr.decision_note, rr.decided_by, rr.decided_at,
+         rr.text_purged_at, rr.restored_at, rr.escalated_at, ${deadlineMaySql("rr")}
     FROM review_replies rr
     JOIN reviews rv ON rv.id = rr.review_id
    WHERE rr.status IN ('pending', 'published', 'removed') AND rv.status <> 'deleted'`;
@@ -181,11 +199,15 @@ type Row = {
   rewrite_used: boolean;
   decision: "kept" | "removed" | null;
   decision_rules: string[] | null;
+  decision_illegal: boolean;
+  decision_trigger: "check" | "report" | null;
   decision_note: string | null;
   decided_by: string | null;
   decided_by_email: string | null;
   decided_at: Date | null;
   text_purged_at: Date | null;
+  restored_at: Date | null;
+  escalated_at: Date | null;
   deadline_may: boolean;
   check_out_date: string;
   check_out_time: string | null;
@@ -193,8 +215,12 @@ type Row = {
   reports: Array<{
     id: string;
     reporter_kind: "host" | "public";
-    rule: string;
+    reason_kind: "rule" | "illegal";
+    rule: string | null;
     note: string | null;
+    good_faith: boolean;
+    page_url: string | null;
+    reporter_name: string | null;
     email_left: boolean;
     status: QueueReport["status"];
     created_at: string;
@@ -215,13 +241,17 @@ const rulesOf = (ids: readonly string[]) => [...new Set(ids.filter(isReviewRuleI
 function toRow(r: Row, now: Date): QueueRow {
   const reasons = (r.flagged_reason ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const fragments = Array.isArray(r.flagged_fragments) ? r.flagged_fragments.filter((f): f is string => typeof f === "string" && f !== "") : [];
+  const reasonOf = (p: NonNullable<Row["reports"]>[number]) => (p.reason_kind === "illegal" ? ILLEGAL_CONTENT : p.rule);
   const reports: QueueReport[] = (r.reports ?? [])
-    .filter((p) => isReviewRuleId(p.rule))
+    .filter((p) => isReportReason(reasonOf(p)))
     .map((p) => ({
       id: p.id,
       reporterKind: p.reporter_kind,
-      rule: p.rule as ReviewRuleId,
+      reason: reasonOf(p) as ReportReason,
       note: p.note,
+      goodFaith: p.good_faith === true,
+      pageUrl: p.page_url,
+      name: p.reporter_name,
       emailLeft: p.email_left,
       status: p.status,
       createdAt: new Date(p.created_at),
@@ -260,15 +290,19 @@ function toRow(r: Row, now: Date): QueueRow {
     rewriteUntil: closesAt && !r.rewrite_used && closesAt > now ? closesAt : null,
     rewriteUsed: r.rewrite_used,
     reports,
+    escalatedAt: r.escalated_at,
     reopened: isReopened(r, reports),
     decision:
       r.decision && r.decided_at
         ? {
             decision: r.decision,
             rules: rulesOf(r.decision_rules ?? []),
+            illegal: r.decision_illegal === true,
+            trigger: r.decision_trigger,
             note: r.decision_note,
             decidedAt: r.decided_at,
             decidedBy: r.decided_by_email ?? r.decided_by,
+            restoredAt: r.restored_at,
           }
         : null,
   };
@@ -282,7 +316,8 @@ export async function loadModerationQueue(db: Queryable, tab: ModerationTab, now
             to_char(p.check_out_time, 'HH24:MI') AS check_out_time, p.timezone,
             u.email AS decided_by_email,
             (SELECT json_agg(json_build_object(
-                      'id', rp.id, 'reporter_kind', rp.reporter_kind, 'rule', rp.rule, 'note', rp.note,
+                      'id', rp.id, 'reporter_kind', rp.reporter_kind, 'reason_kind', rp.reason_kind, 'rule', rp.rule, 'note', rp.note,
+                      'good_faith', rp.good_faith, 'page_url', rp.page_url, 'reporter_name', rp.reporter_name,
                       'email_left', rp.reporter_email IS NOT NULL, 'status', rp.status, 'created_at', rp.created_at)
                     ORDER BY rp.created_at)
                FROM review_reports rp
@@ -319,7 +354,8 @@ export const DECISION_ERRORS = {
   already_decided: "Already decided",
   changed: "This item changed since you opened it. Reload.",
   not_found: "This item can't be decided any more: its author deleted it, or it isn't held or published.",
-  rules_required: "Pick at least one rule.",
+  rules_required: "Pick at least one rule, or Illegal content.",
+  note_required: "Illegal content needs a note to the author: which law, and why it applies.",
 } as const;
 
 /** A refusal from the item's state (DECISION_ERRORS), or the console's own (read-only). */
@@ -357,7 +393,7 @@ export function parseItem(item: unknown): ModerationItem | null {
 
 async function decide(
   deps: DecisionDeps,
-  i: DecisionInput & { decision: "kept" | "removed"; rules: ReviewRuleId[]; note: string | null },
+  i: DecisionInput & { decision: "kept" | "removed"; rules: ReviewRuleId[]; illegal?: boolean; note: string | null },
   /** Run in the decision's transaction once it went through, e.g. the audit row. */
   andThen?: (tx: Queryable, reportsClosed: number) => Promise<unknown>,
 ): Promise<DecisionResult> {
@@ -367,6 +403,7 @@ async function decide(
       item: i.item,
       decision: i.decision,
       rules: i.rules,
+      illegal: i.illegal,
       note: i.note,
       decidedBy: i.decidedBy,
       now: deps.now,
@@ -442,14 +479,20 @@ export function keepReasonOf(reason: unknown): string | null {
 }
 
 /**
- * Remove: at least one rule it broke, and an optional note to the author,
- * shown on their review page (not emailed). The author gets a short email,
- * and open reports close as upheld (their reporters are told).
+ * Remove: at least one rule it broke, or that it is illegal under applicable
+ * law (then the note must say why: DSA art. 17(3)(d)), and an optional note
+ * to the author otherwise, shown on their review page. The author gets a
+ * short email with the statement of reasons, and open reports close as
+ * upheld (their reporters are told).
  */
-export function removeItem(deps: DecisionDeps, i: DecisionInput & { rules: string[]; note: string | null }): Promise<DecisionResult> {
-  const { rules, note } = removalOf(i.rules, i.note);
-  if (rules.length === 0) return Promise.resolve({ ok: false, error: DECISION_ERRORS.rules_required });
-  return decide(deps, { ...i, decision: "removed", rules, note });
+export function removeItem(
+  deps: DecisionDeps,
+  i: DecisionInput & { rules: string[]; illegal?: boolean; note: string | null },
+): Promise<DecisionResult> {
+  const removal = removalOf(i.rules, i.note, i.illegal);
+  const refused = removalRefusal(removal);
+  if (refused) return Promise.resolve({ ok: false, error: refused });
+  return decide(deps, { ...i, decision: "removed", ...removal });
 }
 
 /** The longest note to the author a removal keeps. */
@@ -457,12 +500,101 @@ const NOTE_MAX = 1000;
 
 /**
  * What a removal uses from the browser's input: the known rules, once each,
- * and the note trimmed to at most NOTE_MAX characters (null when empty). The
- * audit row records the same.
+ * whether it was judged illegal, and the note trimmed to at most NOTE_MAX
+ * characters (null when empty). The audit row records the same.
  */
-export function removalOf(rules: unknown, note: unknown): { rules: ReviewRuleId[]; note: string | null } {
+export function removalOf(
+  rules: unknown,
+  note: unknown,
+  illegal?: unknown,
+): { rules: ReviewRuleId[]; illegal: boolean; note: string | null } {
   return {
     rules: rulesOf(Array.isArray(rules) ? rules.filter((r): r is string => typeof r === "string") : []),
+    illegal: illegal === true,
     note: typeof note === "string" ? note.trim().slice(0, NOTE_MAX) || null : null,
   };
+}
+
+/** Why a removal can't go ahead as given, before any step-up is spent; null when it can. */
+export function removalRefusal(r: ReturnType<typeof removalOf>): string | null {
+  if (r.rules.length === 0 && !r.illegal) return DECISION_ERRORS.rules_required;
+  if (r.illegal && !r.note) return DECISION_ERRORS.note_required;
+  return null;
+}
+
+// ── Restore ──────────────────────────────────────────────────────────────────
+
+export const RESTORE_ERRORS = {
+  not_found: "This can't be restored: it isn't removed any more, its author deleted it, or its text was deleted after 12 months.",
+  objection_required: "Write down the objection: what the author said, and why it changes the decision.",
+} as const;
+
+/** The shortest and longest objection a Restore keeps on its audit row. */
+const OBJECTION_MIN = 5;
+const OBJECTION_MAX = 2000;
+
+/** The objection from the browser, trimmed and capped; null when too short. */
+export function objectionOf(objection: unknown): string | null {
+  if (typeof objection !== "string") return null;
+  const text = objection.trim().slice(0, OBJECTION_MAX);
+  return text.length >= OBJECTION_MIN ? text : null;
+}
+
+/**
+ * Restore: a removed review or reply goes back on the page after its author
+ * objected and a person agreed (restoreItem: published as written, the
+ * decision a Keep). The property's cached reviews are dropped and the author
+ * is told it is back. Republishing, rather than sending it back to the queue:
+ * the person deciding the objection is the person a queue would send it to,
+ * and a queued item that was already decided would neither publish at the
+ * deadline nor wait in Held.
+ */
+export async function restoreRemovedItem(deps: DecisionDeps, i: { item: ModerationItem; decidedBy: string }): Promise<DecisionResult> {
+  const result = await deps.transaction((tx) => restoreItem(tx, { item: i.item, decidedBy: i.decidedBy, now: deps.now }));
+  if (!result.ok) return { ok: false, error: RESTORE_ERRORS.not_found };
+  const report = (context: string) => (error: unknown) => deps.report(error, context);
+  try {
+    await deps.purgeReviews(result.propertyId);
+  } catch (error) {
+    report("purge")(error);
+  }
+  await sendRestoredNotice(i.item, { report: report("restored notice") }, deps.mail);
+  return { ok: true };
+}
+
+// ── Escalated to the authorities (DSA art. 18) ───────────────────────────────
+
+export const ESCALATION_ERRORS = {
+  note_required: "Write down who you told and their reference, e.g. \"Politie, 0900-8844, ref. 2026123456\".",
+  already: "Already recorded as escalated.",
+} as const;
+
+/** The longest escalation note the audit row keeps. */
+const ESCALATION_NOTE_MAX = 500;
+
+/**
+ * Records that staff told the police about an item (RUNBOOK.md, "Threats to
+ * life or safety"). Not dangerous, nothing public changes: escalated_at on
+ * the item and an audit row 'admin.review.escalated' with the note (who was
+ * told, when, their reference), in one transaction. Once per item.
+ */
+export async function escalateItem(
+  deps: Pick<DecisionDeps, "transaction" | "now">,
+  i: { item: ModerationItem; actorUserId: string; actorEmail: string; note: unknown },
+): Promise<DecisionResult> {
+  const note = typeof i.note === "string" ? i.note.trim().slice(0, ESCALATION_NOTE_MAX) : "";
+  if (note.length < 5) return { ok: false, error: ESCALATION_ERRORS.note_required };
+  return deps.transaction(async (tx) => {
+    if (!(await markEscalated(tx, { item: i.item, now: deps.now }))) return { ok: false, error: ESCALATION_ERRORS.already };
+    await tx.query(`INSERT INTO audit_log (action, actor_user_id, reason, detail) VALUES ('admin.review.escalated', $1, $2, $3::jsonb)`, [
+      i.actorUserId,
+      note,
+      JSON.stringify({
+        target_type: i.item.kind === "review" ? "review" : "review_reply",
+        target_id: i.item.id,
+        actor_email: i.actorEmail,
+      }),
+    ]);
+    return { ok: true };
+  });
 }

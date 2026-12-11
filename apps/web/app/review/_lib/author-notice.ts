@@ -1,11 +1,12 @@
 import {
   authorNotice,
   MASKED_TEXT,
-  MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
   REVIEW_RULES,
+  statementOfReasons,
   type AuthorModeration,
   type ReviewEligibility,
+  type StatementOfReasons,
 } from '@openbookings/pricing';
 import { bookingReference } from '@openbookings/db/booking-reference';
 import type { ReplyStatus, ReviewStatus } from '@openbookings/db/reviews';
@@ -17,19 +18,29 @@ import { rewriteOf } from './removed-review';
  * held for a person until the deadline; removed by a person, with the rules,
  * the note and the one rewrite; or published by the deadline with parts
  * replaced, automatically. Published as written, or kept: nothing.
+ *
+ * Each carries the statement of reasons (DSA art. 17: statementOfReasons in
+ * @openbookings/pricing), in the same words as the notice email.
  */
 
 type Rule = { title: string; description: string };
 type Objection = { href: string };
 
 export type GuestNotice =
-  | { state: 'held'; text: string }
+  | {
+      state: 'held';
+      /** When it publishes, in the property's time, or that it waits for a person. */
+      text: string;
+      statement: StatementOfReasons;
+      rules: Rule[];
+      objection: Objection;
+    }
   | {
       state: 'removed';
       pill: 'Removed';
       byline: string;
-      /** Followed by a link to the review rules, then ":" before `rules`, or "." when there are none. */
-      lead: string;
+      statement: StatementOfReasons;
+      /** The statement's rules, worded: shown after its ground. */
       rules: Rule[];
       note: string | null;
       /**
@@ -44,8 +55,7 @@ export type GuestNotice =
   | {
       state: 'masked';
       pill: 'Published with parts removed';
-      automatic: string;
-      lead: string;
+      statement: StatementOfReasons;
       rules: Rule[];
       /** As published: the flagged parts replaced. */
       published: string;
@@ -54,7 +64,8 @@ export type GuestNotice =
       objection: Objection;
     };
 
-const NOUN = { review: 'review', answer: 'answer' } as const;
+/** What the guest wrote: their review, or their answer to the property's reply. */
+type Kind = 'review' | 'answer';
 
 const day = (timeZone: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone });
 const time = (timeZone: string) =>
@@ -63,14 +74,14 @@ const time = (timeZone: string) =>
 const dayTime = (d: Date, timeZone: string) => `${day(timeZone).format(d)}, ${time(timeZone).format(d)}`;
 
 /** support@openbookings.co, with a subject naming the booking (reply to the email is the other way). */
-const objectionFor = (kind: keyof typeof NOUN, bookingId: string): Objection => ({
+const objectionFor = (kind: Kind, bookingId: string): Objection => ({
   href: `mailto:support@openbookings.co?subject=${encodeURIComponent(
     `${kind === 'review' ? 'Review' : 'Answer'} decision, booking ${bookingReference(bookingId)}`,
   )}`,
 });
 
 export function guestNotice(i: {
-  kind: keyof typeof NOUN;
+  kind: Kind;
   status: ReviewStatus | ReplyStatus;
   moderation: AuthorModeration;
   bookingId: string;
@@ -82,9 +93,9 @@ export function guestNotice(i: {
 }): GuestNotice | null {
   const notice = authorNotice(i.status, i.moderation);
   if (!notice) return null;
-  const noun = NOUN[i.kind];
-  const rules = notice.state === 'held' ? [] : notice.rules.map((id) => REVIEW_RULES[id]);
-  const lead = (start: string) => `${start} ${rules.length > 0 ? 'these' : 'our'}`;
+  const statement = statementOfReasons(notice, i.kind);
+  const rules = statement.rules.map((id) => REVIEW_RULES[id]);
+  const objection = objectionFor(i.kind, i.bookingId);
 
   switch (notice.state) {
     case 'held':
@@ -95,6 +106,9 @@ export function guestNotice(i: {
           : notice.deadline > i.now
             ? `Waiting for a person to check it. If nobody has by ${dayTime(notice.deadline, i.timeZone)}, it publishes with the flagged parts replaced by ${MASKED_TEXT}.`
             : "Waiting for a person to check it. It isn't shown yet.",
+        statement,
+        rules,
+        objection,
       };
     case 'removed': {
       const rewrite = i.kind === 'review' && i.eligibility ? rewriteOf(i.eligibility) : null;
@@ -104,7 +118,7 @@ export function guestNotice(i: {
         byline: notice.decidedAt
           ? `by a person at OpenBookings on ${day(i.timeZone).format(notice.decidedAt)}`
           : 'by a person at OpenBookings',
-        lead: lead(`Your ${noun} broke`),
+        statement,
         rules,
         note: notice.note,
         written:
@@ -113,7 +127,7 @@ export function guestNotice(i: {
             : i.moderation.textPurged
               ? { text: `The text was deleted after ${MODERATION_RECORD_RETENTION_MONTHS} months.`, placeholder: true }
               : { text: 'You gave a score only, without a text.', placeholder: true },
-        objection: objectionFor(i.kind, i.bookingId),
+        objection,
         rewrite: !rewrite
           ? null
           : rewrite.open
@@ -129,12 +143,11 @@ export function guestNotice(i: {
       return {
         state: 'masked',
         pill: 'Published with parts removed',
-        automatic: `This happened automatically after ${MODERATION_DEADLINE_HOURS} hours because nobody had checked it yet.`,
-        lead: lead(`The parts replaced by ${MASKED_TEXT} seemed to break`),
+        statement,
         rules,
         published: notice.published,
         written: notice.written,
-        objection: objectionFor(i.kind, i.bookingId),
+        objection,
       };
   }
 }

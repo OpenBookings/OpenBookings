@@ -17,7 +17,7 @@ import {
   type ReviewContext,
   type SubmitReviewResult,
 } from '@openbookings/db/reviews';
-import { sendReviewPosted } from '@openbookings/mailing/review-send';
+import { sendHoldNotice, sendReportsClosed, sendReviewPosted } from '@openbookings/mailing/review-send';
 import { captureOutcome } from '@openbookings/mailing/tracking';
 import { getServerSession } from '@/lib/auth';
 import { purgePropertyReviews } from '@/lib/property-reviews';
@@ -78,6 +78,22 @@ async function store(context: ReviewContext, via: 'session' | 'token', input: { 
   return withTransaction((tx) => submitReview(tx, { bookingId: context.bookingId, via, score, body, check, now: new Date() }));
 }
 
+/** Tells reporters their reports closed because what they reported went. Never throws. */
+function reportsClosed(reportIds: string[] | undefined) {
+  if (!reportIds?.length) return;
+  return sendReportsClosed(reportIds, {
+    report: (error) => Sentry.captureException(error, { tags: { area: 'reviews', mail: 'reports_closed' } }),
+  });
+}
+
+/** Tells the author their review or answer is held, and why. Never throws. */
+function holdNotice(item: { kind: 'review' | 'reply'; id: string }, viaLink = false) {
+  return sendHoldNotice(item, {
+    viaLink,
+    report: (error) => Sentry.captureException(error, { tags: { area: 'reviews', mail: 'hold_notice' } }),
+  });
+}
+
 function refresh(bookingId: string, slug: string) {
   revalidatePath(`/bookings/${bookingId}`);
   revalidatePath(`/bookings/${bookingId}/review`);
@@ -94,6 +110,9 @@ export async function submitReviewAsGuest(bookingId: string, input: { score: num
   if (!context || context.guestUserId !== session.user.id) return fail('not_found');
   const result = await store(context, 'session', input);
   if (!result.ok) return fail(result.error);
+  // Held: the statement of reasons by email too (DSA art. 17), not only on the review page.
+  if (result.status === 'pending') await holdNotice({ kind: 'review', id: result.reviewId });
+  await reportsClosed(result.closedReportIds);
   after(() => captureOutcome('review_submitted', { userId: context.guestUserId }, { via: 'session' }));
   refresh(bookingId, result.context.propertySlug);
   return { ok: true, status: result.status };
@@ -113,10 +132,14 @@ export async function submitReviewWithToken(token: string, input: { score: numbe
   const result = await store(context, 'token', input);
   if (!result.ok) return fail(result.error);
   // To the account's own address: a review written from a forwarded email gets noticed.
-  await sendReviewPosted(bookingId, {
-    pending: result.status === 'pending',
-    report: (error) => Sentry.captureException(error, { tags: { area: 'reviews', mail: 'review_posted' } }),
-  });
+  // Held, that is the hold notice with the statement of reasons (DSA art. 17).
+  if (result.status === 'pending') await holdNotice({ kind: 'review', id: result.reviewId }, true);
+  else {
+    await sendReviewPosted(bookingId, {
+      report: (error) => Sentry.captureException(error, { tags: { area: 'reviews', mail: 'review_posted' } }),
+    });
+  }
+  await reportsClosed(result.closedReportIds);
   after(() => captureOutcome('review_submitted', { userId: context.guestUserId }, { via: 'token' }));
   refresh(bookingId, result.context.propertySlug);
   return { ok: true, status: result.status };
@@ -128,10 +151,11 @@ export async function deleteMyReview(bookingId: string): Promise<ReviewActionRes
   if (!session) return { ok: false, message: 'Your session ended. Sign in again.' };
   const context = await getReviewContext(getPool(), bookingId, new Date());
   if (!context || context.guestUserId !== session.user.id) return fail('not_found');
-  const deleted = await deleteGuestReview(getPool(), { bookingId, guestUserId: session.user.id, now: new Date() });
+  const deleted = await withTransaction((tx) => deleteGuestReview(tx, { bookingId, guestUserId: session.user.id, now: new Date() }));
   if (!deleted) return { ok: false, message: 'This review was already deleted.' };
   // Deleting is the one change that doesn't wait for the 24-hour cache.
   await purgePropertyReviews(context.propertyId);
+  await reportsClosed(deleted.reportIds);
   refresh(bookingId, context.propertySlug);
   return { ok: true, status: 'published' };
 }
@@ -175,6 +199,7 @@ export async function answerHostReply(bookingId: string, body: string): Promise<
   );
   if (!result.ok) return { ok: false, message: ANSWER_ERRORS[result.error] ?? MESSAGES.not_found };
   if (result.status === 'published') await purgePropertyReviews(context.propertyId);
+  else await holdNotice({ kind: 'reply', id: result.replyId });
   refresh(bookingId, context.propertySlug);
   return { ok: true, status: result.status };
 }

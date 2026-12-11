@@ -17,9 +17,9 @@ type Search = { reply?: string | string[]; 'sign-in'?: string | string[] };
 
 /**
  * "Report this review" from the property page: a published review, or with
- * ?reply= one published reply under it. Anyone may report; signed in, they
- * can ask for the outcome at their account's email. ?sign-in=1 shows the
- * sign-in form first and comes back here.
+ * ?reply= one published reply under it. Anyone may report; signed in, the
+ * receipt and the outcome go to their account's email, signed out to one they
+ * may type. ?sign-in=1 shows the sign-in form first and comes back here.
  */
 export default async function ReportReviewPage({ params, searchParams }: { params: Promise<Params>; searchParams: Promise<Search> }) {
   const { hotel_slug: slug, reviewId } = await params;
@@ -37,7 +37,7 @@ export default async function ReportReviewPage({ params, searchParams }: { param
 
   if (!session && search['sign-in'] === '1') {
     return (
-      <ReviewShell title="Sign in to get updates">
+      <ReviewShell title="Sign in to report">
         <AuthFormPhaseProvider>
           <AuthFormFields callbackURL={here} />
         </AuthFormPhaseProvider>
@@ -81,7 +81,8 @@ export default async function ReportReviewPage({ params, searchParams }: { param
           <Link href="/legal/review-rules" className="underline underline-offset-4 hover:text-white">
             review rules
           </Link>
-          . The {what} stays up while we check. Disagreeing with a review, or a low score, isn&apos;t a reason to remove it.
+          , and against the law if you report it as illegal. The {what} stays up while we check. Disagreeing with a review, or a
+          low score, isn&apos;t a reason to remove it.
         </p>
         <ReportForm
           item={target.item}

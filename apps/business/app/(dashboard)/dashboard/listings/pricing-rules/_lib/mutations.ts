@@ -66,6 +66,45 @@ WHERE m.rule_group_id = $1`;
 
 type GroupRow = { rate_plan_id: string; is_active: boolean; property_id: string };
 
+/**
+ * The switched-on day-of-week rules of other groups on these rate plans that
+ * price one of these days, one row per day and plan.
+ */
+const DAY_CLASH_SQL = `
+SELECT DISTINCT d.day::int AS day, r.name AS room_name, rp.name AS plan_name
+FROM rate_modifiers m
+JOIN rate_plans rp ON rp.id = m.rate_plan_id
+JOIN rooms r       ON r.id = rp.room_id
+CROSS JOIN LATERAL jsonb_array_elements_text(m.trigger_condition -> 'days_of_week') AS d(day)
+WHERE m.type = 'day_of_week' AND m.is_active
+  AND m.rate_plan_id = ANY($1::uuid[])
+  AND m.rule_group_id IS DISTINCT FROM $2::uuid
+  AND d.day::int = ANY($3::int[])
+ORDER BY 1, 2, 3`;
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/**
+ * Why a day-of-week rule can't be switched on for these plans, or null when
+ * it can. One day of the week has one day-of-week price per rate plan:
+ * rules that stack on a night are hard to follow (two "−60%" rules would
+ * take more than the night costs; the engine stops them at
+ * MAX_PRICE_LOWERING_PERCENT, which the host would not see coming).
+ */
+async function dayClash(db: TxDb, plans: string[], groupId: string, days: number[]): Promise<string | null> {
+  if (plans.length === 0 || days.length === 0) return null;
+  const [clash] = await db.query<{ day: number; room_name: string; plan_name: string }>(DAY_CLASH_SQL, [
+    plans,
+    groupId,
+    days,
+  ]);
+  if (!clash) return null;
+  return `${DAY_NAMES[clash.day]} already has a day-of-week price on ${clash.room_name} · ${clash.plan_name}. Change that rule, or pick other days.`;
+}
+
+const daysOf = (triggerCondition: Record<string, unknown>): number[] =>
+  Array.isArray(triggerCondition.days_of_week) ? triggerCondition.days_of_week.map(Number) : [];
+
 /** The property a group belongs to, when the caller may edit it; otherwise why not. */
 async function ownedGroupProperty(
   session: SessionLike,
@@ -111,12 +150,21 @@ export async function saveRuleGroup(
       if (owned.propertyId !== input.propertyId) return notFound();
       groupId = input.groupId;
       active = owned.rows.some((r) => r.is_active);
+    } else {
+      groupId = deps.newId();
+    }
+
+    // Checked before anything is written: a refusal returns, and the transaction commits.
+    if (rule.type === "day_of_week" && active) {
+      const clash = await dayClash(db, targets, groupId, daysOf(rule.triggerCondition));
+      if (clash) return { ok: false, error: clash, errors: { daysOfWeek: [clash] } };
+    }
+
+    if (input.groupId) {
       await db.query(
         `DELETE FROM rate_modifiers WHERE rule_group_id = $1 AND NOT (rate_plan_id = ANY($2::uuid[]))`,
         [groupId, targets],
       );
-    } else {
-      groupId = deps.newId();
     }
 
     await db.query(
@@ -157,6 +205,17 @@ export async function setRuleGroupActive(
   return deps.tx(async (db) => {
     const owned = await ownedGroupProperty(session, groupId, db, deps);
     if ("refused" in owned) return notFound(owned.refused);
+    if (active) {
+      const [rule] = await db.query<{ type: string; trigger_condition: Record<string, unknown> }>(
+        `SELECT type::text AS type, trigger_condition FROM rate_modifiers WHERE rule_group_id = $1 LIMIT 1`,
+        [groupId],
+      );
+      if (rule?.type === "day_of_week") {
+        const plans = owned.rows.map((r) => r.rate_plan_id);
+        const clash = await dayClash(db, plans, groupId, daysOf(rule.trigger_condition));
+        if (clash) return { ok: false, error: clash };
+      }
+    }
     await db.query(`UPDATE rate_modifiers SET is_active = $1 WHERE rule_group_id = $2`, [active, groupId]);
     return { ok: true, groupId, propertyId: owned.propertyId };
   });

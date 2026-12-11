@@ -35,6 +35,12 @@ export type HostAgreementVersion = {
  */
 export const HOST_AGREEMENT_VERSIONS: readonly HostAgreementVersion[] = [
   {
+    version: "1.7",
+    effectiveFrom: "2026-12-12",
+    lastUpdated: "2026-12-12",
+    load: () => import("@/content/legal/host-agreement/1.7/en.mdx"),
+  },
+  {
     version: "1.6",
     effectiveFrom: "2026-11-27",
     lastUpdated: "2026-11-27",

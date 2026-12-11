@@ -79,6 +79,19 @@ describe("priceSearchStays", () => {
     expect(r.total_price_cents).toBe(45800);
   });
 
+  test("a once-per-booking tourist tax is charged once, not per room", () => {
+    const perBooking = {
+      effectiveFrom: "2026-01-01",
+      charges: [{ kind: "fixed" as const, amountCents: 500, perPerson: false, perNight: false, perRoom: false }],
+      childrenExempt: false,
+      maxNights: null,
+    };
+    const [r] = priceSearchStays([row("h", "double", 10000, { tourist_tax_rules: [perBooking] })], { ...stay, adults: 4, rooms: 2 }, TODAY);
+    // 2 rooms × 2 nights × €100, plus €5 once.
+    expect(r.total_price_cents).toBe(40500);
+    expect(r.tourist_tax.lines.map((l) => l.amountCents)).toEqual([500]);
+  });
+
   test("the cheapest room type wins on the total, and hotels sort by it", () => {
     const results = priceSearchStays(
       [row("a", "suite", 15000), row("a", "double", 12000), row("b", "double", 11000)],

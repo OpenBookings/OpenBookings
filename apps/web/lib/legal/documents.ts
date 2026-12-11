@@ -100,8 +100,27 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
   {
     slug: "privacy",
     fallbackLocale: "en",
-    currentVersion: "2026-12-11",
+    currentVersion: "2026-12-12",
     versions: [
+      {
+        version: "2026-12-12",
+        effectiveFrom: "2026-12-12",
+        lastUpdated: "2026-12-12",
+        locales: {
+          en: {
+            status: "translated",
+            load: () => import("@/content/legal/privacy/2026-12-12/en.mdx"),
+          },
+          nl: {
+            status: "draft",
+            load: () => import("@/content/legal/privacy/2026-12-12/nl.mdx"),
+          },
+          fr: {
+            status: "draft",
+            load: () => import("@/content/legal/privacy/2026-12-12/fr.mdx"),
+          },
+        },
+      },
       {
         version: "2026-12-11",
         effectiveFrom: "2026-12-11",
@@ -316,8 +335,27 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
   {
     slug: "terms",
     fallbackLocale: "en",
-    currentVersion: "2026-11-27",
+    currentVersion: "2026-12-12",
     versions: [
+      {
+        version: "2026-12-12",
+        effectiveFrom: "2026-12-12",
+        lastUpdated: "2026-12-12",
+        locales: {
+          en: {
+            status: "translated",
+            load: () => import("@/content/legal/terms/2026-12-12/en.mdx"),
+          },
+          nl: {
+            status: "draft",
+            load: () => import("@/content/legal/terms/2026-12-12/nl.mdx"),
+          },
+          fr: {
+            status: "draft",
+            load: () => import("@/content/legal/terms/2026-12-12/fr.mdx"),
+          },
+        },
+      },
       {
         version: "2026-11-27",
         effectiveFrom: "2026-11-27",

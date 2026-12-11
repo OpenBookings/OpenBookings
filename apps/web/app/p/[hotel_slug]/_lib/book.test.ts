@@ -91,6 +91,7 @@ describe("buildBooking", () => {
     ratePlanId,
     stayTotalCents: totalCents,
     touristTaxCents: 0,
+    perBookingTaxCents: 0,
     totalCents,
     perNightCents: Math.round(totalCents / 3),
     discount: null,
@@ -133,6 +134,20 @@ describe("buildBooking", () => {
       ],
       expectedTotalCents: 62100,
     });
+  });
+
+  test("a once-per-booking tourist tax in each room's price is counted once", () => {
+    // Every rate's price includes the €5 charged once per booking, as a room
+    // booked on its own pays it; two rooms pay it once between them.
+    const withBookingTax: RoomView = {
+      ...view,
+      rates: {
+        [FLEX]: { ...priced(FLEX, 30510), perBookingTaxCents: 500 },
+        [NR]: { ...priced(NR, 27520), perBookingTaxCents: 500 },
+      },
+    };
+    const b = buildBooking([room], [withBookingTax], { [FLEX]: 1, [NR]: 1 }, { adults: 3, children: 0 });
+    expect(b).toMatchObject({ ok: true, expectedTotalCents: 57530 });
   });
 
   test("infants count in the party a room is priced for", () => {
@@ -277,7 +292,7 @@ describe("cots and extra beds", () => {
       maxAdults: 2,
       maxChildren: 1,
       rates: {
-        [FLEX]: { ratePlanId: FLEX, stayTotalCents: 20000, touristTaxCents: 0, totalCents: 20000, perNightCents: 10000, freeCancellationUntil: null, savingCents: 0, discount: null, partyTotals: {} },
+        [FLEX]: { ratePlanId: FLEX, stayTotalCents: 20000, touristTaxCents: 0, perBookingTaxCents: 0, totalCents: 20000, perNightCents: 10000, freeCancellationUntil: null, savingCents: 0, discount: null, partyTotals: {} },
       },
     };
     const b = buildBooking([room()], [view], { [FLEX]: 2 }, { adults: 2, children: 0, infants: 1 }, { [ROOM_A]: { cots: 1, extraBeds: 1 } });

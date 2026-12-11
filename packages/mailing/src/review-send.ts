@@ -1,11 +1,25 @@
 import { getPool } from "@openbookings/db";
-import { deadlineMaySql, type ModerationItem, type ReviewMail } from "@openbookings/db/reviews";
+import { authorModerationSql, toAuthorModeration, type ModerationItem, type ReviewMail } from "@openbookings/db/reviews";
 import { hostRecipients, isTestingMode } from "@openbookings/demo";
 import { bookingMailUrls, type BookingMailUrls } from "./booking-send";
 import { getEmailClient } from "./client";
 import { sender, type SenderRole } from "./senders";
 import { trackMail } from "./tracking";
-import { guestReviewInvitation, guestReviewPosted, guestReviewReminder, guestReviewReplied, hostUnconfirmedStays, moderationMaskedNotice, moderationRemovedNotice, reportOutcome } from "./review-mail";
+import {
+  guestReviewInvitation,
+  guestReviewPosted,
+  guestReviewReminder,
+  guestReviewReplied,
+  hostUnconfirmedStays,
+  moderationHeldNotice,
+  moderationMaskedNotice,
+  moderationRemovedNotice,
+  moderationRestoredNotice,
+  reportClosed,
+  reportOutcome,
+  reportReceived,
+} from "./review-mail";
+import { authorNotice, statementOfReasons, type AuthorNotice, type ReportReason } from "@openbookings/pricing";
 
 /**
  * Sends the review emails: what the invitation job hands over, and the
@@ -91,32 +105,28 @@ export async function sendReviewMail(mail: ReviewMail, deps: ReviewSendDeps = {}
 }
 
 /**
- * Tells the account's own address that a review was posted for this booking.
- * Never throws: the review is already stored; `report` hears about failures.
+ * Tells the account's own address that a review written through the emailed
+ * link was published, so a review written from a forwarded email gets
+ * noticed. A held one gets sendHoldNotice (with `viaLink`) instead. Never
+ * throws: the review is already stored; `report` hears about failures.
  */
 export async function sendReviewPosted(
   bookingId: string,
-  i: { pending: boolean; report?: (error: unknown) => void },
+  i: { report?: (error: unknown) => void },
   deps: ReviewSendDeps = {},
 ): Promise<void> {
   try {
     const c = resolve(deps);
     const row = (
       await c.db.query(
-        `SELECT u.email, p.name AS property_name, ${deadlineMaySql("rv")} AS deadline_may
+        `SELECT u.email, p.name AS property_name
            FROM bookings b JOIN "user" u ON u.id = b.user_id JOIN properties p ON p.id = b.hotel_id
-           LEFT JOIN reviews rv ON rv.booking_id = b.id
           WHERE b.id = $1::uuid`,
         [bookingId],
       )
-    ).rows[0] as { email: string | null; property_name: string; deadline_may: boolean | null } | undefined;
+    ).rows[0] as { email: string | null; property_name: string } | undefined;
     if (!row?.email) return;
-    const message = guestReviewPosted({
-      propertyName: row.property_name,
-      pending: i.pending,
-      publishesAtDeadline: row.deadline_may !== false,
-      manageUrl: reviewManageUrl(c.urls.webUrl, bookingId),
-    });
+    const message = guestReviewPosted({ propertyName: row.property_name, manageUrl: reviewManageUrl(c.urls.webUrl, bookingId) });
     await c.transport({ from: sender("roy"), to: row.email, ...message });
   } catch (error) {
     i.report?.(error);
@@ -181,15 +191,19 @@ type AuthorRow = {
   author_is_host: boolean;
   property_name: string;
   booking_id: string;
+  status: Parameters<typeof authorNotice>[0];
+  moderation: Parameters<typeof toAuthorModeration>[0];
 };
 
 const AUTHOR_SQL = {
-  review: `SELECT u.email, rv.guest_user_id AS author_user_id, false AS author_is_host, p.name AS property_name, rv.booking_id
+  review: `SELECT u.email, rv.guest_user_id AS author_user_id, false AS author_is_host, p.name AS property_name, rv.booking_id,
+                  rv.status, ${authorModerationSql("review", "rv")} AS moderation
              FROM reviews rv
              JOIN properties p ON p.id = rv.property_id
              LEFT JOIN "user" u ON u.id = rv.guest_user_id
             WHERE rv.id = $1::uuid`,
-  reply: `SELECT u.email, rr.author_user_id, (rr.author_role = 'host') AS author_is_host, p.name AS property_name, rv.booking_id
+  reply: `SELECT u.email, rr.author_user_id, (rr.author_role = 'host') AS author_is_host, p.name AS property_name, rv.booking_id,
+                 rr.status, ${authorModerationSql("reply", "rr")} AS moderation
             FROM review_replies rr
             JOIN reviews rv ON rv.id = rr.review_id
             JOIN properties p ON p.id = rv.property_id
@@ -198,25 +212,40 @@ const AUTHOR_SQL = {
 } as const;
 
 /**
- * Sends one short decision notice to the author of a review or reply. A
- * service message: sent even when the author turned review emails off. An
- * anonymized author (no account left) gets nothing. A guest's notice links to
- * their review page, a host's to the business Reviews page. Never throws:
- * the decision is stored; `report` hears about failures.
+ * Sends one short notice with the statement of reasons (DSA art. 17) to the
+ * author of a review or reply, built from the item as it is now: nothing
+ * when it is no longer in the `state` the notice is about (a recheck
+ * published it, an edit replaced it). A service message: sent even when the
+ * author turned review emails off. An anonymized author (no account left)
+ * gets nothing. A guest's notice links to their review page, a host's to the
+ * business Reviews page. Never throws: the decision is stored; `report`
+ * hears about failures.
  */
 async function sendNotice(
   item: ModerationItem,
-  build: typeof moderationRemovedNotice,
+  state: AuthorNotice["state"],
+  build: typeof moderationHeldNotice,
   report: ((error: unknown) => void) | undefined,
   deps: ReviewSendDeps,
+  extra: { viaLink?: boolean } = {},
 ): Promise<void> {
   try {
     const c = resolve(deps);
     const row = (await c.db.query(AUTHOR_SQL[item.kind], [item.id])).rows[0] as AuthorRow | undefined;
     if (!row?.author_user_id || !row.email) return;
+    const notice = authorNotice(row.status, toAuthorModeration(row.moderation));
+    if (notice?.state !== state) return;
     const audience = row.author_is_host ? "host" : "guest";
+    const noun = item.kind === "review" ? "review" : row.author_is_host ? "reply" : "answer";
     const pageUrl = row.author_is_host ? `${trim(c.urls.businessUrl)}/dashboard/bookings/reviews` : reviewManageUrl(c.urls.webUrl, row.booking_id);
-    const message = build({ itemKind: item.kind, audience, propertyName: row.property_name, pageUrl });
+    const message = build({
+      itemKind: item.kind,
+      audience,
+      propertyName: row.property_name,
+      pageUrl,
+      statement: statementOfReasons(notice, noun),
+      ...extra,
+    });
     await c.transport({ from: sender("roy"), to: row.email, ...message });
   } catch (error) {
     report?.(error);
@@ -225,8 +254,8 @@ async function sendNotice(
 
 /**
  * Tells the author of a review or reply that a moderator removed it: a short
- * email linking to the page with the rules and the way to object. A kept item
- * sends nothing. Never throws.
+ * email with the statement of reasons, linking to the page with the rules,
+ * the note and the way to object. A kept item sends nothing. Never throws.
  */
 export async function sendModerationDecision(
   item: ModerationItem,
@@ -235,7 +264,49 @@ export async function sendModerationDecision(
   deps: ReviewSendDeps = {},
 ): Promise<void> {
   if (decision !== "removed") return;
-  await sendNotice(item, moderationRemovedNotice, i.report, deps);
+  await sendNotice(item, "removed", moderationRemovedNotice, i.report, deps);
+}
+
+/**
+ * Tells the author of a review or reply that the automatic check held it:
+ * not shown until a person has checked it, why, and what happens next. Sent
+ * on every path that stores a held item (a review by session or emailed link,
+ * a guest's answer, a host's reply or edit). `viaLink`: written through the
+ * emailed link (the mail asks the account's owner to delete it if it wasn't
+ * them). Never throws.
+ */
+export async function sendHoldNotice(
+  item: ModerationItem,
+  i: { viaLink?: boolean; report?: (error: unknown) => void } = {},
+  deps: ReviewSendDeps = {},
+): Promise<void> {
+  await sendNotice(item, "held", moderationHeldNotice, i.report, deps, { viaLink: i.viaLink });
+}
+
+/**
+ * Tells the author of a removed review or reply that a moderator put it back
+ * after their objection. Only while it is published and kept (a restore that
+ * didn't go through sends nothing). Never throws.
+ */
+export async function sendRestoredNotice(
+  item: ModerationItem,
+  i: { report?: (error: unknown) => void } = {},
+  deps: ReviewSendDeps = {},
+): Promise<void> {
+  try {
+    const c = resolve(deps);
+    const row = (await c.db.query(AUTHOR_SQL[item.kind], [item.id])).rows[0] as AuthorRow | undefined;
+    if (!row?.author_user_id || !row.email || row.status !== "published" || row.moderation.decision !== "kept") return;
+    const message = moderationRestoredNotice({
+      itemKind: item.kind,
+      audience: row.author_is_host ? "host" : "guest",
+      propertyName: row.property_name,
+      pageUrl: row.author_is_host ? `${trim(c.urls.businessUrl)}/dashboard/bookings/reviews` : reviewManageUrl(c.urls.webUrl, row.booking_id),
+    });
+    await c.transport({ from: sender("roy"), to: row.email, ...message });
+  } catch (error) {
+    i.report?.(error);
+  }
 }
 
 /**
@@ -247,7 +318,29 @@ export async function sendMaskedPublicationNotices(
   i: { report?: (error: unknown) => void } = {},
   deps: ReviewSendDeps = {},
 ): Promise<void> {
-  for (const item of items) await sendNotice(item, moderationMaskedNotice, i.report, deps);
+  for (const item of items) await sendNotice(item, "masked", moderationMaskedNotice, i.report, deps);
+}
+
+/**
+ * Confirms a report to its reporter as soon as it is stored (DSA art.
+ * 16(4)): to the address the caller knows (a host member's or a signed-in
+ * reporter's account address, or one a signed-out reporter typed). Reads no
+ * database: under the app roles a public reporter can't read a report back.
+ * A service message. Never throws: the report is stored; `report` hears
+ * about failures.
+ */
+export async function sendReportReceipt(
+  i: { to: string; propertyName: string; itemKind: ModerationItem["kind"]; reason: ReportReason },
+  o: { report?: (error: unknown) => void } = {},
+  deps: ReviewSendDeps = {},
+): Promise<void> {
+  try {
+    const c = resolve(deps);
+    const message = reportReceived({ propertyName: i.propertyName, itemKind: i.itemKind, reason: i.reason });
+    await c.transport({ from: sender("roy"), to: i.to, ...message });
+  } catch (error) {
+    o.report?.(error);
+  }
 }
 
 /**
@@ -267,20 +360,91 @@ export async function sendReportOutcomes(
     const c = resolve(deps);
     const rows = (
       await c.db.query(
-        `SELECT rp.reporter_kind, rp.reporter_email, u.email AS user_email, p.name AS property_name, (rp.reply_id IS NOT NULL) AS is_reply
+        `SELECT rp.reporter_kind, rp.reporter_email, u.email AS user_email, p.name AS property_name, (rp.reply_id IS NOT NULL) AS is_reply,
+                rp.reason_kind, COALESCE(rr.decision_illegal, rv.decision_illegal) AS judged_illegal
            FROM review_reports rp
            JOIN reviews rv ON rv.id = rp.review_id
            JOIN properties p ON p.id = rv.property_id
+           LEFT JOIN review_replies rr ON rr.id = rp.reply_id
            LEFT JOIN "user" u ON u.id = rp.reporter_user_id
           WHERE rp.id = ANY($1::uuid[])`,
         [reportIds],
       )
-    ).rows as { reporter_kind: "host" | "public"; reporter_email: string | null; user_email: string | null; property_name: string; is_reply: boolean }[];
+    ).rows as {
+      reporter_kind: "host" | "public";
+      reporter_email: string | null;
+      user_email: string | null;
+      property_name: string;
+      is_reply: boolean;
+      reason_kind?: "rule" | "illegal";
+      judged_illegal?: boolean | null;
+    }[];
     for (const r of rows) {
       try {
         const to = r.reporter_kind === "host" ? r.user_email : r.reporter_email;
         if (!to) continue;
-        const message = reportOutcome({ upheld, propertyName: r.property_name, itemKind: r.is_reply ? "reply" : "review" });
+        const message = reportOutcome({
+          upheld,
+          propertyName: r.property_name,
+          itemKind: r.is_reply ? "reply" : "review",
+          reason: r.reason_kind === "illegal" ? "illegal" : null,
+          judgedIllegal: r.judged_illegal === true,
+        });
+        await c.transport({ from: sender("roy"), to, ...message });
+      } catch (error) {
+        deps.report?.(error);
+      }
+    }
+  } catch (error) {
+    deps.report?.(error);
+  }
+}
+
+/**
+ * Tells each reporter that their report closed without a decision because
+ * the item went (closeReportsOfDeleted: deleted by its author, with the
+ * review it was under, or by a rewrite of a removed review). A host reporter
+ * at the reporting member's address, a public one at the email the report
+ * keeps. Service messages. Never throws: one failed address doesn't stop the
+ * others, and `deps.report` hears about each.
+ */
+export async function sendReportsClosed(
+  reportIds: string[],
+  deps: ReviewSendDeps & { report?: (error: unknown) => void } = {},
+): Promise<void> {
+  try {
+    if (reportIds.length === 0) return;
+    const c = resolve(deps);
+    const rows = (
+      await c.db.query(
+        `SELECT rp.reporter_kind, rp.reporter_email, u.email AS user_email, p.name AS property_name,
+                (rp.reply_id IS NOT NULL) AS is_reply, rp.closed_reason, (rv.status = 'deleted') AS review_deleted
+           FROM review_reports rp
+           JOIN reviews rv ON rv.id = rp.review_id
+           JOIN properties p ON p.id = rv.property_id
+           LEFT JOIN "user" u ON u.id = rp.reporter_user_id
+          WHERE rp.id = ANY($1::uuid[]) AND rp.closed_reason IS NOT NULL`,
+        [reportIds],
+      )
+    ).rows as {
+      reporter_kind: "host" | "public";
+      reporter_email: string | null;
+      user_email: string | null;
+      property_name: string;
+      is_reply: boolean;
+      closed_reason: "deleted" | "rewritten";
+      review_deleted: boolean;
+    }[];
+    for (const r of rows) {
+      try {
+        const to = r.reporter_kind === "host" ? r.user_email : r.reporter_email;
+        if (!to) continue;
+        const message = reportClosed({
+          propertyName: r.property_name,
+          itemKind: r.is_reply ? "reply" : "review",
+          reason: r.closed_reason,
+          reviewDeleted: r.review_deleted,
+        });
         await c.transport({ from: sender("roy"), to, ...message });
       } catch (error) {
         deps.report?.(error);

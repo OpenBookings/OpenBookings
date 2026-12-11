@@ -152,7 +152,7 @@ describeWithDb("review replies against Postgres", () => {
     expect(await deleteHostReply(db, { replyId: first.replyId, now: NOW })).toEqual({ ok: false, error: "not_last" });
     const last = await reply("host");
     if (!last.ok) throw new Error("post failed");
-    expect(await deleteHostReply(db, { replyId: last.replyId, now: NOW })).toEqual({ ok: true, propertyId });
+    expect(await deleteHostReply(db, { replyId: last.replyId, now: NOW })).toEqual({ ok: true, propertyId, reportIds: [] });
     const row = await one<{ status: string; body: string | null }>(`SELECT status, body FROM review_replies WHERE id = $1`, [last.replyId]);
     expect(row).toEqual({ status: "deleted", body: null });
     expect((await reply("host")).ok).toBe(true);
