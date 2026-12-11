@@ -1,6 +1,6 @@
 import { queryOne } from "@openbookings/db";
 import { retrieveConnectAccount } from "@openbookings/stripe";
-import { getOnboardingFacts } from "@/lib/onboarding-facts";
+import { getOnboardingFacts, isFormerOwner } from "@/lib/onboarding-facts";
 import type { StripeAccountSummary } from "@/lib/stripe-readiness";
 import { WELCOME_PATH, stepPath, type OnboardingStep } from "../steps";
 import { deriveProgress, firstOpenStep, stepReachable, type OnboardingProgress } from "./progress";
@@ -12,10 +12,22 @@ export interface OnboardingRow {
   step_data: OnboardingStepData;
   /** An unexpired request to someone else to accept the Host Agreement. */
   signRequestOpen: boolean;
-  /** The Stripe account this wizard created is on a completed organisation. */
+  /**
+   * The Stripe account this wizard created is on a completed organisation.
+   * Only rows of wizards finished before completion deleted the row (until
+   * migration 0072 removes them).
+   */
   wizardFinished: boolean;
+}
+
+/** What the onboarding pages need to route a user. */
+export interface OnboardingContext {
+  /** The wizard in progress, or null: never started, or finished (the row is deleted then). */
+  row: OnboardingRow | null;
   /** Member, in any role, of an organisation that finished onboarding. */
   hasCompletedOrg: boolean;
+  /** Provisioned an organisation they are no longer a member of (a removed owner, P9). */
+  formerOwner: boolean;
 }
 
 export interface OnboardingStatus {
@@ -24,26 +36,36 @@ export interface OnboardingStatus {
   onboardingCompleted: boolean;
 }
 
-/** The user's wizard row with its completion facts, or null if they never started the wizard. */
-export async function getOnboardingRow(userId: string): Promise<OnboardingRow | null> {
+/** The user's wizard row and the facts around it. */
+export async function getOnboardingContext(userId: string): Promise<OnboardingContext> {
   const facts = await getOnboardingFacts(userId);
-  if (!facts.wizard) return null;
-  const row = await queryOne<{ step_data: OnboardingStepData | null; sign_request_open: boolean }>(
-    `SELECT ho.step_data,
-            EXISTS (
-              SELECT 1 FROM host_agreement_sign_requests r
-              WHERE r.requested_by_user_id = $1 AND r.expires_at > now()
-            ) AS sign_request_open
-     FROM host_onboarding ho WHERE ho.user_id = $1`,
-    [userId],
-  );
+  const [row, formerOwner] = await Promise.all([
+    facts.wizard
+      ? queryOne<{ step_data: OnboardingStepData | null; sign_request_open: boolean }>(
+          `SELECT ho.step_data,
+                  EXISTS (
+                    SELECT 1 FROM host_agreement_sign_requests r
+                    WHERE r.requested_by_user_id = $1 AND r.expires_at > now()
+                  ) AS sign_request_open
+           FROM host_onboarding ho WHERE ho.user_id = $1`,
+          [userId],
+        )
+      : null,
+    // Only matters without a wizard row and without a completed organisation.
+    facts.wizard || facts.hasCompletedOrg ? false : isFormerOwner(userId),
+  ]);
   return {
-    completed_steps: facts.wizard.completedSteps,
-    stripe_account_id: facts.wizard.stripeAccountId,
-    step_data: row?.step_data ?? {},
-    signRequestOpen: row?.sign_request_open ?? false,
-    wizardFinished: facts.wizard.finished,
+    row: facts.wizard
+      ? {
+          completed_steps: facts.wizard.completedSteps,
+          stripe_account_id: facts.wizard.stripeAccountId,
+          step_data: row?.step_data ?? {},
+          signRequestOpen: row?.sign_request_open ?? false,
+          wizardFinished: facts.wizard.finished,
+        }
+      : null,
     hasCompletedOrg: facts.hasCompletedOrg,
+    formerOwner,
   };
 }
 
@@ -60,16 +82,23 @@ export function rowProgress(row: OnboardingRow, detailsSubmitted?: boolean | nul
 /**
  * Where /onboarding sends the user.
  *
- * - The wizard finished: the dashboard, or "no-access" when the user no
- *   longer belongs to any completed organisation (an owner who was removed).
- *   "no-access" is not a URL: the onboarding index renders it as a page.
- * - No wizard row yet: the welcome screen.
- * - Otherwise the first step not done (see firstOpenStep).
+ * - A wizard in progress: the first step not done (see firstOpenStep). A
+ *   member of another completed organisation may be running their own.
+ * - No wizard row and a completed organisation: the dashboard (completion
+ *   deletes the row).
+ * - No wizard row, no completed organisation, but they provisioned one they
+ *   were removed from: "no-access". Not a URL: the onboarding index renders
+ *   it as a page.
+ * - Otherwise: the welcome screen.
  */
-export function resolveOnboardingRedirect(row: OnboardingRow | null): string | "no-access" {
-  if (row?.wizardFinished) return row.hasCompletedOrg ? "/dashboard" : "no-access";
-  if (!row) return WELCOME_PATH;
-  return stepPath(firstOpenStep(rowProgress(row)));
+export function resolveOnboardingRedirect(ctx: OnboardingContext): string | "no-access" {
+  const { row } = ctx;
+  // A wizard finished before completion deleted its row.
+  if (row?.wizardFinished) return ctx.hasCompletedOrg ? "/dashboard" : "no-access";
+  if (row) return stepPath(firstOpenStep(rowProgress(row)));
+  if (ctx.hasCompletedOrg) return "/dashboard";
+  if (ctx.formerOwner) return "no-access";
+  return WELCOME_PATH;
 }
 
 /**
@@ -77,9 +106,9 @@ export function resolveOnboardingRedirect(row: OnboardingRow | null): string | "
  * they may be on it. A step ahead of the host's progress sends them to the
  * step they resume on; earlier steps stay open for going back.
  */
-export function stepRedirect(row: OnboardingRow | null, step: OnboardingStep): string | "no-access" | null {
-  if (!row || row.wizardFinished) return resolveOnboardingRedirect(row);
-  return stepReachable(rowProgress(row), step) ? null : resolveOnboardingRedirect(row);
+export function stepRedirect(ctx: OnboardingContext, step: OnboardingStep): string | "no-access" | null {
+  if (!ctx.row || ctx.row.wizardFinished) return resolveOnboardingRedirect(ctx);
+  return stepReachable(rowProgress(ctx.row), step) ? null : resolveOnboardingRedirect(ctx);
 }
 
 /** The parts of a connected account that decide whether it is ready for bookings. */
@@ -96,8 +125,9 @@ export function summariseStripeAccount(
   };
 }
 
-/** Full onboarding status (including live Stripe state) for a row. */
-export async function getOnboardingStatus(row: OnboardingRow | null): Promise<OnboardingStatus> {
+/** Full onboarding status (including live Stripe state) for a user. */
+export async function getOnboardingStatus(ctx: OnboardingContext): Promise<OnboardingStatus> {
+  const { row } = ctx;
   let stripe: OnboardingStatus["stripe"] = null;
   if (row?.stripe_account_id) {
     stripe = summariseStripeAccount(await retrieveConnectAccount(row.stripe_account_id));
@@ -108,6 +138,7 @@ export async function getOnboardingStatus(row: OnboardingRow | null): Promise<On
       ? rowProgress(row, stripe?.detailsSubmitted)
       : { company: "open", hotel: "open", agreement: "open", payments: "none" },
     stripe,
-    onboardingCompleted: row?.wizardFinished ?? false,
+    // Completion deletes the row; a finished row from before that says so itself.
+    onboardingCompleted: row ? row.wizardFinished : ctx.hasCompletedOrg,
   };
 }

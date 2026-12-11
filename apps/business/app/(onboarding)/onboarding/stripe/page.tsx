@@ -1,7 +1,7 @@
 import { getServerSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { VerifyStep } from "../_steps/verify";
-import { getOnboardingRow, getOnboardingStatus, stepRedirect } from "../_lib/status";
+import { getOnboardingContext, getOnboardingStatus, stepRedirect } from "../_lib/status";
 
 /**
  * The old wizard's Stripe step. Account links already issued return here
@@ -11,10 +11,10 @@ import { getOnboardingRow, getOnboardingStatus, stepRedirect } from "../_lib/sta
 export default async function StripePage() {
   const session = await getServerSession();
 
-  const row = await getOnboardingRow(session!.user.id);
-  const target = stepRedirect(row, "payments");
+  const ctx = await getOnboardingContext(session!.user.id);
+  const target = stepRedirect(ctx, "payments");
   if (target) redirect(target === "no-access" ? "/onboarding" : target);
 
-  const initialStatus = await getOnboardingStatus(row);
+  const initialStatus = await getOnboardingStatus(ctx);
   return <VerifyStep initialStatus={initialStatus} />;
 }

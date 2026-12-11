@@ -106,6 +106,15 @@ describe("readiness loader", () => {
     expect(host.values).toEqual(["u1", PROP]);
   });
 
+  test("takes the payout account from the property or its organisation, not the onboarding scratchpad", async () => {
+    const { load, seen } = deps();
+    await load("u1", PROP, "2026-10-01");
+    const host = seen.find((q) => q.sql.includes("FROM properties p"))!;
+    expect(host.sql).not.toContain("host_onboarding");
+    expect(host.sql).toContain("COALESCE(p.stripe_account_id, op.stripe_account_id)");
+    expect(host.sql).toContain("org_profile op ON op.organization_id = p.organization_id");
+  });
+
   test("no current hotel has everything still to do, without a query", async () => {
     const { load, calls } = deps();
     expect(states(await load("u1", null, "2026-10-01"))).toEqual(["todo", "todo", "todo", "todo"]);

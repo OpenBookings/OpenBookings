@@ -22,6 +22,20 @@ describe("accountLinkSubject", () => {
     expect(accountLinkDecision({ ...subject, requirementsDue: 3 })).toBe("forbidden");
   });
 
+  test("no wizard row after completion: the owned organisation's account, as before", () => {
+    // completeOnboarding deletes the wizard row, so a host who finished has none.
+    const subject = accountLinkSubject({ wizard: null, ownedStripeAccountId: "acct_1" });
+    expect(subject).toEqual({ stripeAccountId: "acct_1", isOwner: true, onboardingComplete: true });
+    expect(accountLinkDecision({ ...subject, requirementsDue: 2 })).toBe("ok");
+    expect(accountLinkDecision({ ...subject, requirementsDue: 0 })).toBe("complete");
+  });
+
+  test("no wizard row after completion, removed from the organisation: no link", () => {
+    const subject = accountLinkSubject({ wizard: null, ownedStripeAccountId: null });
+    expect(subject.stripeAccountId).toBeNull();
+    expect(accountLinkDecision({ ...subject, requirementsDue: 3 })).not.toBe("ok");
+  });
+
   test("someone who never ran the wizard and owns nothing simply has no account", () => {
     const subject = accountLinkSubject({ wizard: null, ownedStripeAccountId: null });
     expect(accountLinkDecision({ ...subject, requirementsDue: 0 })).toBe("no-account");

@@ -9,6 +9,10 @@ import { DEMO_ORG_ID } from "@openbookings/demo";
  * written only by completeOnboarding()). `host_onboarding` is the wizard's
  * scratchpad and is read here only for step progress and the Stripe account
  * the wizard created; its own completion column is not consulted.
+ *
+ * completeOnboarding() deletes the scratchpad, so a row means a wizard in
+ * progress. `finished` still guards rows of wizards finished before that
+ * (migration 0072 deletes them); a removed owner is found with isFormerOwner.
  */
 export type OnboardingFacts = {
   /** Member, in any role, of an organisation that finished onboarding. */
@@ -74,4 +78,30 @@ export async function getOnboardingFacts(
 /** A wizard row whose Stripe account is on no completed organisation (or has none yet). */
 export function wizardInProgress(facts: OnboardingFacts): boolean {
   return facts.wizard !== null && !facts.wizard.finished;
+}
+
+/**
+ * The user provisioned an organisation that still exists but no longer
+ * counts them as a member: an owner who was removed (P9). The onboarding index
+ * tells them they no longer have access, instead of starting a new wizard.
+ *
+ * Read from the `org.provisioned` audit event (written by
+ * provisionOrganizationTx), because the wizard row that used to say this is
+ * deleted when onboarding completes. The audit log keeps two years; after
+ * that a removed owner simply starts a new onboarding. Only the onboarding
+ * pages ask, not the proxy on every request.
+ */
+export async function isFormerOwner(userId: string, run: typeof queryOne = queryOne): Promise<boolean> {
+  const row = await run<{ former_owner: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM audit_log a
+       JOIN "organization" o ON o.id = a.organization_id
+       WHERE a.action = 'org.provisioned' AND a.actor_user_id = $1
+         AND NOT EXISTS (
+           SELECT 1 FROM "member" m WHERE m."organizationId" = a.organization_id AND m."userId" = $1
+         )
+     ) AS former_owner`,
+    [userId],
+  );
+  return row?.former_owner ?? false;
 }

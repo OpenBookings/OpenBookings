@@ -1,14 +1,13 @@
 import { getServerSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { getOnboardingRow, resolveOnboardingRedirect } from "./_lib/status";
+import { getOnboardingContext, resolveOnboardingRedirect } from "./_lib/status";
 
 export default async function OnboardingPage() {
   // proxy.ts already guarantees a valid, business-typed session for every
   // request under /onboarding/*, so this only needs the user id.
   const session = await getServerSession();
 
-  const row = await getOnboardingRow(session!.user.id);
-  const target = resolveOnboardingRedirect(row);
+  const target = resolveOnboardingRedirect(await getOnboardingContext(session!.user.id));
 
   // Rendered, not redirected: the wizard is done and the dashboard would send
   // this user straight back here.

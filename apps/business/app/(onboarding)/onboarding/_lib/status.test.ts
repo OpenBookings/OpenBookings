@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
-import { resolveOnboardingRedirect, stepRedirect, summariseStripeAccount, type OnboardingRow } from "./status";
+import {
+  resolveOnboardingRedirect,
+  stepRedirect,
+  summariseStripeAccount,
+  type OnboardingContext,
+  type OnboardingRow,
+} from "./status";
 
 const company = {
   legalName: "Acme Hotels BV",
@@ -25,45 +31,65 @@ const row = (over: Partial<OnboardingRow> = {}): OnboardingRow => ({
   step_data: { company, hotel, stripe_account_id: "acct_1" },
   signRequestOpen: false,
   wizardFinished: false,
+  ...over,
+});
+const ctx = (r: OnboardingRow | null, over: Partial<OnboardingContext> = {}): OnboardingContext => ({
+  row: r,
   hasCompletedOrg: false,
+  formerOwner: false,
   ...over,
 });
 
 describe("resolveOnboardingRedirect", () => {
-  test("a host whose wizard finished goes to the dashboard", () => {
-    expect(resolveOnboardingRedirect(row({ wizardFinished: true, hasCompletedOrg: true }))).toBe("/dashboard");
+  test("no wizard row and a completed organisation: the dashboard (completion deletes the row)", () => {
+    expect(resolveOnboardingRedirect(ctx(null, { hasCompletedOrg: true }))).toBe("/dashboard");
   });
 
-  test("a host whose wizard finished but who belongs to no completed organisation has no access", () => {
-    expect(resolveOnboardingRedirect(row({ wizardFinished: true, hasCompletedOrg: false }))).toBe("no-access");
+  test("no wizard row, removed from the organisation they set up: no access", () => {
+    expect(resolveOnboardingRedirect(ctx(null, { formerOwner: true }))).toBe("no-access");
   });
 
-  test("no wizard row yet: the welcome screen", () => {
-    expect(resolveOnboardingRedirect(null)).toBe("/onboarding/welcome");
+  test("a removed owner who is a member of another completed organisation goes there", () => {
+    expect(resolveOnboardingRedirect(ctx(null, { formerOwner: true, hasCompletedOrg: true }))).toBe("/dashboard");
   });
 
-  test("a member of another organisation running the wizard still gets step routing", () => {
-    expect(resolveOnboardingRedirect(row({ completed_steps: [], step_data: {}, hasCompletedOrg: true }))).toBe(
+  test("a removed owner who starts a new wizard gets step routing", () => {
+    expect(resolveOnboardingRedirect(ctx(row({ completed_steps: [], step_data: {} }), { formerOwner: true }))).toBe(
       "/onboarding/company",
     );
   });
 
+  test("no wizard row and nothing else: the welcome screen", () => {
+    expect(resolveOnboardingRedirect(ctx(null))).toBe("/onboarding/welcome");
+  });
+
+  test("a row of a wizard finished before rows were deleted: dashboard, or no access when removed", () => {
+    expect(resolveOnboardingRedirect(ctx(row({ wizardFinished: true }), { hasCompletedOrg: true }))).toBe("/dashboard");
+    expect(resolveOnboardingRedirect(ctx(row({ wizardFinished: true })))).toBe("no-access");
+  });
+
+  test("a member of another organisation running the wizard still gets step routing", () => {
+    expect(
+      resolveOnboardingRedirect(ctx(row({ completed_steps: [], step_data: {} }), { hasCompletedOrg: true })),
+    ).toBe("/onboarding/company");
+  });
+
   test("company and hotel done: the agreement", () => {
-    expect(resolveOnboardingRedirect(row())).toBe("/onboarding/agreement");
+    expect(resolveOnboardingRedirect(ctx(row()))).toBe("/onboarding/agreement");
   });
 
   test("agreement accepted or awaiting someone else: payments", () => {
     const signed = { signedAt: "x", signerIp: "x", docId: HOST_AGREEMENT_DOC_ID };
     expect(
-      resolveOnboardingRedirect(row({ step_data: { company, hotel, "legal-n-boring": { hostAgreement: signed } } })),
+      resolveOnboardingRedirect(ctx(row({ step_data: { company, hotel, "legal-n-boring": { hostAgreement: signed } } }))),
     ).toBe("/onboarding/payments");
-    expect(resolveOnboardingRedirect(row({ signRequestOpen: true }))).toBe("/onboarding/payments");
+    expect(resolveOnboardingRedirect(ctx(row({ signRequestOpen: true })))).toBe("/onboarding/payments");
   });
 });
 
 describe("stepRedirect", () => {
   test("earlier steps stay open; later ones send the host to where they resume", () => {
-    const companyOnly = row({ completed_steps: ["company"], step_data: { company } });
+    const companyOnly = ctx(row({ completed_steps: ["company"], step_data: { company } }));
     expect(stepRedirect(companyOnly, "company")).toBeNull();
     expect(stepRedirect(companyOnly, "hotel")).toBeNull();
     expect(stepRedirect(companyOnly, "agreement")).toBe("/onboarding/hotel");
@@ -71,12 +97,12 @@ describe("stepRedirect", () => {
   });
 
   test("payments is open while the agreement waits for a signer", () => {
-    expect(stepRedirect(row({ signRequestOpen: true }), "payments")).toBeNull();
+    expect(stepRedirect(ctx(row({ signRequestOpen: true })), "payments")).toBeNull();
   });
 
-  test("no row or a finished wizard goes where /onboarding would", () => {
-    expect(stepRedirect(null, "company")).toBe("/onboarding/welcome");
-    expect(stepRedirect(row({ wizardFinished: true, hasCompletedOrg: true }), "payments")).toBe("/dashboard");
+  test("no row goes where /onboarding would", () => {
+    expect(stepRedirect(ctx(null), "company")).toBe("/onboarding/welcome");
+    expect(stepRedirect(ctx(null, { hasCompletedOrg: true }), "payments")).toBe("/dashboard");
   });
 });
 
