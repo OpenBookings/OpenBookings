@@ -8,6 +8,7 @@ import { createConnectAccount, retrieveConnectAccount } from "@openbookings/stri
 import { completeOnboardingFor, type CompleteOnboardingResult } from "@/lib/onboarding/complete";
 import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { sendSmallHotelEnquiryEmail, smallHotelEnquirySchema } from "@/lib/mailing/small-hotel-enquiry";
 import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
   changedAgreementFields,
@@ -225,6 +226,35 @@ export async function verifyCompanyVat(vatNumber: string): Promise<VerifyCompany
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
   const check = await runVatCheck(session.user.id, vatNumber);
   return { ok: true, status: check.status, viesName: check.vies?.name ?? null };
+}
+
+/**
+ * "Tell us about your hotel" (P11): a hotel below MIN_HOTEL_ROOMS can't
+ * continue, but can tell support about itself. An internal email to support
+ * (reply-to the host) and an audit row; three a day per host.
+ */
+export async function sendSmallHotelEnquiry(input: unknown): Promise<StepActionResult> {
+  const session = await getSession();
+  const parsed = smallHotelEnquirySchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) fieldErrors[issue.path.join(".")] ??= issue.message;
+    return { ok: false, error: "Some fields need another look.", fieldErrors };
+  }
+  if (!checkRateLimit(`small-hotel-enquiry:${session.user.id}`, 3, 24 * 60 * 60 * 1000).allowed) {
+    return { ok: false, error: "We have your message already. We'll reply by email." };
+  }
+  const legalName = companyData(await loadStepData()).legalName?.trim() || null;
+  await sendSmallHotelEnquiryEmail(parsed.data, {
+    name: session.user.name?.trim() || session.user.email,
+    email: session.user.email,
+    legalName,
+  });
+  await query(
+    `INSERT INTO audit_log (action, actor_user_id, detail) VALUES ('onboarding.small-hotel-enquiry', $1, $2)`,
+    [session.user.id, JSON.stringify({ rooms: parsed.data.rooms, city: parsed.data.city })],
+  );
+  return { ok: true };
 }
 
 /** Load all previously saved step data for the current user. */
