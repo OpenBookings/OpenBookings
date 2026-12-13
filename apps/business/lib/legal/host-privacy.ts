@@ -15,6 +15,12 @@ export type HostPrivacyVersion = HostAgreementVersion;
  */
 export const HOST_PRIVACY_VERSIONS: readonly HostPrivacyVersion[] = [
   {
+    version: "2026-12-14",
+    effectiveFrom: "2026-12-14",
+    lastUpdated: "2026-12-14",
+    load: () => import("@/content/legal/host-privacy/2026-12-14/en.mdx"),
+  },
+  {
     version: "2026-12-13",
     effectiveFrom: "2026-12-13",
     lastUpdated: "2026-12-13",
