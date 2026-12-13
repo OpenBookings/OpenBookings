@@ -111,7 +111,11 @@ export function BillingDetailsForm({
   const [state, save, pending] = useActionState(saveBillingDetails, IDLE);
   // The tax number's name and rule follow the country: a Dutch company's is its RSIN (P5).
   const [country, setCountry] = useState(values.countryCode);
-  const tinRule = companyRules(country, values.tinCountry).tin;
+  // DAC7 asks which country issued the tax number: the billing country, unless the host says otherwise.
+  const [tinCountry, setTinCountry] = useState(values.tinCountry);
+  const [otherTinCountry, setOtherTinCountry] = useState(values.tinCountry !== "");
+  const tinIssuer = tinCountry === country ? "" : tinCountry;
+  const tinRule = companyRules(country, tinIssuer).tin;
   const err = state.fieldErrors;
   const vatNote = state.ok && state.vat ? VAT_NOTES[state.vat] : null;
   const ro = !canUpdate;
@@ -177,7 +181,7 @@ export function BillingDetailsForm({
               autoComplete="off"
             />
             <Field name="kvkNumber" label="Company registration number (optional)" defaultValue={values.kvkNumber} error={err.kvkNumber} readOnly={ro} />
-            <input type="hidden" name="tinCountry" value={values.tinCountry} />
+            <input type="hidden" name="tinCountry" value={tinIssuer} />
             {tinRule.kind === "from-vat" ? (
               <div className="flex flex-col gap-1.5">
                 <p className="text-sm font-medium">{tinRule.label}</p>
@@ -198,6 +202,34 @@ export function BillingDetailsForm({
                 autoComplete="off"
               />
             )}
+            {otherTinCountry ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="tinCountry">Tax number issued by</Label>
+                <Select value={tinCountry || country || undefined} onValueChange={setTinCountry} disabled={ro}>
+                  <SelectTrigger id="tinCountry" className="w-full" aria-invalid={err.tinCountry ? true : undefined}>
+                    <SelectValue placeholder="Choose a country" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {countries.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {err.tinCountry ? <p className="text-sm text-destructive">{err.tinCountry}</p> : null}
+              </div>
+            ) : canUpdate ? (
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  className="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  onClick={() => setOtherTinCountry(true)}
+                >
+                  Tax number issued by another country?
+                </button>
+              </div>
+            ) : null}
             <Field
               name="billingEmail"
               label="Billing email"
