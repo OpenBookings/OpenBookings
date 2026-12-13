@@ -51,8 +51,13 @@ export function slugifyOrgName(name: string): string {
 
 export type ProvisionInput = {
   userId: string;
-  /** The finished company step: legal name, VAT, registration number, TIN, registered address, signer. */
-  company: CompanyData & { vies?: CompanyVies };
+  /**
+   * The finished company step: legal name, VAT, registration number (and
+   * court, in Germany), TIN and the country that issued it, registered
+   * address, signer. The TIN's country defaults to the registered address's.
+   */
+  company: Omit<CompanyData, "tinCountry" | "registrationCourt"> &
+    Partial<Pick<CompanyData, "tinCountry" | "registrationCourt">> & { vies?: CompanyVies };
   /** The legal step: the Host Agreement acceptance, and the old wizard's rates statement if given there. */
   legal: LegalNBoringData;
   stripeAccountId: string | null;
@@ -121,17 +126,20 @@ export async function provisionOrganizationTx(
   const organizationId = org.rows[0]!.id;
 
   // 2. Legal/financial profile — typed columns, not plugin metadata JSON. The
-  // TIN (RSIN for a Dutch company) is what DAC7 reporting needs.
+  // TIN and its country are what DAC7 reporting needs; kvk_number holds the
+  // registration number of any country.
   await client.query(
     `INSERT INTO org_profile
-       (organization_id, legal_entity_name, kvk_number, vat_number, tin, stripe_account_id)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
+       (organization_id, legal_entity_name, kvk_number, vat_number, tin, tin_country, registration_court, stripe_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
       organizationId,
       orgName,
       input.company.registrationNumber || null,
       input.company.vatNumber || null,
       input.company.tin || null,
+      input.company.tinCountry || input.company.registeredAddress.countryCode || null,
+      input.company.registrationCourt?.trim() || null,
       input.stripeAccountId,
     ],
   );

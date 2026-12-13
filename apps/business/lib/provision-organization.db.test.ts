@@ -146,7 +146,8 @@ describeWithDb("provisionOrganizationTx", () => {
     });
 
     const profile = await db.query(
-      `SELECT legal_entity_name, kvk_number, vat_number, tin FROM org_profile WHERE organization_id = $1`,
+      `SELECT legal_entity_name, kvk_number, vat_number, tin, tin_country, registration_court
+         FROM org_profile WHERE organization_id = $1`,
       [result.organizationId],
     );
     expect(profile.rows[0]).toEqual({
@@ -154,6 +155,9 @@ describeWithDb("provisionOrganizationTx", () => {
       kvk_number: "71920384",
       vat_number: "NL859371246B01",
       tin: "123456782",
+      // The TIN's country defaults to the registered address's.
+      tin_country: "NL",
+      registration_court: null,
     });
 
     const billing = await db.query(
@@ -173,6 +177,36 @@ describeWithDb("provisionOrganizationTx", () => {
       billing_email: "owner@example.test",
       vat_id_valid: true,
       vies_request_id: "WAPI1",
+    });
+  });
+
+  test("a German company keeps its register court, and a TIN from another country says which", async () => {
+    const userId = await user();
+    const c = company();
+    const result = await provisionOrganizationTx(db as unknown as PoolClient, {
+      userId,
+      company: {
+        ...c,
+        vatNumber: "DE123456788",
+        registrationNumber: "HRB 245871",
+        registrationCourt: "Amtsgericht München",
+        tin: "ATU12345678",
+        tinCountry: "AT",
+        registeredAddress: { line1: "Maximilianstraße 17", postalCode: "80539", city: "München", countryCode: "DE" },
+      },
+      legal: {},
+      stripeAccountId: null,
+      billingEmail: "owner@example.test",
+    });
+    const profile = await db.query(
+      `SELECT kvk_number, tin, tin_country, registration_court FROM org_profile WHERE organization_id = $1`,
+      [result.organizationId],
+    );
+    expect(profile.rows[0]).toEqual({
+      kvk_number: "HRB 245871",
+      tin: "ATU12345678",
+      tin_country: "AT",
+      registration_court: "Amtsgericht München",
     });
   });
 
