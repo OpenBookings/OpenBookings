@@ -31,6 +31,7 @@ export const TOURIST_SERVICE_WORDS = [
   "rental",
   "hire",
   "transfer",
+  "transport",
   "shuttle",
   "taxi",
   "flight",
@@ -41,7 +42,7 @@ export const TOURIST_SERVICE_WORDS = [
 ] as const;
 
 const TOURIST_SERVICE_PATTERN = new RegExp(
-  `\\b(${TOURIST_SERVICE_WORDS.map((w) => w.replace(/ /g, "\\s+")).join("|")})s?\\b`,
+  `\\b(${TOURIST_SERVICE_WORDS.map((w) => w.replace(/ /g, "\\s+")).join("|")})(?:e?s)?\\b`,
   "gi",
 );
 
