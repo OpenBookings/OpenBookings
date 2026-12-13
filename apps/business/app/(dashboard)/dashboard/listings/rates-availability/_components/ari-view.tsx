@@ -60,8 +60,12 @@ export function AriView({ data, startDate, windowDays, rates }: AriViewProps) {
 
   const [expandedRooms, setExpandedRooms] = React.useState<Set<string>>(
     // Collapsed by default: six room types by four rate plans is 24+ rows, and
-    // a wall of them is exactly what this screen exists to avoid.
-    () => new Set(),
+    // a wall of them is exactly what this screen exists to avoid. A link that
+    // names a room (`?room=`, the Overview's "Review prices") opens that one.
+    () => {
+      const room = searchParams.get("room");
+      return new Set(room && data.rooms.some((r) => r.id === room) ? [room] : []);
+    },
   );
   const [hiddenRoomIds, setHiddenRoomIds] = React.useState<Set<string>>(
     () => new Set(),

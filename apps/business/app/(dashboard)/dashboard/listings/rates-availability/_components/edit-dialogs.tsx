@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Loader2 } from "lucide-react";
-import { centsToInput } from "@openbookings/pricing/money";
+import { centsToInput, parseEuroInput } from "@openbookings/pricing/money";
 import {
   Dialog,
   DialogContent,
@@ -31,8 +31,19 @@ import {
   setRestriction,
   type ActionResult,
 } from "../_lib/actions";
-import type { AriGridData, EditPrefill, RoomTypeRow } from "../_lib/types";
+import type { AriGridData, EditPrefill, RatePlanRow, RoomTypeRow } from "../_lib/types";
 import { RateInclusiveNotice } from "./rate-inclusive-notice";
+import {
+  NonRefundableConfirmDialog,
+  NonRefundableHint,
+  NonRefundableNote,
+} from "../../_components/non-refundable-check";
+import {
+  nonRefundableStanding,
+  nonRefundableWarnings,
+  type GuardRate,
+  type NonRefundableWarning,
+} from "../../rooms/_lib/refundable-guard";
 
 /**
  * The three bulk-edit modals, plus the reopen path off the detail panel.
@@ -63,14 +74,18 @@ interface DialogState {
 function useAction(onDone: () => void) {
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Annex B B.4: a price the server wants confirmed. Not an error: the host
+  // is asked, and answers with "Save anyway" or a lower price.
+  const [warnings, setWarnings] = React.useState<NonRefundableWarning[] | null>(null);
 
   const run = async (action: () => Promise<ActionResult>) => {
     setPending(true);
     setError(null);
     try {
       const result = await action();
+      setWarnings(!result.ok && result.code === "non_refundable" ? (result.warnings ?? null) : null);
       if (result.ok) onDone();
-      else setError(result.error);
+      else if (result.code !== "non_refundable") setError(result.error);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -78,7 +93,48 @@ function useAction(onDone: () => void) {
     }
   };
 
-  return { pending, error, run };
+  return { pending, error, run, warnings, clearWarnings: () => setWarnings(null) };
+}
+
+function guardRate(p: RatePlanRow): GuardRate {
+  return {
+    id: p.id,
+    name: p.name,
+    isActive: p.isActive,
+    isRefundable: p.isRefundable,
+    barCents: p.barCents,
+    meals: p.meals,
+  };
+}
+
+/**
+ * Under a base-rate field: how `next` (the plan with the price as typed)
+ * stands against the room's other plans. The amber note when a Non-refundable
+ * plan would cost as much as or more than its comparable refundable plan, the
+ * quiet hint when it is cheaper but short of our recommendation, else nothing.
+ */
+function NonRefundablePriceCheck({ room, next }: { room: RoomTypeRow | undefined; next: GuardRate | null }) {
+  if (!room || !next) return null;
+  const rates = room.ratePlans.map(guardRate);
+  const [warning] = nonRefundableWarnings(rates, next);
+  if (warning) return <NonRefundableNote warning={warning} own={warning.rateId === next.id} />;
+  const standing = nonRefundableStanding(rates, next);
+  if (standing?.check.kind === "below" && !standing.check.meetsRecommendation && standing.comparableName) {
+    return (
+      <NonRefundableHint
+        comparableName={standing.comparableName}
+        lessCents={standing.check.lessCents}
+        recommendedMaxCents={standing.check.recommendedMaxCents}
+      />
+    );
+  }
+  return null;
+}
+
+/** The typed price in cents, or null while it isn't one. */
+function typedCents(text: string): number | null {
+  const parsed = parseEuroInput(text);
+  return parsed.ok && parsed.cents > 0 ? parsed.cents : null;
 }
 
 function DateRangeFields({
@@ -526,25 +582,43 @@ function AddRatePlanDialog({
   const [refundable, setRefundable] = React.useState(true);
   const [minStay, setMinStay] = React.useState("1");
   const maxStay = useNullableNumber();
-  const { pending, error, run } = useAction(onDone);
+  const { pending, error, run, warnings, clearWarnings } = useAction(onDone);
+  const room = rooms.find((r) => r.id === roomId);
+  const cents = typedCents(bar);
+  // As createRatePlan writes it: on sale at once, no meals.
+  const next: GuardRate | null =
+    cents === null
+      ? null
+      : {
+          id: "new",
+          name: name.trim() || "This rate",
+          isActive: true,
+          isRefundable: refundable,
+          barCents: cents,
+          meals: { breakfast: false, lunch: false, dinner: false },
+        };
+
+  const create = (price: string, confirmed: boolean) =>
+    run(() =>
+      createRatePlan({
+        roomId,
+        name: name.trim(),
+        // As typed ("89,50"): the server reads it into cents.
+        bar: price,
+        // The server accepts EUR only; every price on the platform is in euros.
+        currency: "EUR",
+        isRefundable: refundable,
+        minStay: Number(minStay) || 1,
+        maxStay: maxStay.parsed,
+        confirmed,
+      }),
+    );
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void run(() =>
-          createRatePlan({
-            roomId,
-            name: name.trim(),
-            // As typed ("89,50"): the server reads it into cents.
-            bar,
-            // The server accepts EUR only; every price on the platform is in euros.
-            currency: "EUR",
-            isRefundable: refundable,
-            minStay: Number(minStay) || 1,
-            maxStay: maxStay.parsed,
-          }),
-        );
+        void create(bar, false);
       }}
     >
       <DialogHeader>
@@ -596,6 +670,7 @@ function AddRatePlanDialog({
           <div id="ari-plan-bar-basis">
             <RateInclusiveNotice />
           </div>
+          <NonRefundablePriceCheck room={room} next={next} />
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -639,6 +714,18 @@ function AddRatePlanDialog({
       <DialogFooter>
         <SubmitButton pending={pending}>Create rate plan</SubmitButton>
       </DialogFooter>
+
+      <NonRefundableConfirmDialog
+        warnings={warnings}
+        ownRateId="new"
+        pending={pending}
+        onCancel={clearWarnings}
+        onSaveAnyway={() => void create(bar, true)}
+        onUsePrice={(price) => {
+          setBar(centsToInput(price));
+          void create(centsToInput(price), false);
+        }}
+      />
     </form>
   );
 }
@@ -660,13 +747,19 @@ function BaseRateDialog({
 }) {
   const plan = rooms.flatMap((r) => r.ratePlans).find((p) => p.id === prefill.ratePlanId);
   const [bar, setBar] = React.useState(plan && plan.barCents > 0 ? centsToInput(plan.barCents) : "");
-  const { pending, error, run } = useAction(onDone);
+  const { pending, error, run, warnings, clearWarnings } = useAction(onDone);
+  const room = rooms.find((r) => r.ratePlans.some((p) => p.id === plan?.id));
+  const cents = typedCents(bar);
+  const next = plan && cents !== null ? { ...guardRate(plan), barCents: cents } : null;
+
+  const save = (price: string, confirmed: boolean) =>
+    run(() => setBaseRate({ ratePlanId: plan?.id ?? "", bar: price, confirmed }));
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void run(() => setBaseRate({ ratePlanId: plan?.id ?? "", bar }));
+        void save(bar, false);
       }}
     >
       <DialogHeader>
@@ -691,6 +784,7 @@ function BaseRateDialog({
           <div id="ari-base-rate-basis">
             <RateInclusiveNotice />
           </div>
+          <NonRefundablePriceCheck room={room} next={next} />
         </div>
         <FormError message={error} />
       </div>
@@ -698,6 +792,18 @@ function BaseRateDialog({
       <DialogFooter>
         <SubmitButton pending={pending}>Save base rate</SubmitButton>
       </DialogFooter>
+
+      <NonRefundableConfirmDialog
+        warnings={warnings}
+        ownRateId={plan?.id ?? null}
+        pending={pending}
+        onCancel={clearWarnings}
+        onSaveAnyway={() => void save(bar, true)}
+        onUsePrice={(price) => {
+          setBar(centsToInput(price));
+          void save(centsToInput(price), false);
+        }}
+      />
     </form>
   );
 }

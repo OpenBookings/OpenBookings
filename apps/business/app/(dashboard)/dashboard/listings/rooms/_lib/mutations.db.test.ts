@@ -432,27 +432,55 @@ describeWithDb("Rooms editor against Postgres", () => {
     expect((await m.setRateActive(session(owner), nr, true, deps)).ok).toBe(true);
   });
 
-  test("10% below the refundable rate goes on sale; 5% below doesn't", async () => {
-    const tenPercent = await nonRefundableRate(10800, false);
-    expect((await m.setRateActive(session(owner), tenPercent, true, deps)).ok).toBe(true);
-
+  test("below the refundable rate goes on sale, even short of 10%; the same price is asked about first", async () => {
     const fivePercent = await nonRefundableRate(11400, false);
-    expect((await m.setRateActive(session(owner), fivePercent, true, deps)).ok).toBe(false);
+    expect((await m.setRateActive(session(owner), fivePercent, true, deps)).ok).toBe(true);
+
+    const same = await nonRefundableRate(12000, false);
+    expect(await m.setRateActive(session(owner), same, true, deps)).toMatchObject({
+      ok: false,
+      code: "non_refundable",
+      warnings: [{ rateId: same, comparableId: pricedRate, comparableCents: 12000, moreCents: 0, recommendedMaxCents: 10800 }],
+    });
+    const before = await one<{ is_active: boolean }>(`SELECT is_active FROM rate_plans WHERE id = $1`, [same]);
+    expect(before?.is_active).toBe(false);
+
+    // "Save anyway": nothing is refused.
+    expect((await m.setRateActive(session(owner), same, true, deps, { confirmed: true })).ok).toBe(true);
+    const after = await one<{ is_active: boolean }>(`SELECT is_active FROM rate_plans WHERE id = $1`, [same]);
+    expect(after?.is_active).toBe(true);
   });
 
-  test("switching a rate to non-refundable in the Sheet checks the rule", async () => {
-    // A refundable rate less than 10% above it stays on the room.
+  test("switching a rate to non-refundable in the Sheet asks when a cheaper refundable rate has the same meals", async () => {
     await db.query(
-      `INSERT INTO rate_plans (room_id, name, bar_cents, is_refundable, is_active) VALUES ($1, 'Flexible', 12500, true, true)`,
+      `INSERT INTO rate_plans (room_id, name, bar_cents, is_refundable, is_active) VALUES ($1, 'Flexible', 11000, true, true)`,
+      [roomId],
+    );
+    const fields = { roomId, ratePlanId: pricedRate, name: "Standard", active: "on", refundable: "false" };
+    const state = await m.saveRate(session(owner), form(fields), deps);
+    expect(state.success).toBe(false);
+    expect(state.errors).toBeNull();
+    expect(state.nonRefundable).toMatchObject([{ rateId: pricedRate, comparableName: "Flexible", moreCents: 1000 }]);
+    const unchanged = await one<{ is_refundable: boolean }>(`SELECT is_refundable FROM rate_plans WHERE id = $1`, [pricedRate]);
+    expect(unchanged?.is_refundable).toBe(true);
+
+    const confirmed = await m.saveRate(session(owner), form({ ...fields, confirmNonRefundable: "true" }), deps);
+    expect(confirmed.success).toBe(true);
+    const saved = await one<{ is_refundable: boolean }>(`SELECT is_refundable FROM rate_plans WHERE id = $1`, [pricedRate]);
+    expect(saved?.is_refundable).toBe(false);
+  });
+
+  test("a refundable rate without the non-refundable rate's breakfast isn't compared", async () => {
+    await db.query(
+      `INSERT INTO rate_plans (room_id, name, bar_cents, is_refundable, is_active) VALUES ($1, 'Flexible', 11000, true, true)`,
       [roomId],
     );
     const state = await m.saveRate(
       session(owner),
-      form({ roomId, ratePlanId: pricedRate, name: "Standard", active: "on", refundable: "false" }),
+      form({ roomId, ratePlanId: pricedRate, name: "Standard", active: "on", refundable: "false", breakfast: "on" }),
       deps,
     );
-    expect(state.success).toBe(false);
-    expect(state.errors?.refundable?.[0]).toContain("at least 10% cheaper");
+    expect(state.success).toBe(true);
   });
 
   test("the refundable rate beside a non-refundable one can be archived or switched off", async () => {
@@ -461,13 +489,15 @@ describeWithDb("Rooms editor against Postgres", () => {
     expect((await m.archiveRate(session(owner), pricedRate, deps)).ok).toBe(true);
   });
 
-  test("a refundable rate that would undercut a selling non-refundable one can't go on sale", async () => {
+  test("a refundable rate that would undercut a selling non-refundable one is asked about", async () => {
     await db.query(`UPDATE rate_plans SET is_active = false WHERE id = $1`, [pricedRate]);
-    await nonRefundableRate(11500, true);
+    const nr = await nonRefundableRate(12500, true);
     expect(await m.setRateActive(session(owner), pricedRate, true, deps)).toMatchObject({
       ok: false,
       code: "non_refundable",
+      warnings: [{ rateId: nr, comparableId: pricedRate }],
     });
+    expect((await m.setRateActive(session(owner), pricedRate, true, deps, { confirmed: true })).ok).toBe(true);
   });
 
   test("duplicate copies the terms and base rate, inactive, with (copy)", async () => {

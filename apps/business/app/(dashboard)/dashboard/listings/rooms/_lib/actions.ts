@@ -79,14 +79,15 @@ export async function saveRoomAmenities(
   return state;
 }
 
-export async function saveRate(_prev: FormState<m.RateValues>, formData: FormData) {
+export async function saveRate(_prev: m.RateFormState, formData: FormData) {
   const state = await m.saveRate(await session(), formData);
   if (state.success) revalidate(state.values.roomId || undefined);
   return state;
 }
 
-export async function setRateActive(roomId: string, ratePlanId: string, active: boolean) {
-  const result = await m.setRateActive(await session(), ratePlanId, active);
+/** `confirmed`: the host has seen the Non-refundable warning and chose to save anyway. */
+export async function setRateActive(roomId: string, ratePlanId: string, active: boolean, confirmed = false) {
+  const result = await m.setRateActive(await session(), ratePlanId, active, undefined, { confirmed });
   if (result.ok) revalidate(roomId);
   return result;
 }

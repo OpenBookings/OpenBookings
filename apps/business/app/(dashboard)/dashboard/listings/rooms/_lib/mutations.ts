@@ -22,7 +22,15 @@ import { bedLabel, catalogLabelsFor, copyName } from "./derive";
 import { loadRoomEditor } from "./query";
 import { amenitiesSchema, identitySchema, rateSchema, spaceSchema } from "./schema";
 import type { RoomEditorData } from "./types";
-import { refundableGuardError, type GuardRate } from "./refundable-guard";
+import {
+  GUARD_COLUMNS,
+  guardRate,
+  nonRefundableWarnings,
+  nonRefundableWarningText,
+  type GuardRate,
+  type GuardRow,
+  type NonRefundableWarning,
+} from "./refundable-guard";
 
 /**
  * Every write the Rooms editor makes, minus the Next.js plumbing.
@@ -78,9 +86,18 @@ export type Result<Extra = object> =
       ok: false;
       error: string;
       code?: "future_bookings" | "last_active_rate" | "non_refundable";
+      /**
+       * With `code: "non_refundable"`: nothing is wrong, but the change leaves
+       * these Non-refundable rates at or above their comparable refundable
+       * rate. Sending it again confirmed saves it.
+       */
+      warnings?: NonRefundableWarning[];
       /** The target is on another hotel than the current one (a stale tab). */
       reason?: "property-switched";
     };
+
+/** What the rate Sheet's save returns: a form state, plus warnings to confirm when there are any. */
+export type RateFormState = FormState<RateValues> & { nonRefundable?: NonRefundableWarning[] };
 
 /** Thrown, not returned, from the form actions — the same as the Property editor's authorize(). */
 export class NotFoundError extends Error {
@@ -504,9 +521,13 @@ export async function saveRoomAmenities(
 interface PlanRow {
   id: string;
   room_id: string;
+  name: string;
   is_active: boolean;
   is_refundable: boolean;
   bar_cents: number;
+  includes_breakfast: boolean;
+  includes_lunch: boolean;
+  includes_dinner: boolean;
   priced: boolean;
   room_published: boolean;
 }
@@ -520,7 +541,8 @@ async function requirePlan(
   const access = await ownsRatePlan(session, ratePlanId, deps);
   if (access !== "ok") return { plan: null, ...switchedReason(access) };
   const plan = await deps.queryOne<PlanRow>(
-    `SELECT rp.id, rp.room_id, rp.is_active, rp.is_refundable, rp.bar_cents::float8 AS bar_cents,
+    `SELECT rp.id, rp.room_id, rp.name, rp.is_active, rp.is_refundable, rp.bar_cents::float8 AS bar_cents,
+            rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
             (rp.bar_cents > 0) AS priced, r.is_active AS room_published
      FROM rate_plans rp JOIN rooms r ON r.id = rp.room_id
      WHERE rp.id = $1 AND rp.archived_at IS NULL AND r.archived_at IS NULL`,
@@ -539,14 +561,35 @@ async function otherActiveRates(plan: PlanRow, deps: Pick<MutationDeps, "queryOn
   return row?.n ?? 0;
 }
 
-/** The room's rates as the refundable guard sees them. */
+/** The room's rates as the Non-refundable check sees them. */
 async function roomRates(roomId: string, deps: Pick<MutationDeps, "query">): Promise<GuardRate[]> {
-  const rows = await deps.query<{ id: string; is_active: boolean; is_refundable: boolean; bar_cents: number }>(
-    `SELECT id, is_active, is_refundable, bar_cents::float8 AS bar_cents FROM rate_plans
-     WHERE room_id = $1 AND archived_at IS NULL`,
+  const rows = await deps.query<GuardRow>(
+    `SELECT ${GUARD_COLUMNS} FROM rate_plans WHERE room_id = $1 AND archived_at IS NULL`,
     [roomId],
   );
-  return rows.map((r) => ({ id: r.id, isActive: r.is_active, isRefundable: r.is_refundable, barCents: r.bar_cents }));
+  return rows.map(guardRate);
+}
+
+/**
+ * Annex B B.4: what to warn about before `plan` changes to `next`. Asked only
+ * when the host hasn't confirmed yet; a confirmed save skips it, because the
+ * host has already seen these same warnings.
+ */
+async function nonRefundableCheck(
+  plan: PlanRow,
+  next: Partial<Omit<GuardRate, "id" | "barCents">>,
+  deps: MutationDeps,
+): Promise<NonRefundableWarning[]> {
+  return nonRefundableWarnings(await roomRates(plan.room_id, deps), { ...guardRate(plan), ...next });
+}
+
+function nonRefundableResult(warnings: NonRefundableWarning[]) {
+  return {
+    ok: false as const,
+    code: "non_refundable" as const,
+    error: nonRefundableWarningText(warnings[0]),
+    warnings,
+  };
 }
 
 const UNPRICED_MESSAGE =
@@ -559,24 +602,15 @@ const LAST_ACTIVE_MESSAGE =
  * switch cannot drift: a rate goes on sale only once R&A has priced it (guest
  * search reads `bar_cents` as the nightly price, so an unpriced rate would sell at
  * zero), and a published room never loses its last active rate.
+ *
+ * The Non-refundable comparison is not a rule here: it warns, and is asked
+ * separately by the saves that can trip it (nonRefundableCheck).
  */
-async function statusChangeError(
-  plan: PlanRow,
-  active: boolean,
-  deps: MutationDeps,
-  refundable: boolean = plan.is_refundable,
-) {
+async function statusChangeError(plan: PlanRow, active: boolean, deps: MutationDeps) {
   if (active && !plan.priced) return { code: undefined, error: UNPRICED_MESSAGE };
   if (!active && plan.is_active && plan.room_published && (await otherActiveRates(plan, deps)) === 0) {
     return { code: "last_active_rate" as const, error: LAST_ACTIVE_MESSAGE };
   }
-  const refusal = refundableGuardError(await roomRates(plan.room_id, deps), {
-    id: plan.id,
-    isActive: active,
-    isRefundable: refundable,
-    barCents: plan.bar_cents,
-  });
-  if (refusal) return { code: "non_refundable" as const, error: refusal };
   return null;
 }
 
@@ -602,13 +636,16 @@ export type RateValues = {
  *
  * A new rate is written with `bar_cents = 0` (unpriced, so it cannot be activated
  * until R&A prices it). The host picks refundable (the property's tier) or
- * Non-refundable here; Annex B B.4 is checked on every save.
+ * Non-refundable here. Annex B B.4 is checked on every save of an existing
+ * rate: when it leaves a Non-refundable rate at or above its comparable
+ * refundable rate, nothing is written and the warnings come back, unless the
+ * form carries `confirmNonRefundable` (the host chose "Save anyway").
  */
 export async function saveRate(
   session: SessionLike,
   formData: FormData,
   deps: MutationDeps = defaultDeps,
-): Promise<FormState<RateValues>> {
+): Promise<RateFormState> {
   const raw = {
     name: str(formData, "name"),
     description: str(formData, "description"),
@@ -653,20 +690,22 @@ export async function saveRate(
     return { values, errors: { active: [UNPRICED_MESSAGE] }, success: false };
   }
   if (plan && d.active !== plan.is_active) {
-    const refusal = await statusChangeError(plan, d.active, deps, d.refundable);
-    if (refusal) {
-      const field = refusal.code === "non_refundable" ? "refundable" : "active";
-      return { values, errors: { [field]: [refusal.error] }, success: false };
-    }
+    const refusal = await statusChangeError(plan, d.active, deps);
+    if (refusal) return { values, errors: { active: [refusal.error] }, success: false };
   }
-  if (plan) {
-    const refusal = refundableGuardError(await roomRates(plan.room_id, deps), {
-      id: plan.id,
-      isActive: d.active,
-      isRefundable: d.refundable,
-      barCents: plan.bar_cents,
-    });
-    if (refusal) return { values, errors: { refundable: [refusal] }, success: false };
+  if (plan && !on(formData.get("confirmNonRefundable"))) {
+    const warnings = await nonRefundableCheck(
+      plan,
+      {
+        name: d.name,
+        isActive: d.active,
+        isRefundable: d.refundable,
+        meals: { breakfast: d.breakfast, lunch: d.lunch, dinner: d.dinner },
+      },
+      deps,
+    );
+    // Not an error: the form stays as the host left it, and the Sheet asks.
+    if (warnings.length > 0) return { values, errors: null, success: false, nonRefundable: warnings };
   }
 
   const terms = [
@@ -715,12 +754,17 @@ export async function saveRate(
   return { values, errors: null, success: true };
 }
 
-/** The inline Status switch in the rate table. Same rules as the Sheet. */
+/**
+ * The inline Status switch in the rate table. Same rules as the Sheet,
+ * including the Non-refundable warning: `confirmed` is the host's "Save
+ * anyway" after seeing it.
+ */
 export async function setRateActive(
   session: SessionLike,
   ratePlanId: string,
   active: boolean,
   deps: MutationDeps = defaultDeps,
+  { confirmed = false }: { confirmed?: boolean } = {},
 ): Promise<Result> {
   const { plan, reason } = await requirePlan(session, ratePlanId, deps);
   if (!plan) return { ok: false, error: "Rate not found", ...(reason ? { reason } : {}) };
@@ -728,6 +772,10 @@ export async function setRateActive(
 
   const refusal = await statusChangeError(plan, active, deps);
   if (refusal) return { ok: false, ...refusal };
+  if (!confirmed) {
+    const warnings = await nonRefundableCheck(plan, { isActive: active }, deps);
+    if (warnings.length > 0) return nonRefundableResult(warnings);
+  }
 
   await deps.query(`UPDATE rate_plans SET is_active = $1, updated_at = NOW() WHERE id = $2`, [
     active,
@@ -810,6 +858,8 @@ export async function archiveRate(
     };
   }
 
+  // No Non-refundable check: taking a rate away can only leave a dearer
+  // comparable rate, or none, so it never puts a Non-refundable rate out of line.
   const refusal = await statusChangeError(plan, false, deps);
   if (refusal) return { ok: false, ...refusal };
 

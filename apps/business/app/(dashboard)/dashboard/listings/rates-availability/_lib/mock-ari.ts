@@ -75,6 +75,8 @@ interface PlanSpec {
   /** Base rate in cents. */
   barCents: number;
   refundable: boolean;
+  /** Breakfast included; no other meals in the demo. */
+  breakfast?: boolean;
   minStay?: number;
   maxStay?: number;
   modifiers?: Modifier[];
@@ -209,6 +211,7 @@ const ROOM_SPECS: RoomSpec[] = [
         name: "Breakfast Included",
         barCents: 14900,
         refundable: true,
+        breakfast: true,
         modifiers: [weekendUplift],
       },
       {
@@ -512,7 +515,9 @@ export function buildMockAriGrid(
         currency: DEMO_CURRENCY,
         barCents: planSpec.barCents,
         onSale: true,
+        isActive: true,
         isRefundable: planSpec.refundable,
+        meals: { breakfast: planSpec.breakfast ?? false, lunch: false, dinner: false },
         minStay: planMinStay,
         maxStay: planSpec.maxStay ?? null,
         modifiers,

@@ -82,6 +82,11 @@ export interface RatePlanRecord {
    * because guest search reads `bar` as the nightly price.
    */
   priced: boolean;
+  /**
+   * The base rate R&A set, in cents (0 = none). Shown read-only, for the
+   * Non-refundable comparison (Annex B B.4); R&A is where it changes.
+   */
+  barCents: number;
   sortOrder: number;
 }
 

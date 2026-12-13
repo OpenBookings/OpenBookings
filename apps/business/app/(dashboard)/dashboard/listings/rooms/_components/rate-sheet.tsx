@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import posthog from "posthog-js";
-import { AlertCircleIcon, ArrowUpRightIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowUpRightIcon, TriangleAlert } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +16,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { SectionLabel } from "@/components/dashboard/page-header";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AttentionAlert } from "@/components/dashboard/attention-alert";
 import { EditFieldset, useEditAccess, ViewOnlyHint } from "@/components/dashboard/edit-access";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,8 +39,22 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { NON_REFUNDABLE_PAIRING_LINE, TIER_LABELS, TIER_SUMMARIES, type PropertyCancellationTier } from "@openbookings/pricing";
+import {
+  NON_REFUNDABLE_PAIRING_LINE,
+  TIER_LABELS,
+  TIER_SUMMARIES,
+  touristServiceWords,
+  type PropertyCancellationTier,
+} from "@openbookings/pricing";
+import { centsToInput, formatCents } from "@openbookings/pricing/money";
 import { saveRate } from "../_lib/actions";
+import { setBaseRate } from "../../rates-availability/_lib/actions";
+import {
+  NonRefundableConfirmDialog,
+  NonRefundableHint,
+  NonRefundableNote,
+} from "../../_components/non-refundable-check";
+import { nonRefundableStanding, nonRefundableWarnings, type GuardRate } from "../_lib/refundable-guard";
 import {
   LIMITS,
   MAX_ADVANCE_OPTIONS,
@@ -47,7 +62,7 @@ import {
   RATE_EXTRAS,
 } from "../_lib/constants";
 import { maxAdvanceLabel, mealLabel, minAdvanceLabel } from "../_lib/derive";
-import type { RateValues } from "../_lib/mutations";
+import type { RateFormState, RateValues } from "../_lib/mutations";
 import type { RatePlanRecord } from "../_lib/types";
 
 interface RateSheetProps {
@@ -59,6 +74,8 @@ interface RateSheetProps {
   pricingHref: string;
   /** The property's base cancellation tier, which a refundable rate follows. */
   propertyTier: PropertyCancellationTier;
+  /** Every rate on the room, this one included: what a Non-refundable rate is compared with. */
+  roomRates: RatePlanRecord[];
   onClose: () => void;
 }
 
@@ -134,6 +151,47 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+function guardRate(r: RatePlanRecord): GuardRate {
+  return {
+    id: r.id,
+    name: r.name,
+    isActive: r.active,
+    isRefundable: r.refundable,
+    barCents: r.barCents,
+    meals: { breakfast: r.breakfast, lunch: r.lunch, dinner: r.dinner },
+  };
+}
+
+/** "Massage", "Massage and excursion", "Massage, tour and ticket". */
+function wordList(words: string[]): string {
+  const [first, ...rest] = words;
+  const head = first.charAt(0).toUpperCase() + first.slice(1);
+  if (rest.length === 0) return head;
+  return `${[head, ...rest.slice(0, -1)].join(", ")} and ${rest[rest.length - 1]}`;
+}
+
+/**
+ * Annex B B.4.7: a rate can't include tourist services, which could make the
+ * booking a package holiday. The host's own words are checked as they type;
+ * a match only warns (it can be a false alarm), and the admin console lists
+ * the rate for a look.
+ */
+function TouristServiceNote({ text }: { text: string }) {
+  const words = touristServiceWords(text);
+  if (words.length === 0) return null;
+  return (
+    <AttentionAlert role="status">
+      <TriangleAlert aria-hidden />
+      <AlertDescription className="text-foreground">
+        <p>
+          {wordList(words)} can&apos;t be part of a rate. Rates can include meals, drinks and your own facilities, not
+          treatments, tours, tickets or transport (Host Agreement, Annex B). Sell these at the hotel instead.
+        </p>
+      </AlertDescription>
+    </AttentionAlert>
+  );
+}
+
 function initialValues(rate: RatePlanRecord | null, roomId: string): RateValues {
   return {
     ratePlanId: rate?.id ?? "",
@@ -160,6 +218,7 @@ function RateForm({
   roomName,
   pricingHref,
   propertyTier,
+  roomRates,
   onDirtyChange,
   onSaved,
   onCancel,
@@ -169,7 +228,7 @@ function RateForm({
   onCancel: () => void;
 }) {
   const { canEdit } = useEditAccess();
-  const [state, formAction, pending] = React.useActionState(saveRate, {
+  const [state, formAction, pending] = React.useActionState<RateFormState, FormData>(saveRate, {
     values: initialValues(rate, roomId),
     errors: null,
     success: false,
@@ -186,9 +245,55 @@ function RateForm({
   const [active, setActive] = React.useState(v.active);
   const [descriptionLength, setDescriptionLength] = React.useState(v.description.length);
   const [refundable, setRefundable] = React.useState(v.refundable);
+  const [otherInclusion, setOtherInclusion] = React.useState(v.otherInclusion);
+
+  // The last form sent, so "Save anyway" and "Use €…" can send it again.
+  const lastSubmit = React.useRef<FormData | null>(null);
+  // The save state whose Non-refundable question the host closed; a new save brings a new one.
+  const [dismissed, setDismissed] = React.useState<RateFormState | null>(null);
+  const [repricing, setRepricing] = React.useState(false);
+  const askNonRefundable = state.nonRefundable && dismissed !== state ? state.nonRefundable : null;
+
+  function submit(data: FormData, confirmed = false) {
+    lastSubmit.current = data;
+    const sent = new FormData();
+    for (const [key, value] of data) sent.append(key, value);
+    if (confirmed) sent.set("confirmNonRefundable", "true");
+    React.startTransition(() => formAction(sent));
+  }
+
+  /** "Use €176": price the rate in R&A, then save the form again, which now passes. */
+  async function applyRecommendedPrice(cents: number) {
+    if (!rate || !lastSubmit.current) return;
+    setRepricing(true);
+    try {
+      const result = await setBaseRate({ ratePlanId: rate.id, bar: centsToInput(cents) });
+      if (!result.ok) {
+        toast.error("Price not changed", { description: result.error });
+        return;
+      }
+      submit(lastSubmit.current);
+    } finally {
+      setRepricing(false);
+    }
+  }
 
   const isNew = rate === null;
   const canActivate = !isNew && rate.priced;
+
+  // Annex B B.4, live: the rate as the form now stands, against the room's
+  // other rates at their base rate. The server checks the same on Save.
+  const nonRefundable = React.useMemo(() => {
+    if (!rate) return null;
+    const next: GuardRate = {
+      ...guardRate(rate),
+      isActive: active,
+      isRefundable: refundable === "true",
+      meals,
+    };
+    const rates = roomRates.map(guardRate);
+    return { warnings: nonRefundableWarnings(rates, next), standing: nonRefundableStanding(rates, next) };
+  }, [rate, roomRates, active, refundable, meals]);
 
   const markDirty = React.useCallback(() => onDirtyChange(true), [onDirtyChange]);
 
@@ -233,8 +338,7 @@ function RateForm({
         onSubmit={(event) => {
           event.preventDefault();
           if (!canEdit) return;
-          const data = new FormData(event.currentTarget);
-          React.startTransition(() => formAction(data));
+          submit(new FormData(event.currentTarget));
         }}
         id="rate-form"
         onChange={markDirty}
@@ -377,8 +481,10 @@ function RateForm({
                 aria-invalid={!!err("otherInclusion")}
                 maxLength={LIMITS.otherInclusion.max}
                 placeholder="Optional, e.g. a bottle of wine on arrival"
+                onChange={(e) => setOtherInclusion(e.target.value)}
               />
               {err("otherInclusion") && <FieldError>{err("otherInclusion")}</FieldError>}
+              <TouristServiceNote text={otherInclusion} />
             </Field>
           </FieldGroup>
         </Section>
@@ -489,6 +595,22 @@ function RateForm({
           {!isNew && !rate.priced && (
             <p className="text-muted-foreground text-sm">This rate has no base rate yet.</p>
           )}
+          {!isNew && rate.priced && (
+            <p className="text-sm">
+              Base rate <span className="font-medium tabular-nums">{formatCents(rate.barCents)}</span> a night.
+            </p>
+          )}
+          {nonRefundable && nonRefundable.warnings.length > 0 ? (
+            <NonRefundableNote warning={nonRefundable.warnings[0]} own={nonRefundable.warnings[0].rateId === rate?.id} />
+          ) : nonRefundable?.standing?.check.kind === "below" &&
+            !nonRefundable.standing.check.meetsRecommendation &&
+            nonRefundable.standing.comparableName ? (
+            <NonRefundableHint
+              comparableName={nonRefundable.standing.comparableName}
+              lessCents={nonRefundable.standing.check.lessCents}
+              recommendedMaxCents={nonRefundable.standing.check.recommendedMaxCents}
+            />
+          ) : null}
         </Section>
 
         <Separator />
@@ -536,6 +658,15 @@ function RateForm({
           </Button>
         </ViewOnlyHint>
       </div>
+
+      <NonRefundableConfirmDialog
+        warnings={askNonRefundable}
+        ownRateId={rate?.id ?? null}
+        pending={pending || repricing}
+        onCancel={() => setDismissed(state)}
+        onSaveAnyway={() => lastSubmit.current && submit(lastSubmit.current, true)}
+        onUsePrice={(cents) => void applyRecommendedPrice(cents)}
+      />
     </>
   );
 }

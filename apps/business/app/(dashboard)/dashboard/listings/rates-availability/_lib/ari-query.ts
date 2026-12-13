@@ -141,6 +141,11 @@ interface RateQueryRow {
   /** bigint column, cents — see `toNumber`. */
   bar_cents: string;
   is_refundable: boolean;
+  /** rate_plans.is_active, whether or not the room is published. */
+  plan_active: boolean;
+  includes_breakfast: boolean;
+  includes_lunch: boolean;
+  includes_dinner: boolean;
   plan_min_stay: number;
   plan_max_stay: number | null;
   base_occupancy: number;
@@ -308,7 +313,8 @@ WITH dates AS (
 -- ones are not.
 scope_plans AS (
   SELECT
-    rp.id, rp.name, rp.bar_cents, rp.currency, rp.is_refundable,
+    rp.id, rp.name, rp.bar_cents, rp.currency, rp.is_refundable, rp.is_active,
+    rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
     rp.min_stay, rp.max_stay,
     (r.is_active AND rp.is_active) AS on_sale,
     r.id AS room_id, r.name AS room_name, r.base_occupancy
@@ -326,6 +332,10 @@ SELECT
   sp.currency,
   sp.bar_cents,
   sp.is_refundable,
+  sp.is_active                     AS plan_active,
+  sp.includes_breakfast,
+  sp.includes_lunch,
+  sp.includes_dinner,
   sp.min_stay                      AS plan_min_stay,
   sp.max_stay                      AS plan_max_stay,
   sp.base_occupancy,
@@ -755,7 +765,13 @@ export async function loadAriGrid(
         currency: head.currency,
         barCents: toNumber(head.bar_cents),
         onSale: head.on_sale,
+        isActive: head.plan_active,
         isRefundable: head.is_refundable,
+        meals: {
+          breakfast: head.includes_breakfast,
+          lunch: head.includes_lunch,
+          dinner: head.includes_dinner,
+        },
         minStay: head.plan_min_stay,
         maxStay: head.plan_max_stay,
         modifiers,
