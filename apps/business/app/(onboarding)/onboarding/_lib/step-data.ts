@@ -5,6 +5,7 @@ import {
   companyRules,
   compactNumber,
   compactVat,
+  isVatIdShape,
   numbersFromVat,
   validVatDigits,
   vatPrefix,
@@ -339,7 +340,7 @@ function checkCountryRules(raw: CompanyInput, ctx: z.RefinementCtx) {
   }
 
   const vat = compactVat(str(raw.vatNumber));
-  if (/^[A-Z]{2}[A-Z0-9+*]{2,12}$/.test(vat)) {
+  if (isVatIdShape(vat)) {
     if (!vat.startsWith(rules.vatPrefix)) {
       issue("vatNumber", "The VAT number must start with your country's prefix");
     } else if (validVatDigits(rules, vat) === null) {
@@ -406,7 +407,7 @@ export const companySchema = z
       .min(1, "VAT number is required")
       .transform(compactVat)
       .refine(
-        (v) => /^[A-Z]{2}[A-Z0-9+*]{2,12}$/.test(v),
+        isVatIdShape,
         "Enter the VAT number with its country prefix, for example NL123456789B01",
       ),
     registrationNumber: numberText("registration number", 50),

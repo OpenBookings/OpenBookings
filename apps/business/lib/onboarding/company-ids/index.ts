@@ -48,6 +48,14 @@ export function checksumMessage(rules: CompanyRules): string {
   return `This number doesn't add up. Check it against your ${rules.document}.`;
 }
 
+/**
+ * A VAT id's general shape, before the country's own: a 2-letter prefix and
+ * 2 to 12 letters and digits. Irish numbers of the old shape may hold + or *.
+ */
+export function isVatIdShape(vat: string): boolean {
+  return /^[A-Z]{2}[A-Z0-9+*]{2,12}$/.test(vat);
+}
+
 /** The VAT number without spaces, dots or dashes, in upper case. */
 export function compactVat(value: string): string {
   return value.replace(/[\s.\-]/g, "").toUpperCase();

@@ -47,6 +47,21 @@ describe("billing details schema", () => {
     expect(billingDetailsSchema.safeParse({ ...valid, countryCode: "BE", vatId: "BE0123456789", tin: "a\nb" }).success).toBe(false);
   });
 
+  test("the VAT number has the country's shape, whatever the tax number", () => {
+    const issue = (patch: object) =>
+      billingDetailsSchema.safeParse({ ...valid, ...patch }).error?.issues.find((i) => i.path[0] === "vatId")?.message;
+    // The Netherlands: the TIN is typed, the VAT number still checked.
+    expect(issue({ vatId: "NL12345678B01" })).toBe("Check the VAT number. It looks like NL859371244B01");
+    expect(issue({ vatId: "BE12345", countryCode: "BE" })).toBe("Check the VAT number. It looks like BE0123456749");
+    expect(issue({})).toBeUndefined();
+  });
+
+  test("an Irish VAT number of the old shape, with + or *, saves as it does in onboarding", () => {
+    const r = billingDetailsSchema.safeParse({ ...valid, countryCode: "IE", vatId: "IE8+79739I", tin: "8D79739I" });
+    expect(r.success).toBe(true);
+    expect(r.data?.vatId).toBe("IE8+79739I");
+  });
+
   test("Germany: a W-IdNr. or Steuernummer, checked for format", () => {
     const de = { ...valid, countryCode: "DE", vatId: "DE123456788" };
     expect(billingDetailsSchema.safeParse({ ...de, tin: "DE123456788-00001" }).data?.tin).toBe("DE123456788-00001");

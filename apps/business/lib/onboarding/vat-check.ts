@@ -1,5 +1,6 @@
 import { checkVatId, ViesUnavailableError } from "@openbookings/billing/vies";
 import { viesRequester } from "@/lib/billing/details";
+import { isVatIdShape } from "@/lib/onboarding/company-ids";
 import { compactVat, type CompanyVies } from "@/app/(onboarding)/onboarding/_lib/step-data";
 
 /**
@@ -29,7 +30,7 @@ export async function checkCompanyVat(
 ): Promise<CompanyVatCheck> {
   const vat = compactVat(vatNumber);
   // VIES only answers for a country prefix and a number; anything else is the form's to fix.
-  if (!/^[A-Z]{2}[A-Z0-9+*]{2,12}$/.test(vat)) return { status: "invalid" };
+  if (!isVatIdShape(vat)) return { status: "invalid" };
 
   const requester = deps.requester === undefined ? viesRequester() : deps.requester;
   if (!requester) return { status: "not_configured" };
