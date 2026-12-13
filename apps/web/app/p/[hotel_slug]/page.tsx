@@ -8,6 +8,7 @@ import { priceTonight, type TonightPrice } from "@/lib/booking/quote";
 import { todayInZone } from "@/lib/booking/stay-input";
 import { getHotelPage } from "@/lib/hotel-page-data";
 import { withAllInPrices, withCancellationTerms } from "@/lib/listing-prices";
+import { withFeaturedRates } from "@/lib/featured-rates";
 import { getPropertyReviews } from "@/lib/property-reviews";
 import type { DbAmenityCategory } from "./_components/constants";
 import { JsonLd } from "@/components/JsonLd";
@@ -95,9 +96,12 @@ export default async function HotelPage({ params }: Props) {
       return {};
     },
   );
-  const rooms = withCancellationTerms(
-    withAllInPrices(page.rooms, page.touristTaxRules ?? [], today, tonight),
-    hotel.cancellation_tier ?? "standard",
+  const rooms = withFeaturedRates(
+    withCancellationTerms(
+      withAllInPrices(page.rooms, page.touristTaxRules ?? [], today, tonight),
+      hotel.cancellation_tier ?? "standard",
+    ),
+    today,
   );
 
   const gallery = hotel.gallery_images ?? [];

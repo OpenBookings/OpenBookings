@@ -8,14 +8,16 @@ import {
   type Transition, type Variants,
 } from "framer-motion";
 import {
-  ChevronLeft, ChevronRight, Calendar, Users, Minus, Plus, Heart, Check, Ban, Coffee, UtensilsCrossed, ArrowRight,
+  ChevronLeft, ChevronRight, Calendar, Users, Minus, Plus, Heart, Check, Ban, Coffee, UtensilsCrossed, ArrowRight, Star,
 } from "lucide-react";
 import type { DbRoom, DbRatePlan } from "./constants";
-import { TIER_SUMMARIES } from "@openbookings/pricing";
+import { TIER_SUMMARIES, type OpenNights } from "@openbookings/pricing";
 import { formatCents } from "@openbookings/pricing/money";
 import { useRoomLikes } from "./use-room-likes";
 import { todayInZone } from "@/lib/booking/stay-input";
-import { guestsLabel, partyFromParams, stayDatesLabel, stayFromParams, withStay, type Stay, type StayDraft } from "../_lib/stay";
+import {
+  bookableLabel, guestsLabel, partyFromParams, stayDatesLabel, stayFromParams, withStay, type Stay, type StayDraft,
+} from "../_lib/stay";
 import { mergeQuote, pruneQuantities, type PricedRate, type QuoteState, type RoomView } from "../_lib/merge-quote";
 import { useStayQuote } from "../_lib/useStayQuote";
 import { fitAdvice } from "../_lib/fit-advice";
@@ -583,35 +585,93 @@ type RateCardProps = Omit<RateLineProps, "line" | "priced" | "lastOne" | "qty" |
   lastOneRate: string | null;
   quantities: Record<string, number>;
   onQtyChange: (id: string, v: number) => void;
+  /** The featured card only: the nights its rate can be booked, for the line shown before dates are chosen. */
+  featuredOpen: OpenNights | null;
 };
 
-function RateCard({ group, rates, lastOneRate, quantities, onQtyChange, priceNoteFor, ...lineProps }: RateCardProps) {
+function InclusionTags({ tags, className = "" }: { tags: string[]; className?: string }) {
+  return (
+    <div className={`flex flex-wrap gap-1.5 px-[18px] pb-3 ${className}`}>
+      {tags.map((tag) => (
+        <span
+          key={tag}
+          className="inline-flex items-center px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none"
+        >
+          {tag}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The featured card's header: "★ Featured", the host's name for the rate and
+ * the first two lines of its description. Before dates are chosen it says
+ * when the rate can be booked (unless that is every night of the coming
+ * year), so a guest who then picks February dates knows why it is gone. On a narrow card the inclusion tags fold away behind "Show
+ * what's included": the description usually says the same.
+ */
+function FeaturedHeader({ group, open, hasStay }: { group: RateGroup<DbRatePlan>; open: OpenNights | null; hasStay: boolean }) {
+  const [showIncluded, setShowIncluded] = useState(false);
+  const when = !hasStay && open ? bookableLabel(open) : null;
+  return (
+    <>
+      <div className="flex flex-col gap-1.5 px-[18px] pt-4 pb-3">
+        <p className="featured-accent inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em]">
+          <Star className="size-3 fill-current" strokeWidth={2} aria-hidden />
+          Featured
+        </p>
+        <h4 className="font-serif text-2xl leading-tight text-white text-balance">{group.title}</h4>
+        {group.description && (
+          <p className="text-[13.5px] leading-snug text-white/65 max-w-[56ch] line-clamp-2">{group.description}</p>
+        )}
+        {when && (
+          <p className="text-[12.5px] leading-snug text-white/90">
+            <span className="featured-accent">{when}</span> · choose your dates to see the price
+          </p>
+        )}
+        {group.inclusions.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={showIncluded}
+            onClick={() => setShowIncluded((v) => !v)}
+            className="hidden @max-[520px]:inline-flex self-start text-xs text-white/70 underline underline-offset-2 hover:text-white"
+          >
+            {showIncluded ? "Hide what's included" : "Show what's included"}
+          </button>
+        )}
+      </div>
+      {group.inclusions.length > 0 && (
+        <InclusionTags tags={group.inclusions} className={showIncluded ? "" : "@max-[520px]:hidden"} />
+      )}
+    </>
+  );
+}
+
+function RateCard({ group, rates, lastOneRate, quantities, onQtyChange, priceNoteFor, featuredOpen, ...lineProps }: RateCardProps) {
   const MealIcon = group.meals.lunch || group.meals.dinner ? UtensilsCrossed : group.meals.breakfast ? Coffee : null;
+  const isFeatured = group.kind === "featured";
   return (
     <motion.div
       variants={rowVariants}
-      // A card with a picked line gets the spectrum edge (globals.css), light catching the glass.
+      // A card with a picked line gets the spectrum edge (globals.css), light
+      // catching the glass; the featured card has its own warm edge until then.
       data-active={group.lines.some((l) => (quantities[l.rate.id] ?? 0) > 0)}
-      className="spectrum-border bg-black/50 backdrop-blur-2xl rounded-2xl border border-white/15 shadow-xl overflow-hidden"
+      className={`spectrum-border ${isFeatured ? "featured-border" : ""} bg-black/50 backdrop-blur-2xl rounded-2xl border border-white/15 shadow-xl overflow-hidden`}
     >
-      <div className="flex items-baseline justify-between gap-3 px-[18px] pt-3.5 pb-2.5">
-        <h4 className="flex items-center gap-2 font-semibold text-white text-[15px] leading-snug min-w-0">
-          {group.kind === "meals" && MealIcon && <MealIcon className="size-4 shrink-0 text-white/70" strokeWidth={1.8} />}
-          {group.title}
-        </h4>
-        {group.subtitle && <span className="text-xs text-white/60 shrink-0">{group.subtitle}</span>}
-      </div>
-      {group.inclusions.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-[18px] pb-3">
-          {group.inclusions.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+      {isFeatured ? (
+        <FeaturedHeader group={group} open={featuredOpen} hasStay={lineProps.hasStay} />
+      ) : (
+        <>
+          <div className="flex items-baseline justify-between gap-3 px-[18px] pt-3.5 pb-2.5">
+            <h4 className="flex items-center gap-2 font-semibold text-white text-[15px] leading-snug min-w-0">
+              {group.kind === "meals" && MealIcon && <MealIcon className="size-4 shrink-0 text-white/70" strokeWidth={1.8} />}
+              {group.title}
+            </h4>
+            {group.subtitle && <span className="text-xs text-white/60 shrink-0">{group.subtitle}</span>}
+          </div>
+          {group.inclusions.length > 0 && <InclusionTags tags={group.inclusions} />}
+        </>
       )}
       {group.lines.map((line) => (
         <RateLine
@@ -657,14 +717,23 @@ function RoomSlide({
 }: RoomSlideProps) {
   const imageCount = room.images.length;
   const shownRates = room.rate_plans.filter((rate) => rate.id in view.rates);
+  // The host's featured rate opens the rates. With dates, groupRates shows it
+  // only when the quote offers it; without, only while it has a night left
+  // to book in the coming year.
+  const featured = room.featured ?? null;
+  const featuredId = featured && (stayFields.hasStay || featured.open) ? featured.rateId : null;
   // The price each line shows, where it can be compared: a "from" price is
   // only a lower bound, so no saving is worked out from it.
-  const groups = groupRates(shownRates, (rate) => {
-    const priced = view.rates[rate.id];
-    if (priced) return priced.perNightCents;
-    if (stayFields.hasStay || isFromPrice(rate)) return null;
-    return nightlyPriceCents(rate);
-  });
+  const groups = groupRates(
+    shownRates,
+    (rate) => {
+      const priced = view.rates[rate.id];
+      if (priced) return priced.perNightCents;
+      if (stayFields.hasStay || isFromPrice(rate)) return null;
+      return nightlyPriceCents(rate);
+    },
+    { featuredId },
+  );
   // The rates in the order the cards show them.
   const lineOrder = groups.flatMap((g) => g.lines.map((l) => l.rate));
   const picked = room.rate_plans.reduce((n, rate) => n + (quantities[rate.id] ?? 0), 0);
@@ -839,6 +908,7 @@ function RoomSlide({
                   onQtyChange(id, v);
                 }}
                 priceNoteFor={priceNoteFor}
+                featuredOpen={group.kind === "featured" ? (featured?.open ?? null) : null}
               />
             </Fragment>
           ))}

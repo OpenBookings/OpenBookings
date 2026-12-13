@@ -16,8 +16,12 @@ export const CACHE_SCHEMA_VERSION = "v1";
  * p3: each rate's `meals`, `extras` and `other_inclusion`, which the room
  * stage groups rates by; a p2 entry has none and would show every rate as
  * "Room only".
+ * p4: each room's `featured_rate` (0074) with its open nights, and each
+ * rate's `description`, which the featured card shows; a p3 entry has
+ * neither, so a newly featured rate would stay an ordinary card until the
+ * entry expired.
  */
-const PROPERTY_PAGE_SHAPE = "p3";
+const PROPERTY_PAGE_SHAPE = "p4";
 
 /**
  * The key for one property's public listing page.

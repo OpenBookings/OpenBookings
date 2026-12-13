@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { guestsLabel, partyFromParams, stayDatesLabel, stayFromParams, stayToParams, withStay } from "./stay";
+import { bookableLabel, guestsLabel, partyFromParams, stayDatesLabel, stayFromParams, stayToParams, withStay } from "./stay";
 
 const TODAY = "2026-11-06";
 const params = (s: string) => new URLSearchParams(s);
@@ -71,6 +71,15 @@ describe("partyFromParams", () => {
 describe("labels", () => {
   test("dates read as month and day, whatever the browser's zone", () => {
     expect(stayDatesLabel({ checkIn: "2026-12-16", checkOut: "2026-12-20" })).toBe("Dec 16 – Dec 20");
+  });
+
+  test("a featured rate's open nights read as the stay's dates do", () => {
+    const open = { first: "2026-12-23", last: "2026-12-27", stretches: 1, everyNight: false };
+    expect(bookableLabel(open)).toBe("Bookable Dec 23 – Dec 27");
+    expect(bookableLabel({ ...open, last: "2027-03-31", stretches: 3 })).toBe("Bookable on selected nights, Dec 23 – Mar 31");
+    expect(bookableLabel({ ...open, last: "2026-12-23" })).toBe("Bookable on Dec 23");
+    // Open every night of the coming year: nothing worth saying.
+    expect(bookableLabel({ ...open, everyNight: true })).toBeNull();
   });
 
   test("guests read as adults and children", () => {
