@@ -1,3 +1,4 @@
+import { propertyTimezone } from "@/lib/property-timezone";
 import { slugCandidates } from "@/lib/slug";
 import { companyData, hotelData, type OnboardingStepData } from "./_lib/step-data";
 
@@ -21,28 +22,6 @@ export interface PromotionDeps {
 export type PromotionResult =
   | { created: true; propertyId: string; slug: string }
   | { created: false; reason: "already-owns-property" | "missing-core-info" | "slug-exhausted" };
-
-/**
- * Country → IANA timezone for the markets onboarding currently serves. A
- * country is not a timezone in general, but every country here has exactly
- * one, and the host can change it in the editor's Location section.
- */
-const COUNTRY_TIMEZONE: Record<string, string> = {
-  NL: "Europe/Amsterdam",
-  BE: "Europe/Brussels",
-  DE: "Europe/Berlin",
-  FR: "Europe/Paris",
-  ES: "Europe/Madrid",
-  IT: "Europe/Rome",
-  PT: "Europe/Lisbon",
-  AT: "Europe/Vienna",
-  DK: "Europe/Copenhagen",
-  SE: "Europe/Stockholm",
-  IE: "Europe/Dublin",
-  PL: "Europe/Warsaw",
-};
-
-const DEFAULT_TIMEZONE = "Europe/Amsterdam";
 
 /** Editable defaults, so a freshly promoted property is not missing times. */
 const DEFAULT_CHECK_IN = "15:00";
@@ -90,9 +69,9 @@ export async function promoteOnboardingToProperty(
   if (!displayName) return { created: false, reason: "missing-core-info" };
 
   const country = (hotel.address?.country || "NL").toUpperCase();
-  const timezone = COUNTRY_TIMEZONE[country] ?? DEFAULT_TIMEZONE;
   const lon = hotel.coordinates?.[0] ?? null;
   const lat = hotel.coordinates?.[1] ?? null;
+  const timezone = propertyTimezone(country, hotel.coordinates);
   const rooms = typeof hotel.rooms === "number" && hotel.rooms > 0 ? hotel.rooms : null;
 
   let propertyId: string | null = null;
