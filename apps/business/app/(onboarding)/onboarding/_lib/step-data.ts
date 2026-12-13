@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { EU_COUNTRY_CODES } from "@openbookings/billing/vat";
-import { compactCompanyNumber, isValidKvk, isValidRsin } from "@/lib/onboarding/ids";
+import {
+  checksumMessage,
+  companyRules,
+  compactNumber,
+  compactVat,
+  isVatIdShape,
+  numbersFromVat,
+  validVatDigits,
+  vatPrefix,
+  type CompanyRules,
+  type Typed,
+} from "@/lib/onboarding/company-ids";
 import type { LegalSignatureRecord } from "./host-agreement";
 
 /**
@@ -28,6 +39,8 @@ export interface CompanyVies {
   checkedAt: string;
   /** The company name VIES gave, when it gives one. */
   name?: string | null;
+  /** The address VIES gave, as one string with newlines, when it gives one. */
+  address?: string | null;
 }
 
 export interface RegisteredAddress {
@@ -41,10 +54,18 @@ export interface RegisteredAddress {
 export interface CompanyData {
   legalName: string;
   vatNumber: string;
-  /** KvK number for a Dutch company; the company registration number elsewhere. */
+  /**
+   * The company's registration number under its local name (KvK number,
+   * enterprise number, SIREN, HRB …; see lib/onboarding/company-ids). Where
+   * the VAT number holds it, the server takes it from there.
+   */
   registrationNumber: string;
-  /** RSIN for a Dutch company; the tax identification number elsewhere. */
+  /** The tax identification number DAC7 reports (RSIN, NIF, Steuernummer …); from the VAT number where it holds it. */
   tin: string;
+  /** The country that issued the TIN (DAC7 asks which). The company's country unless the host says otherwise. */
+  tinCountry: string;
+  /** Germany only: the court whose register holds the company ("Amtsgericht München"). Empty elsewhere. */
+  registrationCourt: string;
   registeredAddress: RegisteredAddress;
   /** The person filling this in, who accepts the agreement when they sign themselves. */
   fullName: string;
@@ -237,21 +258,16 @@ const coordinates = z
   .tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])
   .nullable();
 
-/** A VAT id without spaces, dots or dashes, in upper case (as billing stores it). */
-export function compactVat(value: string): string {
-  return value.replace(/[\s.\-]/g, "").toUpperCase();
-}
-
-/** The VAT prefix tax offices and VIES use for a country (Greece is `EL`, not `GR`). */
-export function vatPrefix(countryCode: string): string {
-  return countryCode === "GR" ? "EL" : countryCode;
-}
+/** A VAT id without spaces, dots or dashes, in upper case (as billing stores it); and the country's VAT prefix (EL for Greece). */
+export { compactVat, vatPrefix };
 
 const companyDraftSchema = z.object({
   legalName: draftText(200),
   vatNumber: draftText(50),
   registrationNumber: draftText(50),
   tin: draftText(50),
+  tinCountry: draftText(2),
+  registrationCourt: draftText(120),
   registeredAddress: z
     .object({
       line1: draftText(200),
@@ -279,6 +295,109 @@ const hotelDraftSchema = z.object({
   coordinates,
 }).partial();
 
+/** An optional number field: typed text, single line; required or not depends on the country's rules. */
+const numberText = (label: string, max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Keep the ${label} under ${max} characters`)
+    .refine((v) => !MULTILINE.test(v), `The ${label} must be a single line`)
+    .default("");
+
+/** The message for a typed number that fails its rule, or null when it passes. */
+function numberIssue(rule: Pick<Typed, "check" | "formatMessage">, rules: CompanyRules, value: string): string | null {
+  const check = rule.check(value);
+  return check === "ok" ? null : check === "checksum" ? checksumMessage(rules) : rule.formatMessage;
+}
+
+type CompanyInput = {
+  vatNumber?: unknown;
+  registrationNumber?: unknown;
+  tin?: unknown;
+  tinCountry?: unknown;
+  registrationCourt?: unknown;
+  registeredAddress?: { countryCode?: unknown };
+};
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * The checks that follow the company's country (lib/onboarding/company-ids):
+ * the VAT number's shape, and the registration number, court and TIN the
+ * host types. Numbers the VAT number holds aren't checked here: they are
+ * taken from it. Runs even when other fields fail, so every message shows at
+ * once.
+ */
+function checkCountryRules(raw: CompanyInput, ctx: z.RefinementCtx) {
+  const country = str(raw.registeredAddress?.countryCode).toUpperCase();
+  if (!EU_COUNTRY_CODES.includes(country)) return;
+  const tinCountry = str(raw.tinCountry).toUpperCase();
+  const rules = companyRules(country, tinCountry);
+  const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+
+  if (tinCountry && !EU_COUNTRY_CODES.includes(tinCountry)) {
+    issue("tinCountry", "Choose the EU country that issued the tax number");
+  }
+
+  const vat = compactVat(str(raw.vatNumber));
+  if (isVatIdShape(vat)) {
+    if (!vat.startsWith(rules.vatPrefix)) {
+      issue("vatNumber", "The VAT number must start with your country's prefix");
+    } else if (validVatDigits(rules, vat) === null) {
+      issue("vatNumber", `Check the VAT number. It looks like ${rules.vatPrefix}${rules.vatExample}`);
+    }
+  }
+
+  const registration = rules.registration;
+  if (registration.kind === "typed") {
+    const value = str(raw.registrationNumber);
+    if (!value) issue("registrationNumber", `${registration.label} is required`);
+    else {
+      const message = numberIssue(registration, rules, value);
+      if (message) issue("registrationNumber", message);
+    }
+    if (registration.court) {
+      const court = str(raw.registrationCourt);
+      if (!court) issue("registrationCourt", `${registration.court.label} is required`);
+      else if (court.length > 120) issue("registrationCourt", "Keep the court under 120 characters");
+      else if (MULTILINE.test(court)) issue("registrationCourt", "The court must be a single line");
+    }
+  }
+
+  const tin = rules.tin;
+  if (tin.kind !== "from-vat") {
+    const value = str(raw.tin);
+    if (!value) issue("tin", `${tin.label} is required`);
+    else {
+      const message = numberIssue(tin, rules, value);
+      if (message) issue("tin", message);
+    }
+  }
+}
+
+/**
+ * The numbers as stored: those the VAT number holds taken from it (the
+ * browser's copy is never trusted), typed ones in their compact or usual
+ * form, the TIN's country filled in, the court only for Germany.
+ */
+function storedNumbers(v: CompanyData): CompanyData {
+  const country = v.registeredAddress.countryCode;
+  const tinCountry = v.tinCountry.toUpperCase() || country;
+  const rules = companyRules(country, tinCountry);
+  const fromVat = numbersFromVat(rules, v.vatNumber);
+  const tin =
+    rules.tin.kind === "from-vat" ? (fromVat.tin ?? "") : rules.tin.normalize(v.tin);
+  const registrationNumber =
+    rules.registration.kind === "from-vat"
+      ? (fromVat.registrationNumber ?? "")
+      : rules.registration.kind === "same-as-tin"
+        ? tin
+        : rules.registration.normalize(v.registrationNumber);
+  const registrationCourt =
+    rules.registration.kind === "typed" && rules.registration.court ? v.registrationCourt.trim() : "";
+  return { ...v, registrationNumber, tin, tinCountry, registrationCourt };
+}
+
 export const companySchema = z
   .object({
     legalName: line("Legal name"),
@@ -288,11 +407,13 @@ export const companySchema = z
       .min(1, "VAT number is required")
       .transform(compactVat)
       .refine(
-        (v) => /^[A-Z]{2}[A-Z0-9]{2,12}$/.test(v),
+        isVatIdShape,
         "Enter the VAT number with its country prefix, for example NL123456789B01",
       ),
-    registrationNumber: line("Registration number", 50),
-    tin: line("Tax identification number", 50),
+    registrationNumber: numberText("registration number", 50),
+    tin: numberText("tax number", 50),
+    tinCountry: z.string().trim().max(2).default(""),
+    registrationCourt: numberText("court", 120),
     registeredAddress: z.object({
       line1: line("Address"),
       postalCode: line("Postal code", 20),
@@ -302,26 +423,47 @@ export const companySchema = z
     fullName: line("Your name"),
     roleTitle: line("Your role"),
   })
-  .superRefine((v, ctx) => {
-    const country = v.registeredAddress.countryCode;
-    if (!v.vatNumber.startsWith(vatPrefix(country))) {
-      ctx.addIssue({ code: "custom", path: ["vatNumber"], message: "The VAT number must start with your country's prefix" });
+  .superRefine((v, ctx) => checkCountryRules(v as CompanyInput, ctx), {
+    // Zod skips refinements once a field fails; these messages belong with the others.
+    when: () => true,
+  } as never)
+  .transform(storedNumbers);
+
+/** What Billing lets a host change: the only problems a finished company is asked to fix there. */
+const BILLING_FIELDS = new Set(["legalName", "vatNumber", "registrationNumber", "registrationCourt", "tin", "tinCountry"]);
+
+/**
+ * What no longer holds for a company that finished onboarding, under the
+ * company step's current rules: its VAT number, registration number (with
+ * its court, in Germany) and tax number (a number the VAT number holds must
+ * be that number). The signer's
+ * name and role aren't kept after onboarding, so those aren't asked for.
+ * Keyed as validateStep's field errors; empty when it passes.
+ */
+export function storedCompanyProblems(
+  company: Partial<Omit<CompanyData, "fullName" | "roleTitle" | "registeredAddress">> & {
+    registeredAddress?: Partial<RegisteredAddress>;
+  },
+): Record<string, string> {
+  const result = validateStep("company", { ...company, fullName: "-", roleTitle: "-" });
+  const problems = result.ok
+    ? {}
+    : Object.fromEntries(Object.entries(result.fieldErrors).filter(([key]) => BILLING_FIELDS.has(key)));
+  const rules = companyRules(company.registeredAddress?.countryCode ?? "", company.tinCountry);
+  const fromVat = numbersFromVat(rules, company.vatNumber ?? "");
+  const extra: Record<string, string> = {};
+  if (rules.registration.kind === "from-vat" && fromVat.registrationNumber && !("registrationNumber" in problems)) {
+    if (compactNumber(company.registrationNumber ?? "") !== compactNumber(fromVat.registrationNumber)) {
+      extra.registrationNumber = `The ${rules.registration.label} is the one in your VAT number`;
     }
-    // KvK and RSIN are Dutch; elsewhere the numbers are taken as given (P5).
-    if (country === "NL") {
-      if (!isValidKvk(v.registrationNumber)) {
-        ctx.addIssue({ code: "custom", path: ["registrationNumber"], message: "Enter the 8-digit KvK number" });
-      }
-      if (!isValidRsin(v.tin)) {
-        ctx.addIssue({ code: "custom", path: ["tin"], message: "Enter the RSIN: 9 digits, as on your KvK extract" });
-      }
+  }
+  if (rules.tin.kind === "from-vat" && fromVat.tin && !("tin" in problems)) {
+    if (compactNumber(company.tin ?? "") !== fromVat.tin) {
+      extra.tin = `The ${rules.tin.label} is the one in your VAT number`;
     }
-  })
-  .transform((v) =>
-    v.registeredAddress.countryCode === "NL"
-      ? { ...v, registrationNumber: compactCompanyNumber(v.registrationNumber), tin: compactCompanyNumber(v.tin) }
-      : v,
-  );
+  }
+  return { ...problems, ...extra };
+}
 
 export const hotelSchema = z.object({
   name: line("Hotel name"),
@@ -332,7 +474,7 @@ export const hotelSchema = z.object({
     .max(2000, "Contact us for hotels with more than 2,000 rooms"),
   phone: line("Phone for guests", 50).refine(
     (v) => /^\+?[0-9 ()\-./]+$/.test(v) && v.replace(/\D/g, "").length >= 6,
-    "Enter a phone number guests can call, for example +31 20 123 4567",
+    "Enter a phone number guests can call, starting with the country code",
   ),
   address: z.object({
     streetAddress: line("Street address"),

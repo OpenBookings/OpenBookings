@@ -17,7 +17,7 @@ OpenBookings is for hotels with **20 rooms or more**, for now.
 
 Handy to have at hand:
 
-- your company's KvK, RSIN and VAT numbers (outside the Netherlands: its registration number, tax identification number and VAT number);
+- your company's registration, tax and VAT numbers;
 - someone who can sign for the company: you, or someone you ask;
 - a Stripe account, or 10 minutes to create one.
 
@@ -27,15 +27,26 @@ Select **Start** on the welcome screen. If your hotel has fewer rooms, select **
 
 The Host Agreement is with your company, so this step asks who that is.
 
-1. Fill in **Legal name** and **VAT number**.
-2. Fill in **KvK** and **RSIN**. For a company outside the Netherlands these are **Company registration number** and **Tax identification number**; the labels follow the country you pick for the registered address.
-3. Fill in the **Registered address**. It must be in the EU.
+1. Pick the country your company is registered in under **Registered in**, and fill in the **VAT number**. The country's prefix (**EL** for Greece) is already there; a number pasted with its prefix works too.
+2. We look the number up in VIES, the EU's VAT register, and fill in what it knows: the **Legal name** and **Registered address**, marked **from VIES**. Check them; you can change them. For a company in Germany, Spain, Cyprus or Malta you type them in: VIES doesn't give us its name and address.
+3. Fill in the numbers your country asks for. Where they are part of the VAT number, they are filled in for you.
 4. Fill in **Your name** and **Your role**. If you accept the agreement yourself, this is who accepts it.
 5. Select **Continue**.
 
-When you leave the VAT number, it is checked with VIES, the European Commission's VAT number check. **✓ VIES** means VIES knows the number. If VIES doesn't know it, you can't continue: check the number, or email support from the link under it. If VIES doesn't answer, you can continue anyway.
+The numbers have their local names. For example:
 
-The RSIN (or tax identification number) and the registered address are what DAC7, the EU's rules for reporting what hotels earn through platforms, asks for. See [Tax and reporting](/business/getting-paid/tax-and-reporting).
+| Country | Registration number | Tax number |
+| --- | --- | --- |
+| Netherlands | KvK number | RSIN, filled in from the VAT number |
+| Belgium | Enterprise number, from the VAT number | the same number |
+| France | SIREN, from the VAT number | the same number |
+| Germany | Handelsregister: the court and the HRB number | W-IdNr., or the Steuernummer without one |
+
+We check each number's format, and its check digit where it has one. A Dutch RSIN that isn't the one in your VAT number gets a warning, not a block: in a fiscal unity it differs. If another country issued your company's tax number, select **Tax number issued by another country?**.
+
+When you leave the VAT number, it is checked with VIES. **✓ VIES** means VIES knows the number. If VIES doesn't know it, you can't continue: check the number, or email support from the link under it. If VIES doesn't answer, you can continue anyway and type the rest in.
+
+The tax number and the registered address are what DAC7, the EU's rules for reporting what hotels earn through platforms, asks for. See [Tax and reporting](/business/getting-paid/tax-and-reporting).
 
 ## Step 2: Your hotel
 
@@ -106,7 +117,7 @@ Until your hotel is live, **Overview** shows **Get** *your hotel* **ready for gu
 - **Check-in times and house rules**.
 - **Invite your team**: optional, and not counted.
 
-Hotels set up before this checklist existed may also see **Phone for guests** and **Complete company details** (the tax number and registered address, under Billing).
+Hotels set up before this checklist existed may also see **Phone for guests** and **Complete company details** (the legal name, VAT number, registration number, tax number or registered address, under Billing). **Check company details** means the registration, tax or VAT number is there but doesn't fit your country's format, or isn't the one in your VAT number where that holds it.
 
 Next to the list is your Stripe account:
 

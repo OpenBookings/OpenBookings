@@ -62,11 +62,8 @@ interface PropertyRow {
   min_check_in_age: number | null;
   pets_allowed: boolean | null;
   payment_methods: string[] | null;
-  legal_company_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
-  company_registration: string | null;
-  vat_number: string | null;
   /** numeric — arrives as a string. */
   commission_rate: string;
   /** Today in the property's time zone, "YYYY-MM-DD". */
@@ -114,8 +111,7 @@ export async function loadEditorData(
        c.reception_24h, c.prepayment_required,
        c.children_welcome, c.min_check_in_age,
        c.pets_allowed, c.payment_methods,
-       c.legal_company_name, c.contact_email, c.contact_phone,
-       c.company_registration, c.vat_number,
+       c.contact_email, c.contact_phone,
        p.commission_rate,
        (now() AT TIME ZONE p.timezone)::date::text AS today
      FROM properties p
@@ -187,11 +183,8 @@ export async function loadEditorData(
     minCheckInAge: property.min_check_in_age,
     petsAllowed: property.pets_allowed ?? false,
     paymentMethods: property.payment_methods ?? [],
-    legalCompanyName: property.legal_company_name,
     contactEmail: property.contact_email,
     contactPhone: property.contact_phone,
-    companyRegistration: property.company_registration,
-    vatNumber: property.vat_number,
   };
 
   return {

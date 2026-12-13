@@ -107,6 +107,24 @@ describeWithDb("booking emails against Postgres", () => {
     expect(hostMail).toContain("€394.00");
   });
 
+  test("the seller is the operator from Billing, over the hotel's old copy", async () => {
+    await db.query(
+      `INSERT INTO property_content (property_id, legal_company_name, vat_number) VALUES ($1, 'Old Copy BV', 'NL002')
+       ON CONFLICT (property_id) DO UPDATE SET legal_company_name = EXCLUDED.legal_company_name, vat_number = EXCLUDED.vat_number`,
+      [propertyId],
+    );
+    await db.query(
+      `INSERT INTO billing_profiles (organization_id, legal_name, vat_id)
+       SELECT organization_id, 'Billing Hotels BV', 'NL859371246B01' FROM properties WHERE id = $1`,
+      [propertyId],
+    );
+    await sendBookingConfirmed(bookingId, deps());
+    const guestMail = sent.find((m) => m.to === guestEmail)!.html;
+    expect(guestMail).toContain("Billing Hotels BV");
+    expect(guestMail).toContain("NL859371246B01");
+    expect(guestMail).not.toContain("Old Copy BV");
+  });
+
   test("a free-cancellation deadline shows with its time and zone; a past one is not called non-refundable", async () => {
     await db.query(`UPDATE reservations SET full_refund_until = '2099-03-11T14:00:00Z' WHERE id = $1`, [reservationIds[0]]);
     await db.query(`UPDATE reservations SET full_refund_until = '2000-01-01T00:00:00Z' WHERE id = $1`, [reservationIds[1]]);

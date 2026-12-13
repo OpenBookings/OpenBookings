@@ -54,7 +54,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -119,11 +119,15 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-describe("Privacy notice for hosts 2026-12-13 states what onboarding keeps", () => {
-  const body = text("2026-12-13");
+for (const version of ["2026-12-13", "2026-12-14"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+  const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
-    expect(body).toContain("tax identification number (the RSIN, for a Dutch company), registered address");
+    if (version === "2026-12-13") {
+      expect(body).toContain("tax identification number (the RSIN, for a Dutch company), registered address");
+    }
+    expect(body).toContain("tax identification number");
+    expect(body).toContain("registered address");
     expect(body).toContain("DAC7");
   });
 
@@ -133,7 +137,11 @@ describe("Privacy notice for hosts 2026-12-13 states what onboarding keeps", () 
   });
 
   test("the hotel's number of rooms and a phone number for guests", () => {
-    expect(body).toContain("Its name, address and number of rooms, and a phone number for guests.");
+    expect(body).toContain(
+      version === "2026-12-13"
+        ? "Its name, address and number of rooms, and a phone number for guests."
+        : "Its name, address and number of rooms, and an email address and phone number for guests.",
+    );
   });
 
   test("the agreement acceptance keeps the email address and how it was given", () => {
@@ -179,5 +187,40 @@ describe("Privacy notice for hosts 2026-12-13 states what onboarding keeps", () 
 
   test("still no Tirreno: it is not live", () => {
     expect(body).not.toMatch(/Tirreno/i);
+  });
+});
+
+// The company step for every EU country (lib/onboarding/company-ids): the
+// registration number under its local name, the TIN's country
+// (org_profile.tin_country), a German company's register court
+// (org_profile.registration_court), and the name and address VIES gives,
+// kept with its answer (company.vies) and used to fill in the form.
+describe("Privacy notice for hosts 2026-12-14 states what the EU company step keeps", () => {
+  const body = text("2026-12-14");
+
+  test("the registration number, the TIN and its country, and a German company's register court", () => {
+    expect(body).toContain(
+      "**The company.** Its legal name, registration number (the KvK number, for a Dutch company), VAT number, tax identification number and the country that issued it, for a German company the register court, registered address, and the email address invoices go to.",
+    );
+  });
+
+  test("the name and address VIES gives are kept with its answer and fill in the form", () => {
+    expect(body).toContain(
+      "keep the answer: valid or not, the name and address VIES gives for the number, the VIES reference and the time. Where VIES gives a name and address, we use them to fill in the form, and you can change them.",
+    );
+  });
+
+  test("guests see the hotel's contact details and the company's legal details", () => {
+    expect(body).toContain(
+      "Guests see these on the hotel's page, together with the company's legal name, address, registration number and VAT number",
+    );
+  });
+
+  test("nothing else changed from 2026-12-13", () => {
+    const changed = (b: string) =>
+      b
+        .split("\n")
+        .filter((l) => !l.startsWith("**The company.**") && !l.startsWith("We check the VAT number") && !l.startsWith("**The hotel.**"));
+    expect(changed(body)).toEqual(changed(text("2026-12-13")));
   });
 });

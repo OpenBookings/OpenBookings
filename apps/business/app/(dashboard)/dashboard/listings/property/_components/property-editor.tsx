@@ -20,7 +20,7 @@ import { allSectionStatuses, completedCount } from "../_lib/completion";
 import type { AmenityCatalogEntry } from "../_lib/query";
 import { SECTION_IDS, SECTION_LABELS, type PropertyEditorData, type SectionId } from "../_lib/types";
 import { IdentitySection } from "./sections/identity";
-import { LegalSection } from "./sections/legal";
+import { ContactSection } from "./sections/contact";
 import { OverviewSection } from "./sections/overview";
 import { PhotosSection } from "./sections/photos";
 import { PoliciesSection } from "./sections/policies";
@@ -114,7 +114,7 @@ export function PropertyEditor({ data, amenities, readiness, initialSection = "i
         {active === "policies" && <PoliciesSection key="policies" {...sectionProps} />}
         {active === "tourist-tax" && <TouristTaxSection key="tourist-tax" {...sectionProps} />}
         {active === "location" && <LocationSection key="location" {...sectionProps} />}
-        {active === "legal" && <LegalSection key="legal" {...sectionProps} />}
+        {active === "contact" && <ContactSection key="contact" {...sectionProps} />}
       </div>
 
       <AlertDialog open={pendingSection !== null} onOpenChange={(o) => !o && setPendingSection(null)}>

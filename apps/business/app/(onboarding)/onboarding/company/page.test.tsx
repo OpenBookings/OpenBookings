@@ -34,12 +34,58 @@ beforeEach(() => {
 });
 
 describe("the company step", () => {
-  test("asks for the company, its numbers, its address and the person filling it in", async () => {
+  test("on arrival, two questions: the country and the VAT number", async () => {
     const shown = text(renderToStaticMarkup(await CompanyPage()));
-    for (const label of ["Your company", "Who the agreement is with.", "Legal name", "VAT number", "KvK", "RSIN", "Registered address", "Your name", "Your role", "Privacy", "Continue"]) {
+    for (const label of ["Your company", "Who the agreement is with.", "Registered in", "VAT number", "Privacy", "Continue"]) {
       expect(shown).toContain(label);
     }
+    expect(shown).toContain("We look the company up in the EU's VAT register and fill in what it knows.");
+    expect(shown).not.toContain("Legal name");
     expect(shown).not.toContain("Back");
+  });
+
+  test("once VIES answered, the company, its numbers, its address and the person filling it in", async () => {
+    stepData = {
+      company: {
+        vatNumber: "NL859371244B01",
+        vies: {
+          vatNumber: "NL859371244B01",
+          valid: true,
+          requestId: null,
+          checkedAt: "2026-12-11T10:00:00Z",
+          name: "De Gouden Leeuw Hotels B.V.",
+        },
+      },
+    };
+    const shown = text(renderToStaticMarkup(await CompanyPage()));
+    for (const label of ["Legal name", "KvK number", "RSIN", "From your VAT number. Different in a fiscal unity.", "Registered address", "Your name", "Your role", "Tax number issued by another country?"]) {
+      expect(shown).toContain(label);
+    }
+  });
+
+  test("a returning host sees the whole form, with what VIES filled in marked", async () => {
+    stepData = {
+      company: {
+        legalName: "De Gouden Leeuw Hotels B.V.",
+        vatNumber: "NL859371244B01",
+        vies: {
+          vatNumber: "NL859371244B01",
+          valid: true,
+          requestId: null,
+          checkedAt: "2026-12-11T10:00:00Z",
+          name: "De Gouden Leeuw Hotels B.V.",
+        },
+      },
+    };
+    const shown = text(renderToStaticMarkup(await CompanyPage()));
+    expect(shown).toContain("from VIES");
+    stepData = { company: { ...stepData.company!, legalName: "Leeuw B.V." } };
+    expect(text(renderToStaticMarkup(await CompanyPage()))).not.toContain("from VIES");
+  });
+
+  test("Greece's VAT prefix chip says EL", async () => {
+    stepData = { company: { registeredAddress: { countryCode: "GR" } } };
+    expect(renderToStaticMarkup(await CompanyPage())).toMatch(/>EL<\/span>/);
   });
 
   test("prefills from the old wizard's legal step", async () => {
@@ -71,16 +117,29 @@ describe("the company step", () => {
     expect(html).toContain('href="mailto:support@openbookings.co"');
   });
 
-  test("outside the Netherlands the numbers get their generic names", async () => {
-    stepData = { company: { registeredAddress: { countryCode: "BE" } } };
+  test("Belgium: the enterprise number is one quiet row, from the VAT number", async () => {
+    stepData = { company: { vatNumber: "BE0123456749", fullName: "Jane", registeredAddress: { countryCode: "BE" } } };
     const shown = text(renderToStaticMarkup(await CompanyPage()));
-    expect(shown).toContain("Company registration number");
-    expect(shown).toContain("Tax identification number");
+    expect(shown).toContain("Enterprise number");
+    expect(shown).toContain("0123.456.749");
+    expect(shown).toContain("Your registration and tax number. It's in your VAT number.");
+    expect(shown).not.toContain("RSIN");
+  });
+
+  test("Germany: the register court and number, and a note that VIES shares no name or address", async () => {
+    stepData = { company: { vatNumber: "DE123456788", fullName: "Jane", registeredAddress: { countryCode: "DE" } } };
+    const html = renderToStaticMarkup(await CompanyPage());
+    const shown = text(html);
+    expect(shown).toContain("VAT number (USt-IdNr.)");
+    expect(shown).toContain("Handelsregister");
+    expect(html).toContain('placeholder="Amtsgericht München"');
+    expect(shown).toContain("W-IdNr. or Steuernummer");
+    expect(shown).toContain("Germany doesn't share names or addresses with VIES.");
   });
 
   test("once the agreement is accepted, the names it states are read-only", async () => {
     stepData = {
-      company: { legalName: "Leeuw B.V." },
+      company: { legalName: "Leeuw B.V.", fullName: "Jane de Vries" },
       "legal-n-boring": {
         hostAgreement: {
           docId: HOST_AGREEMENT_DOC_ID,

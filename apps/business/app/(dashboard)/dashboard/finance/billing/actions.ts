@@ -1,10 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { getBillingProfile } from "@openbookings/billing/profiles";
 import { getServerSession } from "@/lib/auth";
 import { billingDetailsSchema, runVatCheck, storeBillingDetails, type VatCheckOutcome } from "@/lib/billing/details";
 import { billingAccess } from "@/lib/billing/scope";
+import { refreshGuestPages } from "@/lib/billing/refresh-guest-pages";
 
 export type BillingFormState = {
   ok: boolean;
@@ -14,7 +16,7 @@ export type BillingFormState = {
 };
 
 const BILLING_PATH = "/dashboard/finance/billing";
-const FIELDS = ["legalName", "addressLine1", "addressLine2", "postalCode", "city", "countryCode", "vatId", "kvkNumber", "tin", "billingEmail"] as const;
+const FIELDS = ["legalName", "addressLine1", "addressLine2", "postalCode", "city", "countryCode", "vatId", "kvkNumber", "registrationCourt", "tin", "tinCountry", "billingEmail"] as const;
 
 const fail = (message: string, fieldErrors: Record<string, string> = {}): BillingFormState => ({
   ok: false,
@@ -53,6 +55,16 @@ export async function saveBillingDetails(_prev: BillingFormState, formData: Form
   revalidatePath(BILLING_PATH);
   // The Overview's "Complete company details" reads the same TIN and address.
   revalidatePath("/dashboard");
+  // Every hotel's page shows the company's legal details from here. Refreshed
+  // after the response, a few at a time, so the save never waits for them.
+  // The details are saved by now: a failure here costs stale pages, not the save.
+  try {
+    const { rows } = await scope.db.query(`SELECT slug FROM properties WHERE organization_id = $1`, [scope.organizationId]);
+    const slugs = (rows as { slug: string }[]).map((r) => r.slug);
+    after(() => refreshGuestPages(slugs));
+  } catch (error) {
+    console.error("[billing] finding the hotel pages to refresh failed:", error instanceof Error ? error.message : error);
+  }
   return { ok: true, message: "Billing details saved.", fieldErrors: {}, vat: outcome };
 }
 

@@ -30,3 +30,39 @@ export function hotelFormErrors(values: HotelFormValues): Record<string, string>
   const result = validateStep("hotel", { ...values, rooms: values.rooms ?? undefined });
   return result.ok ? {} : result.fieldErrors;
 }
+
+/** Each EU country's international calling code. */
+export const CALLING_CODES: Record<string, string> = {
+  AT: "43",
+  BE: "32",
+  BG: "359",
+  CY: "357",
+  CZ: "420",
+  DE: "49",
+  DK: "45",
+  EE: "372",
+  ES: "34",
+  FI: "358",
+  FR: "33",
+  GR: "30",
+  HR: "385",
+  HU: "36",
+  IE: "353",
+  IT: "39",
+  LT: "370",
+  LU: "352",
+  LV: "371",
+  MT: "356",
+  NL: "31",
+  PL: "48",
+  PT: "351",
+  RO: "40",
+  SE: "46",
+  SI: "386",
+  SK: "421",
+};
+
+/** The phone field's example, in the hotel's country: "e.g. +33 …". Dutch until a country is known. */
+export function phonePlaceholder(country: string): string {
+  return `e.g. +${CALLING_CODES[country.trim().toUpperCase()] ?? CALLING_CODES.NL} …`;
+}

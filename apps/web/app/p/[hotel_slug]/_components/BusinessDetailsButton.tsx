@@ -4,9 +4,11 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import FocusOverlay from "@/components/plug-in/FocusOverlay";
 import type { HotelPageData } from "@/app/api/query/pr/route";
+import { businessDetails } from "@/lib/business-details";
 
 export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
   const [open, setOpen] = useState(false);
+  const details = businessDetails(hotel);
 
   return (
     <>
@@ -46,14 +48,13 @@ export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 transition-[filter] duration-300 group-hover:blur-none blur-sm select-none group-hover:select-auto">
               <div className="flex flex-col gap-1">
                 <p className="text-xs uppercase tracking-[0.15em] text-white/50 mb-2">Legal name</p>
-                <p className="text-sm text-white/80 font-medium">{hotel.legal_company_name ?? hotel.name}</p>
+                <p className="text-sm text-white/80 font-medium">{details.legalName}</p>
               </div>
               <div className="flex flex-col gap-1">
-                <p className="text-xs uppercase tracking-[0.15em] text-white/50 mb-2">Address</p>
-                <p className="text-sm text-white/80">{hotel.address_line_1}</p>
-                <p className="text-sm text-white/80">
-                  {[hotel.postal_code, hotel.city, hotel.country].filter(Boolean).join(" ")}
-                </p>
+                <p className="text-xs uppercase tracking-[0.15em] text-white/50 mb-2">Registered address</p>
+                {details.addressLines.map((line) => (
+                  <p key={line} className="text-sm text-white/80">{line}</p>
+                ))}
               </div>
               <div className="flex flex-col gap-1">
                 <p className="text-xs uppercase tracking-[0.15em] text-white/50 mb-2">Email</p>
@@ -65,7 +66,7 @@ export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
               </div>
               <div className="flex flex-col gap-1">
                 <p className="text-xs uppercase tracking-[0.15em] text-white/50 mb-2">Company registration</p>
-                <p className="text-sm text-white/80 font-mono tracking-wide">{hotel.company_registration}</p>
+                <p className="text-sm text-white/80 font-mono tracking-wide">{details.registration}</p>
               </div>
               <div className="flex flex-col gap-1">
                 <p className="text-xs uppercase tracking-[0.15em] text-white/50 mb-2">VAT number</p>
@@ -79,7 +80,7 @@ export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
 
           <div className="border-t border-white/8 pt-6">
             <p className="text-xs text-white/50 leading-relaxed">
-              These details come from the property and are shown for transparency. OpenBookings
+              These details come from the hotel&apos;s operator and are shown for transparency. OpenBookings
               doesn&apos;t verify them; you can check the VAT number on the European Commission&apos;s
               VIES service. For disputes or complaints, contact us at{" "}
               <span className="text-white/50">support@openbookings.co</span>.

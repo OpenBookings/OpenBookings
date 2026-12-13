@@ -79,14 +79,15 @@ const STRIPE_TIMEOUT_MS = 2_500;
 const globalDb = { query: async (text: string, values?: unknown[]) => ({ rows: await query(text, values) }) };
 
 type Setup =
-  | { kind: "live"; companyDetailsMissing: boolean }
+  | { kind: "live"; companyDetailsMissing: boolean; companyDetailsInvalid: boolean }
   | { kind: "setup"; state: GoLiveState; canGoLive: boolean }
   | { kind: "none" };
 
 /**
  * Until the current hotel is live, Overview leads with its setup card
  * (screen F); once it is live the card is gone, and only a missing TIN or
- * registered address (Q5/P13) still shows, as a notice.
+ * registered address (Q5/P13), or company details that fail the current
+ * rules, still show, as a notice.
  */
 async function loadSetup(
   session: NonNullable<Awaited<ReturnType<typeof getServerSession>>>,
@@ -96,7 +97,13 @@ async function loadSetup(
   // pageAccess has checked the user can read the current hotel.
   const facts = await loadPropertyFacts(globalDb, propertyId);
   if (!facts) return { kind: "none" };
-  if (facts.isActive) return { kind: "live", companyDetailsMissing: facts.companyDetailsMissing };
+  if (facts.isActive) {
+    return {
+      kind: "live",
+      companyDetailsMissing: facts.companyDetailsMissing,
+      companyDetailsInvalid: facts.companyDetailsInvalid,
+    };
+  }
   const [state, canGoLive] = await Promise.all([
     loadGoLiveState(session, propertyId, { stripeTimeoutMs: STRIPE_TIMEOUT_MS }),
     userOwnsProperty(session, propertyId, await currentPropertyPin()),
@@ -194,9 +201,9 @@ export default async function DashboardPage() {
                       <SetupPanel data={setupData(setup.state)} canGoLive={setup.canGoLive} hairline={false} />
                     </div>
                   ) : null}
-                  {setup.kind === "live" && setup.companyDetailsMissing ? (
+                  {setup.kind === "live" && (setup.companyDetailsMissing || setup.companyDetailsInvalid) ? (
                     <div className="px-4 lg:px-6">
-                      <CompanyDetailsNotice />
+                      <CompanyDetailsNotice check={!setup.companyDetailsMissing} />
                     </div>
                   ) : null}
                   {nonRefundable.length > 0 ? (

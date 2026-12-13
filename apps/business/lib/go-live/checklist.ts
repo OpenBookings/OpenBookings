@@ -57,8 +57,17 @@ export type ChecklistFacts = {
   cancellationChosen: boolean;
   /** A second member, or an invitation waiting. */
   teamStarted: boolean;
-  /** No TIN/RSIN, or the registered address isn't complete (Q5: hosts from the old flow). */
+  /**
+   * No TIN/RSIN or registration number, or the registered address isn't
+   * complete (Q5: hosts from the old flow).
+   */
   companyDetailsMissing: boolean;
+  /**
+   * The company's details are there but no longer pass the company step's
+   * rules for its country (storedCompanyProblems): a hotel onboarded before
+   * them is checked once more.
+   */
+  companyDetailsInvalid: boolean;
   /** What propertyReadiness still misses (Stripe left out); empty when the gate is off. */
   readiness: ReadinessItem[];
 };
@@ -81,14 +90,15 @@ const SECTION_ROW: Record<SectionId, ChecklistRowId> = {
   policies: "house-rules",
   "tourist-tax": "tourist-tax",
   location: "description",
-  legal: "guest-phone",
+  contact: "guest-phone",
 };
 
 const READINESS_ROW: Record<ReadinessItem, GoLiveBlocker> = {
   stripe_account: "stripe",
   stripe_charges: "stripe",
   rates_confirmed: "rates",
-  legal_details: "guest-phone",
+  // The legal name and VAT number guests see come from Billing.
+  legal_details: "company",
   billing_profile: "company",
   vat_id_verified: "company",
 };
@@ -121,7 +131,8 @@ const SHORT: Record<GoLiveBlocker, string> = {
 /**
  * The checklist, in the concept's order. "Phone for guests" and "Complete
  * company details" appear only while they are open: hotels from the old flow
- * may lack them; a hotel onboarded now never does.
+ * may lack them; a hotel onboarded now never does. "Check company details"
+ * is the same row for details that are there but fail the current rules.
  */
 export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
   const s = facts.sections;
@@ -199,18 +210,27 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
       title: "Phone for guests",
       hint: "Shown on your page with your company details",
       minutes: 2,
-      href: section("legal"),
+      href: section("contact"),
       required: true,
-      done: s.legal.complete && !missing.has("legal_details"),
+      done: s.contact.complete,
     },
     {
       id: "company",
-      title: "Complete company details",
-      hint: "Tax number and registered address, for tax reporting",
+      // Present but failing the current rules reads "Check"; anything missing, "Complete".
+      title:
+        facts.companyDetailsInvalid && !facts.companyDetailsMissing && !missing.has("billing_profile")
+          ? "Check company details"
+          : "Complete company details",
+      hint: "Registration and tax numbers, registered address",
       minutes: 3,
       href: "/dashboard/finance/billing#billing-details",
       required: true,
-      done: !facts.companyDetailsMissing && !missing.has("billing_profile") && !missing.has("vat_id_verified"),
+      done:
+        !facts.companyDetailsMissing &&
+        !facts.companyDetailsInvalid &&
+        !missing.has("billing_profile") &&
+        !missing.has("legal_details") &&
+        !missing.has("vat_id_verified"),
     },
     {
       id: "team",

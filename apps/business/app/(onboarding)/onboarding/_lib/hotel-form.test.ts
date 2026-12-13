@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hotelFormErrors, hotelFormValues, meetsRoomMinimum } from "./hotel-form";
+import { CALLING_CODES, hotelFormErrors, hotelFormValues, meetsRoomMinimum, phonePlaceholder } from "./hotel-form";
 
 describe("the room minimum (Q1, P11)", () => {
   test("20 rooms or more continue; fewer don't; not filled in yet is not below", () => {
@@ -45,5 +45,14 @@ describe("validation messages, from the server's schema", () => {
         coordinates: [4.89, 52.37],
       }),
     ).toEqual({});
+  });
+});
+
+describe("the phone example follows the hotel's country", () => {
+  test("a calling code for every EU country", () => {
+    expect(Object.keys(CALLING_CODES)).toHaveLength(27);
+    expect(phonePlaceholder("FR")).toBe("e.g. +33 …");
+    expect(phonePlaceholder("gr")).toBe("e.g. +30 …");
+    expect(phonePlaceholder("")).toBe("e.g. +31 …");
   });
 });

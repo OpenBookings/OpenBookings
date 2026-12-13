@@ -131,7 +131,10 @@ async function loadBooking(c: Ctx, bookingId: string): Promise<BookingRow | null
   const rows = await rowsOf<BookingRow>(
     c.db,
     `SELECT p.id AS property_id, p.name AS property_name,
-            pc.legal_company_name AS legal_name, pc.vat_number,
+            -- The operator from Billing, as the hotel page shows it; the old
+            -- per-hotel copy only where the organisation has no billing profile.
+            COALESCE(NULLIF(btrim(bp.legal_name), ''), NULLIF(btrim(pc.legal_company_name), '')) AS legal_name,
+            COALESCE(NULLIF(btrim(bp.vat_id), ''), NULLIF(btrim(pc.vat_number), '')) AS vat_number,
             b.check_in_date::text AS check_in_date, b.check_out_date::text AS check_out_date,
             ${guestEmailSql("u")} AS "guestEmail", COALESCE(${guestNameSql("u")}, u.email) AS "guestName",
             b.rooms_total_cents::float8 AS rooms_total_cents, b.tourist_tax_cents::float8 AS tourist_tax_cents,
@@ -158,6 +161,7 @@ async function loadBooking(c: Ctx, bookingId: string): Promise<BookingRow | null
        FROM bookings b
        JOIN properties p ON p.id = b.hotel_id
        LEFT JOIN property_content pc ON pc.property_id = p.id
+       LEFT JOIN billing_profiles bp ON bp.organization_id = p.organization_id
        JOIN "user" u ON u.id = b.user_id
       WHERE b.id = $1::uuid`,
     [bookingId],

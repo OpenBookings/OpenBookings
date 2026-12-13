@@ -22,7 +22,6 @@ function fixLink(item: ReadinessItem, propertyId: string): string {
     case "rates_confirmed":
       return `/dashboard/listings/rates-availability?property=${propertyId}`;
     case "legal_details":
-      return `/dashboard/listings/property?property=${propertyId}`;
     case "billing_profile":
     case "vat_id_verified":
       return "#billing-details";

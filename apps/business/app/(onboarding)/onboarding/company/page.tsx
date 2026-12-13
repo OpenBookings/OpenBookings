@@ -3,8 +3,8 @@ import { getServerSession } from "@/lib/auth";
 import { getOnboardingContext, rowProgress, stepRedirect } from "../_lib/status";
 import { companyData, compactVat } from "../_lib/step-data";
 import { isCurrentHostAgreement } from "../_lib/host-agreement";
-import { companyFormValues, type ViesStatus } from "../_lib/company-form";
-import { CompanyStep } from "./client";
+import { companyFormValues } from "../_lib/company-form";
+import { CompanyStep, type InitialVies } from "./client";
 
 /** Step 1 (screen B): who the agreement is with, and the company data DAC7 needs. */
 export default async function CompanyPage() {
@@ -17,9 +17,15 @@ export default async function CompanyPage() {
   const stored = companyData(row.step_data);
   const values = companyFormValues(stored);
   // The server's last VIES answer, if it is about the number in the form.
-  const vies: { vatNumber: string; status: ViesStatus } | null =
+  // With what it said about the company, for the "from VIES" marks.
+  const vies: InitialVies =
     stored.vies && stored.vies.vatNumber === compactVat(values.vatNumber)
-      ? { vatNumber: stored.vies.vatNumber, status: stored.vies.valid ? "verified" : "invalid" }
+      ? {
+          vatNumber: stored.vies.vatNumber,
+          status: stored.vies.valid ? "verified" : "invalid",
+          name: stored.vies.valid ? (stored.vies.name ?? null) : null,
+          address: stored.vies.valid ? (stored.vies.address ?? null) : null,
+        }
       : null;
 
   return (

@@ -11,7 +11,7 @@ import { WelcomeActions } from "./client";
 
 /** What a host needs before step 1: a host who stops to look for a tax number gives up. */
 const AT_HAND = [
-  { icon: FileTextIcon, text: "KvK, RSIN and VAT numbers" },
+  { icon: FileTextIcon, text: "Company registration, tax and VAT numbers" },
   { icon: UserRoundIcon, text: "Someone who can sign for the company" },
   { icon: WalletCardsIcon, text: "A Stripe account, or 10 minutes" },
 ] as const;

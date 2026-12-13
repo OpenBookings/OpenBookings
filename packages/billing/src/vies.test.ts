@@ -25,6 +25,17 @@ const sleep = async (ms: number) => {
 const valid = { valid: true, requestIdentifier: "WAPIAAAAZZZ", actionSucceed: true };
 
 describe("normaliseVatId", () => {
+  test("without a requester the request leaves the requester fields out", async () => {
+    let sent: unknown;
+    const fn = (async (_url: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ valid: true, name: "HOTEL", address: "STRAAT 1" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await checkVatId("NL859371244B01", { fetch: fn, sleep: async () => {}, requester: null });
+    expect(sent).toEqual({ countryCode: "NL", vatNumber: "859371244B01" });
+    expect(r).toMatchObject({ valid: true, requestId: null, name: "HOTEL", address: "STRAAT 1" });
+  });
+
   test("compacts a formatted id into country and number", () => {
     expect(normaliseVatId("BE 0123.456.789")).toEqual({ countryCode: "BE", vatNumber: "0123456789" });
     expect(normaliseVatId("nl-123456789b01")).toEqual({ countryCode: "NL", vatNumber: "123456789B01" });
@@ -142,5 +153,16 @@ describe("checkVatId", () => {
     expect(named.name).toBe("ACME HOTELS NV");
     const unnamed = await checkVatId("DE123456789", { fetch: fakeFetch(json({ ...valid, name: "---" })).fn, sleep, requester });
     expect(unnamed.name).toBeNull();
+  });
+
+  test("the address VIES gives is passed on; its placeholder for none is not", async () => {
+    const located = await checkVatId("NL859371246B01", {
+      fetch: fakeFetch(json({ ...valid, address: "HERENGRACHT 00214\n1016BS AMSTERDAM\n" })).fn,
+      sleep,
+      requester,
+    });
+    expect(located.address).toBe("HERENGRACHT 00214\n1016BS AMSTERDAM");
+    const none = await checkVatId("DE123456789", { fetch: fakeFetch(json({ ...valid, address: "---" })).fn, sleep, requester });
+    expect(none.address).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { companyRules } from "@/lib/onboarding/company-ids";
 import { recheckVatId, saveBillingDetails, type BillingFormState } from "../actions";
 
 export type BillingFormValues = {
@@ -17,8 +18,12 @@ export type BillingFormValues = {
   countryCode: string;
   vatId: string;
   kvkNumber: string;
-  /** org_profile.tin: the RSIN for a Dutch company. */
+  /** org_profile.registration_court: Germany's register court, "" elsewhere. */
+  registrationCourt: string;
+  /** org_profile.tin: the company's tax number under its local name (RSIN, NIF, Steuernummer …). */
   tin: string;
+  /** org_profile.tin_country, when another country than the billing country issued the TIN; else "". */
+  tinCountry: string;
   billingEmail: string;
 };
 
@@ -106,8 +111,16 @@ export function BillingDetailsForm({
   canUpdate: boolean;
 }) {
   const [state, save, pending] = useActionState(saveBillingDetails, IDLE);
-  // The tax number's name follows the country: a Dutch company's is its RSIN (P5).
+  // The tax number's name and rule follow the country: a Dutch company's is its RSIN (P5).
   const [country, setCountry] = useState(values.countryCode);
+  // DAC7 asks which country issued the tax number: the billing country, unless the host says otherwise.
+  const [tinCountry, setTinCountry] = useState(values.tinCountry);
+  const [otherTinCountry, setOtherTinCountry] = useState(values.tinCountry !== "");
+  const tinIssuer = tinCountry === country ? "" : tinCountry;
+  const rules = companyRules(country, tinIssuer);
+  const tinRule = rules.tin;
+  // The registration number follows the country too: typed, or held by the VAT or tax number.
+  const regRule = rules.registration;
   const err = state.fieldErrors;
   const vatNote = state.ok && state.vat ? VAT_NOTES[state.vat] : null;
   const ro = !canUpdate;
@@ -172,21 +185,89 @@ export function BillingDetailsForm({
               required
               autoComplete="off"
             />
-            <Field name="kvkNumber" label="Chamber of Commerce number (optional)" defaultValue={values.kvkNumber} error={err.kvkNumber} readOnly={ro} />
-            <Field
-              name="tin"
-              label={country === "NL" ? "RSIN" : "Tax identification number"}
-              defaultValue={values.tin}
-              error={err.tin}
-              hint={
-                country === "NL"
-                  ? "9 digits, on your KvK extract. For tax reporting (DAC7); not printed on invoices."
-                  : "For tax reporting (DAC7); not printed on invoices."
-              }
-              readOnly={ro}
-              required
-              autoComplete="off"
-            />
+            {regRule.kind === "typed" ? (
+              <Field
+                name="kvkNumber"
+                label={regRule.label}
+                defaultValue={values.kvkNumber}
+                error={err.kvkNumber}
+                placeholder={regRule.example || undefined}
+                hint="The company's registration number. Guests see it on your hotel's page."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">{regRule.kind === "from-vat" ? regRule.label : "Registration number"}</p>
+                <p className="text-xs text-muted-foreground">
+                  {regRule.kind === "from-vat" ? "Taken from your VAT number." : `The same as your ${tinRule.label}.`} Guests see
+                  it on your hotel&apos;s page.
+                </p>
+              </div>
+            )}
+            {regRule.kind === "typed" && regRule.court ? (
+              <Field
+                name="registrationCourt"
+                label="Register court"
+                defaultValue={values.registrationCourt}
+                error={err.registrationCourt}
+                placeholder={regRule.court.example}
+                hint="The court whose register holds your company. Guests see it with the number."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            ) : null}
+            <input type="hidden" name="tinCountry" value={tinIssuer} />
+            {tinRule.kind === "from-vat" ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">{tinRule.label}</p>
+                <p className="text-xs text-muted-foreground">
+                  Taken from your VAT number. For tax reporting (DAC7); not printed on invoices.
+                </p>
+              </div>
+            ) : (
+              <Field
+                name="tin"
+                label={tinRule.label}
+                defaultValue={values.tin}
+                error={err.tin}
+                placeholder={tinRule.example || undefined}
+                hint="For tax reporting (DAC7); not printed on invoices."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            )}
+            {otherTinCountry ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="tinCountry">Tax number issued by</Label>
+                <Select value={tinCountry || country || undefined} onValueChange={setTinCountry} disabled={ro}>
+                  <SelectTrigger id="tinCountry" className="w-full" aria-invalid={err.tinCountry ? true : undefined}>
+                    <SelectValue placeholder="Choose a country" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {countries.map((c) => (
+                      <SelectItem key={c.code} value={c.code}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {err.tinCountry ? <p className="text-sm text-destructive">{err.tinCountry}</p> : null}
+              </div>
+            ) : canUpdate ? (
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  className="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  onClick={() => setOtherTinCountry(true)}
+                >
+                  Tax number issued by another country?
+                </button>
+              </div>
+            ) : null}
             <Field
               name="billingEmail"
               label="Billing email"
@@ -217,6 +298,9 @@ export function BillingDetailsForm({
         </form>
 
         <VatLine status={vatStatus} result={state.ok ? state : null} canUpdate={canUpdate} />
+        <p className="text-sm text-muted-foreground">
+          Guests see the company name, address, registration number and VAT number on your hotel&apos;s page.
+        </p>
       </CardContent>
     </Card>
   );

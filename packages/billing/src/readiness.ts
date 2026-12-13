@@ -61,7 +61,9 @@ type ReadinessRow = {
  * - `stripe_charges`: only when `chargesEnabled` is given, as it costs a call
  *   to Stripe. A Stripe error counts as "not enabled" rather than throwing.
  * - `rates_confirmed`: the organization confirmed its rates include VAT.
- * - `legal_details`: the property's legal company name and VAT number.
+ * - `legal_details`: the legal name and VAT number guests see for the
+ *   property: the organization's billing profile, else the old copy in
+ *   `property_content` (the property editor no longer writes it).
  * - `billing_profile`: the organization's billing profile is complete and its
  *   country is an EU member state.
  * - `vat_id_verified`: only for a reverse-charge host, whose VAT id VIES
@@ -80,9 +82,14 @@ export async function propertyReadiness(
             NULLIF(btrim(p.stripe_account_id), '') AS stripe_account_id,
             EXISTS (SELECT 1 FROM org_consent oc
                      WHERE oc.organization_id = p.organization_id AND oc.doc_id = $2) AS rates_confirmed,
-            COALESCE(btrim(pc.legal_company_name) <> '' AND btrim(pc.vat_number) <> '', false) AS legal_ok
+            COALESCE(
+              COALESCE(NULLIF(btrim(bp.legal_name), ''), NULLIF(btrim(pc.legal_company_name), '')) IS NOT NULL
+                AND COALESCE(NULLIF(btrim(bp.vat_id), ''), NULLIF(btrim(pc.vat_number), '')) IS NOT NULL,
+              false
+            ) AS legal_ok
        FROM properties p
        LEFT JOIN property_content pc ON pc.property_id = p.id
+       LEFT JOIN billing_profiles bp ON bp.organization_id = p.organization_id
       WHERE p.id = $1`,
     [propertyId, RATES_TAX_INCLUSIVE_DOC_ID],
   );

@@ -23,7 +23,7 @@ const { SetupPanel, CompanyDetailsNotice, stripeView } = await import("./setup-p
 
 function facts(done: boolean): ChecklistFacts {
   const sections = Object.fromEntries(
-    SECTION_IDS.map((id) => [id, { complete: done || id === "legal" || id === "tourist-tax", missing: [] }]),
+    SECTION_IDS.map((id) => [id, { complete: done || id === "contact" || id === "tourist-tax", missing: [] }]),
   ) as unknown as ChecklistFacts["sections"];
   return {
     sections,
@@ -34,6 +34,7 @@ function facts(done: boolean): ChecklistFacts {
     cancellationChosen: done,
     teamStarted: false,
     companyDetailsMissing: false,
+    companyDetailsInvalid: false,
     readiness: [],
   };
 }

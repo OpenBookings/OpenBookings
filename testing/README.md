@@ -72,7 +72,7 @@ for the current agreement version and prints the link.
 | --- | --- | --- | --- | --- |
 | Canal Lantern Hotel | Amsterdam | live | Flex (24 h), chosen | Classic Double ×8, Canal View Double ×4, Family Room ×2 |
 | Dom Garden Suites | Utrecht | live | Standard (7 days), chosen | Garden Studio ×6, Dom View Suite ×2 |
-| Singel Loft House | Amsterdam | draft | Standard, not chosen | Loft ×3; no photos, legal details missing, so not ready |
+| Singel Loft House | Amsterdam | draft | Standard, not chosen | Loft ×3; no photos, contact details missing, so not ready |
 
 Things to find on the rates grid, all relative to today:
 

@@ -11,9 +11,10 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { openSmallHotelEnquiry, smallHotelEnquirySchema } from "@/lib/support/server/small-hotel-enquiry";
 import { enquiryOrgId, smallHotelEnquiryDeps } from "@/lib/support/server/small-hotel-enquiry-deps";
 import { supportFlags } from "@openbookings/support";
-import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
+import { checkCompanyVat, logViesCheck, maskVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
   companyData,
+  compactVat,
   euPropertyCountry,
   hotelData,
   isClientStep,
@@ -165,6 +166,7 @@ const VIES_WINDOW_MS = 10 * 60 * 1000;
  */
 async function runVatCheck(userId: string, vatNumber: string): Promise<CompanyVatCheck> {
   if (!checkRateLimit(`onboarding-vies:${userId}`, VIES_CHECKS_PER_WINDOW, VIES_WINDOW_MS).allowed) {
+    logViesCheck({ vat: maskVat(compactVat(vatNumber)), outcome: "rate-limited", reason: `more than ${VIES_CHECKS_PER_WINDOW} checks in the window` });
     return { status: "unavailable" };
   }
   const check = await checkCompanyVat(vatNumber);
@@ -173,12 +175,13 @@ async function runVatCheck(userId: string, vatNumber: string): Promise<CompanyVa
 }
 
 export type VerifyCompanyVatResult =
-  | { ok: true; status: CompanyVatCheck["status"]; viesName: string | null }
+  | { ok: true; status: CompanyVatCheck["status"]; viesName: string | null; viesAddress: string | null }
   | { ok: false; error: string };
 
 /**
  * The company step's VIES badge: check the VAT number the host typed (Q2).
- * `verified` shows "✓ VIES"; `invalid` blocks Continue with
+ * `verified` shows "✓ VIES" and gives the name and address VIES knows, which
+ * the form fills in where the host left them empty; `invalid` blocks Continue with
  * "VIES doesn't know this VAT number"; `unavailable` and `not_configured`
  * don't block.
  */
@@ -187,7 +190,12 @@ export async function verifyCompanyVat(vatNumber: string): Promise<VerifyCompany
   if (typeof vatNumber !== "string" || vatNumber.length > 50) return { ok: false, error: "Invalid VAT number" };
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
   const check = await runVatCheck(session.user.id, vatNumber);
-  return { ok: true, status: check.status, viesName: check.vies?.name ?? null };
+  return {
+    ok: true,
+    status: check.status,
+    viesName: check.vies?.valid ? (check.vies.name ?? null) : null,
+    viesAddress: check.vies?.valid ? (check.vies.address ?? null) : null,
+  };
 }
 
 /**

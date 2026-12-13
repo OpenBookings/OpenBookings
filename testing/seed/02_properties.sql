@@ -2,12 +2,16 @@
 --
 --   Canal Lantern Hotel  Amsterdam  live    Flex tier (free cancellation until 24 h before)
 --   Dom Garden Suites    Utrecht    live    Standard tier (free cancellation until 7 days before)
---   Singel Loft House    Amsterdam  draft   not published, legal details missing
+--   Singel Loft House    Amsterdam  draft   not published, contact details missing
 --
 -- The two live hotels chose their tier (cancellation_tier_set_at) and have
 -- the 5 photos Go live asks for. The draft has neither, so its checklist on
 -- Overview starts open. declared_room_count is what onboarding asked; Dom
 -- Garden was set up before it asked.
+--
+-- The company's legal details (name, VAT and registration number, registered
+-- address) are the organisation's billing profile, in 01_accounts.sql: the
+-- hotel pages read them from there, as they do for every host.
 --
 -- Money is in whole euros and tax-inclusive, like every rate in the schema.
 -- Stripe accounts are placeholders; testing/scripts/setup.ts puts
@@ -43,23 +47,23 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO property_content
   (property_id, overview_headline, overview_description, location_about, reception_24h,
-   children_welcome, pets_allowed, legal_company_name, vat_number, contact_email, contact_phone)
+   children_welcome, pets_allowed, contact_email, contact_phone)
 VALUES
   ('5eed1000-0000-4000-8000-000000000001',
    'Sleep on the canal',
    'Twenty rooms in two seventeenth-century canal houses, joined by a courtyard garden. Breakfast is served in the old kitchen until noon.',
    'In the Jordaan, a short walk from the Anne Frank House and the Noordermarkt.',
    true, true, false,
-   'Lantern Hotels B.V.', 'NL000000001B01', 'canal@openbookings.test', '+31 20 000 0001'),
+   'canal@openbookings.test', '+31 20 000 0001'),
   ('5eed1000-0000-4000-8000-000000000002',
    'Suites with a garden view',
    'Eight suites around a walled garden, each with a kitchenette. Quiet, five minutes from Utrecht Centraal.',
    'On a square behind the Dom tower, between the canals and the station.',
    false, true, true,
-   'Lantern Hotels B.V.', 'NL000000001B01', 'dom@openbookings.test', '+31 30 000 0002'),
-  -- The draft hotel has no legal details yet: it shows up as "not ready".
+   'dom@openbookings.test', '+31 30 000 0002'),
+  -- The draft hotel has no contact details yet: its Contact section is open.
   ('5eed1000-0000-4000-8000-000000000003',
-   NULL, NULL, NULL, false, true, false, NULL, NULL, NULL, NULL)
+   NULL, NULL, NULL, false, true, false, NULL, NULL)
 ON CONFLICT (property_id) DO NOTHING;
 
 INSERT INTO property_images (property_id, url, "group", sort_order, alt_text) VALUES
