@@ -23,6 +23,8 @@ export type ViesResult = {
   checkedAt: Date;
   /** The trader name VIES gives for the number, when the member state shares it. */
   name?: string | null;
+  /** The trader address VIES gives (lines separated by newlines), when the member state shares it. */
+  address?: string | null;
 };
 
 export type ViesDeps = {
@@ -62,12 +64,13 @@ type ViesResponse = {
   userError?: string;
   errorWrappers?: { error?: string }[];
   name?: string;
+  address?: string;
 };
 
-/** VIES says `---` when a member state does not share the name. */
-function traderName(raw: string | undefined): string | null {
-  const name = raw?.trim();
-  return name && name !== "---" ? name : null;
+/** VIES says `---` when a member state does not share the name or address. */
+function traderText(raw: string | undefined): string | null {
+  const text = raw?.trim();
+  return text && text !== "---" ? text : null;
 }
 
 /**
@@ -126,7 +129,8 @@ export async function checkVatId(vatId: string, deps: ViesDeps): Promise<ViesRes
         valid: json.valid,
         requestId: json.requestIdentifier ?? null,
         checkedAt: new Date(),
-        name: traderName(json.name),
+        name: traderText(json.name),
+        address: traderText(json.address),
       };
     }
     throw new ViesUnavailableError(`Unexpected VIES answer (HTTP ${res.status}${errors.length ? `: ${errors.join(", ")}` : ""})`);
