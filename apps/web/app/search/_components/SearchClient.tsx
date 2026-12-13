@@ -16,8 +16,21 @@ import { GlassBackdrop } from "@/components/GlassBackdrop";
 import type { Backdrop } from "@openbookings/images";
 import { useBackdrop } from "@openbookings/images/react";
 import { mapSearchResult, type HotelSearchApiResult } from "@/lib/search-results";
-import { useRouter, useSearchParams } from "next/navigation";
+import {
+  hasDestination,
+  isSearchable,
+  readSearch,
+  searchApiQuery,
+  searchFailure,
+  searchHref,
+  searchingLabel,
+  stayQuery,
+  type SearchFailure,
+} from "@/lib/search/search-request";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, Suspense } from "react";
+
+const NO_HOTELS: StayPosterData[] = [];
 
 // 1072 = the 1120px content width minus the 24px side padding the page already has.
 const RESULTS_GRID =
@@ -28,26 +41,28 @@ const PRICE_MODES: { mode: PriceMode; label: string }[] = [
   { mode: "night", label: "Per night" },
 ];
 
-const hasDestination = (c: { destination: string; lat: string | null; lon: string | null }) =>
-  Boolean(c.destination.trim() || (c.lat && c.lon));
+/** Most searches answer in about half a second; after this long, say that this one is slow. */
+const SLOW_SEARCH_MS = 4000;
+
+/** What came back for one request. A new search or a retry is a new request. */
+type Answer = { request: string; hotels: StayPosterData[]; failure: SearchFailure | null };
+
+/** Mount it per request (`key`): the clock starts when it mounts. */
+function SearchingText({ label }: { label: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_SEARCH_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? "Still searching. This is taking longer than usual." : label;
+}
 
 function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const backdrop = useBackdrop(backdrops);
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
-  // Parse URL params once as the committed "last searched" snapshot
-  const committed = useMemo(() => ({
-    destination: searchParams.get("destination") ?? "",
-    checkIn: searchParams.get("arrival") ?? "",
-    checkOut: searchParams.get("departure") ?? "",
-    adults: Number(searchParams.get("adults") ?? 2),
-    children: Number(searchParams.get("children") ?? 0),
-    infants: Number(searchParams.get("infants") ?? 0),
-    rooms: Number(searchParams.get("rooms") ?? 1),
-    lat: searchParams.get("lat"),
-    lon: searchParams.get("lon"),
-  }), []);
+  // The URL is the search. Next.js keeps this page mounted when only the query
+  // changes, so everything below has to follow it: a new search, and Back.
+  const searchKey = useSearchParams().toString();
+  const committed = useMemo(() => readSearch(new URLSearchParams(searchKey)), [searchKey]);
 
   const [destination, setDestination] = useState(committed.destination);
   const [checkIn, setCheckIn] = useState(committed.checkIn);
@@ -57,87 +72,65 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const [infants, setInfants] = useState(committed.infants);
   const [rooms, setRooms] = useState(committed.rooms);
 
+  // Back and Forward change the search without the bar: fill it in again.
+  const [filledFrom, setFilledFrom] = useState(committed);
+  if (filledFrom !== committed) {
+    setFilledFrom(committed);
+    setDestination(committed.destination);
+    setCheckIn(committed.checkIn);
+    setCheckOut(committed.checkOut);
+    setAdults(committed.adults);
+    setChildCount(committed.children);
+    setInfants(committed.infants);
+    setRooms(committed.rooms);
+  }
+
   const [openSearchBar, setOpenSearchBar] = useState(false);
   const [openDatePicker, setOpenDatePicker] = useState(false);
   const [openGuestSelector, setOpenGuestSelector] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState("top");
 
-  const [hotels, setHotels] = useState<StayPosterData[]>([]);
   // Resets to the all-in total on every visit; whether to remember it is still open.
   const [priceMode, setPriceMode] = useState<PriceMode>("total");
-  // Starts true when the URL holds a full search, so the first paint shows the
-  // skeletons rather than a flash of "No hotels matched".
-  const [isLoading, setIsLoading] = useState(
-    () => Boolean(hasDestination(committed) && committed.checkIn && committed.checkOut),
-  );
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [retries, setRetries] = useState(0);
+  const [answer, setAnswer] = useState<Answer | null>(null);
+
+  // Loading is "no answer yet to the search in the URL", worked out rather than
+  // stored: the old hotels are gone in the same render that changes the search,
+  // and an older request that ends late can't switch it off.
+  const request = isSearchable(committed) ? `${searchKey}#${retries}` : null;
+  const current = answer !== null && answer.request === request ? answer : null;
+  const isLoading = request !== null && current === null;
+  const failure = current?.failure ?? null;
+  const hotels = current?.hotels ?? NO_HOTELS;
 
   useEffect(() => {
-    const clearResults = () => {
-      setHotels([]);
-      setSearchError(null);
-    };
-
-    if (!hasDestination(committed) || !committed.checkIn || !committed.checkOut) {
-      clearResults();
-      return;
-    }
-
+    if (request === null) return;
     const controller = new AbortController();
 
-    async function runSearch() {
-      setIsLoading(true);
-      setSearchError(null);
+    async function runSearch(request: string) {
+      const fail = (failure: SearchFailure) => setAnswer({ request, hotels: [], failure });
       try {
-        const params = new URLSearchParams({
-          checkin: committed.checkIn,
-          checkout: committed.checkOut,
-          adults: String(committed.adults),
-          children: String(committed.children),
-          infants: String(committed.infants),
-          rooms: String(committed.rooms),
-        });
-        // The server resolves the name; coordinates only if the URL carries them.
-        if (committed.destination) params.set("destination", committed.destination);
-        if (committed.lat && committed.lon) {
-          params.set("lat", committed.lat);
-          params.set("lon", committed.lon);
-        }
-        const res = await fetch(`/api/query?${params.toString()}`, { signal: controller.signal });
+        const res = await fetch(`/api/query?${searchApiQuery(committed)}`, { signal: controller.signal });
         if (!res.ok) {
           const body = await res.json().catch(() => null);
-          // A 400 lists what was wrong in `errors`; other failures say it in `error`.
-          throw new Error(body?.errors?.[0] ?? body?.error ?? `Search failed (${res.status})`);
+          if (!controller.signal.aborted) fail(searchFailure(res.status, body));
+          return;
         }
         const results: HotelSearchApiResult[] = await res.json();
-        setHotels(results.map(mapSearchResult));
-      } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") return;
-        setSearchError(err instanceof Error ? err.message : "Search failed");
-        setHotels([]);
-      } finally {
-        setIsLoading(false);
+        if (controller.signal.aborted) return;
+        setAnswer({ request, hotels: results.map(mapSearchResult), failure: null });
+      } catch {
+        if (!controller.signal.aborted) fail(searchFailure(null, null));
       }
     }
 
-    runSearch();
+    runSearch(request);
     return () => controller.abort();
-  }, [committed.lat, committed.lon, committed.checkIn, committed.checkOut, committed.adults, committed.children, committed.infants, committed.rooms, committed.destination]);
+  }, [request, committed]);
 
-  // The property page reads the stay under the same names as /api/query.
-  const stayQuery = useMemo(() => {
-    if (!committed.checkIn || !committed.checkOut) return "";
-    const params = new URLSearchParams({
-      checkin: committed.checkIn,
-      checkout: committed.checkOut,
-      adults: String(committed.adults),
-      children: String(committed.children),
-      rooms: String(committed.rooms),
-    });
-    if (committed.infants > 0) params.set("infants", String(committed.infants));
-    return `?${params.toString()}`;
-  }, [committed]);
+  const stayLink = useMemo(() => stayQuery(committed), [committed]);
 
   const sortedHotels = useMemo(() => {
     const list = [...hotels];
@@ -157,17 +150,23 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
 
 
   function performSearch() {
-    const params = new URLSearchParams();
-    if (destination) params.set("destination", destination);
-    if (checkIn) params.set("arrival", checkIn);
-    if (checkOut) params.set("departure", checkOut);
-    if (adults) params.set("adults", adults.toString());
-    if (childCount) params.set("children", childCount.toString());
-    if (infants) params.set("infants", infants.toString());
-    if (rooms) params.set("rooms", rooms.toString());
-
-    const searchUrl = `/search?${params.toString()}`;
-    router.push(searchUrl);
+    // Coordinates belong to the place the URL named, not to a newly picked one.
+    const samePlace = destination === committed.destination;
+    const href = searchHref({
+      destination,
+      checkIn,
+      checkOut,
+      adults,
+      children: childCount,
+      infants,
+      rooms,
+      lat: samePlace ? committed.lat : null,
+      lon: samePlace ? committed.lon : null,
+    });
+    // Not router.push: the page is the same for every search, so asking the
+    // server for it again would only add a wait. Next keeps useSearchParams in
+    // step with the URL.
+    window.history.pushState(null, "", href);
   }
 
   return (
@@ -202,21 +201,20 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             setOpenGuestSelector={setOpenGuestSelector}
             onSearch={performSearch}
             isDirty={isDirty}
+            isSearching={isLoading}
           />
           {/* Results bar */}
           <div className="mx-3 mt-3 mb-6 flex flex-wrap items-center justify-between gap-3">
-            <p className="font-sans text-sm text-white/60">
+            <p aria-live="polite" className="font-sans text-sm text-white/60">
               {isLoading ? (
-                "Searching…"
-              ) : searchError ? (
-                <span className="text-red-300">{searchError}</span>
-              ) : (
+                <SearchingText key={request} label={searchingLabel(committed)} />
+              ) : current && !failure ? (
                 <>
                   We found{" "}
                   <span className="font-semibold text-white/90">{sortedHotels.length}</span>{" "}
-                  places that fit your search
+                  {sortedHotels.length === 1 ? "place that fits" : "places that fit"} your search
                 </>
-              )}
+              ) : null}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <div
@@ -264,25 +262,46 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             <ul aria-busy="true" aria-label="Loading stays" className={RESULTS_GRID}>
               {Array.from({ length: 6 }, (_, i) => (
                 <li key={i}>
-                  <StayPosterSkeleton />
+                  <StayPosterSkeleton index={i} />
                 </li>
               ))}
             </ul>
-          ) : sortedHotels.length === 0 ? (
-            // A failed search already shows its error in the results bar.
-            searchError ? null : (
-              <p className="text-center font-sans text-sm text-white/60">
-                {hasDestination(committed)
-                  ? "No hotels matched your search. Try different dates or guest counts."
-                  : "Search for a destination to see available hotels."}
+          ) : failure ? (
+            <div role="alert" className="flex flex-col items-center px-4 py-12 text-center">
+              <h2 className="font-serif text-2xl text-balance text-white first-letter:uppercase">{failure.message}</h2>
+              <p className="mt-2 font-sans text-sm text-white/60">
+                {failure.canRetry
+                  ? "Your destination, dates and guests are still filled in."
+                  : "Change your search above and try again."}
               </p>
-            )
+              {failure.canRetry && (
+                <button
+                  type="button"
+                  onClick={() => setRetries((n) => n + 1)}
+                  className="mt-5 h-11 rounded-xl bg-white/95 px-6 font-sans text-sm font-semibold text-gray-900 shadow-lg transition-colors hover:bg-white"
+                >
+                  Try again
+                </button>
+              )}
+            </div>
+          ) : sortedHotels.length === 0 ? (
+            <p className="text-center font-sans text-sm text-white/60">
+              {current
+                ? "No hotels matched your search. Try different dates or guest counts."
+                : hasDestination(committed)
+                  ? "Add your dates to see available hotels."
+                  : "Search for a destination to see available hotels."}
+            </p>
           ) : (
             <ul aria-label={resultsListLabel(sortedHotels.length, committed.destination)} className={RESULTS_GRID}>
               {sortedHotels.map((stay, index) => (
-                <li key={stay.id}>
+                <li
+                  key={stay.id}
+                  style={{ animationDelay: `${Math.min(index, 5) * 50}ms` }}
+                  className="fill-mode-backwards motion-safe:animate-in motion-safe:duration-500 motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
+                >
                   {/* The first row is above the fold at every width. */}
-                  <StayPosterCard stay={stay} priceMode={priceMode} href={`/p/${stay.slug}${stayQuery}`} priority={index < 3} />
+                  <StayPosterCard stay={stay} priceMode={priceMode} href={`/p/${stay.slug}${stayLink}`} priority={index < 3} />
                 </li>
               ))}
             </ul>
@@ -339,7 +358,7 @@ function SearchPageFallback({ backdrops }: { backdrops: readonly Backdrop[] }) {
         <ul aria-busy="true" aria-label="Loading stays" className={`relative z-10 ${RESULTS_GRID}`}>
           {Array.from({ length: 6 }, (_, i) => (
             <li key={i}>
-              <StayPosterSkeleton />
+              <StayPosterSkeleton index={i} />
             </li>
           ))}
         </ul>
