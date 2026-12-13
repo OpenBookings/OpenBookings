@@ -4,6 +4,8 @@
  * transaction that is rolled back, skipped locally without DATABASE_URL.
  */
 import { describe } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { Client } from "pg";
 import { PENDING_MIGRATIONS, pendingMigrationSql } from "./pending-migrations";
 
@@ -17,6 +19,15 @@ if (!connectionString && process.env.CI) {
 }
 
 export const describeWithDb = connectionString ? describe : describe.skip;
+
+/**
+ * Runs a drizzle `sql` statement (such as an app's page query) on the test's
+ * own client, so it sees the test's uncommitted rows and pending migrations.
+ */
+export async function querySql<T extends Record<string, unknown>>(db: Pick<Client, "query">, statement: SQL): Promise<T[]> {
+  const { sql, params } = new PgDialect().sqlToQuery(statement);
+  return (await db.query(sql, params)).rows as T[];
+}
 
 const PENDING_MIGRATIONS_LOCK = 7_301_032;
 
