@@ -20,9 +20,9 @@ const allSections = (complete: boolean) =>
 /** A hotel the day onboarding finished: nothing done yet, company details all there. */
 function fresh(): ChecklistFacts {
   const sections = allSections(false);
-  // Onboarding fills the legal section (company, VAT, phone for guests) and
+  // Onboarding fills the contact section (email and phone for guests) and
   // the address; tourist tax has no required fields.
-  sections.legal = { complete: true, missing: [] };
+  sections.contact = { complete: true, missing: [] };
   sections["tourist-tax"] = { complete: true, missing: [] };
   return {
     sections,
@@ -154,12 +154,12 @@ describe("checklistRows", () => {
 
   test("an older host without a phone for guests gets that row", () => {
     const facts = fresh();
-    facts.sections.legal = { complete: false, missing: ["Contact phone"] };
+    facts.sections.contact = { complete: false, missing: ["Contact phone"] };
     const rows = checklistRows(facts);
     expect(ids(rows)).toContain("guest-phone");
     expect(row(rows, "guest-phone")).toMatchObject({
       title: "Phone for guests",
-      href: "/dashboard/listings/property?section=legal",
+      href: "/dashboard/listings/property?section=contact",
       required: true,
       done: false,
     });
@@ -187,6 +187,13 @@ describe("checklistRows", () => {
     facts.companyDetailsMissing = true;
     expect(row(checklistRows(facts), "company").title).toBe("Complete company details");
     expect(goLiveBlockers({ ...ready(), companyDetailsInvalid: true }, "connected", { enforced: true })).toEqual(["company"]);
+  });
+
+  test("a legal name or VAT number missing from Billing opens the company row, not the phone row", () => {
+    const facts = { ...ready(), readiness: ["legal_details" as const] };
+    const rows = checklistRows(facts);
+    expect(ids(rows)).not.toContain("guest-phone");
+    expect(row(rows, "company")).toMatchObject({ href: "/dashboard/finance/billing#billing-details", done: false });
   });
 
   test("the conditional rows are not there when there is nothing to do", () => {
@@ -280,13 +287,13 @@ describe("goLiveBlockers", () => {
       policies: "house-rules",
       "tourist-tax": "tourist-tax",
       location: "description",
-      legal: "guest-phone",
+      contact: "guest-phone",
     };
     for (const id of SECTION_IDS) expect(blockerForSection(id)).toBe(expected[id]);
     expect(blockerForReadiness("stripe_account")).toBe("stripe");
     expect(blockerForReadiness("stripe_charges")).toBe("stripe");
     expect(blockerForReadiness("rates_confirmed")).toBe("rates");
-    expect(blockerForReadiness("legal_details")).toBe("guest-phone");
+    expect(blockerForReadiness("legal_details")).toBe("company");
     expect(blockerForReadiness("billing_profile")).toBe("company");
     expect(blockerForReadiness("vat_id_verified")).toBe("company");
   });

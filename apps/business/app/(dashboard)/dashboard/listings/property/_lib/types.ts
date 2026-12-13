@@ -9,7 +9,7 @@ export const SECTION_IDS = [
   "policies",
   "tourist-tax",
   "location",
-  "legal",
+  "contact",
 ] as const;
 
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -21,7 +21,7 @@ export const SECTION_LABELS: Record<SectionId, string> = {
   policies: "Policies",
   "tourist-tax": "Tourist tax",
   location: "Location",
-  legal: "Legal",
+  contact: "Contact",
 };
 
 export type ImageGroup = "hero-image" | "logo" | "gallery";
@@ -56,7 +56,12 @@ export interface PropertyRecord {
   cancellationTierSetAt: string | null;
 }
 
-/** All of `property_content`. Money fields are whole currency units. */
+/**
+ * The `property_content` columns the editor uses. Money fields are whole
+ * currency units. The company's legal details are edited in Billing: the
+ * old legal_company_name, company_registration and vat_number columns stay
+ * only as the guest page's fallback.
+ */
 export interface PropertyContentRecord {
   overviewHeadline: string | null;
   overviewDescription: string | null;
@@ -70,11 +75,8 @@ export interface PropertyContentRecord {
   minCheckInAge: number | null;
   petsAllowed: boolean;
   paymentMethods: string[];
-  legalCompanyName: string | null;
   contactEmail: string | null;
   contactPhone: string | null;
-  companyRegistration: string | null;
-  vatNumber: string | null;
 }
 
 export interface PropertyImageRecord {

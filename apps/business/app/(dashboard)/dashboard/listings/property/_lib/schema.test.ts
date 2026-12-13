@@ -3,7 +3,7 @@ import { EU_COUNTRY_CODES } from "@openbookings/billing/vat";
 import { COUNTRIES } from "./countries";
 import {
   identitySchema,
-  legalSchema,
+  contactSchema,
   locationSchema,
   overviewSchema,
   policiesSchema,
@@ -246,26 +246,28 @@ describe("locationSchema", () => {
   });
 });
 
-describe("legalSchema", () => {
+describe("contactSchema", () => {
   const valid = {
-    legalCompanyName: "Quiete SRL",
     contactEmail: "reservations@quiete.it",
     contactPhone: "+39 0565 944 111",
-    companyRegistration: "IT 03847210491",
-    vatNumber: "REA LI-92847",
   };
 
-  test("accepts full business details", () => {
-    expect(legalSchema.safeParse(valid).success).toBe(true);
+  test("accepts an email and a phone", () => {
+    expect(contactSchema.safeParse(valid).success).toBe(true);
   });
 
   test("rejects a malformed email", () => {
-    const r = legalSchema.safeParse({ ...valid, contactEmail: "not-an-email" });
+    const r = contactSchema.safeParse({ ...valid, contactEmail: "not-an-email" });
     expect(r.success).toBe(false);
     expect(r.error!.flatten().fieldErrors.contactEmail?.[0]).toContain("email");
   });
 
-  test("rejects an empty VAT number — the guest-facing modal shows it", () => {
-    expect(legalSchema.safeParse({ ...valid, vatNumber: "" }).success).toBe(false);
+  test("rejects an empty phone: guests need a way to reach the hotel", () => {
+    expect(contactSchema.safeParse({ ...valid, contactPhone: " " }).success).toBe(false);
+  });
+
+  test("takes no company details: they are saved in Billing", () => {
+    const r = contactSchema.safeParse({ ...valid, legalCompanyName: "X", vatNumber: "NL1" });
+    expect(r.success && Object.keys(r.data).sort()).toEqual(["contactEmail", "contactPhone"]);
   });
 });

@@ -57,7 +57,10 @@ export type ChecklistFacts = {
   cancellationChosen: boolean;
   /** A second member, or an invitation waiting. */
   teamStarted: boolean;
-  /** No TIN/RSIN, or the registered address isn't complete (Q5: hosts from the old flow). */
+  /**
+   * No TIN/RSIN or registration number, or the registered address isn't
+   * complete (Q5: hosts from the old flow).
+   */
   companyDetailsMissing: boolean;
   /**
    * The company's details are there but no longer pass the company step's
@@ -87,14 +90,15 @@ const SECTION_ROW: Record<SectionId, ChecklistRowId> = {
   policies: "house-rules",
   "tourist-tax": "tourist-tax",
   location: "description",
-  legal: "guest-phone",
+  contact: "guest-phone",
 };
 
 const READINESS_ROW: Record<ReadinessItem, GoLiveBlocker> = {
   stripe_account: "stripe",
   stripe_charges: "stripe",
   rates_confirmed: "rates",
-  legal_details: "guest-phone",
+  // The legal name and VAT number guests see come from Billing.
+  legal_details: "company",
   billing_profile: "company",
   vat_id_verified: "company",
 };
@@ -206,9 +210,9 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
       title: "Phone for guests",
       hint: "Shown on your page with your company details",
       minutes: 2,
-      href: section("legal"),
+      href: section("contact"),
       required: true,
-      done: s.legal.complete && !missing.has("legal_details"),
+      done: s.contact.complete,
     },
     {
       id: "company",
@@ -217,7 +221,7 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
         facts.companyDetailsInvalid && !facts.companyDetailsMissing && !missing.has("billing_profile")
           ? "Check company details"
           : "Complete company details",
-      hint: "Tax number and registered address, for tax reporting",
+      hint: "Registration and tax numbers, registered address",
       minutes: 3,
       href: "/dashboard/finance/billing#billing-details",
       required: true,
@@ -225,6 +229,7 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
         !facts.companyDetailsMissing &&
         !facts.companyDetailsInvalid &&
         !missing.has("billing_profile") &&
+        !missing.has("legal_details") &&
         !missing.has("vat_id_verified"),
     },
     {

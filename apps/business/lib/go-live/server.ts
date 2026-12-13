@@ -7,6 +7,7 @@ import { loadEditorData } from "@/app/(dashboard)/dashboard/listings/property/_l
 import type { PropertyEditorData } from "@/app/(dashboard)/dashboard/listings/property/_lib/types";
 import { stripePhase, summariseStripeAccount, type StripeAccountLike } from "@/lib/stripe-readiness";
 import { storedCompanyProblems } from "@/app/(onboarding)/onboarding/_lib/step-data";
+import { companyRules } from "@/lib/onboarding/company-ids";
 import {
   checklistProgress,
   checklistRows,
@@ -58,6 +59,8 @@ type FactsRow = {
   company_details_missing: boolean;
   company_legal_name: string | null;
   company_vat: string | null;
+  company_registration: string | null;
+  company_registration_court: string | null;
   company_tin: string | null;
   company_tin_country: string | null;
   company_country: string | null;
@@ -97,9 +100,12 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
               OR bp.organization_id IS NULL
               OR ${blank("bp.address_line1")} OR ${blank("bp.postal_code")}
               OR ${blank("bp.city")} OR ${blank("bp.country_code")}
+              OR ${blank("bp.kvk_number")}
             ) AS company_details_missing,
             COALESCE(NULLIF(btrim(bp.legal_name), ''), op.legal_entity_name) AS company_legal_name,
             COALESCE(NULLIF(btrim(bp.vat_id), ''), op.vat_number) AS company_vat,
+            bp.kvk_number AS company_registration,
+            op.registration_court AS company_registration_court,
             op.tin AS company_tin,
             op.tin_country AS company_tin_country,
             bp.country_code AS company_country
@@ -111,6 +117,12 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
   );
   const row = rows[0] as FactsRow | undefined;
   if (!row) return null;
+  const country = row.company_country?.trim() ?? "";
+  const tinCountry = row.company_tin_country?.trim() ?? "";
+  // Germany: the registration number belongs to a court's register, which guests see too.
+  const registration = companyRules(country, tinCountry).registration;
+  const courtMissing = registration.kind === "typed" && !!registration.court && !row.company_registration_court?.trim();
+  const missing = row.company_details_missing || courtMissing;
   return {
     propertyId: row.id,
     name: row.name,
@@ -124,16 +136,18 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
     touristTaxRules: Number(row.tourist_tax_rules),
     cancellationChosen: row.cancellation_chosen,
     teamStarted: row.team_started,
-    companyDetailsMissing: row.company_details_missing,
+    companyDetailsMissing: missing,
     companyDetailsInvalid:
-      !row.company_details_missing &&
+      !missing &&
       Object.keys(
         storedCompanyProblems({
           legalName: row.company_legal_name ?? "",
           vatNumber: row.company_vat ?? "",
+          registrationNumber: row.company_registration ?? "",
+          registrationCourt: row.company_registration_court ?? "",
           tin: row.company_tin ?? "",
-          tinCountry: row.company_tin_country?.trim() ?? "",
-          registeredAddress: { line1: "-", postalCode: "-", city: "-", countryCode: row.company_country?.trim() ?? "" },
+          tinCountry,
+          registeredAddress: { line1: "-", postalCode: "-", city: "-", countryCode: country },
         }),
       ).length > 0,
   };

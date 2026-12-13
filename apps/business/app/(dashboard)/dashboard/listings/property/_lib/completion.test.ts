@@ -41,11 +41,8 @@ function complete(): PropertyEditorData {
       minCheckInAge: 18,
       petsAllowed: false,
       paymentMethods: ["visa", "mastercard"],
-      legalCompanyName: "Quiete SRL",
       contactEmail: "reservations@quiete.it",
       contactPhone: "+39 0565 944 111",
-      companyRegistration: "IT 03847210491",
-      vatNumber: "REA LI-92847",
     },
     images: [
       { id: "i0", url: "u0", group: "hero-image", sortOrder: 0, altText: "Hero" },
@@ -275,35 +272,23 @@ describe("sectionStatus — location", () => {
   });
 });
 
-describe("sectionStatus — legal", () => {
+describe("sectionStatus — contact", () => {
   test("is complete for the fixture", () => {
-    expect(sectionStatus("legal", complete()).complete).toBe(true);
+    expect(sectionStatus("contact", complete()).complete).toBe(true);
   });
 
-  test("reports every missing business detail at once", () => {
-    const d = complete();
-    d.content.vatNumber = null;
-    d.content.contactPhone = null;
-    const s = sectionStatus("legal", d);
-    expect(s.missing).toEqual(["Contact phone", "VAT number"]);
-  });
-
-  test("requires a legal company name", () => {
-    const d = complete();
-    d.content.legalCompanyName = null;
-    expect(sectionStatus("legal", d).missing).toContain("Legal company name");
-  });
-
-  test("requires a contact email", () => {
+  test("reports both missing contact details at once", () => {
     const d = complete();
     d.content.contactEmail = null;
-    expect(sectionStatus("legal", d).missing).toContain("Contact email");
+    d.content.contactPhone = " ";
+    expect(sectionStatus("contact", d).missing).toEqual(["Contact email", "Contact phone"]);
   });
 
-  test("requires a company registration", () => {
+  test("asks for no company details: those are Billing's", () => {
     const d = complete();
-    d.content.companyRegistration = null;
-    expect(sectionStatus("legal", d).missing).toContain("Company registration");
+    expect(sectionStatus("contact", d).missing).toEqual([]);
+    expect(Object.keys(d.content)).not.toContain("vatNumber");
+    expect(Object.keys(d.content)).not.toContain("legalCompanyName");
   });
 });
 
@@ -319,7 +304,7 @@ describe("canPublish", () => {
       (d: PropertyEditorData) => { d.amenityIds = []; },
       (d: PropertyEditorData) => { d.content.finePrint = []; },
       (d: PropertyEditorData) => { d.property.lat = null; },
-      (d: PropertyEditorData) => { d.content.vatNumber = null; },
+      (d: PropertyEditorData) => { d.content.contactPhone = null; },
     ]) {
       const d = complete();
       mutate(d);
@@ -341,7 +326,7 @@ describe("completedCount", () => {
 
   test("counts six when one section is short", () => {
     const d = complete();
-    d.content.vatNumber = null;
+    d.content.contactEmail = null;
     expect(completedCount(d)).toBe(6);
   });
 });
@@ -350,7 +335,7 @@ describe("allSectionStatuses", () => {
   test("returns an entry for every section id", () => {
     const all = allSectionStatuses(complete());
     expect(Object.keys(all).sort()).toEqual(
-      ["identity", "legal", "location", "overview", "policies", "photos", "tourist-tax"].sort(),
+      ["identity", "contact", "location", "overview", "policies", "photos", "tourist-tax"].sort(),
     );
   });
 });

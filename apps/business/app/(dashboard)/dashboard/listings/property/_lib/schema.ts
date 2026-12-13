@@ -122,12 +122,9 @@ export const locationSchema = z.object({
   message: "Drop a pin on the map.",
 });
 
-export const legalSchema = z.object({
-  legalCompanyName: requiredText("Legal company name").max(255, "Keep it under 255 characters."),
+export const contactSchema = z.object({
   contactEmail: z.email("Enter a valid email address."),
   contactPhone: requiredText("Contact phone").max(50, "Keep it under 50 characters."),
-  companyRegistration: requiredText("Company registration").max(100, "Keep it under 100 characters."),
-  vatNumber: requiredText("VAT number").max(100, "Keep it under 100 characters."),
 });
 
 // There is deliberately no `photosSchema`. Photos are not form fields — an

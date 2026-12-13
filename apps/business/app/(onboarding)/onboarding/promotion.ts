@@ -1,9 +1,10 @@
 import { slugCandidates } from "@/lib/slug";
-import { companyData, hotelData, type OnboardingStepData } from "./_lib/step-data";
+import { hotelData, type OnboardingStepData } from "./_lib/step-data";
 
 /**
- * What this promotion reads: the wizard's step data (new keys `company` and
- * `hotel`, with the old wizard's keys as fallback, see step-data.ts). That
+ * What this promotion reads: the wizard's step data (the `hotel` key, with
+ * the old wizard's keys as fallback, see step-data.ts). The `company` step
+ * goes to the organisation and its billing profile, not to the hotel. That
  * module is pure, so this one stays free of "use server" and unit-testable.
  */
 export interface PromotionInput {
@@ -81,7 +82,6 @@ export async function promoteOnboardingToProperty(
   if (existing) return { created: false, reason: "already-owns-property" };
 
   const hotel = hotelData(stepData);
-  const company = companyData(stepData);
   // Tagline, description and house rules are no longer asked during
   // onboarding; a host who started in the old wizard still has them.
   const text = stepData["core-info-text"];
@@ -155,19 +155,17 @@ export async function promoteOnboardingToProperty(
 
   if (!propertyId || !slug) return { created: false, reason: "slug-exhausted" };
 
+  // Only the hotel's own contact details: the company's legal details live
+  // in Billing (provisioning writes them), once for every hotel it runs.
   await deps.query(
     `INSERT INTO property_content (
-       property_id, overview_description, fine_print,
-       legal_company_name, vat_number, company_registration, contact_email, contact_phone
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       property_id, overview_description, fine_print, contact_email, contact_phone
+     ) VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (property_id) DO NOTHING`,
     [
       propertyId,
       text?.description?.trim() || null,
       toFinePrint(text?.houseRulesText),
-      company.legalName?.trim() || null,
-      company.vatNumber?.trim() || null,
-      company.registrationNumber?.trim() || null,
       userEmail,
       hotel.phone?.trim() || null,
     ],

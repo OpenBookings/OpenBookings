@@ -40,8 +40,8 @@ describeWithDb("Go live facts against Postgres", () => {
       [orgId],
     );
     await db.query(
-      `INSERT INTO billing_profiles (organization_id, legal_name, address_line1, postal_code, city, country_code, vat_id, billing_email)
-       VALUES ($1, 'Org BV', 'Keizersgracht 1', '1015 AA', 'Amsterdam', 'NL', 'NL123456789B01', 'billing@example.test')`,
+      `INSERT INTO billing_profiles (organization_id, legal_name, address_line1, postal_code, city, country_code, vat_id, kvk_number, billing_email)
+       VALUES ($1, 'Org BV', 'Keizersgracht 1', '1015 AA', 'Amsterdam', 'NL', 'NL123456789B01', '71920384', 'billing@example.test')`,
       [orgId],
     );
     await db.query(
@@ -128,12 +128,33 @@ describeWithDb("Go live facts against Postgres", () => {
     expect((await loadPropertyFacts(db, propertyId))?.companyDetailsMissing).toBe(true);
   });
 
+  test("a German company without its register court is missing it", async () => {
+    await db.query(
+      `UPDATE billing_profiles SET country_code = 'DE', vat_id = 'DE123456788', kvk_number = 'HRB 245871' WHERE organization_id = $1`,
+      [orgId],
+    );
+    await db.query(`UPDATE org_profile SET tin = 'DE123456788-00001' WHERE organization_id = $1`, [orgId]);
+    expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: true });
+    await db.query(`UPDATE org_profile SET registration_court = 'Amtsgericht München' WHERE organization_id = $1`, [orgId]);
+    expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: false, companyDetailsInvalid: false });
+  });
+
+  test("a missing registration number is missing; one that fails the country's rule is invalid", async () => {
+    await db.query(`UPDATE billing_profiles SET kvk_number = ' ' WHERE organization_id = $1`, [orgId]);
+    expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: true });
+    await db.query(`UPDATE billing_profiles SET kvk_number = '1234' WHERE organization_id = $1`, [orgId]);
+    expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: false, companyDetailsInvalid: true });
+  });
+
   test("company details that are there but fail the current rules for the country", async () => {
     // A Dutch RSIN that fails the elfproef.
     await db.query(`UPDATE org_profile SET tin = '123456789' WHERE organization_id = $1`, [orgId]);
     expect((await loadPropertyFacts(db, propertyId))?.companyDetailsInvalid).toBe(true);
     // A Belgian company's TIN is its enterprise number, the VAT number's digits.
-    await db.query(`UPDATE billing_profiles SET country_code = 'BE', vat_id = 'BE0123456749' WHERE organization_id = $1`, [orgId]);
+    await db.query(
+      `UPDATE billing_profiles SET country_code = 'BE', vat_id = 'BE0123456749', kvk_number = '0123456749' WHERE organization_id = $1`,
+      [orgId],
+    );
     await db.query(`UPDATE org_profile SET tin = 'BE-1234' WHERE organization_id = $1`, [orgId]);
     expect((await loadPropertyFacts(db, propertyId))?.companyDetailsInvalid).toBe(true);
     await db.query(`UPDATE org_profile SET tin = '0123.456.749' WHERE organization_id = $1`, [orgId]);

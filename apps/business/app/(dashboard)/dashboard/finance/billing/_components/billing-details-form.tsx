@@ -18,6 +18,8 @@ export type BillingFormValues = {
   countryCode: string;
   vatId: string;
   kvkNumber: string;
+  /** org_profile.registration_court: Germany's register court, "" elsewhere. */
+  registrationCourt: string;
   /** org_profile.tin: the company's tax number under its local name (RSIN, NIF, Steuernummer …). */
   tin: string;
   /** org_profile.tin_country, when another country than the billing country issued the TIN; else "". */
@@ -115,7 +117,10 @@ export function BillingDetailsForm({
   const [tinCountry, setTinCountry] = useState(values.tinCountry);
   const [otherTinCountry, setOtherTinCountry] = useState(values.tinCountry !== "");
   const tinIssuer = tinCountry === country ? "" : tinCountry;
-  const tinRule = companyRules(country, tinIssuer).tin;
+  const rules = companyRules(country, tinIssuer);
+  const tinRule = rules.tin;
+  // The registration number follows the country too: typed, or held by the VAT or tax number.
+  const regRule = rules.registration;
   const err = state.fieldErrors;
   const vatNote = state.ok && state.vat ? VAT_NOTES[state.vat] : null;
   const ro = !canUpdate;
@@ -180,7 +185,40 @@ export function BillingDetailsForm({
               required
               autoComplete="off"
             />
-            <Field name="kvkNumber" label="Company registration number (optional)" defaultValue={values.kvkNumber} error={err.kvkNumber} readOnly={ro} />
+            {regRule.kind === "typed" ? (
+              <Field
+                name="kvkNumber"
+                label={regRule.label}
+                defaultValue={values.kvkNumber}
+                error={err.kvkNumber}
+                placeholder={regRule.example || undefined}
+                hint="The company's registration number. Guests see it on your hotel's page."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">{regRule.kind === "from-vat" ? regRule.label : "Registration number"}</p>
+                <p className="text-xs text-muted-foreground">
+                  {regRule.kind === "from-vat" ? "Taken from your VAT number." : `The same as your ${tinRule.label}.`} Guests see
+                  it on your hotel&apos;s page.
+                </p>
+              </div>
+            )}
+            {regRule.kind === "typed" && regRule.court ? (
+              <Field
+                name="registrationCourt"
+                label="Register court"
+                defaultValue={values.registrationCourt}
+                error={err.registrationCourt}
+                placeholder={regRule.court.example}
+                hint="The court whose register holds your company. Guests see it with the number."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            ) : null}
             <input type="hidden" name="tinCountry" value={tinIssuer} />
             {tinRule.kind === "from-vat" ? (
               <div className="flex flex-col gap-1.5">
@@ -260,6 +298,9 @@ export function BillingDetailsForm({
         </form>
 
         <VatLine status={vatStatus} result={state.ok ? state : null} canUpdate={canUpdate} />
+        <p className="text-sm text-muted-foreground">
+          Guests see the company name, address, registration number and VAT number on your hotel&apos;s page.
+        </p>
       </CardContent>
     </Card>
   );

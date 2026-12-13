@@ -11,10 +11,10 @@ import { goLiveDeps, runGoLive } from "@/lib/go-live/go-live";
 import * as touristTax from "./tourist-tax-mutations";
 import {
   identitySchema,
-  legalSchema,
   locationSchema,
   overviewSchema,
   policiesSchema,
+  contactSchema,
 } from "./schema";
 import type { FormState } from "./types";
 
@@ -269,32 +269,33 @@ export async function saveLocation(
   return { values, errors: null, success: true };
 }
 
-export async function saveLegal(
-  _prev: FormState<z.input<typeof legalSchema>>,
+/**
+ * The hotel's contact email and phone for guests. The company's legal details
+ * are saved in Billing, once for every hotel of the organisation; the old
+ * columns here are left as they are, as the guest page's fallback.
+ */
+export async function saveContact(
+  _prev: FormState<z.input<typeof contactSchema>>,
   formData: FormData,
-): Promise<FormState<z.input<typeof legalSchema>>> {
+): Promise<FormState<z.input<typeof contactSchema>>> {
   const propertyId = String(formData.get("propertyId") ?? "");
   const values = {
-    legalCompanyName: String(formData.get("legalCompanyName") ?? ""),
     contactEmail: String(formData.get("contactEmail") ?? ""),
     contactPhone: String(formData.get("contactPhone") ?? ""),
-    companyRegistration: String(formData.get("companyRegistration") ?? ""),
-    vatNumber: String(formData.get("vatNumber") ?? ""),
   };
 
   await authorize(propertyId);
 
-  const parsed = legalSchema.safeParse(values);
+  const parsed = contactSchema.safeParse(values);
   if (!parsed.success) return { values, errors: fieldErrors(parsed.error), success: false };
   const d = parsed.data;
 
   await ensureContentRow(propertyId);
   await query(
     `UPDATE property_content
-     SET legal_company_name = $1, contact_email = $2, contact_phone = $3,
-         company_registration = $4, vat_number = $5, updated_at = NOW()
-     WHERE property_id = $6`,
-    [d.legalCompanyName, d.contactEmail, d.contactPhone, d.companyRegistration, d.vatNumber, propertyId],
+     SET contact_email = $1, contact_phone = $2, updated_at = NOW()
+     WHERE property_id = $3`,
+    [d.contactEmail, d.contactPhone, propertyId],
   );
 
   await revalidateBoth(propertyId);

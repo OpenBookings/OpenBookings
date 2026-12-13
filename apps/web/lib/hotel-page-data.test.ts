@@ -44,6 +44,8 @@ const fixture: PropertyPagePayload = {
     contact_phone: null,
     company_registration: null,
     vat_number: null,
+    registration_court: null,
+    registered_address: { line_1: "Via Roma 1", line_2: null, postal_code: "58014", city: "Saturnia", country: "IT" },
     highlights: [{ label: "Springs", icon: "droplet", distance: "50 m" }],
     rates_confirmed: true,
   },

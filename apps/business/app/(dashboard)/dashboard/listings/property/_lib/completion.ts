@@ -78,12 +78,10 @@ const RULES: Record<SectionId, Rule[]> = {
     // placed a pin cannot publish a listing pointing at the Gulf of Guinea.
     ["Map pin", (d) => hasPin(d.property.lat, d.property.lon)],
   ],
-  legal: [
-    ["Legal company name", (d) => !isBlank(d.content.legalCompanyName)],
+  // The company's legal details are Billing's; readiness checks them there.
+  contact: [
     ["Contact email", (d) => !isBlank(d.content.contactEmail)],
     ["Contact phone", (d) => !isBlank(d.content.contactPhone)],
-    ["Company registration", (d) => !isBlank(d.content.companyRegistration)],
-    ["VAT number", (d) => !isBlank(d.content.vatNumber)],
   ],
 };
 
