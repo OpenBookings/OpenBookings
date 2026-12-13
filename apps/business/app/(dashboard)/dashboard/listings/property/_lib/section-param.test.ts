@@ -16,6 +16,11 @@ describe("sectionFromParam", () => {
   });
 
   test("a repeated parameter takes the first value", () => {
-    expect(sectionFromParam(["legal", "photos"])).toBe("legal");
+    expect(sectionFromParam(["contact", "photos"])).toBe("contact");
+  });
+
+  test("the old Legal section's id opens Contact, for links already shared", () => {
+    expect(sectionFromParam("legal")).toBe("contact");
+    expect(sectionFromParam(["legal"])).toBe("contact");
   });
 });

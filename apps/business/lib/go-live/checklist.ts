@@ -87,7 +87,7 @@ const SECTION_ROW: Record<SectionId, ChecklistRowId> = {
   policies: "house-rules",
   "tourist-tax": "tourist-tax",
   location: "description",
-  legal: "guest-phone",
+  contact: "guest-phone",
 };
 
 const READINESS_ROW: Record<ReadinessItem, GoLiveBlocker> = {
@@ -207,9 +207,9 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
       title: "Phone for guests",
       hint: "Shown on your page with your company details",
       minutes: 2,
-      href: section("legal"),
+      href: section("contact"),
       required: true,
-      done: s.legal.complete,
+      done: s.contact.complete,
     },
     {
       id: "company",
