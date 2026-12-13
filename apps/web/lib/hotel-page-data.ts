@@ -1,8 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { cached, propertyPageKey } from "@openbookings/cache";
-import { getDb, sql } from "@openbookings/db";
+import { getDb, openRunsSql, sql } from "@openbookings/db";
 import { isTestingMode } from "@openbookings/demo";
-import type { TouristTaxRule } from "@openbookings/pricing";
+import { FEATURED_RATE_WINDOW_DAYS, type TouristTaxRule } from "@openbookings/pricing";
 import type { DbRoom } from "@/app/p/[hotel_slug]/_components/constants";
 import { buildHeroQuery, type HotelPageData } from "./hotel-page-query";
 
@@ -52,6 +52,13 @@ export const PROPERTY_PAGE_TTL = {
 };
 
 /**
+ * The featured rate's open nights, from yesterday on and a few nights past
+ * the year: a cached page is read for up to a day, and "today" depends on the
+ * property's zone, so the window is cut to the property's today at render.
+ */
+const FEATURED_OPEN_RUNS = sql.raw(openRunsSql("f.id", "r.id", "CURRENT_DATE - 1", FEATURED_RATE_WINDOW_DAYS + 3));
+
+/**
  * The whole page in one statement: the hero row, plus the amenities and rooms
  * as JSON aggregates correlated on its id.
  *
@@ -72,8 +79,10 @@ export const PROPERTY_PAGE_TTL = {
  *
  * An inactive or unknown slug, or a demo hotel with testing off, yields no
  * hero row, and therefore no row at all.
+ *
+ * Exported for its DB test (hotel-page-data.db.test.ts) only.
  */
-function buildPropertyPageQuery(slug: string) {
+export function buildPropertyPageQuery(slug: string) {
   return sql`
   WITH hero AS (${buildHeroQuery(slug, isTestingMode())})
   SELECT
@@ -118,6 +127,8 @@ function buildPropertyPageQuery(slug: string) {
           (SELECT json_agg(json_build_object(
             'id', rp.id,
             'name', rp.name,
+            -- Shown on the featured card, under the rate's name.
+            'description', rp.description,
             'bar_cents', rp.bar_cents,
             'currency', rp.currency,
             'is_refundable', rp.is_refundable,
@@ -143,6 +154,20 @@ function buildPropertyPageQuery(slug: string) {
           ) ORDER BY rp.bar_cents ASC)
           FROM rate_plans rp WHERE rp.room_id = r.id AND rp.is_active = true AND rp.archived_at IS NULL),
           '[]'::json
+        ),
+        -- The rate the host features on this room (0074), only while it is on
+        -- sale, with the nights it is open (withFeaturedRates cuts them to
+        -- the coming year from the property's today at render time).
+        'featured_rate', (
+          SELECT json_build_object(
+            'id', f.id,
+            'min_advance_booking', f.min_advance_booking,
+            'max_advance_booking', f.max_advance_booking,
+            'open_runs', ${FEATURED_OPEN_RUNS}
+          )
+          FROM rate_plans f
+          WHERE f.id = r.featured_rate_plan_id AND f.room_id = r.id
+            AND f.is_active AND f.archived_at IS NULL
         ),
         'tags', COALESCE(
           (SELECT array_agg(a.label ORDER BY a.sort_order ASC, a.label ASC)

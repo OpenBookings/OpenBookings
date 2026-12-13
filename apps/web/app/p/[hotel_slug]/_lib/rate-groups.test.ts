@@ -125,6 +125,87 @@ describe("groupRates", () => {
   });
 });
 
+describe("groupRates with a featured rate", () => {
+  const christmas = rate("christmas", {
+    name: "Christmas Special (All-in)",
+    description: "Three days of full board, Christmas Eve dinner with champagne at midnight, and the thermal pools.",
+    meals: FULL,
+    extras: ["spa_access"],
+    other_inclusion: "Christmas Eve dinner with champagne",
+    price: 31270,
+  });
+  const christmasNr = rate("christmas-nr", { ...christmas, id: "christmas-nr", is_refundable: false, price: 28140 });
+  const flex = rate("flex", { name: "Flexible", price: 24000 });
+  const nrRoom = rate("nr-room", { name: "Non-refundable room only", is_refundable: false, price: 21600 });
+  const featured = (rates: Rate[], featuredId: string | null = "christmas") =>
+    groupRates(rates, (r) => r.price, { featuredId });
+
+  test("it opens the room's rates, under its own name, with its description and what it includes", () => {
+    const [card, ...rest] = featured([flex, nrRoom, christmas, christmasNr]);
+    expect(card).toMatchObject({
+      kind: "featured",
+      title: "Christmas Special (All-in)",
+      description: christmas.description,
+      inclusions: ["Breakfast, lunch and dinner", "Spa access", "Christmas Eve dinner with champagne"],
+    });
+    // Its version without free cancellation joins it; the package card is gone.
+    expect(card.lines.map((l) => l.rate.id)).toEqual(["christmas", "christmas-nr"]);
+    expect(rest.map((g) => g.title)).toEqual(["Room only"]);
+  });
+
+  test("its lines are compared with each other only, as on every card", () => {
+    const [card, roomOnly] = featured([flex, nrRoom, christmas, christmasNr]);
+    expect(card.lines.map((l) => l.lessCents)).toEqual([null, 31270 - 28140]);
+    expect(roomOnly.lines.find((l) => l.rate.id === "nr-room")?.lessCents).toBe(24000 - 21600);
+  });
+
+  test("a non-refundable version that costs the same or more claims no saving", () => {
+    const [card] = featured([christmas, { ...christmasNr, price: 31270 }]);
+    expect(card.lines[1].lessCents).toBeNull();
+  });
+
+  test("starring the non-refundable version features the same card, refundable line first", () => {
+    const [card] = featured([christmasNr, christmas], "christmas-nr");
+    expect(card.kind).toBe("featured");
+    expect(card.lines.map((l) => l.rate.id)).toEqual(["christmas", "christmas-nr"]);
+  });
+
+  test("a plain rate keeps its name when featured, and leaves its meal card", () => {
+    const breakfast = rate("bb", { name: "Winter B&B", meals: BREAKFAST, price: 21200 });
+    const groups = featured([flex, breakfast, rate("bb2", { name: "Flex. Incl breakfast", meals: BREAKFAST })], "bb");
+    expect(groups.map((g) => [g.kind, g.title])).toEqual([
+      ["featured", "Winter B&B"],
+      ["meals", "Room only"],
+      ["meals", "Breakfast included"],
+    ]);
+    // Never compared with a cheaper or dearer plain room: it is the host's order, not a deal.
+    expect(groups[0].lines[0].lessCents).toBeNull();
+  });
+
+  test("a rate with the same name but other inclusions stays in its own card", () => {
+    const lighter = rate("christmas-light", { ...christmas, id: "christmas-light", extras: [], is_refundable: false });
+    const groups = featured([christmas, lighter]);
+    expect(groups.map((g) => g.lines.map((l) => l.rate.id))).toEqual([["christmas"], ["christmas-light"]]);
+  });
+
+  test("when the featured rate can't be booked for the stay, there is no featured card; its other version goes home", () => {
+    const groups = featured([flex, christmasNr]);
+    expect(groups.some((g) => g.kind === "featured")).toBe(false);
+    expect(groups.map((g) => [g.kind, g.lines.map((l) => l.rate.id)])).toEqual([
+      ["meals", ["flex"]],
+      ["package", ["christmas-nr"]],
+    ]);
+  });
+
+  test("no featured rate: the cards are as before", () => {
+    expect(featured([flex, christmas], null).map((g) => g.kind)).toEqual(["meals", "package"]);
+  });
+
+  test("a blank description is none", () => {
+    expect(featured([{ ...christmas, description: "  " }])[0].description).toBeNull();
+  });
+});
+
 describe("mealsTitle", () => {
   test("names each set of meals as the listing does", () => {
     expect(mealsTitle(NONE)).toEqual({ title: "Room only", subtitle: "No meals" });
