@@ -1,4 +1,4 @@
-import type { CancellationTier, RateMeals } from "@openbookings/pricing";
+import type { CancellationTier, OpenNights, OpenRun, RateMeals } from "@openbookings/pricing";
 
 export const NAV_SECTIONS = [
   { id: "overview", label: "Overview" },
@@ -19,6 +19,8 @@ export type DbAmenityCategory = { label: string; items: DbAmenityItem[] };
 export type DbRatePlan = {
   id: string;
   name: string;
+  /** The host's words under the rate's name; the featured card shows its first two lines. Absent on demo data. */
+  description?: string | null;
   /** The host's rate per night, in cents. */
   bar_cents: number;
   currency: string;
@@ -69,4 +71,21 @@ export type DbRoom = {
   images: string[];
   rate_plans: DbRatePlan[];
   tags: string[];
+  /**
+   * The rate the host features on this room (0074), when it is on sale, with
+   * the runs of nights no closure covers (cached, so they may start a day
+   * early) and its booking window. Absent on demo data.
+   */
+  featured_rate?: {
+    id: string;
+    min_advance_booking: number | null;
+    max_advance_booking: number | null;
+    open_runs: OpenRun[];
+  } | null;
+  /**
+   * Set at render time by withFeaturedRates: the featured rate and the nights
+   * it can be booked over the coming year from today (null: none, so it is
+   * not featured without dates).
+   */
+  featured?: { rateId: string; open: OpenNights | null } | null;
 };

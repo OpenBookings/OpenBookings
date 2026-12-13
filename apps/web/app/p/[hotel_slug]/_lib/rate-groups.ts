@@ -1,4 +1,4 @@
-import { RATE_MEALS, sameMeals, type RateMeals } from "@openbookings/pricing";
+import { RATE_MEALS, sameMeals, sharesFeaturedCard, type RateMeals } from "@openbookings/pricing";
 
 /**
  * How a room's rates are laid out in the room stage: one card per set of
@@ -13,6 +13,12 @@ import { RATE_MEALS, sameMeals, type RateMeals } from "@openbookings/pricing";
  * lines of one card differ only in their cancellation terms, so a
  * Non-refundable line is compared only with the refundable lines of its own
  * card, never with a rate that has other meals or a package.
+ *
+ * A rate the host features (rooms.featured_rate_plan_id, 0074) comes first,
+ * on a card of its own under its own name and description, with the same
+ * offer on the other cancellation terms beside it. It is taken out of the
+ * card it would otherwise be in, and is never compared with any other card:
+ * featuring is the host's order, not a claim that it is cheaper.
  */
 
 /** What grouping needs to know about one rate. DbRatePlan has all of it. */
@@ -26,6 +32,8 @@ export type GroupableRate = {
   extras: string[];
   /** The host's own words for anything else the rate includes. */
   other_inclusion: string | null;
+  /** The host's words under the rate's name; only the featured card shows them. */
+  description?: string | null;
 };
 
 export type RateLine<R extends GroupableRate> = {
@@ -47,14 +55,16 @@ export type RateLine<R extends GroupableRate> = {
 
 export type RateGroup<R extends GroupableRate> = {
   key: string;
-  kind: "meals" | "package";
-  /** "Room only", "Breakfast included", "Half board"…, or a package's rate name. */
+  kind: "featured" | "meals" | "package";
+  /** "Room only", "Breakfast included", "Half board"…, or a package's or the featured rate's name. */
   title: string;
   /** A short second line for the header: "No meals", "Breakfast and dinner", "Package". */
   subtitle: string | null;
   meals: RateMeals;
-  /** Packages only: everything the package includes, meals first, as tags. */
+  /** Packages and the featured card: everything the rate includes, meals first, as tags. */
   inclusions: string[];
+  /** The featured card only: the rate's own description, when it has one. */
+  description: string | null;
   lines: RateLine<R>[];
 };
 
@@ -115,17 +125,51 @@ function mealsOrder(meals: RateMeals): number {
   return count * 8 + (7 - mask);
 }
 
+const featurable = (rate: GroupableRate) => ({
+  name: rate.name,
+  meals: rate.meals,
+  extras: rate.extras,
+  otherInclusion: rate.other_inclusion,
+});
+
 /**
  * Lays a room's rates out in cards. `priceOf` is the price per night in cents
  * the guest sees on a line, or null where there is none to compare (no
  * stay price yet, or only a "from" price). Rates keep their given order
  * within a card's refundable and Non-refundable lines.
+ *
+ * `featuredId` is the room's featured rate. Its card comes first only when
+ * that rate is among `rates`, the ones offered for the stay: a featured rate
+ * that can't be booked leaves no card, and its other version goes back to the
+ * card it belongs in.
  */
-export function groupRates<R extends GroupableRate>(rates: R[], priceOf: (rate: R) => number | null): RateGroup<R>[] {
+export function groupRates<R extends GroupableRate>(
+  rates: R[],
+  priceOf: (rate: R) => number | null,
+  { featuredId = null }: { featuredId?: string | null } = {},
+): RateGroup<R>[] {
   const mealGroups: RateGroup<R>[] = [];
   const packages: RateGroup<R>[] = [];
 
+  const featuredRate = featuredId ? rates.find((r) => r.id === featuredId) : undefined;
+  const featured: RateGroup<R> | null = featuredRate
+    ? {
+        key: `featured:${featuredRate.id}`,
+        kind: "featured",
+        title: featuredRate.name,
+        subtitle: null,
+        meals: featuredRate.meals,
+        inclusions: packageInclusions(featuredRate),
+        description: featuredRate.description?.trim() || null,
+        lines: [],
+      }
+    : null;
+
   for (const rate of rates) {
+    if (featured && featuredRate && (rate === featuredRate || sharesFeaturedCard(featurable(featuredRate), featurable(rate)))) {
+      featured.lines.push({ rate, label: null, lessCents: null });
+      continue;
+    }
     if (isPackage(rate)) {
       const inclusions = packageInclusions(rate);
       // The same package with and without free cancellation shares a card:
@@ -133,7 +177,16 @@ export function groupRates<R extends GroupableRate>(rates: R[], priceOf: (rate: 
       const key = `package:${rate.name.trim().toLowerCase()}:${mealsKey(rate.meals)}:${inclusions.join("|").toLowerCase()}`;
       let group = packages.find((g) => g.key === key);
       if (!group) {
-        group = { key, kind: "package", title: rate.name, subtitle: "Package", meals: rate.meals, inclusions, lines: [] };
+        group = {
+          key,
+          kind: "package",
+          title: rate.name,
+          subtitle: "Package",
+          meals: rate.meals,
+          inclusions,
+          description: null,
+          lines: [],
+        };
         packages.push(group);
       }
       group.lines.push({ rate, label: null, lessCents: null });
@@ -142,19 +195,28 @@ export function groupRates<R extends GroupableRate>(rates: R[], priceOf: (rate: 
     let group = mealGroups.find((g) => sameMeals(g.meals, rate.meals));
     if (!group) {
       const { title, subtitle } = mealsTitle(rate.meals);
-      group = { key: `meals:${mealsKey(rate.meals)}`, kind: "meals", title, subtitle, meals: rate.meals, inclusions: [], lines: [] };
+      group = {
+        key: `meals:${mealsKey(rate.meals)}`,
+        kind: "meals",
+        title,
+        subtitle,
+        meals: rate.meals,
+        inclusions: [],
+        description: null,
+        lines: [],
+      };
       mealGroups.push(group);
     }
     group.lines.push({ rate, label: null, lessCents: null });
   }
 
   mealGroups.sort((a, b) => mealsOrder(a.meals) - mealsOrder(b.meals));
-  const groups = [...mealGroups, ...packages];
+  const groups = [...(featured ? [featured] : []), ...mealGroups, ...packages];
   for (const group of groups) finishLines(group, priceOf);
   return groups;
 }
 
-/** Everything a package includes, as its tags: meals, extras, then the host's own words. */
+/** Everything a package or the featured rate includes, as its tags: meals, extras, then the host's own words. */
 function packageInclusions(rate: GroupableRate): string[] {
   const tags: string[] = [];
   if (RATE_MEALS.some((m) => rate.meals[m])) tags.push(mealList(rate.meals));

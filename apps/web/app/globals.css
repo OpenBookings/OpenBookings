@@ -650,6 +650,46 @@
 }
 
 /*
+ * The featured rate's card (RoomsCarousel.tsx): a warm 1px edge, only the
+ * spectrum's coral, amber and lemon, so it never reads as the full spectrum
+ * that means "you've picked this". Drawn on ::after, so a card that is also
+ * a .spectrum-border keeps its ::before; once a line on it is picked, the
+ * warm edge steps aside for the spectrum one.
+ */
+.featured-border {
+  position: relative;
+}
+
+.featured-border::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    color-mix(in oklch, var(--spectrum-coral) 70%, white),
+    color-mix(in oklch, var(--spectrum-amber) 70%, white),
+    color-mix(in oklch, var(--spectrum-lemon) 70%, white)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.9;
+  transition: opacity 300ms ease-out;
+}
+
+.featured-border[data-active="true"]::after {
+  opacity: 0;
+}
+
+/* "★ Featured" and the open dates on the featured card, in the spectrum's amber. */
+.featured-accent {
+  color: color-mix(in oklch, var(--spectrum-amber) 75%, white);
+}
+
+/*
  * "Last room for your dates" on the room panel (RoomsCarousel.tsx). Built
  * like the emerald discount pill on the rate lines, in the spectrum's amber.
  * The dot is the one status light; it beats slowly on the last room and

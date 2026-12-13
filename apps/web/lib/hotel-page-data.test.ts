@@ -67,6 +67,12 @@ const fixture: PropertyPagePayload = {
         },
       ],
       tags: ["Balcony"],
+      featured_rate: {
+        id: "33333333-3333-3333-3333-333333333333",
+        min_advance_booking: null,
+        max_advance_booking: 30,
+        open_runs: [["2026-12-23", "2026-12-27"] as const],
+      },
     } as PropertyPagePayload["rooms"][number],
   ],
 };
