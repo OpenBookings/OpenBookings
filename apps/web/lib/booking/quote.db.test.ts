@@ -235,18 +235,19 @@ describeWithDb("stay quote against Postgres", () => {
     expect(Object.keys(tonight)).toEqual([ids.ratePlanId]);
   });
 
-  test("a Non-refundable rate not at least 10% cheaper is left out", async () => {
-    const tooDear = await nrPlan(9500);
-    const cheapEnough = await nrPlan(9000);
-    const plans = (await quote())!.rooms[0].ratePlans.map((p) => p.ratePlanId);
-    expect(plans).toContain(ids.ratePlanId);
-    expect(plans).toContain(cheapEnough);
-    expect(plans).not.toContain(tooDear);
+  test("a Non-refundable rate is quoted and bookable whatever its price", async () => {
+    // Under the €100 refundable rate by less than the recommended 10%, and above it:
+    // the host is advised, the guest is never kept from either.
+    const close = await nrPlan(9500);
+    const dearer = await nrPlan(12000);
+    const plans = (await quote())!.rooms[0].ratePlans;
+    expect(plans.map((p) => p.ratePlanId).sort()).toEqual([ids.ratePlanId, close, dearer].sort());
+    expect(plans.every((p) => p.reasons.length === 0)).toBe(true);
+    expect((await select([double({ ratePlanId: dearer })])).ok).toBe(true);
   });
 
-  test("a Non-refundable rate stands on its own when the refundable one beside it is restricted", async () => {
+  test("a Non-refundable rate stays open when the refundable one beside it is restricted", async () => {
     await db.query(`UPDATE rate_plans SET min_stay = 5 WHERE id = $1`, [ids.ratePlanId]);
-    // 9500 is less than 10% under the refundable rate, but that rate can't be booked for this stay.
     const nr = await nrPlan(9500);
     const plans = (await quote())!.rooms[0].ratePlans;
     const reasons = Object.fromEntries(plans.map((p) => [p.ratePlanId, p.reasons]));
@@ -293,11 +294,6 @@ describeWithDb("stay quote against Postgres", () => {
     const other = await seedProperty(db);
     const r = await select([double({ roomId: other.roomId, ratePlanId: other.ratePlanId })]);
     expect(r).toMatchObject({ ok: false, error: "invalid_selection" });
-  });
-
-  test("selection: a hidden Non-refundable rate is invalid", async () => {
-    const tooDear = await nrPlan(9500);
-    expect(await select([double({ ratePlanId: tooDear })])).toMatchObject({ ok: false, error: "invalid_selection" });
   });
 
   test("selection: a demo hotel is invalid with testing off", async () => {

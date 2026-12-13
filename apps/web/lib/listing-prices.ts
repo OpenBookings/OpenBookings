@@ -1,6 +1,5 @@
 import {
   calculateTouristTax,
-  nonRefundableQualifies,
   snapshotTier,
   type PropertyCancellationTier,
   type TouristTaxRule,
@@ -44,37 +43,16 @@ export function withAllInPrices(
 }
 
 /**
- * Each rate's cancellation tier, and Annex B B.4 applied to what the guest
- * sees: next to refundable rates on the same room, a Non-refundable rate is
- * shown only when it costs at least 10% less than one of them, and says how
- * much it saves; with none, it is shown on its own. The
- * host's editor enforces this on the base rate when it is saved; this catches
- * a rate that drifted out of line afterwards.
- *
- * Whether a Non-refundable rate is shown is judged on base rates, as the
- * editor does; the saving is on the prices shown. With dates, the stay quote
- * judges both on the stay's own prices.
+ * Each rate's cancellation tier, as the room stage words it. Every active rate
+ * is shown, Non-refundable ones whatever their price: Annex B B.4 asks a host
+ * to price one below its comparable refundable rate, and recommends 10% less,
+ * but no longer hides a rate that isn't. How a Non-refundable rate compares
+ * is said on the page only against refundable rates with exactly the same
+ * meals (rate-groups), so a saving is never claimed against a different offer.
  */
 export function withCancellationTerms(rooms: DbRoom[], tier: PropertyCancellationTier): DbRoom[] {
-  return rooms.map((room) => {
-    const refundable = room.rate_plans.filter((p) => p.is_refundable);
-    const refundableBars = refundable.map((p) => p.bar_cents);
-    const cheapestRefundable = refundable.reduce<number | null>(
-      (min, p) =>
-        min === null ? (p.price_per_night_cents ?? p.bar_cents) : Math.min(min, p.price_per_night_cents ?? p.bar_cents),
-      null,
-    );
-    return {
-      ...room,
-      rate_plans: room.rate_plans
-        .filter((p) => p.is_refundable || nonRefundableQualifies(p.bar_cents, refundableBars))
-        .map((p) => ({
-          ...p,
-          cancellation_tier: snapshotTier(tier, p.is_refundable),
-          ...(!p.is_refundable && cheapestRefundable !== null
-            ? { saving_vs_refundable_cents: cheapestRefundable - (p.price_per_night_cents ?? p.bar_cents) }
-            : {}),
-        })),
-    };
-  });
+  return rooms.map((room) => ({
+    ...room,
+    rate_plans: room.rate_plans.map((p) => ({ ...p, cancellation_tier: snapshotTier(tier, p.is_refundable) })),
+  }));
 }

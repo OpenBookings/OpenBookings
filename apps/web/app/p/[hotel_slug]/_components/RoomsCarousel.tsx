@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment, Suspense } from "react";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -8,7 +8,7 @@ import {
   type Transition, type Variants,
 } from "framer-motion";
 import {
-  ChevronLeft, ChevronRight, Calendar, Users, Minus, Plus, Heart, Check, Ban, Coffee, ArrowRight,
+  ChevronLeft, ChevronRight, Calendar, Users, Minus, Plus, Heart, Check, Ban, Coffee, UtensilsCrossed, ArrowRight,
 } from "lucide-react";
 import type { DbRoom, DbRatePlan } from "./constants";
 import { TIER_SUMMARIES } from "@openbookings/pricing";
@@ -19,6 +19,7 @@ import { guestsLabel, partyFromParams, stayDatesLabel, stayFromParams, withStay,
 import { mergeQuote, pruneQuantities, type PricedRate, type QuoteState, type RoomView } from "../_lib/merge-quote";
 import { useStayQuote } from "../_lib/useStayQuote";
 import { fitAdvice } from "../_lib/fit-advice";
+import { groupRates, type RateGroup, type RateLine as RateLineView } from "../_lib/rate-groups";
 import type { RoomCapacity } from "@/components/plug-in/guest-limits";
 import { StayPickers, type StayPanel } from "./StayPickers";
 import { BookSignIn } from "./BookSignIn";
@@ -75,6 +76,11 @@ const rowVariants: Variants = {
  */
 function nightlyPriceCents(plan: DbRatePlan): number {
   return plan.price_per_night_cents ?? plan.bar_cents;
+}
+
+/** Without dates: tonight can't be booked on this rate, so its price is the base rate, shown as "from". */
+function isFromPrice(plan: DbRatePlan): boolean {
+  return plan.price_from === true || plan.price_per_night_cents === undefined;
 }
 
 /**
@@ -208,7 +214,15 @@ function RoomPanel({ room, view, stayFields, viewMode, ratesOffset, liked, onTog
             {room.name}
           </h3>
           <p className="text-sm text-white/60 mt-1">
-            {[room.size_sqm != null ? `${room.size_sqm} m²` : null, room.bed_type].filter(Boolean).join(" · ") || "—"}
+            {/* How many it sleeps, unless the line under it already says so. The
+                rate lines used to carry it; it is the room's, not a rate's. */}
+            {[
+              room.size_sqm != null ? `${room.size_sqm} m²` : null,
+              room.bed_type,
+              !occupancyLine(room, view) && room.max_occupancy != null ? `Sleeps ${room.max_occupancy}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ") || "—"}
           </p>
           {occupancyLine(room, view) && <p className="text-xs text-white/60 mt-1.5">{occupancyLine(room, view)}</p>}
           <ScarcityCue view={view} />
@@ -452,46 +466,55 @@ function ExtraStepper({ label, plural, fee, value, max, onChange }: {
   );
 }
 
-// ── Rate row ──────────────────────────────────────────────────────────────────
+// ── Rate cards ────────────────────────────────────────────────────────────────
+// One glass card per set of meals, then one per package (rate-groups), and in
+// each card one line per rate with its own price and stepper.
 
-type RateRowProps = {
-  rate: DbRatePlan;
+type RateLineProps = {
+  line: RateLineView<DbRatePlan>;
   /** The stay's price, or null: today's price without a stay, "—" while a stay's price is missing. */
   priced: PricedRate | null;
   hasStay: boolean;
   /** False once the room's picks, all its rates together, reach the rooms left. */
   canAdd: boolean;
-  /** This row took the room's last unit: say why + stopped. */
+  /** This line took the room's last unit: say why + stopped. */
   lastOne: boolean;
-  maxOccupancy: number | null;
   qty: number;
   onQtyChange: (v: number) => void;
-  ratesConfirmed: boolean;
+  /** Under the price: "per night", plus what it includes when the card's footer doesn't say it. */
+  priceNote: string;
 };
 
-function RateRow({ rate, priced, hasStay, canAdd, lastOne, maxOccupancy, qty, onQtyChange, ratesConfirmed }: RateRowProps) {
+/** "Until 24 hours before check-in": the free-cancellation window, the line's title already says the rest. */
+function freeCancellationWindow(rate: DbRatePlan): string {
+  return cancellationLine(rate).replace(/^Free cancellation until /, "Until ");
+}
+
+function RateLine({ line, priced, hasStay, canAdd, lastOne, qty, onQtyChange, priceNote }: RateLineProps) {
+  const { rate, label, lessCents } = line;
   const tier = tierOf(rate);
-  const savingCents = priced ? priced.savingCents : hasStay ? 0 : (rate.saving_vs_refundable_cents ?? 0);
   const price = priced ? formatCents(priced.perNightCents) : hasStay ? "—" : formatCents(nightlyPriceCents(rate));
   // Without dates, a rate that can't be booked tonight shows its base rate.
-  const from = !priced && !hasStay && (rate.price_from || rate.price_per_night_cents === undefined);
+  const from = !priced && !hasStay && isFromPrice(rate);
 
   return (
-    <motion.div
-      variants={rowVariants}
-      // Selected rows get the spectrum edge (globals.css), light catching the glass.
-      data-active={qty > 0}
-      className="spectrum-border bg-black/50 backdrop-blur-2xl rounded-2xl border border-white/15 shadow-xl p-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-4"
+    <div
+      className={`grid grid-cols-[minmax(0,1fr)_auto_auto] @max-[520px]:grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-[18px] pt-3 pb-4 border-t border-white/10 transition-colors ${
+        qty > 0 ? "bg-white/5" : ""
+      }`}
     >
-      {/* What you get */}
-      <div className="flex flex-col gap-2.5 min-w-0 flex-1 basis-56">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="font-semibold text-white text-base leading-snug">{rate.name}</p>
-          {savingCents > 0 && (
-            <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-400/15 border border-emerald-400/25 text-emerald-300 leading-tight">
-              Save {formatCents(savingCents)} / night
-            </span>
-          )}
+      {/* What you get: the cancellation terms. */}
+      <div className="flex flex-col gap-1 min-w-0" title={TIER_SUMMARIES[tier]}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="flex items-baseline gap-1.5 font-semibold text-white text-[15px] leading-snug">
+            {rate.is_refundable ? (
+              <Check className="size-3.5 shrink-0 self-center text-emerald-400" strokeWidth={2.4} />
+            ) : (
+              <Ban className="size-3.5 shrink-0 self-center text-amber-300" strokeWidth={2} />
+            )}
+            {rate.is_refundable ? "Free cancellation" : "Non-refundable"}
+          </p>
+          {label && <span className="text-xs text-white/60 truncate">{label}</span>}
           {/* Already in the price: says why it is lower for these dates. */}
           {priced?.discount && (
             <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-400/15 border border-emerald-400/25 text-emerald-300 leading-tight">
@@ -499,71 +522,109 @@ function RateRow({ rate, priced, hasStay, canAdd, lastOne, maxOccupancy, qty, on
             </span>
           )}
         </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {maxOccupancy != null && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none">
-              <Users className="size-3 text-white/60" strokeWidth={2} />
-              Sleeps {maxOccupancy}
-            </span>
-          )}
-          {rate.meal_plan && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none">
-              <Coffee className="size-3 text-white/60" strokeWidth={2} />
-              {rate.meal_plan}
-            </span>
-          )}
-        </div>
-
-        <p title={TIER_SUMMARIES[tier]} className="flex items-start gap-1.5 text-[13px] leading-snug text-white/90">
+        <p className="text-[13px] leading-snug text-white/65">
           {rate.is_refundable ? (
-            <Check className="size-3.5 mt-0.5 shrink-0 text-emerald-400" strokeWidth={2.4} />
+            freeCancellationWindow(rate)
+          ) : lessCents !== null ? (
+            <>
+              <span className="text-emerald-300">{formatCents(lessCents)} less a night</span>
+              {/* On a narrow card the ⊘ and "Non-refundable" carry it; checkout says it in full before payment. */}
+              <span className="@max-[520px]:hidden"> · room price not refunded if you cancel</span>
+            </>
           ) : (
-            <Ban className="size-3.5 mt-0.5 shrink-0 text-amber-300" strokeWidth={2} />
+            TIER_SUMMARIES.non_refundable.replace(/\.$/, "")
           )}
-          {cancellationLine(rate)}
         </p>
       </div>
 
       {/* What it costs */}
-      <div className="flex items-center gap-5 shrink-0 ml-auto">
-        <div className="text-right">
-          <p className="font-serif text-3xl text-white leading-none">
-            {from && <span className="font-sans text-sm text-white/60 mr-1.5">from</span>}
-            {price}
-          </p>
-          {/* Only claimed once the host has confirmed, on record, that their
-              rates include VAT. Until then the property cannot be booked. */}
-          <p className="text-xs text-white/60 mt-1.5">
-            {ratesConfirmed ? `per night · ${nightlyIncludes(rate, priced)}` : "per night · not bookable yet"}
-          </p>
-        </div>
-        <div className="relative flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-label={`One fewer ${rate.name}`}
-            onClick={() => onQtyChange(qty - 1)}
-            disabled={qty === 0}
-            className="size-8 rounded-full border border-white/20 bg-white/5 flex items-center justify-center text-white/90 hover:bg-white/15 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <Minus className="size-3.5" strokeWidth={2} />
-          </button>
-          <span aria-live="polite" className="w-6 text-center text-sm font-medium text-white tabular-nums">{qty}</span>
-          <button
-            type="button"
-            aria-label={`One more ${rate.name}`}
-            onClick={() => onQtyChange(qty + 1)}
-            disabled={!canAdd}
-            className="size-8 rounded-full border border-white/20 bg-white/5 flex items-center justify-center text-white/90 hover:bg-white/15 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-          >
-            <Plus className="size-3.5" strokeWidth={2} />
-          </button>
-          {/* Under the stepper without moving it, inside the row's padding. */}
-          <p role="status" className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 whitespace-nowrap text-[11px] leading-none text-white/60">
-            {lastOne ? "That's the last one" : ""}
-          </p>
-        </div>
+      <div className="text-right">
+        <p className="font-serif text-2xl text-white leading-none whitespace-nowrap">
+          {from && <span className="font-sans text-sm text-white/60 mr-1.5">from</span>}
+          {price}
+        </p>
+        <p className="text-[11px] text-white/60 mt-1.5 whitespace-nowrap">{priceNote}</p>
       </div>
+
+      {/* Below 520px the stepper drops under the price, so the terms keep the width. */}
+      <div className="relative flex items-center gap-1.5 @max-[520px]:col-start-2 @max-[520px]:justify-self-end">
+        <button
+          type="button"
+          aria-label={`One fewer ${rate.name}`}
+          onClick={() => onQtyChange(qty - 1)}
+          disabled={qty === 0}
+          className="size-8 rounded-full border border-white/20 bg-white/5 flex items-center justify-center text-white/90 hover:bg-white/15 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+        >
+          <Minus className="size-3.5" strokeWidth={2} />
+        </button>
+        <span aria-live="polite" className="w-6 text-center text-sm font-medium text-white tabular-nums">{qty}</span>
+        <button
+          type="button"
+          aria-label={`One more ${rate.name}`}
+          onClick={() => onQtyChange(qty + 1)}
+          disabled={!canAdd}
+          className="size-8 rounded-full border border-white/20 bg-white/5 flex items-center justify-center text-white/90 hover:bg-white/15 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+        >
+          <Plus className="size-3.5" strokeWidth={2} />
+        </button>
+        {/* Under the stepper without moving it, inside the line's padding. */}
+        <p role="status" className="absolute top-full right-0 mt-1 whitespace-nowrap text-[11px] leading-none text-white/60">
+          {lastOne ? "That's the last one" : ""}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+type RateCardProps = Omit<RateLineProps, "line" | "priced" | "lastOne" | "qty" | "onQtyChange" | "priceNote"> & {
+  group: RateGroup<DbRatePlan>;
+  priceNoteFor: (rate: DbRatePlan) => string;
+  rates: RoomView["rates"];
+  lastOneRate: string | null;
+  quantities: Record<string, number>;
+  onQtyChange: (id: string, v: number) => void;
+};
+
+function RateCard({ group, rates, lastOneRate, quantities, onQtyChange, priceNoteFor, ...lineProps }: RateCardProps) {
+  const MealIcon = group.meals.lunch || group.meals.dinner ? UtensilsCrossed : group.meals.breakfast ? Coffee : null;
+  return (
+    <motion.div
+      variants={rowVariants}
+      // A card with a picked line gets the spectrum edge (globals.css), light catching the glass.
+      data-active={group.lines.some((l) => (quantities[l.rate.id] ?? 0) > 0)}
+      className="spectrum-border bg-black/50 backdrop-blur-2xl rounded-2xl border border-white/15 shadow-xl overflow-hidden"
+    >
+      <div className="flex items-baseline justify-between gap-3 px-[18px] pt-3.5 pb-2.5">
+        <h4 className="flex items-center gap-2 font-semibold text-white text-[15px] leading-snug min-w-0">
+          {group.kind === "meals" && MealIcon && <MealIcon className="size-4 shrink-0 text-white/70" strokeWidth={1.8} />}
+          {group.title}
+        </h4>
+        {group.subtitle && <span className="text-xs text-white/60 shrink-0">{group.subtitle}</span>}
+      </div>
+      {group.inclusions.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-[18px] pb-3">
+          {group.inclusions.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+      {group.lines.map((line) => (
+        <RateLine
+          key={line.rate.id}
+          line={line}
+          priced={rates[line.rate.id] ?? null}
+          lastOne={lastOneRate === line.rate.id}
+          qty={quantities[line.rate.id] ?? 0}
+          onQtyChange={(v) => onQtyChange(line.rate.id, v)}
+          priceNote={priceNoteFor(line.rate)}
+          {...lineProps}
+        />
+      ))}
     </motion.div>
   );
 }
@@ -596,16 +657,35 @@ function RoomSlide({
 }: RoomSlideProps) {
   const imageCount = room.images.length;
   const shownRates = room.rate_plans.filter((rate) => rate.id in view.rates);
+  // The price each line shows, where it can be compared: a "from" price is
+  // only a lower bound, so no saving is worked out from it.
+  const groups = groupRates(shownRates, (rate) => {
+    const priced = view.rates[rate.id];
+    if (priced) return priced.perNightCents;
+    if (stayFields.hasStay || isFromPrice(rate)) return null;
+    return nightlyPriceCents(rate);
+  });
+  // The rates in the order the cards show them.
+  const lineOrder = groups.flatMap((g) => g.lines.map((l) => l.rate));
   const picked = room.rate_plans.reduce((n, rate) => n + (quantities[rate.id] ?? 0), 0);
   const canAdd = view.unitsLeft === null || picked < view.unitsLeft;
-  // "That's the last one" goes on the row the guest just added to; picks made
-  // before this room was on screen fall back to the lowest picked row.
+  // "That's the last one" goes on the line the guest just added to; picks made
+  // before this room was on screen fall back to the lowest picked line.
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const lastOneRate = canAdd
     ? null
     : lastAdded && (quantities[lastAdded] ?? 0) > 0 && shownRates.some((r) => r.id === lastAdded)
       ? lastAdded
-      : ([...shownRates].reverse().find((r) => (quantities[r.id] ?? 0) > 0)?.id ?? null);
+      : ([...lineOrder].reverse().find((r) => (quantities[r.id] ?? 0) > 0)?.id ?? null);
+  // What the prices include is said once, under the cards, when it is the
+  // same for every line; otherwise each line says it, as it always has. Only
+  // claimed once the host has confirmed, on record, that their rates include
+  // VAT. Until then the property cannot be booked.
+  const includes = new Set(shownRates.map((rate) => nightlyIncludes(rate, view.rates[rate.id])));
+  const footer = ratesConfirmed && includes.size === 1 ? `All prices ${[...includes][0].replace(/^incl\. /, "include ")}.` : null;
+  const priceNoteFor = (rate: DbRatePlan) =>
+    !ratesConfirmed ? "per night · not bookable yet" : footer ? "per night" : `per night · ${nightlyIncludes(rate, view.rates[rate.id])}`;
+  const packagesStart = groups.findIndex((g) => g.kind === "package");
 
   return (
     <>
@@ -714,7 +794,8 @@ function RoomSlide({
       {/* Rate rows, to the right of where the panel lands in rates mode. Room
           for the summary bar is kept free at the bottom. */}
       <div
-        className="absolute z-10 overflow-y-auto overflow-x-hidden [&::-webkit-scrollbar]:w-px [&::-webkit-scrollbar-thumb]:bg-white/10"
+        // A container: the rate lines lay out by the width they get, not the window's.
+        className="@container absolute z-10 overflow-y-auto overflow-x-hidden [&::-webkit-scrollbar]:w-px [&::-webkit-scrollbar-thumb]:bg-white/10"
         style={{
           top: PANEL_INSET_PX,
           bottom: PANEL_INSET_PX + 72,
@@ -739,23 +820,33 @@ function RoomSlide({
               No rates available for this room yet.
             </motion.p>
           )}
-          {shownRates.map((rate) => (
-            <RateRow
-              key={rate.id}
-              rate={rate}
-              priced={view.rates[rate.id] ?? null}
-              hasStay={stayFields.hasStay}
-              canAdd={canAdd}
-              lastOne={lastOneRate === rate.id}
-              maxOccupancy={room.max_occupancy}
-              qty={quantities[rate.id] ?? 0}
-              onQtyChange={(v) => {
-                if (v > (quantities[rate.id] ?? 0)) setLastAdded(rate.id);
-                onQtyChange(rate.id, v);
-              }}
-              ratesConfirmed={ratesConfirmed}
-            />
+          {groups.map((group, i) => (
+            <Fragment key={group.key}>
+              {i === packagesStart && (
+                <motion.p variants={rowVariants} className="px-1 -mb-1 text-xs font-medium text-white/60">
+                  Packages
+                </motion.p>
+              )}
+              <RateCard
+                group={group}
+                rates={view.rates}
+                hasStay={stayFields.hasStay}
+                canAdd={canAdd}
+                lastOneRate={lastOneRate}
+                quantities={quantities}
+                onQtyChange={(id, v) => {
+                  if (v > (quantities[id] ?? 0)) setLastAdded(id);
+                  onQtyChange(id, v);
+                }}
+                priceNoteFor={priceNoteFor}
+              />
+            </Fragment>
           ))}
+          {footer && groups.length > 0 && (
+            <motion.p variants={rowVariants} className="px-1 text-xs text-white/60">
+              {footer}
+            </motion.p>
+          )}
           {quoteFailed && (
             <motion.p
               variants={rowVariants}

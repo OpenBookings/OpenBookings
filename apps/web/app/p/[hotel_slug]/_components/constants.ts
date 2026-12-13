@@ -1,4 +1,4 @@
-import type { CancellationTier } from "@openbookings/pricing";
+import type { CancellationTier, RateMeals } from "@openbookings/pricing";
 
 export const NAV_SECTIONS = [
   { id: "overview", label: "Overview" },
@@ -25,10 +25,14 @@ export type DbRatePlan = {
   /** true = follows the property's cancellation tier; false = Non-refundable. */
   is_refundable: boolean;
   meal_plan: string | null;
+  /** The meals the rate includes: the room stage groups rates by them (rate-groups). */
+  meals: RateMeals;
+  /** Extras the rate includes (`parking`, `spa_access`…); any make it a package. */
+  extras: string[];
+  /** The host's own words for anything else the rate includes; also makes it a package. */
+  other_inclusion: string | null;
   /** Set at render time by withCancellationTerms. */
   cancellation_tier?: CancellationTier;
-  /** Non-refundable only: how many cents less a night costs than the cheapest refundable rate. */
-  saving_vs_refundable_cents?: number;
   /**
    * What the guest pays, in cents, for one night from today, all-in: the rate with its
    * overrides and modifiers, plus tourist tax. Set at render time by

@@ -10,7 +10,6 @@ import {
 } from "@openbookings/db";
 import {
   freeCancellationUntil,
-  offeredRates,
   perBookingTouristTaxCents,
   perRoomParty,
   resolveRoom,
@@ -39,10 +38,10 @@ import { MAX_INFANTS_PER_ROOM, MAX_ROOMS, todayInZone, type StayInput } from "./
  * for the guest's dates.
  *
  * Unbookable rooms and rates come back with their reasons; hiding them is the
- * page's call. The one thing left out is a Non-refundable rate that is not at
- * least 10% cheaper than a bookable refundable rate on the same room (Annex B
- * B.4.2), the same rule the listing applies (`withCancellationTerms`). With no
- * bookable refundable rate it is offered on its own (B.4.1).
+ * page's call. Every active rate is quoted, Non-refundable ones whatever their
+ * price: Annex B B.4 asks a host to price one below its comparable refundable
+ * rate but no longer hides a rate that isn't, so a guest can book any rate the
+ * host offers.
  */
 
 export type QuotedRatePlan = {
@@ -293,18 +292,9 @@ type PricedRoom = {
   plans: { row: PlanRow; priced: ResolvedRoom }[];
 };
 
-/**
- * Each room's rate plans priced for one party, with Non-refundable rates that
- * fail Annex B B.4.2 for this stay already dropped: next to a refundable rate
- * on the same room that can be booked for these dates (no rate-plan reasons),
- * a Non-refundable rate must cost at least 10% less. Without one it is offered
- * on its own (B.4.1). The comparison is on the stay's room price, the number
- * the guest would pay, not the base rate. Room-level reasons (sold out,
- * closed…) hit every rate alike, so they don't decide this.
- */
+/** Each room's rate plans, every one of them, priced for one party. */
 function priceRooms(
   rows: PlanRow[],
-  byRoom: Map<string, RoomAvailability>,
   party: { adults: number; children: number; infants?: number; cots?: number; extraBeds?: number; perBookingCharges?: boolean },
   arrivalDate: string,
   today: string,
@@ -314,15 +304,6 @@ function priceRooms(
     const room = rooms.get(row.room_id) ?? { roomId: row.room_id, name: row.room_name, roomType: row.room_type, plans: [] };
     room.plans.push({ row, priced: resolveRoom(row, { ...party, arrivalDate }, today) });
     rooms.set(row.room_id, room);
-  }
-  for (const room of rooms.values()) {
-    const plans = byRoom.get(room.roomId)?.ratePlans ?? [];
-    room.plans = offeredRates(room.plans, (p) => ({
-      roomId: room.roomId,
-      isRefundable: p.row.is_refundable,
-      open: plans.some((a) => a.ratePlanId === p.row.rate_plan_id && a.reasons.length === 0),
-      priceCents: p.priced.room_price_cents,
-    }));
   }
   return [...rooms.values()];
 }
@@ -350,7 +331,7 @@ export async function quoteStay(
   const today = todayInZone(property.timezone, i.now);
 
   const rooms: QuotedRoom[] = [];
-  for (const room of priceRooms(rows, byRoom, party, checkIn, today)) {
+  for (const room of priceRooms(rows, party, checkIn, today)) {
     const a = byRoom.get(room.roomId);
     if (!a) continue;
     const reasons = roomReasons(a, party);
@@ -507,7 +488,6 @@ export async function priceSelection(
     if (extrasProblem) return invalid(extrasProblem);
     const [room] = priceRooms(
       roomRows,
-      byRoom,
       {
         adults: s.adults,
         children: s.children,

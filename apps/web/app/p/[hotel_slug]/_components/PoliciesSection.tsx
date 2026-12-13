@@ -44,7 +44,14 @@ export function PoliciesSection({
       body: `${TIER_SUMMARIES[tier]} ${EARLY_DEPARTURE_LINE} ${NO_SHOW_LINE} Exact dates are shown at checkout.`,
     },
     ...(hasNonRefundable
-      ? [{ Icon: XCircle, title: "Non-refundable rates", body: "Some rates are non-refundable and cheaper." }]
+      ? [
+          {
+            Icon: XCircle,
+            title: "Non-refundable rates",
+            // Not "and cheaper": a host may price one at or above a refundable rate.
+            body: `Some rates are non-refundable. ${TIER_SUMMARIES.non_refundable}`,
+          },
+        ]
       : []),
     ...(hotel.prepayment_required
       ? [

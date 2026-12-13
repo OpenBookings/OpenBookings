@@ -10,6 +10,9 @@ const plan = (id: string, over: Partial<DbRatePlan> = {}): DbRatePlan => ({
   currency: "EUR",
   is_refundable: true,
   meal_plan: null,
+  meals: { breakfast: false, lunch: false, dinner: false },
+  extras: [],
+  other_inclusion: null,
   ...over,
 });
 
@@ -94,7 +97,6 @@ describe("mergeQuote", () => {
       totalCents: 36900,
       perNightCents: 12300,
       freeCancellationUntil: "2026-12-15T14:00:00.000Z",
-      savingCents: 0,
       discount: null,
       partyTotals: { "2/0/0": 36900, "1/0/0": 33900 },
     });
@@ -151,19 +153,19 @@ describe("mergeQuote", () => {
     expect(soldOut).toMatchObject({ visible: false, othersBooking: false, scarcity: null });
   });
 
-  test("a non-refundable rate's saving is per night against the cheapest refundable rate", () => {
+  test("a Non-refundable rate is shown whatever its price; comparing it is the room stage's call (rate-groups)", () => {
     const rooms = [room("a", [plan("flex"), plan("nr", { is_refundable: false })])];
     const [a] = mergeQuote(
       rooms,
       ready([
         quotedRoom("a", [
           quoted("flex", { stayTotalCents: 30000, totalCents: 30000, touristTax: { totalCents: 0, lines: [] } }),
-          quoted("nr", { isRefundable: false, stayTotalCents: 24000, totalCents: 24000, touristTax: { totalCents: 0, lines: [] } }),
+          quoted("nr", { isRefundable: false, stayTotalCents: 32000, totalCents: 32000, touristTax: { totalCents: 0, lines: [] } }),
         ]),
       ]),
     );
-    expect(a.rates.nr?.savingCents).toBe(2000);
-    expect(a.rates.flex?.savingCents).toBe(0);
+    expect(a.rates.flex?.perNightCents).toBe(10000);
+    expect(a.rates.nr?.perNightCents).toBe(10667);
   });
 });
 
