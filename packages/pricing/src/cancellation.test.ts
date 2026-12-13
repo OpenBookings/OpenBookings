@@ -8,8 +8,10 @@ import {
   reservationPolicy,
   calculateRefund,
   localTimeToUtc,
-  nonRefundableQualifies,
-  offeredRates,
+  NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
+  checkNonRefundable,
+  comparableRefundableCents,
+  recommendedNonRefundableMaxCents,
   POLICY_VERSION,
   snapshotTier,
   type CancellationTier,
@@ -235,51 +237,64 @@ describe("calculateRefund — money in whole cents", () => {
   });
 });
 
-describe("nonRefundableQualifies", () => {
-  test("exactly 10% cheaper qualifies", () => {
-    expect(nonRefundableQualifies(9000, [10000])).toBe(true);
+describe("comparableRefundableCents", () => {
+  const none = { breakfast: false, lunch: false, dinner: false };
+  const bb = { breakfast: true, lunch: false, dinner: false };
+  const hb = { breakfast: true, lunch: false, dinner: true };
+  const r = (priceCents: number, isRefundable: boolean, meals = none, open = true, roomId = "deluxe") => ({
+    roomId,
+    isRefundable,
+    open,
+    priceCents,
+    meals,
   });
 
-  test("a cent less than 10% cheaper does not", () => {
-    expect(nonRefundableQualifies(9001, [10000])).toBe(false);
+  test("the cheapest open refundable rate on the room with the same meals", () => {
+    const nr = r(15000, false);
+    expect(comparableRefundableCents(nr, [r(20000, true), r(25000, true, hb), r(99900, true)])).toBe(20000);
   });
 
-  test("one qualifying refundable rate is enough", () => {
-    expect(nonRefundableQualifies(8000, [8500, 10000])).toBe(true);
+  test("a refundable rate with more meals counts; one with fewer doesn't", () => {
+    expect(comparableRefundableCents(r(13780, false, bb), [r(19610, true), r(26000, true, hb)])).toBe(26000);
   });
 
-  test("with no refundable rate on offer it stands on its own", () => {
-    expect(nonRefundableQualifies(5000, [])).toBe(true);
+  test("closed rates, other rooms and other Non-refundable rates don't count", () => {
+    const nr = r(15000, false);
+    expect(comparableRefundableCents(nr, [r(10000, true, none, false), r(11000, true, none, true, "superior"), r(9000, false)])).toBeNull();
+  });
+
+  test("a package with dinner has nothing to compare with next to room-only rates", () => {
+    expect(comparableRefundableCents(r(32000, false, hb), [r(20000, true), r(21200, true, bb)])).toBeNull();
   });
 });
 
-describe("offeredRates", () => {
-  const r = (id: string, roomId: string, priceCents: number, isRefundable: boolean, open = true) => ({
-    id,
-    roomId,
-    priceCents,
-    isRefundable,
-    open,
-  });
-  const ids = (rates: ReturnType<typeof r>[]) => offeredRates(rates, (x) => x).map((x) => x.id);
-
-  test("a room with only Non-refundable rates offers them all", () => {
-    expect(ids([r("a", "superior", 10900, false), r("b", "superior", 12500, false)])).toEqual(["a", "b"]);
+describe("checkNonRefundable", () => {
+  test("cheaper than the comparable rate, and 10% cheaper meets the recommendation", () => {
+    expect(checkNonRefundable(17649, 19610)).toEqual({
+      kind: "below",
+      comparableCents: 19610,
+      lessCents: 1961,
+      recommendedMaxCents: 17649,
+      meetsRecommendation: true,
+    });
   });
 
-  test("next to an open refundable rate, only one at least 10% cheaper is offered", () => {
-    expect(ids([r("flex", "deluxe", 18500, true), r("nr", "deluxe", 13000, false), r("nr-dear", "deluxe", 17000, false)])).toEqual([
-      "flex",
-      "nr",
-    ]);
+  test("a cent below is still below, short of the recommendation", () => {
+    expect(checkNonRefundable(19609, 19610)).toMatchObject({ kind: "below", lessCents: 1, meetsRecommendation: false });
   });
 
-  test("a refundable rate closed for the stay does not count", () => {
-    expect(ids([r("flex", "deluxe", 10000, true, false), r("nr", "deluxe", 9900, false)])).toEqual(["flex", "nr"]);
+  test("the same price or more is not below", () => {
+    expect(checkNonRefundable(19610, 19610)).toEqual({ kind: "not_below", comparableCents: 19610, moreCents: 0, recommendedMaxCents: 17649 });
+    expect(checkNonRefundable(20000, 19610)).toMatchObject({ kind: "not_below", moreCents: 390 });
   });
 
-  test("rooms are judged apart", () => {
-    expect(ids([r("flex", "deluxe", 10000, true), r("nr", "superior", 9900, false)])).toEqual(["flex", "nr"]);
+  test("with nothing to compare with it stands on its own", () => {
+    expect(checkNonRefundable(50000, null)).toEqual({ kind: "alone" });
+  });
+
+  test("the recommended price is rounded down to the cent", () => {
+    expect(recommendedNonRefundableMaxCents(10001)).toBe(9000);
+    expect(NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT).toBe(10);
   });
 });
 

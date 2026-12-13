@@ -233,53 +233,89 @@ export function calculateRefund(s: PolicySnapshot, nights: NightValue[], e: Refu
 }
 
 /**
- * Annex B B.4.2: next to a refundable rate, how much cheaper a Non-refundable
- * rate must be, in whole percent.
+ * Annex B B.4 (Host Agreement 1.9): how much below its comparable refundable
+ * rate we recommend a Non-refundable rate to be, in whole percent. Advice
+ * only: the dashboard suggests it and the help docs state it, but nothing
+ * refuses or hides a rate for missing it.
  */
-export const NON_REFUNDABLE_MIN_DISCOUNT_PERCENT = 10;
+export const NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT = 10;
 
-/**
- * Annex B B.4: a Non-refundable rate may be offered on its own (B.4.1). Next to
- * refundable rates on the same room it must be at least
- * NON_REFUNDABLE_MIN_DISCOUNT_PERCENT cheaper than one of
- * them (B.4.2). `refundableTotalsCents` are the refundable rates on offer, for
- * the same stay; none means there is nothing to compare with. Totals in cents;
- * integer maths, so 9000 vs 10000 is exact.
- */
-export function nonRefundableQualifies(nonRefundableTotalCents: number, refundableTotalsCents: number[]): boolean {
-  if (refundableTotalsCents.length === 0) return true;
-  const keep = 100 - NON_REFUNDABLE_MIN_DISCOUNT_PERCENT;
-  return refundableTotalsCents.some((r) => nonRefundableTotalCents * 100 <= r * keep);
+/** The meals a rate can include: what decides which rates are comparable. */
+export const RATE_MEALS = ["breakfast", "lunch", "dinner"] as const;
+export type RateMeal = (typeof RATE_MEALS)[number];
+export type RateMeals = Record<RateMeal, boolean>;
+
+/** Does `rate` include every meal `needed` includes? */
+export function includesMeals(rate: RateMeals, needed: RateMeals): boolean {
+  return RATE_MEALS.every((m) => rate[m] || !needed[m]);
 }
 
-/** What `offeredRates` needs to know about one rate, for the stay asked. */
-export type OfferedRateView = {
+/** Exactly the same meals: the rates a guest sees in one group. */
+export function sameMeals(a: RateMeals, b: RateMeals): boolean {
+  return RATE_MEALS.every((m) => a[m] === b[m]);
+}
+
+/** What the Non-refundable comparison needs to know about one rate, for one stay or night. */
+export type ComparableRateView = {
   roomId: string;
   isRefundable: boolean;
   /** Bookable for the stay on its own terms (no rate-plan reasons). */
   open: boolean;
-  /** The stay's room price, the number the guest would pay. */
+  /** The price the guest would pay, for the stay or the night compared. */
   priceCents: number;
+  meals: RateMeals;
 };
 
 /**
- * The rates a guest may be offered for one stay: every refundable rate, and
- * each Non-refundable rate that keeps `nonRefundableQualifies` against the
- * open refundable rates on its own room. Search and the stay quote both judge
- * by this, so a search card is never priced from a rate the property page
- * hides.
+ * Annex B B.4.2: the refundable rate a Non-refundable rate is compared with is
+ * the cheapest one that is open, on the same room, and includes every meal it
+ * includes. Extras (parking, spa access, late check-out…) and the host's own
+ * words don't count: they cost the host little, so they can't switch the
+ * comparison off. Null when there is none, and the rate stands on its own.
  */
-export function offeredRates<T>(rates: T[], view: (rate: T) => OfferedRateView): T[] {
-  const views = rates.map(view);
-  const refundable = new Map<string, number[]>();
-  for (const v of views) {
-    if (!v.isRefundable || !v.open) continue;
-    refundable.set(v.roomId, [...(refundable.get(v.roomId) ?? []), v.priceCents]);
+export function comparableRefundableCents(nonRefundable: ComparableRateView, rates: ComparableRateView[]): number | null {
+  let cheapest: number | null = null;
+  for (const r of rates) {
+    if (!r.isRefundable || !r.open || r.roomId !== nonRefundable.roomId) continue;
+    if (!includesMeals(r.meals, nonRefundable.meals)) continue;
+    if (cheapest === null || r.priceCents < cheapest) cheapest = r.priceCents;
   }
-  return rates.filter((_, i) => {
-    const v = views[i];
-    return v.isRefundable || nonRefundableQualifies(v.priceCents, refundable.get(v.roomId) ?? []);
-  });
+  return cheapest;
+}
+
+/** The highest price that meets the recommendation, in cents, rounded down. */
+export function recommendedNonRefundableMaxCents(comparableCents: number): number {
+  return Math.floor((comparableCents * (100 - NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT)) / 100);
+}
+
+export type NonRefundableCheck =
+  /** No comparable refundable rate: nothing to compare with (B.4.1). */
+  | { kind: "alone" }
+  /** Cheaper than the comparable rate, as B.4.2 asks. */
+  | {
+      kind: "below";
+      comparableCents: number;
+      lessCents: number;
+      recommendedMaxCents: number;
+      meetsRecommendation: boolean;
+    }
+  /** The same price or more: the host is warned, the rate stays bookable. */
+  | { kind: "not_below"; comparableCents: number; moreCents: number; recommendedMaxCents: number };
+
+/** How a Non-refundable price sits against its comparable refundable rate. */
+export function checkNonRefundable(nonRefundableCents: number, comparableCents: number | null): NonRefundableCheck {
+  if (comparableCents === null) return { kind: "alone" };
+  const recommendedMaxCents = recommendedNonRefundableMaxCents(comparableCents);
+  if (nonRefundableCents < comparableCents) {
+    return {
+      kind: "below",
+      comparableCents,
+      lessCents: comparableCents - nonRefundableCents,
+      recommendedMaxCents,
+      meetsRecommendation: nonRefundableCents <= recommendedMaxCents,
+    };
+  }
+  return { kind: "not_below", comparableCents, moreCents: nonRefundableCents - comparableCents, recommendedMaxCents };
 }
 
 // ── What can happen to a booking now ──────────────────────────────────────────

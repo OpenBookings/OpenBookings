@@ -31,7 +31,7 @@ describe("labels", () => {
       "Free cancellation until 7 days before check-in. After that, the room price isn't refunded.",
     );
     expect(TIER_SUMMARIES.non_refundable).toBe(
-      "The room price isn't refunded if you cancel. Cheaper than the refundable rate.",
+      "The room price isn't refunded if you cancel.",
     );
     expect(Object.keys(TIER_SUMMARIES).sort()).toEqual(["flex", "non_refundable", "standard"]);
   });
