@@ -154,7 +154,7 @@ Shared brand tokens, currently business-only, move to the foundation:
 --ob-sidebar:     oklch(10.5% 0.008 262)
 ```
 
-**Accent is blue.** `.impeccable.md` §Aesthetic Direction: *"Accent color is blue (already established)"*, realised as `--accent-9` / `--ob-brand`. Teal `#00C8A8` is not part of the foundation (see D6). The `--spectrum-*` / `--mk-*` tokens are **not** foundation either. They are the business marketing voice (§3.5), defined in `apps/business/app/globals.css`. `apps/web` carries the six `--spectrum-*` stops too, with identical values, for one use only: the selected rate row edge (see the table in §3.5). Add more web uses deliberately, not by copying.
+**Accent is blue.** `.impeccable.md` §Aesthetic Direction: *"Accent color is blue (already established)"*, realised as `--accent-9` / `--ob-brand`. Teal `#00C8A8` is not part of the foundation (see D6). The `--spectrum-*` / `--mk-*` tokens are **not** foundation either. They are the business marketing voice (§3.5), defined in `apps/business/app/globals.css`. `apps/web` carries the six `--spectrum-*` stops too, with identical values, for two uses only: the selected rate row edge and the search bar edge while a search runs (see the table in §3.5). Add more web uses deliberately, not by copying.
 
 ### 2.2 Type scale
 
@@ -419,6 +419,7 @@ The spectrum is pastel on purpose: L 77–91%, C ≈ 0.1. Do not raise the chrom
 | Closing card edge | `.spectrum-hairline` in `FinalCTA.tsx` | 1px line along the top edge, fading out at both ends |
 | Small accents | status dots, ↑ arrows, founder-note numbers, FAQ link underlines, `::selection` | single spectrum colour each, per the token roles above |
 | Selected rate row (`apps/web`) | `.spectrum-border` in `apps/web/app/globals.css`, set by `data-active` in `RoomsCarousel.tsx` | 1px edge through all six stops, each mixed 45% toward white, at 85% opacity; fades in over 300ms; only on rows the guest has picked |
+| Search bar edge while a search runs (`apps/web`) | `.search-light` in `apps/web/app/globals.css`, drawn by `components/search/SearchLight.tsx` | one 1.5px light with a soft tail following the bar's border from the left side, clockwise, 2.6s a lap; it takes the colour of the place it passes (coral left, lilac right), so only one or two show at once; fades out when the results arrive. It moves `stroke-dashoffset`, the one exception to rule 8, because nothing else follows a border at an even pace. Reduced motion: the whole edge glows faintly and stays still |
 
 **Rules**
 

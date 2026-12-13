@@ -3,6 +3,8 @@ import FocusOverlay from "@/components/plug-in/FocusOverlay";
 import { Calendar05 } from "@/components/plug-in/DatePicker";
 import { SearchBar } from "@/components/plug-in/SearchBar";
 import { GuestSelector } from "@/components/plug-in/GuestSelector";
+import { SearchLight } from "@/components/search/SearchLight";
+import { Spinner } from "@/components/ui/spinner";
 import {
   CalendarIcon,
   PersonIcon,
@@ -32,6 +34,8 @@ interface SearchBarOverlayProps {
   setOpenGuestSelector: (open: boolean) => void;
   onSearch: () => void;
   isDirty?: boolean;
+  /** A search is running: a light follows the bar's border and the button spins. */
+  isSearching?: boolean;
 }
 
 export function SearchBarOverlay({
@@ -57,7 +61,11 @@ export function SearchBarOverlay({
   setOpenGuestSelector,
   onSearch,
   isDirty = true,
+  isSearching = false,
 }: SearchBarOverlayProps) {
+  // A changed search can be sent while another runs, so then the button is itself again.
+  const showSpinner = isSearching && !isDirty;
+
   const formatDate = (date: Date): string => {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -69,7 +77,8 @@ export function SearchBarOverlay({
     <>
       {/* Search bar at bottom center - horizontal layout */}
       
-        <div className="bg-black/30 backdrop-blur-2xl rounded-2xl border border-white/20 shadow-2xl p-2">
+        <div className="relative bg-black/30 backdrop-blur-2xl rounded-2xl border border-white/20 shadow-2xl p-2">
+          <SearchLight active={isSearching} />
           <div className="flex items-stretch gap-0">
 
             {/* Destination */}
@@ -128,10 +137,13 @@ export function SearchBarOverlay({
             {/* Search Button */}
             <button
               disabled={!isDirty}
-              className={`ml-2 px-6 py-3 rounded-xl font-semibold transition-all text-sm shrink-0 ${
+              aria-label={showSpinner ? "Searching" : undefined}
+              className={`relative ml-2 px-6 py-3 rounded-xl font-semibold transition-all text-sm shrink-0 ${
                 isDirty
                   ? "bg-white/95 text-gray-900 hover:bg-white shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                  : "bg-white/20 text-white/40 cursor-not-allowed"
+                  : showSpinner
+                    ? "bg-white/95 text-gray-900 shadow-lg cursor-default"
+                    : "bg-white/20 text-white/40 cursor-not-allowed"
               }`}
               onClick={() => {
                 if (!isDirty) return;
@@ -147,7 +159,13 @@ export function SearchBarOverlay({
                 onSearch();
               }}
             >
-              Search
+              {/* The word keeps its place under the spinner, so the bar doesn't move. */}
+              <span className={showSpinner ? "invisible" : undefined}>Search</span>
+              {showSpinner && (
+                <span className="absolute inset-0 grid place-items-center">
+                  <Spinner role={undefined} aria-label={undefined} aria-hidden className="size-5 motion-reduce:animate-none" />
+                </span>
+              )}
             </button>
           </div>
         </div>

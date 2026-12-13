@@ -264,6 +264,75 @@
       transparent 212px);
 }
 
+/*
+ * The light that follows the search bar's border while a search runs
+ * (components/search/SearchLight.tsx). Each rect is one layer of the tail: a
+ * dash on a path of length 100, so the pace is even and a lap takes the same
+ * time at every width. The lap starts at 97, on the left side, because the path
+ * itself starts at the top left. Slow on purpose: a normal search is done in
+ * about half a second and shows only the first fifth.
+ */
+.search-light {
+  position: absolute;
+  /* On the middle of the bar's 1px border. */
+  inset: -0.5px;
+  width: calc(100% + 1px);
+  height: calc(100% + 1px);
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 350ms ease-out;
+}
+
+.search-light[data-active="true"] {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+.search-light rect {
+  fill: none;
+  stroke-width: 1.5;
+  opacity: 0.1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .search-light rect {
+    opacity: 0.2;
+    stroke-dasharray: calc(var(--length) * 1px) calc(100px - var(--length) * 1px);
+    animation: search-light-lap 2.6s linear infinite;
+  }
+
+  /* The same light, much fainter, over the empty cards. */
+  .poster-sweep::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.06) 50%, transparent 80%);
+    animation: poster-sweep 2.6s ease-in-out infinite;
+    animation-delay: calc(var(--index) * 160ms);
+  }
+}
+
+@keyframes search-light-lap {
+  from {
+    stroke-dashoffset: calc(var(--length) * 1px - 97px);
+  }
+  to {
+    stroke-dashoffset: calc(var(--length) * 1px - 197px);
+  }
+}
+
+@keyframes poster-sweep {
+  60%,
+  to {
+    transform: translateX(100%);
+  }
+}
+
 /* Glassmorphism search box field — shared token for all search form fields */
 .search-box-field {
   background-color: rgb(255 255 255 / 0.05);
