@@ -12,7 +12,7 @@ import type { RoomRow } from "@openbookings/pricing";
 import { getPostHogClient } from "@openbookings/analytics/server";
 import { NextRequest, NextResponse } from "next/server";
 import { parseStayInput, todayInZone, type StayInput } from "@/lib/booking/stay-input";
-import { offeredSearchRates, orderByAvailability, priceCandidates } from "./availability-order";
+import { orderByAvailability, priceCandidates } from "./availability-order";
 import { pointBoundErrors } from "./search-bounds";
 import { priceSearchStays } from "./search-pricing";
 import { resolveSearchTarget } from "./search-target";
@@ -316,9 +316,7 @@ async function runSearch(input: SearchInput, testing: boolean) {
   // A room qualifies when it takes the largest share of the party; the card
   // is priced for all the rooms searched, each with its own share.
   const party = perRoomParty(input)
-  const offered = offeredSearchRates(roomRows, rooms, party, input.checkIn)
-
-  const results = priceSearchStays(priceCandidates(offered, rooms, availability, party), {
+  const results = priceSearchStays(priceCandidates(roomRows, rooms, availability, party), {
     adults: input.adults,
     children: input.children,
     infants: input.infants,

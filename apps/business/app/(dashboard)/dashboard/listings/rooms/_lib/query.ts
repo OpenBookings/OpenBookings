@@ -17,8 +17,9 @@ import type {
  * without being joined back to both.
  *
  * `size_sqm` is numeric and node-postgres hands numerics back as strings, so
- * it crosses into the domain through `num`. `bar_cents` is never read as a price
- * here — only as "has R&A priced this yet".
+ * it crosses into the domain through `num`. `bar_cents` is not shown as a price
+ * to edit here: it says whether R&A has priced the rate yet, and it is what the
+ * Sheet compares a Non-refundable rate on (Annex B B.4).
  */
 
 const num = (v: string | null): number | null => (v === null ? null : Number(v));
@@ -163,6 +164,8 @@ interface RateRow {
   is_refundable: boolean;
   is_active: boolean;
   priced: boolean;
+  /** bigint as text; see `num`. */
+  bar_cents: string;
   sort_order: number;
 }
 
@@ -184,6 +187,7 @@ function toRateRecord(r: RateRow): RatePlanRecord {
     refundable: r.is_refundable,
     active: r.is_active,
     priced: r.priced,
+    barCents: Number(r.bar_cents),
     sortOrder: r.sort_order,
   };
 }
@@ -193,7 +197,7 @@ const RATE_COLUMNS = `
   rp.id, rp.room_id, rp.name, rp.description,
   rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
   rp.extras, rp.other_inclusion, rp.min_advance_booking, rp.max_advance_booking,
-  rp.is_refundable, rp.is_active, (rp.bar_cents > 0) AS priced, rp.sort_order`;
+  rp.is_refundable, rp.is_active, (rp.bar_cents > 0) AS priced, rp.bar_cents, rp.sort_order`;
 
 /**
  * Two queries, for the same reason the Property editor uses two: the second

@@ -20,6 +20,8 @@ import type {
 } from "../_lib/types";
 import { formatCents } from "@openbookings/pricing/money";
 import { availabilityLevel } from "../_lib/derive";
+import { nonRefundableNightText, roomNonRefundableNights } from "../_lib/non-refundable-nights";
+import type { NonRefundableWarning } from "../../rooms/_lib/refundable-guard";
 import type { DraftEdit } from "../_lib/use-ari-draft";
 import { buildRuns, openPlanSummary } from "../_lib/runs";
 import { adjustmentChip, chipLabel, reasonsPhrase } from "../_lib/status-copy";
@@ -156,6 +158,14 @@ export function AriGrid({
     [],
   );
 
+  // Annex B B.4: the Non-refundable nights that cost as much as or more than
+  // their comparable refundable rate, marked amber. Per room, from the
+  // published prices: a staged price shows its mark once it is published.
+  const nonRefundableMarks = React.useMemo(
+    () => new Map(data.rooms.map((room) => [room.id, roomNonRefundableNights(room)])),
+    [data.rooms],
+  );
+
   const gridTemplate = `${RAIL_WIDTH}px repeat(${columnCount}, minmax(${COLUMN_MIN}px, 1fr))`;
   const minWidth = RAIL_WIDTH + columnCount * (COLUMN_MIN + GAP);
 
@@ -210,6 +220,7 @@ export function AriGrid({
               draftEditFor={draftEditFor}
               onRangeSelect={onRangeSelect}
               rangeSelection={rangeSelection}
+              nonRefundable={nonRefundableMarks.get(room.id)?.get(plan.id)}
             />
           ),
         });
@@ -718,6 +729,7 @@ function RatePlanRowView({
   draftEditFor,
   onRangeSelect,
   rangeSelection,
+  nonRefundable,
 }: RowCommonProps & {
   room: RoomTypeRow;
   plan: RatePlanRow;
@@ -727,6 +739,8 @@ function RatePlanRowView({
   draftEditFor: DraftEditLookup;
   onRangeSelect: AriGridProps["onRangeSelect"];
   rangeSelection: RangeSelection | null;
+  /** Per column, for a Non-refundable plan: the night is not below its comparable rate. */
+  nonRefundable?: (NonRefundableWarning | null)[];
 }) {
   const runs = buildRuns(plan.cells);
   // Only this row's own selection highlights. A range belongs to one rate
@@ -779,6 +793,7 @@ function RatePlanRowView({
           draftEditFor={draftEditFor}
           onRangeSelect={onRangeSelect}
           range={range}
+          nonRefundable={nonRefundable?.[run.startIndex] ?? null}
           isToday={run.cells[0].date === today}
           active={
             selection?.kind === "rate" &&
@@ -820,6 +835,7 @@ function RunCell({
   draftEditFor,
   onRangeSelect,
   range,
+  nonRefundable,
   isToday,
   active,
 }: {
@@ -835,6 +851,8 @@ function RunCell({
   draftEditFor: DraftEditLookup;
   onRangeSelect: AriGridProps["onRangeSelect"];
   range: RangeSelection | null;
+  /** Only on a sellable cell: one night, one price. */
+  nonRefundable: NonRefundableWarning | null;
   isToday: boolean;
   active: boolean;
 }) {
@@ -903,16 +921,22 @@ function RunCell({
             type="button"
             {...commonProps}
             aria-label={`${rateCellLabel(plan, first)}${
-              staged ? ", unpublished change" : ""
-            }`}
+              nonRefundable ? `, ${nonRefundableNightText(nonRefundable).replace(/^C/, "c")}` : ""
+            }${staged ? ", unpublished change" : ""}`}
+            title={nonRefundable ? nonRefundableNightText(nonRefundable) : undefined}
             className={cn(
-              "flex h-14 flex-col justify-center gap-1 rounded-lg border border-(--ari-border) bg-(--ari-cell) px-2.5 text-left transition-[filter] hover:brightness-125 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+              "relative flex h-14 flex-col justify-center gap-1 rounded-lg border border-(--ari-border) bg-(--ari-cell) px-2.5 text-left transition-[filter] hover:brightness-125 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none",
+              nonRefundable && "border-(--amber-11)/30 bg-(--amber-3)",
               isToday && "border-foreground/25",
               active && "ring-2 ring-foreground",
               selected && "bg-primary/15 ring-2 ring-foreground ring-inset",
               staged && "border-dashed border-primary",
             )}
           >
+            {/* Amber, not hidden: the rate stays bookable, the host decides. */}
+            {nonRefundable && (
+              <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-(--amber-11)" aria-hidden />
+            )}
             <span className="flex items-baseline gap-1">
               <span className="font-semibold text-sm tabular-nums">
                 {first.priceCents === null ? "—" : formatCents(first.priceCents)}
@@ -946,7 +970,12 @@ function RunCell({
           </button>
         </HoverCardTrigger>
         <HoverCardContent align="center" className="w-72">
-          <RateHoverSummary plan={plan} cell={first} stayLength={stayLength} />
+          <RateHoverSummary
+            plan={plan}
+            cell={first}
+            stayLength={stayLength}
+            nonRefundable={nonRefundable}
+          />
         </HoverCardContent>
       </HoverCard>
     );
@@ -1084,10 +1113,12 @@ function RateHoverSummary({
   plan,
   cell,
   stayLength,
+  nonRefundable,
 }: {
   plan: RatePlanRow;
   cell: RateCell;
   stayLength: number;
+  nonRefundable: NonRefundableWarning | null;
 }) {
   return (
     <div className="space-y-2 text-sm">
@@ -1123,6 +1154,12 @@ function RateHoverSummary({
       {cell.reasons.length > 0 && (
         <p className="border-t pt-2 text-muted-foreground text-xs">
           {reasonsPhrase(cell.reasons)}
+        </p>
+      )}
+
+      {nonRefundable && (
+        <p className="border-t pt-2 text-(--amber-11) text-xs">
+          {nonRefundableNightText(nonRefundable)}. It&apos;s still bookable, and guests see both prices.
         </p>
       )}
 

@@ -13,8 +13,11 @@ export const CACHE_SCHEMA_VERSION = "v1";
  * there doesn't throw away every other cached value as well.
  * p2: money in cents (`bar_cents`, `cot_fee_cents`…); entries cached with
  * euro amounts are never read.
+ * p3: each rate's `meals`, `extras` and `other_inclusion`, which the room
+ * stage groups rates by; a p2 entry has none and would show every rate as
+ * "Room only".
  */
-const PROPERTY_PAGE_SHAPE = "p2";
+const PROPERTY_PAGE_SHAPE = "p3";
 
 /**
  * The key for one property's public listing page.

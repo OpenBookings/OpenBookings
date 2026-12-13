@@ -17,6 +17,7 @@ const rate = (over: Partial<RatePlanRecord> = {}): RatePlanRecord => ({
   refundable: true,
   active: true,
   priced: true,
+  barCents: 10000,
   sortOrder: 0,
   ...over,
 });

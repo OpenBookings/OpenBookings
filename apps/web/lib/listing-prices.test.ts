@@ -3,6 +3,8 @@ import type { TouristTaxRule } from "@openbookings/pricing";
 import type { DbRoom } from "@/app/p/[hotel_slug]/_components/constants";
 import { withAllInPrices, withCancellationTerms } from "./listing-prices";
 
+const NO_EXTRAS = { meals: { breakfast: false, lunch: false, dinner: false }, extras: [], other_inclusion: null };
+
 const room = (extra: Partial<DbRoom> = {}): DbRoom => ({
   id: "r1",
   name: "Garden",
@@ -15,7 +17,7 @@ const room = (extra: Partial<DbRoom> = {}): DbRoom => ({
   images: [],
   tags: [],
   rate_plans: [
-    { id: "p1", name: "Room only", bar_cents: 10000, currency: "EUR", is_refundable: true, meal_plan: null },
+    { id: "p1", name: "Room only", bar_cents: 10000, currency: "EUR", is_refundable: true, meal_plan: null, ...NO_EXTRAS },
   ],
   ...extra,
 });
@@ -70,6 +72,7 @@ describe("withCancellationTerms", () => {
     currency: "EUR",
     is_refundable,
     meal_plan: null,
+    ...NO_EXTRAS,
     price_per_night_cents: barCents,
   });
 
@@ -78,28 +81,21 @@ describe("withCancellationTerms", () => {
     expect(r.rate_plans[0].cancellation_tier).toBe("flex");
   });
 
-  test("a non-refundable rate at least 10% cheaper is shown, with what it saves", () => {
-    const [r] = withCancellationTerms(
-      [room({ rate_plans: [plan("refundable", 10000, true), plan("saver", 9000, false)] })],
-      "standard",
-    );
-    const saver = r.rate_plans.find((p) => p.id === "saver");
-    expect(saver?.cancellation_tier).toBe("non_refundable");
-    expect(saver?.saving_vs_refundable_cents).toBe(1000);
+  test("every Non-refundable rate is shown, whatever its price, with the Non-refundable tier", () => {
+    for (const nrCents of [9000, 9500, 10000, 12000]) {
+      const [r] = withCancellationTerms(
+        [room({ rate_plans: [plan("refundable", 10000, true), plan("saver", nrCents, false)] })],
+        "standard",
+      );
+      expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier])).toEqual([
+        ["refundable", "standard"],
+        ["saver", "non_refundable"],
+      ]);
+    }
   });
 
-  test("a non-refundable rate less than 10% cheaper is hidden", () => {
-    const [r] = withCancellationTerms(
-      [room({ rate_plans: [plan("refundable", 10000, true), plan("saver", 9500, false)] })],
-      "standard",
-    );
-    expect(r.rate_plans.map((p) => p.id)).toEqual(["refundable"]);
-  });
-
-  test("a non-refundable rate with no refundable rate beside it is shown on its own, with no saving", () => {
+  test("a Non-refundable rate with no refundable rate beside it is shown on its own", () => {
     const [r] = withCancellationTerms([room({ rate_plans: [plan("saver", 9000, false)] })], "flex");
-    expect(r.rate_plans.map((p) => p.id)).toEqual(["saver"]);
-    expect(r.rate_plans[0].cancellation_tier).toBe("non_refundable");
-    expect(r.rate_plans[0].saving_vs_refundable_cents).toBeUndefined();
+    expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier])).toEqual([["saver", "non_refundable"]]);
   });
 });

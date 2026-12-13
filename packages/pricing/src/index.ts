@@ -13,3 +13,4 @@ export * from "./reviews";
 export * from "./vat-rates";
 export * from "./vat-split";
 export * from "./moderation";
+export * from "./rate-inclusions";

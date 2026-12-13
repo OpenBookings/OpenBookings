@@ -45,6 +45,10 @@ import { TIER_LABELS } from "@openbookings/pricing";
 import { conditionsSummary, includesSummary } from "../../_lib/derive";
 import type { RatePlanRecord } from "../../_lib/types";
 import { RateSheet } from "../rate-sheet";
+import { NonRefundableConfirmDialog } from "../../../_components/non-refundable-check";
+import { setBaseRate } from "../../../rates-availability/_lib/actions";
+import type { NonRefundableWarning } from "../../_lib/refundable-guard";
+import { centsToInput } from "@openbookings/pricing/money";
 import type { RoomSectionProps } from "./props";
 
 /**
@@ -61,6 +65,14 @@ export function RatesSection({ data }: RoomSectionProps) {
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
   const { canEdit } = useEditAccess();
   const [archiving, setArchiving] = React.useState<RatePlanRecord | null>(null);
+  // A switch-on that leaves a Non-refundable rate at or above its comparable
+  // rate: asked about, then sent again confirmed (Annex B B.4).
+  const [asking, setAsking] = React.useState<{
+    rate: RatePlanRecord;
+    active: boolean;
+    warnings: NonRefundableWarning[];
+  } | null>(null);
+  const [answering, setAnswering] = React.useState(false);
 
   const rateParam = searchParams.get("rate");
   const sheetRate = rateParam && rateParam !== "new" ? rates.find((r) => r.id === rateParam) ?? null : null;
@@ -78,11 +90,15 @@ export function RatesSection({ data }: RoomSectionProps) {
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }
 
-  async function toggle(rate: RatePlanRecord, active: boolean) {
+  async function toggle(rate: RatePlanRecord, active: boolean, confirmed = false) {
     setTogglingId(rate.id);
     setNotice(null);
-    const result = await setRateActive(room.id, rate.id, active);
+    const result = await setRateActive(room.id, rate.id, active, confirmed);
     setTogglingId(null);
+    if (!result.ok && result.code === "non_refundable" && result.warnings) {
+      setAsking({ rate, active, warnings: result.warnings });
+      return;
+    }
     if (!result.ok) {
       // Explained inline, not just toasted: it is a rule, not a glitch.
       setNotice(result.error);
@@ -264,7 +280,30 @@ export function RatesSection({ data }: RoomSectionProps) {
         roomName={room.name}
         pricingHref={pricingHref}
         propertyTier={data.property.cancellationTier}
+        roomRates={rates}
         onClose={() => setRateParam(null)}
+      />
+
+      <NonRefundableConfirmDialog
+        warnings={asking?.warnings ?? null}
+        ownRateId={asking?.rate.id ?? null}
+        pending={answering}
+        onCancel={() => setAsking(null)}
+        // Closed before the switch is tried again, so a fresh question can open.
+        onSaveAnyway={() => {
+          if (!asking) return;
+          setAsking(null);
+          void toggle(asking.rate, asking.active, true);
+        }}
+        onUsePrice={async (cents) => {
+          if (!asking) return;
+          setAnswering(true);
+          const priced = await setBaseRate({ ratePlanId: asking.rate.id, bar: centsToInput(cents) });
+          setAnswering(false);
+          setAsking(null);
+          if (priced.ok) await toggle(asking.rate, asking.active);
+          else setNotice(priced.error);
+        }}
       />
 
       <ArchiveRateDialog

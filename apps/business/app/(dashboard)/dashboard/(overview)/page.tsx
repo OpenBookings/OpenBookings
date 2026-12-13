@@ -9,6 +9,7 @@ import { SectionCards } from "@/components/dashboard/section-cards";
 import { SiteHeader } from "@/components/dashboard/site-header";
 import { CompanyDetailsNotice, SetupPanel } from "@/components/dashboard/setup-panel";
 import { ReservationsTabs } from "@/components/dashboard/reservations-tabs";
+import { NonRefundableNotice } from "@/components/dashboard/non-refundable-notice";
 import {
   bucketReservations,
   type ReservationBuckets,
@@ -19,6 +20,8 @@ import { currentPropertyPin } from "@/lib/current-property";
 import { loadGoLiveState, loadPropertyFacts, type GoLiveState } from "@/lib/go-live/server";
 import { pageAccess } from "@/lib/page-access";
 import { loadHostReservations, loadPropertyTimezone } from "@/lib/reservations/query";
+import { loadNonRefundableNights } from "../listings/rates-availability/_lib/non-refundable-query";
+import type { NonRefundableNightsSummary } from "../listings/rates-availability/_lib/non-refundable-nights";
 
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
@@ -101,6 +104,25 @@ async function loadSetup(
   return state ? { kind: "setup", state, canGoLive } : { kind: "none" };
 }
 
+/**
+ * Non-refundable rates that aren't cheaper than their comparable refundable
+ * rate on some night this coming year. A notice, so a failed query only loses
+ * the notice, never the Overview.
+ */
+async function loadNonRefundableNotice(
+  session: NonNullable<Awaited<ReturnType<typeof getServerSession>>>,
+  propertyId: string | null,
+  timezone: string | null,
+): Promise<NonRefundableNightsSummary[]> {
+  if (!propertyId) return [];
+  try {
+    return await loadNonRefundableNights(session, propertyId, timezone ?? "UTC");
+  } catch (error) {
+    console.error("[overview] could not check non-refundable prices", error);
+    return [];
+  }
+}
+
 export default async function DashboardPage() {
   const session = await getServerSession();
   if (!session) redirect("/login");
@@ -118,10 +140,13 @@ export default async function DashboardPage() {
     );
   }
   const propertyId = access.current?.propertyId ?? null;
-  const [reservations, timezone, setup] = await Promise.all([
+  const timezoneLoad = loadPropertyTimezone(session, propertyId);
+  const [reservations, timezone, setup, nonRefundable] = await Promise.all([
     loadHostReservations(session, propertyId),
-    loadPropertyTimezone(session, propertyId),
+    timezoneLoad,
     loadSetup(session, propertyId),
+    // The year it looks at starts on the hotel's own today.
+    timezoneLoad.then((tz) => loadNonRefundableNotice(session, propertyId, tz)),
   ]);
   const today = todayInZone(timezone ?? "UTC");
   // Only what the strip and the tabs show goes to the client, not each
@@ -172,6 +197,11 @@ export default async function DashboardPage() {
                   {setup.kind === "live" && setup.companyDetailsMissing ? (
                     <div className="px-4 lg:px-6">
                       <CompanyDetailsNotice />
+                    </div>
+                  ) : null}
+                  {nonRefundable.length > 0 ? (
+                    <div className="px-4 lg:px-6">
+                      <NonRefundableNotice summaries={nonRefundable} />
                     </div>
                   ) : null}
                   <SectionCards buckets={buckets} today={today} />

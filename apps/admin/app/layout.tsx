@@ -31,6 +31,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Link href="/flagged-payments" className="font-medium">
             Flagged payments
           </Link>
+          <Link href="/rates-to-review" className="font-medium">
+            Rates to review
+          </Link>
           <Link href="/reviews" className="flex items-center gap-1.5 font-medium">
             Reviews
             {held ? (

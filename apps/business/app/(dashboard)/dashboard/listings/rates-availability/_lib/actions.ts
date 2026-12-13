@@ -32,7 +32,15 @@ import {
   type PinnedAccess,
   type PropertyPin,
 } from "@/lib/current-property";
-import { refundableGuardError } from "../../rooms/_lib/refundable-guard";
+import {
+  GUARD_COLUMNS,
+  guardRate,
+  nonRefundableWarnings,
+  nonRefundableWarningText,
+  type GuardRate,
+  type GuardRow,
+  type NonRefundableWarning,
+} from "../../rooms/_lib/refundable-guard";
 
 /**
  * Bulk mutations behind the ARI toolbar modals. Every one of them writes a
@@ -53,7 +61,13 @@ export type ActionResult =
   | {
       ok: false;
       error: string;
-      code?: typeof RATES_CONFIRMATION_REQUIRED;
+      code?: typeof RATES_CONFIRMATION_REQUIRED | "non_refundable";
+      /**
+       * With `code: "non_refundable"`: nothing was written, because the price
+       * leaves these Non-refundable rates at or above their comparable
+       * refundable rate. The same call with `confirmed: true` saves it.
+       */
+      warnings?: NonRefundableWarning[];
       /** The target is on another hotel than the current one (a stale tab). */
       reason?: "property-switched";
     };
@@ -66,6 +80,21 @@ async function requireSession() {
 
 function failed(message: string, access?: PinnedAccess): ActionResult {
   return { ok: false, error: message, ...(access ? switchedReason(access) : {}) };
+}
+
+/**
+ * Annex B B.4: the warnings a price change on `roomId` would raise, with
+ * `next` the plan as it would be. A warning, never a refusal: the host is
+ * asked, and the same call with `confirmed` saves it.
+ */
+async function nonRefundableCheck(roomId: string, next: GuardRate): Promise<ActionResult | null> {
+  const siblings = await query<GuardRow>(
+    `SELECT ${GUARD_COLUMNS} FROM rate_plans WHERE room_id = $1 AND archived_at IS NULL`,
+    [roomId],
+  );
+  const warnings = nonRefundableWarnings(siblings.map(guardRate), next);
+  if (warnings.length === 0) return null;
+  return { ok: false, code: "non_refundable", error: nonRefundableWarningText(warnings[0]), warnings };
 }
 
 /** An authz check pinned to the current hotel. */
@@ -302,6 +331,8 @@ const ratePlanSchema = z
     isRefundable: z.boolean(),
     minStay: z.number().int().min(1),
     maxStay: z.number().int().min(1).nullable(),
+    /** The host has seen the Non-refundable warning and chose to save anyway. */
+    confirmed: z.boolean().optional(),
   })
   .refine((v) => v.maxStay === null || v.maxStay >= v.minStay, {
     message: "Maximum stay must not be shorter than the minimum",
@@ -326,20 +357,20 @@ export async function createRatePlan(
     return { ok: false, error: RATES_CONFIRMATION_MESSAGE, code: RATES_CONFIRMATION_REQUIRED };
   }
 
-  // Annex B B.4: a new plan goes on sale at once. A Non-refundable one must be
-  // at least 10% under a refundable plan on the room, if there is one; a
-  // refundable one must not undercut a Non-refundable plan already selling.
-  {
-    const siblings = await query<{ id: string; is_active: boolean; is_refundable: boolean; bar_cents: number }>(
-      `SELECT id, is_active, is_refundable, bar_cents::float8 AS bar_cents FROM rate_plans
-       WHERE room_id = $1 AND archived_at IS NULL`,
-      [data.roomId],
-    );
-    const refusal = refundableGuardError(
-      siblings.map((r) => ({ id: r.id, isActive: r.is_active, isRefundable: r.is_refundable, barCents: r.bar_cents })),
-      { id: "new", isActive: true, isRefundable: data.isRefundable, barCents: data.bar },
-    );
-    if (refusal) return failed(refusal);
+  // Annex B B.4: a new plan goes on sale at once, with no meals (the Rooms
+  // editor adds those). A Non-refundable one should cost less than the
+  // cheapest refundable plan on the room; a refundable one should not undercut
+  // a Non-refundable plan already selling. Asked, not refused.
+  if (!data.confirmed) {
+    const warning = await nonRefundableCheck(data.roomId, {
+      id: "new",
+      name: data.name,
+      isActive: true,
+      isRefundable: data.isRefundable,
+      barCents: data.bar,
+      meals: { breakfast: false, lunch: false, dinner: false },
+    });
+    if (warning) return warning;
   }
 
   const rows = await query<{ id: string }>(
@@ -379,6 +410,8 @@ const baseRateSchema = z.object({
   // says "not priced yet", and the editor refuses to put one on sale.
   /** As typed ("89,50"), stored as cents. */
   bar: euroCents.pipe(z.number().int().min(1, "Enter a base rate above 0")),
+  /** The host has seen the Non-refundable warning and chose to save anyway. */
+  confirmed: z.boolean().optional(),
 });
 
 export type BaseRateInput = z.input<typeof baseRateSchema>;
@@ -401,6 +434,20 @@ export async function setBaseRate(input: BaseRateInput): Promise<ActionResult> {
   // has confirmed, on record, that its rates include tax.
   if (!(await ratePlanRatesConfirmed(data.ratePlanId))) {
     return { ok: false, error: RATES_CONFIRMATION_MESSAGE, code: RATES_CONFIRMATION_REQUIRED };
+  }
+
+  // Annex B B.4, both ways: a Non-refundable plan priced at or above its
+  // comparable refundable plan, or a refundable plan lowered to or under a
+  // Non-refundable one beside it. Asked, not refused.
+  if (!data.confirmed) {
+    const plan = await query<GuardRow & { room_id: string }>(
+      `SELECT room_id, ${GUARD_COLUMNS} FROM rate_plans WHERE id = $1 AND archived_at IS NULL`,
+      [data.ratePlanId],
+    );
+    if (plan[0]) {
+      const warning = await nonRefundableCheck(plan[0].room_id, { ...guardRate(plan[0]), barCents: data.bar });
+      if (warning) return warning;
+    }
   }
 
   const rows = await query<{ room_id: string }>(

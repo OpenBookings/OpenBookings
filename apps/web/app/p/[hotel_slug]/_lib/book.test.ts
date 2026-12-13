@@ -17,6 +17,7 @@ import type { RoomView } from "./merge-quote";
 const ROOM_A = "11111111-1111-4111-8111-111111111111";
 const FLEX = "22222222-2222-4222-8222-222222222222";
 const NR = "33333333-3333-4333-8333-333333333333";
+const NO_MEALS = { breakfast: false, lunch: false, dinner: false };
 
 describe("selection in the URL", () => {
   test("selection round-trips through the book param", () => {
@@ -83,8 +84,8 @@ describe("buildBooking", () => {
     images: [],
     tags: [],
     rate_plans: [
-      { id: FLEX, name: "Flexible", bar_cents: 10000, currency: "EUR", is_refundable: true, meal_plan: null },
-      { id: NR, name: "Non-refundable", bar_cents: 9000, currency: "EUR", is_refundable: false, meal_plan: null },
+      { id: FLEX, name: "Flexible", bar_cents: 10000, currency: "EUR", is_refundable: true, meal_plan: null, meals: NO_MEALS, extras: [], other_inclusion: null },
+      { id: NR, name: "Non-refundable", bar_cents: 9000, currency: "EUR", is_refundable: false, meal_plan: null, meals: NO_MEALS, extras: [], other_inclusion: null },
     ],
   };
   const priced = (ratePlanId: string, totalCents: number, partyTotals: Record<string, number> = {}) => ({
@@ -96,7 +97,6 @@ describe("buildBooking", () => {
     perNightCents: Math.round(totalCents / 3),
     discount: null,
     freeCancellationUntil: null,
-    savingCents: 0,
     partyTotals,
   });
   const view: RoomView = {
@@ -256,7 +256,7 @@ describe("cots and extra beds", () => {
     max_occupancy: 3,
     images: [],
     tags: [],
-    rate_plans: [{ id: FLEX, name: "Flexible", bar_cents: 10000, currency: "EUR", is_refundable: true, meal_plan: null }],
+    rate_plans: [{ id: FLEX, name: "Flexible", bar_cents: 10000, currency: "EUR", is_refundable: true, meal_plan: null, meals: NO_MEALS, extras: [], other_inclusion: null }],
     cots_max: 1,
     cot_fee_cents: 0,
     extra_beds_max: 1,
@@ -292,7 +292,7 @@ describe("cots and extra beds", () => {
       maxAdults: 2,
       maxChildren: 1,
       rates: {
-        [FLEX]: { ratePlanId: FLEX, stayTotalCents: 20000, touristTaxCents: 0, perBookingTaxCents: 0, totalCents: 20000, perNightCents: 10000, freeCancellationUntil: null, savingCents: 0, discount: null, partyTotals: {} },
+        [FLEX]: { ratePlanId: FLEX, stayTotalCents: 20000, touristTaxCents: 0, perBookingTaxCents: 0, totalCents: 20000, perNightCents: 10000, freeCancellationUntil: null, discount: null, partyTotals: {} },
       },
     };
     const b = buildBooking([room()], [view], { [FLEX]: 2 }, { adults: 2, children: 0, infants: 1 }, { [ROOM_A]: { cots: 1, extraBeds: 1 } });

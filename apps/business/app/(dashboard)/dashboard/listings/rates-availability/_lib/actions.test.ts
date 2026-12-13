@@ -9,12 +9,18 @@ import { mockModules } from "@/lib/mock-modules";
 
 type Call = { sql: string; values: unknown[] };
 let calls: Call[] = [];
+/** What the Non-refundable check reads: the room's rate plans. Empty unless a test sets it. */
+let roomPlans: Record<string, unknown>[] = [];
 
 const PROP = "11111111-1111-4111-8111-111111111111";
 const PLAN = "44444444-4444-4444-8444-444444444444";
 
 const record = async (sql: string, values: unknown[] = []) => {
   calls.push({ sql, values });
+  if (sql.includes("includes_breakfast")) {
+    if (sql.includes("WHERE id = $1")) return roomPlans.filter((p) => p.id === values[0]).map((p) => ({ ...p, room_id: "room-1" }));
+    return roomPlans;
+  }
   if (sql.includes("RETURNING room_id")) return [{ room_id: "room-1" }];
   if (sql.includes("AS version")) return [{ version: "v1" }];
   return [{ id: "row-1" }];
@@ -60,7 +66,22 @@ const { publishAriChanges, setBaseRate, createRatePlan } = await import("./actio
 
 beforeEach(() => {
   calls = [];
+  roomPlans = [];
 });
+
+const planRow = (id: string, name: string, bar_cents: number, is_refundable: boolean) => ({
+  id,
+  name,
+  is_active: true,
+  is_refundable,
+  bar_cents,
+  includes_breakfast: false,
+  includes_lunch: false,
+  includes_dinner: false,
+});
+
+const wrote = (table: string) =>
+  calls.some((c) => c.sql.includes(`UPDATE ${table}`) || c.sql.includes(`INSERT INTO ${table}`));
 
 describe("setBaseRate", () => {
   test('"89,50" stores bar_cents 8950', async () => {
@@ -77,6 +98,38 @@ describe("setBaseRate", () => {
   });
 });
 
+describe("setBaseRate and the Non-refundable comparison (Annex B B.4)", () => {
+  test("a non-refundable price at or above its comparable rate is asked about, not written", async () => {
+    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    const result = await setBaseRate({ ratePlanId: PLAN, bar: "200" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "non_refundable",
+      warnings: [{ rateName: "Saver", comparableName: "Flexible", comparableCents: 19610, moreCents: 390, recommendedMaxCents: 17649 }],
+    });
+    expect(wrote("rate_plans")).toBe(false);
+  });
+
+  test("confirmed, the same price is saved", async () => {
+    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "200", confirmed: true })).toEqual({ ok: true, affected: 1 });
+    expect(wrote("rate_plans")).toBe(true);
+  });
+
+  test("lowering a refundable rate under a non-refundable one is asked about too", async () => {
+    roomPlans = [planRow(PLAN, "Flexible", 19610, true), planRow("nr", "Saver", 15000, false)];
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "150" })).toMatchObject({
+      code: "non_refundable",
+      warnings: [{ rateName: "Saver", comparableName: "Flexible" }],
+    });
+  });
+
+  test("below its comparable rate, even by less than 10%, saves without a question", async () => {
+    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "190" })).toEqual({ ok: true, affected: 1 });
+  });
+});
+
 describe("createRatePlan", () => {
   test("the base rate is read into cents", async () => {
     const input = { roomId: "22222222-2222-4222-8222-222222222222", name: "Flexible", bar: "99.99", currency: "EUR" as const, isRefundable: true, minStay: 1, maxStay: null };
@@ -84,6 +137,15 @@ describe("createRatePlan", () => {
     const insert = calls.find((c) => c.sql.includes("INSERT INTO rate_plans"));
     expect(insert?.sql).toContain("bar_cents");
     expect(insert?.values[2]).toBe(9999);
+  });
+
+  test("a non-refundable plan at or above a refundable one is asked about; confirmed, it is created", async () => {
+    roomPlans = [planRow("flex", "Flexible", 10000, true)];
+    const input = { roomId: "22222222-2222-4222-8222-222222222222", name: "Saver", bar: "100", currency: "EUR" as const, isRefundable: false, minStay: 1, maxStay: null };
+    expect(await createRatePlan(input)).toMatchObject({ ok: false, code: "non_refundable" });
+    expect(wrote("rate_plans")).toBe(false);
+    expect(await createRatePlan({ ...input, confirmed: true })).toEqual({ ok: true, affected: 1 });
+    expect(wrote("rate_plans")).toBe(true);
   });
 });
 

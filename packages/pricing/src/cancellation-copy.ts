@@ -5,7 +5,7 @@
 import {
   EARLY_DEPARTURE_KEPT_NIGHTS,
   FREE_CANCELLATION_HOURS,
-  NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
+  NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
   type CancellationTier,
   type PolicySnapshot,
 } from "./cancellation";
@@ -25,15 +25,15 @@ export const TIER_LABELS: Record<CancellationTier, string> = {
 export const TIER_SUMMARIES: Record<CancellationTier, string> = {
   flex: `Free cancellation until ${formatCancellationWindow(FREE_CANCELLATION_HOURS.flex)} before check-in. After that, the room price isn't refunded.`,
   standard: `Free cancellation until ${formatCancellationWindow(FREE_CANCELLATION_HOURS.standard)} before check-in. After that, the room price isn't refunded.`,
-  non_refundable: "The room price isn't refunded if you cancel. Cheaper than the refundable rate.",
+  non_refundable: "The room price isn't refunded if you cancel.",
 };
 
 export const EARLY_DEPARTURE_LINE =
   `If you leave early, the next ${EARLY_DEPARTURE_KEPT_NIGHTS} nights are charged and any nights after that are refunded.`;
 
-/** The Non-refundable rule as a host reads it next to the refundable choice. */
+/** The Non-refundable rule (Annex B B.4) as a host reads it next to the refundable choice. */
 export const NON_REFUNDABLE_PAIRING_LINE =
-  `Can be the room's only rate. Next to a refundable rate it must be at least ${NON_REFUNDABLE_MIN_DISCOUNT_PERCENT}% cheaper.`;
+  `Can be the room's only rate. Next to a refundable rate with the same meals, price it lower: we recommend at least ${NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT}% less.`;
 export const TOURIST_TAX_LINE = "Tourist tax is refunded for nights you don't stay, unless you don't show up.";
 export const NO_SHOW_LINE = "If you don't show up, nothing is refunded, tourist tax included.";
 export const REFUND_TIMING_LINE =

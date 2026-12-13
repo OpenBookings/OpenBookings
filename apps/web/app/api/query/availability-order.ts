@@ -1,34 +1,16 @@
 import { roomReasons, type PropertyAvailability, type RoomAvailability } from "@openbookings/db";
-import { offeredRates, resolveRoom, type RoomRow, type UnavailableReason } from "@openbookings/pricing";
+import type { UnavailableReason } from "@openbookings/pricing";
 
 /** What a search result says about booking the searched stay. */
 export type SearchAvailability = { bookable: boolean; reason: UnavailableReason | null };
 
 /**
- * The rate rows a guest could be offered for this stay, judged as the
- * property page judges them (`offeredRates`, Annex B B.4): a Non-refundable
- * rate next to an open refundable rate on its room must be at least 10%
- * cheaper on the stay's room price for one room's share of the party.
- */
-export function offeredSearchRates<R extends RoomRow>(
-  rows: R[],
-  rooms: { room: RoomAvailability }[],
-  party: { adults: number; children: number; infants?: number },
-  arrivalDate: string,
-): R[] {
-  const byId = new Map(rooms.map(({ room }) => [room.roomId, room]));
-  return offeredRates(rows, (row) => ({
-    roomId: row.room_id,
-    isRefundable: row.is_refundable,
-    open: byId.get(row.room_id)?.ratePlans.some((p) => p.ratePlanId === row.rate_plan_id && p.reasons.length === 0) ?? false,
-    priceCents: resolveRoom(row, { ...party, arrivalDate }).room_price_cents,
-  }));
-}
-
-/**
  * The rows that may price each hotel's card. At a bookable hotel, a rate
  * prices it only when its room takes one room's share of the party and the
- * rate is open for these dates; the card then shows the cheapest of them. An
+ * rate is open for these dates; the card then shows the cheapest of them,
+ * whichever rate that is. A Non-refundable rate counts like any other: the
+ * property page offers every active rate (Annex B B.4 advises a host on its
+ * price but hides nothing), so the card's price is always one the page shows. An
  * unbookable hotel, shown only in testing mode, is priced from all its rates:
  * the card still needs a price.
  */

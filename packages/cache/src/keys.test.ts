@@ -3,7 +3,7 @@ import { CACHE_SCHEMA_VERSION, propertyPageKey, propertyReviewsKey } from "./key
 
 describe("propertyPageKey", () => {
   test("uses the ob:<version>:prop-page:<slug> shape", () => {
-    expect(propertyPageKey("terme-di-saturnia")).toBe("ob:v1:prop-page:p2:terme-di-saturnia");
+    expect(propertyPageKey("terme-di-saturnia")).toBe("ob:v1:prop-page:p3:terme-di-saturnia");
   });
 
   /**

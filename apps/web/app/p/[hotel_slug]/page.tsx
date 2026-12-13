@@ -81,8 +81,8 @@ export default async function HotelPage({ params }: Props) {
   const reviews = await getPropertyReviews(hotel.id);
   // All-in per night, tourist tax included: tonight at the property, priced
   // as the stay quote prices it, or the base rate as "from" where tonight
-  // can't be booked. Non-refundable rates that are not at least 10% cheaper
-  // are left out.
+  // can't be booked. Every active rate is shown, Non-refundable ones whatever
+  // their price.
   const now = new Date();
   // Without a usable zone (pages cached before it was stored): the EU's
   // earliest today, as search uses.

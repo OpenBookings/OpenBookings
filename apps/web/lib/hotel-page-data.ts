@@ -130,7 +130,16 @@ function buildPropertyPageQuery(slug: string) {
               WHEN rp.includes_breakfast THEN 'Breakfast included'
               WHEN rp.includes_lunch THEN 'Lunch included'
               WHEN rp.includes_dinner THEN 'Dinner included'
-            END
+            END,
+            -- The room stage groups rates by their meals and puts a rate with
+            -- anything beyond meals under Packages (rate-groups).
+            'meals', json_build_object(
+              'breakfast', rp.includes_breakfast,
+              'lunch', rp.includes_lunch,
+              'dinner', rp.includes_dinner
+            ),
+            'extras', rp.extras,
+            'other_inclusion', rp.other_inclusion
           ) ORDER BY rp.bar_cents ASC)
           FROM rate_plans rp WHERE rp.room_id = r.id AND rp.is_active = true AND rp.archived_at IS NULL),
           '[]'::json

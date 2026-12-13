@@ -13,8 +13,6 @@ export type PricedRate = {
   totalCents: number;
   perNightCents: number;
   freeCancellationUntil: string | null;
-  /** Non-refundable only: how many cents less a night costs than the cheapest refundable rate shown. */
-  savingCents: number;
   /** The stay discount already in the price ("Weekly discount", 10 %), or null. */
   discount: AppliedDiscount | null;
   /**
@@ -97,19 +95,9 @@ export function mergeQuote(rooms: DbRoom[], state: QuoteState): RoomView[] {
           totalCents: qp.totalCents,
           perNightCents: roundHalfUp(qp.totalCents / nights),
           freeCancellationUntil: qp.freeCancellationUntil,
-          savingCents: 0,
           discount: qp.discount ?? null,
           partyTotals: qp.partyTotals ?? {},
         };
-      }
-      // Same comparison as the listing (withCancellationTerms), on the stay's prices.
-      const refundable = room.rate_plans.filter((p) => p.is_refundable && rates[p.id]).map((p) => rates[p.id].perNightCents);
-      if (refundable.length > 0) {
-        const cheapest = Math.min(...refundable);
-        for (const plan of room.rate_plans) {
-          const r = rates[plan.id];
-          if (r && !plan.is_refundable) r.savingCents = Math.max(0, cheapest - r.perNightCents);
-        }
       }
     }
     const unitsLeft = q?.unitsLeft ?? 0;

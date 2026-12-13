@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomAvailability } from "@openbookings/db";
 import type { RoomRow } from "@openbookings/pricing";
-import { offeredSearchRates, orderByAvailability, priceCandidates } from "./availability-order";
+import { orderByAvailability, priceCandidates } from "./availability-order";
 import { priceSearchStays } from "./search-pricing";
 
 const hotel = (id: string, bookable: boolean, reason: "sold_out" | "min_stay" | null = bookable ? null : "sold_out") => ({
@@ -61,7 +61,7 @@ describe("priceCandidates", () => {
   });
 });
 
-describe("offeredSearchRates", () => {
+describe("a search card's price", () => {
   // One night, so a rate's room price is its base rate.
   const rate = (roomId: string, planId: string, priceCents: number, isRefundable: boolean): RoomRow => ({
     hotel_id: "h",
@@ -104,14 +104,13 @@ describe("offeredSearchRates", () => {
   });
   const party = { adults: 2, children: 0, infants: 0 };
   const card = (rows: RoomRow[], rooms: { room: RoomAvailability }[]) => {
-    const offered = offeredSearchRates(rows, rooms, party, "2031-12-04");
     const open = new Map([["h", { propertyId: "h", bookable: true, reason: null }]]);
-    const [result] = priceSearchStays(priceCandidates(offered, rooms, open, party), {
+    const [result] = priceSearchStays(priceCandidates(rows, rooms, open, party), {
       ...party,
       rooms: 1,
       arrivalDate: "2031-12-04",
     });
-    return { offered: offered.map((r) => r.rate_plan_id), price: result.total_price_cents, plan: result.rate_plan_id };
+    return { price: result.total_price_cents, plan: result.rate_plan_id };
   };
 
   test("a room with only Non-refundable rates prices the card from its cheapest", () => {
@@ -122,28 +121,21 @@ describe("offeredSearchRates", () => {
       rate("deluxe", "nr", 13000, false),
     ];
     const rooms = [availability("superior", ["standard", "plus"]), availability("deluxe", ["flexible", "nr"])];
-    expect(card(rows, rooms)).toEqual({ offered: ["standard", "plus", "flexible", "nr"], price: 10900, plan: "standard" });
+    expect(card(rows, rooms)).toEqual({ price: 10900, plan: "standard" });
   });
 
-  test("the card takes the cheapest offered rate, Non-refundable included", () => {
+  test("the card takes the cheapest open rate, Non-refundable included", () => {
     const rows = [rate("deluxe", "flexible", 18500, true), rate("deluxe", "nr", 13000, false)];
-    expect(card(rows, [availability("deluxe", ["flexible", "nr"])])).toMatchObject({ price: 13000, plan: "nr" });
+    expect(card(rows, [availability("deluxe", ["flexible", "nr"])])).toEqual({ price: 13000, plan: "nr" });
   });
 
-  test("a Non-refundable rate less than 10% under an open refundable rate never prices the card", () => {
+  test("a Non-refundable rate less than 10% under the refundable rate prices the card too: nothing is hidden", () => {
     const rows = [rate("deluxe", "flexible", 10000, true), rate("deluxe", "nr", 9500, false)];
-    expect(card(rows, [availability("deluxe", ["flexible", "nr"])])).toEqual({
-      offered: ["flexible"],
-      price: 10000,
-      plan: "flexible",
-    });
+    expect(card(rows, [availability("deluxe", ["flexible", "nr"])])).toEqual({ price: 9500, plan: "nr" });
   });
 
-  test("with the refundable rate closed for the stay, that Non-refundable rate stands on its own", () => {
+  test("a rate closed for the stay never prices the card", () => {
     const rows = [rate("deluxe", "flexible", 10000, true), rate("deluxe", "nr", 9500, false)];
-    expect(card(rows, [availability("deluxe", ["flexible", "nr"], ["flexible"])])).toMatchObject({
-      price: 9500,
-      plan: "nr",
-    });
+    expect(card(rows, [availability("deluxe", ["flexible", "nr"], ["nr"])])).toEqual({ price: 10000, plan: "flexible" });
   });
 });

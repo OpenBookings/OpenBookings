@@ -1,4 +1,4 @@
-import type { Modifier, ModifierType, PriceStep } from "@openbookings/pricing";
+import type { Modifier, ModifierType, PriceStep, RateMeals } from "@openbookings/pricing";
 import type { PricingRule } from "./rule-copy";
 
 /**
@@ -202,7 +202,15 @@ export interface RatePlanRow {
    * listed so they can be priced before they sell, but guests cannot book them.
    */
   onSale: boolean;
+  /**
+   * The plan is switched on, whether or not its room is published. The
+   * Non-refundable comparison reads this rather than `onSale`, so a draft
+   * room's prices are checked before it goes on sale.
+   */
+  isActive: boolean;
   isRefundable: boolean;
+  /** The meals the rate includes: what decides which rates are compared (Annex B B.4.2). */
+  meals: RateMeals;
   minStay: number;
   maxStay: number | null;
   /** All active modifiers on the plan — the detail panel lists them in order. */
