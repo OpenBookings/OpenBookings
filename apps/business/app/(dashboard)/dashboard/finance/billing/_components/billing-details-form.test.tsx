@@ -51,3 +51,11 @@ describe("the country that issued the tax number", () => {
     expect(render({}, false)).not.toContain("Tax number issued by another country?");
   });
 });
+
+describe("what guests see", () => {
+  test("the card says which details appear on the hotel's page", () => {
+    expect(render()).toContain(
+      "Guests see the company name, address, registration number and VAT number on your hotel&#x27;s page.",
+    );
+  });
+});

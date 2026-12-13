@@ -5,6 +5,7 @@ import { getBillingProfile } from "@openbookings/billing/profiles";
 import { getServerSession } from "@/lib/auth";
 import { billingDetailsSchema, runVatCheck, storeBillingDetails, type VatCheckOutcome } from "@/lib/billing/details";
 import { billingAccess } from "@/lib/billing/scope";
+import { purgePropertyPageBySlug } from "@/lib/purge-property-page";
 
 export type BillingFormState = {
   ok: boolean;
@@ -53,6 +54,9 @@ export async function saveBillingDetails(_prev: BillingFormState, formData: Form
   revalidatePath(BILLING_PATH);
   // The Overview's "Complete company details" reads the same TIN and address.
   revalidatePath("/dashboard");
+  // Every hotel's page shows the company's legal details from here.
+  const { rows } = await scope.db.query(`SELECT slug FROM properties WHERE organization_id = $1`, [scope.organizationId]);
+  for (const { slug } of rows as { slug: string }[]) await purgePropertyPageBySlug(slug);
   return { ok: true, message: "Billing details saved.", fieldErrors: {}, vat: outcome };
 }
 

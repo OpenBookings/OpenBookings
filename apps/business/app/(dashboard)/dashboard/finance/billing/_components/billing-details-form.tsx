@@ -260,6 +260,9 @@ export function BillingDetailsForm({
         </form>
 
         <VatLine status={vatStatus} result={state.ok ? state : null} canUpdate={canUpdate} />
+        <p className="text-sm text-muted-foreground">
+          Guests see the company name, address, registration number and VAT number on your hotel&apos;s page.
+        </p>
       </CardContent>
     </Card>
   );
