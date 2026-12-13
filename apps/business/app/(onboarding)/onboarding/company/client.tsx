@@ -1,13 +1,14 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { InfoTip } from "@/app/(dashboard)/dashboard/listings/property/_components/info-tip";
-import { COUNTRIES } from "@/app/(dashboard)/dashboard/listings/property/_lib/countries";
+import { COUNTRIES, countryName } from "@/app/(dashboard)/dashboard/listings/property/_lib/countries";
+import { validVatDigits, type CompanyRules } from "@/lib/onboarding/company-ids";
 import { cn } from "@/lib/utils";
 import { completeStep, saveDraft, verifyCompanyVat } from "../actions";
 import { OnboardingShell, StepHeading } from "../_components/shell";
@@ -17,17 +18,54 @@ import type { OnboardingProgress } from "../_lib/progress";
 import { compactVat } from "../_lib/step-data";
 import {
   companyFormErrors,
-  companyLabels,
+  companyFormWarnings,
+  fillFromVies,
+  formRules,
+  showsRestOfForm,
+  vatFromInput,
+  vatInputText,
   viesBadge,
+  viesFill,
+  viesMarks,
+  withCountry,
+  withNumbersFromVat,
   type CompanyFormValues,
   type ViesStatus,
 } from "../_lib/company-form";
 import { STEP_HEADINGS, STEP_SUBTITLES, SUPPORT_MAILTO, stepPath } from "../steps";
 
-type AddressKey = keyof CompanyFormValues["registeredAddress"];
-type Vies = { vatNumber: string; status: ViesStatus } | null;
+type AddressKey = "line1" | "postalCode" | "city";
+type Vies = { vatNumber: string; status: ViesStatus; name: string | null; address: string | null } | null;
+export type InitialVies = Vies;
 
 const LOCKED_NOTE = "In the Host Agreement you accepted.";
+/** Where the city comes before the postal code in an address. */
+const CITY_FIRST = new Set(["IE", "LV", "MT"]);
+
+/** The small mark on a field VIES filled in; gone once the host changes it. */
+function FromVies() {
+  return (
+    <span className="rounded-full border border-state-onsite/35 px-1.5 text-[10.5px] font-semibold tracking-wide text-state-onsite uppercase">
+      from VIES
+    </span>
+  );
+}
+
+/** A number taken from the VAT number: a quiet row, not a field. */
+function DerivedRow({ label, value, note, info }: { label: string; value: string; note: string; info?: ReactNode }) {
+  return (
+    <div className="grid gap-1 rounded-xl border bg-card px-4 py-3.5" role="group" aria-label={label}>
+      <div className="flex items-center justify-between gap-4 text-sm">
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          {label}
+          {info}
+        </span>
+        <span className="font-medium tabular-nums">{value || "—"}</span>
+      </div>
+      <p className="text-xs text-muted-foreground">{note}</p>
+    </div>
+  );
+}
 
 export function CompanyStep({
   progress,
@@ -42,43 +80,61 @@ export function CompanyStep({
   locked: boolean;
 }) {
   const router = useRouter();
-  const [values, setValues] = useState(initial);
+  const [values, setValuesState] = useState(initial);
+  // The latest values, for saves that follow a change in the same event.
+  const valuesRef = useRef(initial);
   const [submitted, setSubmitted] = useState(false);
+  const [vatTouched, setVatTouched] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [vies, setVies] = useState<Vies>(initialVies);
   const [checking, setChecking] = useState(false);
+  const [revealed, setRevealed] = useState(() => showsRestOfForm(initial, initialVies !== null));
+  const [otherTinCountry, setOtherTinCountry] = useState(initial.tinCountry !== "");
   const [pending, startTransition] = useTransition();
   const lastSaved = useRef(JSON.stringify(initial));
 
-  const labels = companyLabels(values.registeredAddress.countryCode);
-  const clientErrors = submitted ? companyFormErrors(values) : {};
+  function setValues(next: CompanyFormValues) {
+    valuesRef.current = next;
+    setValuesState(next);
+  }
+
+  const country = values.registeredAddress.countryCode;
+  const rules = formRules(values);
+  const clientErrors = submitted ? companyFormErrors(values) : vatTouched ? pick(companyFormErrors(values), "vatNumber") : {};
   const errorFor = (key: string) => serverErrors[key] ?? clientErrors[key];
+  const warnings = companyFormWarnings(values);
 
   const currentVat = compactVat(values.vatNumber);
-  const badge = vies?.vatNumber === currentVat ? viesBadge(vies.status) : null;
+  const viesNow = vies?.vatNumber === currentVat ? vies : null;
+  const badge = viesNow ? viesBadge(viesNow.status) : null;
+  const fill = viesNow?.status === "verified" ? viesFill(viesNow, country) : { name: null, address: null };
+  const marks = viesMarks(values, fill);
+  const showRest = revealed || showsRestOfForm(values, viesNow !== null);
 
-  function clearError(key: string) {
+  function clearError(...keys: string[]) {
     setServerErrors((errors) => {
-      if (!(key in errors)) return errors;
+      if (!keys.some((key) => key in errors)) return errors;
       const next = { ...errors };
-      delete next[key];
+      for (const key of keys) delete next[key];
       return next;
     });
   }
 
-  function set<K extends Exclude<keyof CompanyFormValues, "registeredAddress">>(key: K, value: string) {
-    setValues((v) => ({ ...v, [key]: value }));
+  type TextKey = "legalName" | "registrationNumber" | "tin" | "registrationCourt" | "fullName" | "roleTitle";
+  function set(key: TextKey, value: string) {
+    setValues({ ...valuesRef.current, [key]: value });
     clearError(key);
   }
 
   function setAddress(key: AddressKey, value: string) {
-    setValues((v) => ({ ...v, registeredAddress: { ...v.registeredAddress, [key]: value } }));
+    const v = valuesRef.current;
+    setValues({ ...v, registeredAddress: { ...v.registeredAddress, [key]: value } });
     clearError(`registeredAddress.${key}`);
   }
 
   /** "Saved as you go": a draft on every blur that changed something. */
-  function saveOnBlur(next: CompanyFormValues = values) {
+  function saveOnBlur(next: CompanyFormValues = valuesRef.current) {
     const json = JSON.stringify(next);
     if (json === lastSaved.current) return;
     lastSaved.current = json;
@@ -87,20 +143,58 @@ export function CompanyStep({
     });
   }
 
-  async function checkVat() {
-    saveOnBlur();
-    if (!/^[A-Z]{2}[A-Z0-9]{2,12}$/.test(currentVat) || vies?.vatNumber === currentVat) return;
+  async function checkVat(next: CompanyFormValues = valuesRef.current) {
+    saveOnBlur(next);
+    const vat = compactVat(next.vatNumber);
+    const nextRules = formRules(next);
+    if (vat) setVatTouched(true);
+    if (validVatDigits(nextRules, vat) === null || vies?.vatNumber === vat) return;
     setChecking(true);
     try {
-      const result = await verifyCompanyVat(currentVat);
-      setVies(result.ok ? { vatNumber: currentVat, status: result.status } : null);
+      const result = await verifyCompanyVat(vat);
+      if (!result.ok) return;
+      setVies({ vatNumber: vat, status: result.status, name: result.viesName, address: result.viesAddress });
+      setRevealed(true);
+      const latest = valuesRef.current;
+      if (result.status !== "verified" || compactVat(latest.vatNumber) !== vat) return;
+      const filled = fillFromVies(
+        latest,
+        viesFill({ name: result.viesName, address: result.viesAddress }, latest.registeredAddress.countryCode),
+        { locked },
+      );
+      if (filled !== latest && JSON.stringify(filled) !== JSON.stringify(latest)) {
+        setValues(filled);
+        saveOnBlur(filled);
+      }
     } finally {
       setChecking(false);
     }
   }
 
+  function onVatChange(text: string) {
+    const v = valuesRef.current;
+    setValues(withNumbersFromVat(v, { ...v, vatNumber: vatFromInput(text, v.registeredAddress.countryCode) }));
+    clearError("vatNumber", "registrationNumber", "tin");
+  }
+
+  function onCountryChange(code: string) {
+    const next = withCountry(valuesRef.current, code, fill);
+    setValues(next);
+    clearError("vatNumber", "registrationNumber", "tin", "registrationCourt", "legalName", "registeredAddress.countryCode");
+    void checkVat(next);
+  }
+
+  function onTinCountryChange(code: string) {
+    const v = valuesRef.current;
+    const next = withNumbersFromVat(v, { ...v, tinCountry: code === v.registeredAddress.countryCode ? "" : code });
+    setValues(next);
+    clearError("tin", "tinCountry", "registrationNumber");
+    saveOnBlur(next);
+  }
+
   function onContinue() {
     setSubmitted(true);
+    setRevealed(true);
     setFormError(null);
     if (Object.keys(companyFormErrors(values)).length > 0 || badge?.kind === "invalid") return;
     startTransition(async () => {
@@ -110,12 +204,19 @@ export function CompanyStep({
         return;
       }
       setServerErrors(result.fieldErrors ?? {});
-      if (result.fieldErrors?.vatNumber) setVies({ vatNumber: currentVat, status: "invalid" });
+      if (result.fieldErrors?.vatNumber === "VIES doesn't know this VAT number.") {
+        setVies({ vatNumber: currentVat, status: "invalid", name: null, address: null });
+      }
       if (!result.fieldErrors) setFormError(result.error);
     });
   }
 
   const vatError = badge?.kind === "invalid" ? null : errorFor("vatNumber");
+  const tinInfo = (
+    <InfoTip label={rules.tin.label}>
+      <p>{rules.tinHelp}</p>
+    </InfoTip>
+  );
 
   return (
     <OnboardingShell
@@ -135,23 +236,25 @@ export function CompanyStep({
       <StepHeading title={STEP_HEADINGS.company} subtitle={STEP_SUBTITLES.company} />
 
       <div className="grid gap-6">
-        <FormField id="legalName" label="Legal name" error={errorFor("legalName")} note={locked ? LOCKED_NOTE : undefined}>
-          <Input
-            id="legalName"
-            className={FIELD_INPUT}
-            value={values.legalName}
-            readOnly={locked}
-            autoComplete="organization"
-            onChange={(e) => set("legalName", e.target.value)}
-            onBlur={() => saveOnBlur()}
-            aria-invalid={!!errorFor("legalName")}
-          />
-        </FormField>
+        <div className="grid gap-6 md:grid-cols-2 md:gap-5">
+          <FormField id="countryCode" label="Registered in" error={errorFor("registeredAddress.countryCode")}>
+            <Select value={country} onValueChange={onCountryChange}>
+              <SelectTrigger id="countryCode" className="h-10! w-full">
+                <SelectValue placeholder="Country" />
+              </SelectTrigger>
+              <SelectContent>
+                {COUNTRIES.map((c) => (
+                  <SelectItem key={c.code} value={c.code}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
 
-        <div className="grid gap-6 md:grid-cols-[1.5fr_1fr_1fr] md:gap-5">
           <FormField
             id="vatNumber"
-            label="VAT number"
+            label={rules.vatLabel}
             error={
               badge?.kind === "invalid" ? (
                 <>
@@ -164,14 +267,27 @@ export function CompanyStep({
                 vatError
               )
             }
+            note={
+              !rules.viesSharesNameAndAddress && showRest
+                ? `${countryName(country)} doesn't share names or addresses with VIES.`
+                : undefined
+            }
           >
             <div className="relative">
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+                <span className="rounded-md bg-surface-overlay px-1.5 py-0.5 text-xs font-semibold tracking-wide text-muted-foreground">
+                  {rules.vatPrefix}
+                </span>
+              </span>
               <Input
                 id="vatNumber"
-                className={cn(FIELD_INPUT, "pr-20")}
-                value={values.vatNumber}
-                onChange={(e) => set("vatNumber", e.target.value)}
-                onBlur={checkVat}
+                className={cn(FIELD_INPUT, "pr-20 pl-14")}
+                value={vatInputText(values.vatNumber, country)}
+                placeholder={rules.vatExample}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(e) => onVatChange(e.target.value)}
+                onBlur={() => void checkVat()}
                 aria-invalid={badge?.kind === "invalid" || !!vatError}
               />
               <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
@@ -183,139 +299,154 @@ export function CompanyStep({
               </span>
             </div>
           </FormField>
-          <FormField id="registrationNumber" label={labels.registrationNumber} error={errorFor("registrationNumber")}>
-            <Input
-              id="registrationNumber"
-              className={FIELD_INPUT}
-              inputMode={values.registeredAddress.countryCode === "NL" ? "numeric" : undefined}
-              value={values.registrationNumber}
-              onChange={(e) => set("registrationNumber", e.target.value)}
-              onBlur={() => saveOnBlur()}
-              aria-invalid={!!errorFor("registrationNumber")}
-            />
-          </FormField>
-          <FormField
-            id="tin"
-            label={labels.tin}
-            error={errorFor("tin")}
-            info={
-              <InfoTip label={labels.tin}>
-                <p>
-                  DAC7, an EU rule, has platforms like OpenBookings report what hosts earn to the tax office once a
-                  year, with the company&apos;s tax number.
-                </p>
-                {values.registeredAddress.countryCode === "NL" ? (
-                  <p>For a Dutch company that is the RSIN. It is on your KvK extract.</p>
-                ) : null}
-              </InfoTip>
-            }
-          >
-            <Input
-              id="tin"
-              className={FIELD_INPUT}
-              value={values.tin}
-              onChange={(e) => set("tin", e.target.value)}
-              onBlur={() => saveOnBlur()}
-              aria-invalid={!!errorFor("tin")}
-            />
-          </FormField>
         </div>
 
-        <fieldset className="grid gap-3">
-          <legend className="mb-2 text-[13px] font-medium text-muted-foreground">Registered address</legend>
-          <FormField id="line1" label="Street and number" error={errorFor("registeredAddress.line1")} className="[&_label]:sr-only">
-            <Input
-              id="line1"
-              className={FIELD_INPUT}
-              placeholder="Street and number"
-              autoComplete="address-line1"
-              value={values.registeredAddress.line1}
-              onChange={(e) => setAddress("line1", e.target.value)}
-              onBlur={() => saveOnBlur()}
-              aria-invalid={!!errorFor("registeredAddress.line1")}
-            />
-          </FormField>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-[9rem_1fr_12rem]">
-            <FormField id="postalCode" label="Postal code" error={errorFor("registeredAddress.postalCode")} className="[&_label]:sr-only">
-              <Input
-                id="postalCode"
-                className={FIELD_INPUT}
-                placeholder="Postal code"
-                autoComplete="postal-code"
-                value={values.registeredAddress.postalCode}
-                onChange={(e) => setAddress("postalCode", e.target.value)}
-                onBlur={() => saveOnBlur()}
-                aria-invalid={!!errorFor("registeredAddress.postalCode")}
-              />
-            </FormField>
-            <FormField id="city" label="City" error={errorFor("registeredAddress.city")} className="[&_label]:sr-only">
-              <Input
-                id="city"
-                className={FIELD_INPUT}
-                placeholder="City"
-                autoComplete="address-level2"
-                value={values.registeredAddress.city}
-                onChange={(e) => setAddress("city", e.target.value)}
-                onBlur={() => saveOnBlur()}
-                aria-invalid={!!errorFor("registeredAddress.city")}
-              />
-            </FormField>
+        {!showRest ? (
+          <p className="text-sm text-muted-foreground">
+            We look the company up in the EU&apos;s VAT register and fill in what it knows.
+          </p>
+        ) : (
+          <>
             <FormField
-              id="countryCode"
-              label="Country"
-              error={errorFor("registeredAddress.countryCode")}
-              className="col-span-2 md:col-span-1 [&_label]:sr-only"
+              id="legalName"
+              label="Legal name"
+              info={marks.legalName ? <FromVies /> : undefined}
+              error={errorFor("legalName")}
+              note={locked ? LOCKED_NOTE : undefined}
             >
-              <Select
-                value={values.registeredAddress.countryCode}
-                onValueChange={(code) => {
-                  const next = { ...values, registeredAddress: { ...values.registeredAddress, countryCode: code } };
-                  setAddress("countryCode", code);
-                  saveOnBlur(next);
-                }}
-              >
-                <SelectTrigger id="countryCode" className="h-10! w-full" aria-label="Country">
-                  <SelectValue placeholder="Country" />
-                </SelectTrigger>
-                <SelectContent>
-                  {COUNTRIES.map((c) => (
-                    <SelectItem key={c.code} value={c.code}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Input
+                id="legalName"
+                className={FIELD_INPUT}
+                value={values.legalName}
+                readOnly={locked}
+                autoComplete="organization"
+                placeholder={rules.viesSharesNameAndAddress ? undefined : "As in the company register"}
+                onChange={(e) => set("legalName", e.target.value)}
+                onBlur={() => saveOnBlur()}
+                aria-invalid={!!errorFor("legalName")}
+              />
             </FormField>
-          </div>
-        </fieldset>
 
-        <div className="grid gap-6 md:grid-cols-2 md:gap-5">
-          <FormField id="fullName" label="Your name" error={errorFor("fullName")} note={locked ? LOCKED_NOTE : undefined}>
-            <Input
-              id="fullName"
-              className={FIELD_INPUT}
-              autoComplete="name"
-              value={values.fullName}
-              readOnly={locked}
-              onChange={(e) => set("fullName", e.target.value)}
+            <fieldset className="grid gap-3">
+              <legend className="mb-2 flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
+                Registered address {marks.address ? <FromVies /> : null}
+              </legend>
+              <FormField id="line1" label="Street and number" error={errorFor("registeredAddress.line1")} className="[&_label]:sr-only">
+                <Input
+                  id="line1"
+                  className={FIELD_INPUT}
+                  placeholder="Street and number"
+                  autoComplete="address-line1"
+                  value={values.registeredAddress.line1}
+                  onChange={(e) => setAddress("line1", e.target.value)}
+                  onBlur={() => saveOnBlur()}
+                  aria-invalid={!!errorFor("registeredAddress.line1")}
+                />
+              </FormField>
+              <div className="grid grid-cols-[9rem_1fr] gap-3 md:grid-cols-[10rem_1fr]">
+                <FormField
+                  id="postalCode"
+                  label="Postal code"
+                  error={errorFor("registeredAddress.postalCode")}
+                  className={cn("[&_label]:sr-only", CITY_FIRST.has(country) && "order-2")}
+                >
+                  <Input
+                    id="postalCode"
+                    className={FIELD_INPUT}
+                    placeholder="Postal code"
+                    autoComplete="postal-code"
+                    value={values.registeredAddress.postalCode}
+                    onChange={(e) => setAddress("postalCode", e.target.value)}
+                    onBlur={() => saveOnBlur()}
+                    aria-invalid={!!errorFor("registeredAddress.postalCode")}
+                  />
+                </FormField>
+                <FormField
+                  id="city"
+                  label="City"
+                  error={errorFor("registeredAddress.city")}
+                  className={cn("[&_label]:sr-only", CITY_FIRST.has(country) && "order-1")}
+                >
+                  <Input
+                    id="city"
+                    className={FIELD_INPUT}
+                    placeholder="City"
+                    autoComplete="address-level2"
+                    value={values.registeredAddress.city}
+                    onChange={(e) => setAddress("city", e.target.value)}
+                    onBlur={() => saveOnBlur()}
+                    aria-invalid={!!errorFor("registeredAddress.city")}
+                  />
+                </FormField>
+              </div>
+            </fieldset>
+
+            <CompanyNumbers
+              rules={rules}
+              values={values}
+              errorFor={errorFor}
+              warning={warnings.tin}
+              tinInfo={tinInfo}
+              onChange={set}
               onBlur={() => saveOnBlur()}
-              aria-invalid={!!errorFor("fullName")}
             />
-          </FormField>
-          <FormField id="roleTitle" label="Your role" error={errorFor("roleTitle")} note={locked ? LOCKED_NOTE : undefined}>
-            <Input
-              id="roleTitle"
-              className={FIELD_INPUT}
-              autoComplete="organization-title"
-              placeholder="e.g. General manager"
-              value={values.roleTitle}
-              readOnly={locked}
-              onChange={(e) => set("roleTitle", e.target.value)}
-              onBlur={() => saveOnBlur()}
-              aria-invalid={!!errorFor("roleTitle")}
-            />
-          </FormField>
-        </div>
+
+            <div className="-mt-3 grid gap-3">
+              {otherTinCountry ? (
+                <FormField id="tinCountry" label="Tax number issued by" error={errorFor("tinCountry")}>
+                  <Select value={values.tinCountry || country} onValueChange={onTinCountryChange}>
+                    <SelectTrigger id="tinCountry" className="h-10! w-full md:w-1/2">
+                      <SelectValue placeholder="Country" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {COUNTRIES.map((c) => (
+                        <SelectItem key={c.code} value={c.code}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+              ) : (
+                <button
+                  type="button"
+                  className="w-fit text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  onClick={() => setOtherTinCountry(true)}
+                >
+                  Tax number issued by another country?
+                </button>
+              )}
+            </div>
+
+            <div className="grid gap-6 md:grid-cols-2 md:gap-5">
+              <FormField id="fullName" label="Your name" error={errorFor("fullName")} note={locked ? LOCKED_NOTE : undefined}>
+                <Input
+                  id="fullName"
+                  className={FIELD_INPUT}
+                  autoComplete="name"
+                  value={values.fullName}
+                  readOnly={locked}
+                  onChange={(e) => set("fullName", e.target.value)}
+                  onBlur={() => saveOnBlur()}
+                  aria-invalid={!!errorFor("fullName")}
+                />
+              </FormField>
+              <FormField id="roleTitle" label="Your role" error={errorFor("roleTitle")} note={locked ? LOCKED_NOTE : undefined}>
+                <Input
+                  id="roleTitle"
+                  className={FIELD_INPUT}
+                  autoComplete="organization-title"
+                  placeholder="e.g. General manager"
+                  value={values.roleTitle}
+                  readOnly={locked}
+                  onChange={(e) => set("roleTitle", e.target.value)}
+                  onBlur={() => saveOnBlur()}
+                  aria-invalid={!!errorFor("roleTitle")}
+                />
+              </FormField>
+            </div>
+          </>
+        )}
 
         {formError && (
           <p role="alert" className="text-sm text-destructive">
@@ -324,5 +455,151 @@ export function CompanyStep({
         )}
       </div>
     </OnboardingShell>
+  );
+}
+
+function pick(errors: Record<string, string>, key: string): Record<string, string> {
+  return key in errors ? { [key]: errors[key]! } : {};
+}
+
+/** The registration number and TIN, as the country's rules have them. */
+function CompanyNumbers({
+  rules,
+  values,
+  errorFor,
+  warning,
+  tinInfo,
+  onChange,
+  onBlur,
+}: {
+  rules: CompanyRules;
+  values: CompanyFormValues;
+  errorFor: (key: string) => string | undefined;
+  warning: string | undefined;
+  tinInfo: ReactNode;
+  onChange: (key: "registrationNumber" | "tin" | "registrationCourt", value: string) => void;
+  onBlur: () => void;
+}) {
+  const { registration, tin } = rules;
+
+  // Both in the VAT number, and the same number (BE, FR, SE …): one row.
+  if (registration.kind === "from-vat" && tin.kind === "from-vat" && values.registrationNumber === values.tin) {
+    return (
+      <DerivedRow
+        label={registration.label}
+        value={values.registrationNumber ? registration.display(values.registrationNumber) : ""}
+        note="Your registration and tax number. It's in your VAT number."
+        info={tinInfo}
+      />
+    );
+  }
+
+  let registrationBlock: ReactNode = null;
+  if (registration.kind === "from-vat") {
+    registrationBlock = (
+      <DerivedRow
+        label={registration.label}
+        value={values.registrationNumber ? registration.display(values.registrationNumber) : ""}
+        note="Your registration number. It's in your VAT number."
+      />
+    );
+  } else if (registration.kind === "typed" && registration.court) {
+    const error = errorFor("registrationCourt") ?? errorFor("registrationNumber");
+    registrationBlock = (
+      <div className="grid min-w-0 content-start gap-2" data-invalid={error ? true : undefined}>
+        <span className="text-[13px] font-medium text-muted-foreground">{registration.label}</span>
+        <div className="grid grid-cols-[1.3fr_1fr] gap-2">
+          <Input
+            id="registrationCourt"
+            aria-label={registration.court.label}
+            className={FIELD_INPUT}
+            placeholder={registration.court.example}
+            value={values.registrationCourt}
+            onChange={(e) => onChange("registrationCourt", e.target.value)}
+            onBlur={onBlur}
+            aria-invalid={!!errorFor("registrationCourt")}
+          />
+          <Input
+            id="registrationNumber"
+            aria-label={`${registration.label} number`}
+            className={FIELD_INPUT}
+            placeholder={registration.example}
+            value={values.registrationNumber}
+            onChange={(e) => onChange("registrationNumber", e.target.value)}
+            onBlur={onBlur}
+            aria-invalid={!!errorFor("registrationNumber")}
+          />
+        </div>
+        {error ? (
+          <div role="alert" className="text-sm text-destructive">
+            {error}
+          </div>
+        ) : null}
+      </div>
+    );
+  } else if (registration.kind === "typed") {
+    registrationBlock = (
+      <FormField id="registrationNumber" label={registration.label} error={errorFor("registrationNumber")}>
+        <Input
+          id="registrationNumber"
+          className={FIELD_INPUT}
+          placeholder={registration.example}
+          value={values.registrationNumber}
+          onChange={(e) => onChange("registrationNumber", e.target.value)}
+          onBlur={onBlur}
+          aria-invalid={!!errorFor("registrationNumber")}
+        />
+      </FormField>
+    );
+  }
+
+  let tinBlock: ReactNode;
+  if (tin.kind === "from-vat") {
+    tinBlock = (
+      <DerivedRow
+        label={tin.label}
+        value={values.tin ? tin.display(values.tin) : ""}
+        note="Your tax number. It's in your VAT number."
+        info={tinInfo}
+      />
+    );
+  } else {
+    const error = errorFor("tin");
+    tinBlock = (
+      <FormField
+        id="tin"
+        label={tin.label}
+        info={tinInfo}
+        error={error}
+        note={
+          warning ? (
+            <span className="text-state-attention">{warning}</span>
+          ) : tin.kind === "usually-from-vat" ? (
+            tin.differsNote
+          ) : registration.kind === "same-as-tin" ? (
+            "Your registration and tax number."
+          ) : undefined
+        }
+      >
+        <Input
+          id="tin"
+          className={FIELD_INPUT}
+          placeholder={tin.example}
+          value={values.tin}
+          onChange={(e) => onChange("tin", e.target.value)}
+          onBlur={onBlur}
+          aria-invalid={!!error}
+        />
+      </FormField>
+    );
+  }
+
+  // Derived rows take the full width; typed fields sit side by side.
+  const sideBySide = registration.kind === "typed" && !registration.court && tin.kind !== "from-vat";
+  return (
+    <div className={cn("grid gap-6", sideBySide && "md:grid-cols-2 md:gap-5")}>
+      {registrationBlock}
+      {tinBlock}
+    </div>
   );
 }

@@ -29,7 +29,7 @@ export async function checkCompanyVat(
 ): Promise<CompanyVatCheck> {
   const vat = compactVat(vatNumber);
   // VIES only answers for a country prefix and a number; anything else is the form's to fix.
-  if (!/^[A-Z]{2}[A-Z0-9]{2,12}$/.test(vat)) return { status: "invalid" };
+  if (!/^[A-Z]{2}[A-Z0-9+*]{2,12}$/.test(vat)) return { status: "invalid" };
 
   const requester = deps.requester === undefined ? viesRequester() : deps.requester;
   if (!requester) return { status: "not_configured" };
@@ -46,6 +46,7 @@ export async function checkCompanyVat(
       requestId: result.requestId,
       checkedAt: result.checkedAt.toISOString(),
       name: result.name ?? null,
+      address: result.address ?? null,
     };
     return { status: result.valid ? "verified" : "invalid", vies };
   } catch (error) {

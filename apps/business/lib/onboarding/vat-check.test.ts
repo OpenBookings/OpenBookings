@@ -5,19 +5,23 @@ import { checkCompanyVat } from "./vat-check";
 const requester = { countryCode: "NL" as const, vatNumber: "123456789B01" };
 const checkedAt = new Date("2026-12-11T10:00:00.000Z");
 
-function fakeCheck(answer: { valid: boolean; name?: string | null } | Error) {
+function fakeCheck(answer: { valid: boolean; name?: string | null; address?: string | null } | Error) {
   const calls: { vat: string; deps: ViesDeps }[] = [];
   const check = async (vat: string, deps: ViesDeps) => {
     calls.push({ vat, deps });
     if (answer instanceof Error) throw answer;
-    return { valid: answer.valid, requestId: "WAPI1", checkedAt, name: answer.name ?? null };
+    return { valid: answer.valid, requestId: "WAPI1", checkedAt, name: answer.name ?? null, address: answer.address ?? null };
   };
   return { check, calls };
 }
 
 describe("checkCompanyVat", () => {
   test("checks Dutch numbers too, quickly: one retry and a 5 s timeout", async () => {
-    const { check, calls } = fakeCheck({ valid: true, name: "DE GOUDEN LEEUW HOTELS B.V." });
+    const { check, calls } = fakeCheck({
+      valid: true,
+      name: "DE GOUDEN LEEUW HOTELS B.V.",
+      address: "HERENGRACHT 00214\n1016BS AMSTERDAM",
+    });
     const result = await checkCompanyVat("nl 8593.7124-6b01", { check, requester });
     expect(result).toEqual({
       status: "verified",
@@ -27,6 +31,7 @@ describe("checkCompanyVat", () => {
         requestId: "WAPI1",
         checkedAt: checkedAt.toISOString(),
         name: "DE GOUDEN LEEUW HOTELS B.V.",
+        address: "HERENGRACHT 00214\n1016BS AMSTERDAM",
       },
     });
     expect(calls[0]!.vat).toBe("NL859371246B01");

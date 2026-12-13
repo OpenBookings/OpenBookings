@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { companyRules } from "@/lib/onboarding/company-ids";
 import { recheckVatId, saveBillingDetails, type BillingFormState } from "../actions";
 
 export type BillingFormValues = {
@@ -17,8 +18,10 @@ export type BillingFormValues = {
   countryCode: string;
   vatId: string;
   kvkNumber: string;
-  /** org_profile.tin: the RSIN for a Dutch company. */
+  /** org_profile.tin: the company's tax number under its local name (RSIN, NIF, Steuernummer …). */
   tin: string;
+  /** org_profile.tin_country, when another country than the billing country issued the TIN; else "". */
+  tinCountry: string;
   billingEmail: string;
 };
 
@@ -106,8 +109,9 @@ export function BillingDetailsForm({
   canUpdate: boolean;
 }) {
   const [state, save, pending] = useActionState(saveBillingDetails, IDLE);
-  // The tax number's name follows the country: a Dutch company's is its RSIN (P5).
+  // The tax number's name and rule follow the country: a Dutch company's is its RSIN (P5).
   const [country, setCountry] = useState(values.countryCode);
+  const tinRule = companyRules(country, values.tinCountry).tin;
   const err = state.fieldErrors;
   const vatNote = state.ok && state.vat ? VAT_NOTES[state.vat] : null;
   const ro = !canUpdate;
@@ -172,21 +176,28 @@ export function BillingDetailsForm({
               required
               autoComplete="off"
             />
-            <Field name="kvkNumber" label="Chamber of Commerce number (optional)" defaultValue={values.kvkNumber} error={err.kvkNumber} readOnly={ro} />
-            <Field
-              name="tin"
-              label={country === "NL" ? "RSIN" : "Tax identification number"}
-              defaultValue={values.tin}
-              error={err.tin}
-              hint={
-                country === "NL"
-                  ? "9 digits, on your KvK extract. For tax reporting (DAC7); not printed on invoices."
-                  : "For tax reporting (DAC7); not printed on invoices."
-              }
-              readOnly={ro}
-              required
-              autoComplete="off"
-            />
+            <Field name="kvkNumber" label="Company registration number (optional)" defaultValue={values.kvkNumber} error={err.kvkNumber} readOnly={ro} />
+            <input type="hidden" name="tinCountry" value={values.tinCountry} />
+            {tinRule.kind === "from-vat" ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">{tinRule.label}</p>
+                <p className="text-xs text-muted-foreground">
+                  Taken from your VAT number. For tax reporting (DAC7); not printed on invoices.
+                </p>
+              </div>
+            ) : (
+              <Field
+                name="tin"
+                label={tinRule.label}
+                defaultValue={values.tin}
+                error={err.tin}
+                placeholder={tinRule.example || undefined}
+                hint="For tax reporting (DAC7); not printed on invoices."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            )}
             <Field
               name="billingEmail"
               label="Billing email"

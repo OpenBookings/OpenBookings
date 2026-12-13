@@ -14,7 +14,7 @@ export type BillingFormState = {
 };
 
 const BILLING_PATH = "/dashboard/finance/billing";
-const FIELDS = ["legalName", "addressLine1", "addressLine2", "postalCode", "city", "countryCode", "vatId", "kvkNumber", "tin", "billingEmail"] as const;
+const FIELDS = ["legalName", "addressLine1", "addressLine2", "postalCode", "city", "countryCode", "vatId", "kvkNumber", "tin", "tinCountry", "billingEmail"] as const;
 
 const fail = (message: string, fieldErrors: Record<string, string> = {}): BillingFormState => ({
   ok: false,

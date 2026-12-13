@@ -63,14 +63,14 @@ export default async function BillingPage() {
   }
 
   const canUpdate = roleAllows(scope.memberRole, { billing: ["update"] }, false);
-  const [profile, invoices, upcoming, properties, tin] = await Promise.all([
+  const [profile, invoices, upcoming, properties, company] = await Promise.all([
     getBillingProfile(scope.db, scope.organizationId),
     listInvoices(scope),
     upcomingInvoice(scope, new Date()),
     organizationReadiness(scope),
     scope.db
-      .query(`SELECT tin FROM org_profile WHERE organization_id = $1`, [scope.organizationId])
-      .then(({ rows }) => (rows[0] as { tin: string | null } | undefined)?.tin ?? ""),
+      .query(`SELECT tin, tin_country FROM org_profile WHERE organization_id = $1`, [scope.organizationId])
+      .then(({ rows }) => rows[0] as { tin: string | null; tin_country: string | null } | undefined),
   ]);
 
   let vatStatus: VatStatus = { state: "none", checkedOn: null };
@@ -97,7 +97,9 @@ export default async function BillingPage() {
     countryCode: profile?.countryCode ?? "",
     vatId: profile?.vatId ?? "",
     kvkNumber: profile?.kvkNumber ?? "",
-    tin,
+    tin: company?.tin ?? "",
+    // Only when another country issued it; otherwise it follows the billing country.
+    tinCountry: company?.tin_country && company.tin_country.trim() !== profile?.countryCode ? company.tin_country.trim() : "",
     billingEmail: profile?.billingEmail ?? "",
   };
 
