@@ -11,9 +11,10 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { openSmallHotelEnquiry, smallHotelEnquirySchema } from "@/lib/support/server/small-hotel-enquiry";
 import { enquiryOrgId, smallHotelEnquiryDeps } from "@/lib/support/server/small-hotel-enquiry-deps";
 import { supportFlags } from "@openbookings/support";
-import { checkCompanyVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
+import { checkCompanyVat, logViesCheck, maskVat, type CompanyVatCheck } from "@/lib/onboarding/vat-check";
 import {
   companyData,
+  compactVat,
   euPropertyCountry,
   hotelData,
   isClientStep,
@@ -165,6 +166,7 @@ const VIES_WINDOW_MS = 10 * 60 * 1000;
  */
 async function runVatCheck(userId: string, vatNumber: string): Promise<CompanyVatCheck> {
   if (!checkRateLimit(`onboarding-vies:${userId}`, VIES_CHECKS_PER_WINDOW, VIES_WINDOW_MS).allowed) {
+    logViesCheck({ vat: maskVat(compactVat(vatNumber)), outcome: "rate-limited", reason: `more than ${VIES_CHECKS_PER_WINDOW} checks in the window` });
     return { status: "unavailable" };
   }
   const check = await checkCompanyVat(vatNumber);

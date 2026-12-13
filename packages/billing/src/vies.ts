@@ -34,8 +34,13 @@ export type ViesDeps = {
   timeoutMs?: number;
   /** Waits before each retry; its length is the number of retries (default 1s, 4s, 16s). A form that waits on the answer passes fewer. */
   retryDelaysMs?: readonly number[];
-  /** OpenBookings' own VAT number: VIES only issues a request identifier (proof of the check) when it is given. */
-  requester: { countryCode: "NL"; vatNumber: string };
+  /**
+   * OpenBookings' own VAT number: VIES only issues a request identifier (proof
+   * of the check) when it is given. Without it VIES still answers valid or not,
+   * with the name and address, but `requestId` is null. Billing's reverse-charge
+   * check requires it; onboarding's fill-in does not.
+   */
+  requester?: { countryCode: "NL"; vatNumber: string } | null;
 };
 
 /** VIES could not be reached or could not answer, even after retrying. */
@@ -86,8 +91,9 @@ export async function checkVatId(vatId: string, deps: ViesDeps): Promise<ViesRes
   const body = JSON.stringify({
     countryCode,
     vatNumber,
-    requesterMemberStateCode: deps.requester.countryCode,
-    requesterNumber: deps.requester.vatNumber,
+    ...(deps.requester
+      ? { requesterMemberStateCode: deps.requester.countryCode, requesterNumber: deps.requester.vatNumber }
+      : {}),
   });
 
   const delays = deps.retryDelaysMs ?? RETRY_DELAYS_MS;
