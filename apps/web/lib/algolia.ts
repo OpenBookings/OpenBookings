@@ -5,4 +5,4 @@ export const searchClient = liteClient(
   '4c2dfdc2007ec035fdef0b008196a19e'
 );
 
-export const ALGOLIA_INDEX_NAME = 'Cities';
+export const ALGOLIA_INDEX_NAME = 'cities-2';
