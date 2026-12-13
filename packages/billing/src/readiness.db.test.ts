@@ -118,19 +118,22 @@ describeWithDb("property readiness against Postgres", () => {
     expect(await propertyReadiness(db, propertyId)).toEqual({ ready: false, missing: ["rates_confirmed"] });
   });
 
-  test("a blank legal company name alone makes it not ready", async () => {
-    await db.query(`UPDATE property_content SET legal_company_name = '  ' WHERE property_id = $1`, [propertyId]);
-    expect(await propertyReadiness(db, propertyId)).toEqual({ ready: false, missing: ["legal_details"] });
-  });
-
-  test("a missing VAT number alone makes it not ready", async () => {
-    await db.query(`UPDATE property_content SET vat_number = NULL WHERE property_id = $1`, [propertyId]);
-    expect(await propertyReadiness(db, propertyId)).toEqual({ ready: false, missing: ["legal_details"] });
-  });
-
-  test("no content row means legal details are missing", async () => {
+  // Guests see the legal name and VAT number from Billing; the property's
+  // own copy is only a fallback, no longer written by the editor.
+  test("Billing's legal name and VAT number are enough, with no content row", async () => {
     await db.query(`DELETE FROM property_content WHERE property_id = $1`, [propertyId]);
-    expect((await propertyReadiness(db, propertyId)).missing).toEqual(["legal_details"]);
+    expect(await propertyReadiness(db, propertyId)).toEqual({ ready: true, missing: [] });
+  });
+
+  test("the property's old copy fills a VAT number Billing lacks", async () => {
+    await upsertBillingProfile(db, orgId, { vatId: "" });
+    expect(await propertyReadiness(db, propertyId)).toEqual({ ready: false, missing: ["billing_profile"] });
+  });
+
+  test("a legal name blank in Billing and in the old copy: legal details missing", async () => {
+    await upsertBillingProfile(db, orgId, { legalName: "" });
+    await db.query(`UPDATE property_content SET legal_company_name = '  ' WHERE property_id = $1`, [propertyId]);
+    expect(await propertyReadiness(db, propertyId)).toEqual({ ready: false, missing: ["legal_details", "billing_profile"] });
   });
 
   test("an incomplete billing profile alone makes it not ready", async () => {

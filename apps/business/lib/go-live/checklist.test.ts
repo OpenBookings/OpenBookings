@@ -189,6 +189,13 @@ describe("checklistRows", () => {
     expect(goLiveBlockers({ ...ready(), companyDetailsInvalid: true }, "connected", { enforced: true })).toEqual(["company"]);
   });
 
+  test("a legal name or VAT number missing from Billing opens the company row, not the phone row", () => {
+    const facts = { ...ready(), readiness: ["legal_details" as const] };
+    const rows = checklistRows(facts);
+    expect(ids(rows)).not.toContain("guest-phone");
+    expect(row(rows, "company")).toMatchObject({ href: "/dashboard/finance/billing#billing-details", done: false });
+  });
+
   test("the conditional rows are not there when there is nothing to do", () => {
     expect(ids(checklistRows(ready()))).not.toContain("guest-phone");
     expect(ids(checklistRows(ready()))).not.toContain("company");
@@ -286,7 +293,7 @@ describe("goLiveBlockers", () => {
     expect(blockerForReadiness("stripe_account")).toBe("stripe");
     expect(blockerForReadiness("stripe_charges")).toBe("stripe");
     expect(blockerForReadiness("rates_confirmed")).toBe("rates");
-    expect(blockerForReadiness("legal_details")).toBe("guest-phone");
+    expect(blockerForReadiness("legal_details")).toBe("company");
     expect(blockerForReadiness("billing_profile")).toBe("company");
     expect(blockerForReadiness("vat_id_verified")).toBe("company");
   });

@@ -94,7 +94,8 @@ const READINESS_ROW: Record<ReadinessItem, GoLiveBlocker> = {
   stripe_account: "stripe",
   stripe_charges: "stripe",
   rates_confirmed: "rates",
-  legal_details: "guest-phone",
+  // The legal name and VAT number guests see come from Billing.
+  legal_details: "company",
   billing_profile: "company",
   vat_id_verified: "company",
 };
@@ -208,7 +209,7 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
       minutes: 2,
       href: section("legal"),
       required: true,
-      done: s.legal.complete && !missing.has("legal_details"),
+      done: s.legal.complete,
     },
     {
       id: "company",
@@ -225,6 +226,7 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
         !facts.companyDetailsMissing &&
         !facts.companyDetailsInvalid &&
         !missing.has("billing_profile") &&
+        !missing.has("legal_details") &&
         !missing.has("vat_id_verified"),
     },
     {

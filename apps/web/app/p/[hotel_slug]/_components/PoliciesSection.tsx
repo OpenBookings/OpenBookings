@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import { AGE_RANGES, EARLY_DEPARTURE_LINE, NO_SHOW_LINE, TIER_LABELS, TIER_SUMMARIES } from "@openbookings/pricing";
 import type { HotelPageData } from "@/app/api/query/pr/route";
+import { businessDetails } from "@/lib/business-details";
 import { BusinessDetailsButton } from "./BusinessDetailsButton";
 
 export function PoliciesSection({
@@ -98,6 +99,8 @@ export function PoliciesSection({
   const paymentMethods = hotel.payment_methods ?? [];
 
   const finePrint = hotel.fine_print ?? [];
+  // The same legal name as "View business details": the operator from Billing.
+  const { legalName } = businessDetails(hotel);
 
   return (
     <section id="policies" className="bg-[#0a0a0a] border-t border-white/6 py-28 sm:py-36">
@@ -222,9 +225,9 @@ export function PoliciesSection({
             <p className="text-xs uppercase tracking-[0.18em] text-white/50 mb-3">Legal information</p>
             <p className="text-sm text-white/60 leading-relaxed">
               OpenBookings acts as Online Travel Agent and payment intermediary on behalf of{" "}
-              {hotel.legal_company_name ?? hotel.name}.
+              {legalName}.
               <br />
-              Your reservation is a direct contract with {hotel.legal_company_name ?? hotel.name}.{" "}
+              Your reservation is a direct contract with {legalName}.{" "}
               <BusinessDetailsButton hotel={hotel} />
             </p>
           </div>

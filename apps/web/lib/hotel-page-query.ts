@@ -12,6 +12,15 @@ interface PaymentMethodArtwork {
   note: string | null;
 }
 
+/** The operator's registered address, as Billing holds it. */
+export interface RegisteredAddress {
+  line_1: string;
+  line_2: string | null;
+  postal_code: string | null;
+  city: string | null;
+  country: string | null;
+}
+
 /**
  * Everything the public listing page renders about a property.
  *
@@ -66,11 +75,33 @@ export interface HotelPageData {
    * are a row edit rather than a deploy. Already ordered for display.
    */
   payment_methods: PaymentMethodArtwork[];
+  /**
+   * The company that operates the hotel, from the organisation's billing
+   * profile (Billing in the dashboard), the one place hosts enter it. A
+   * property whose organisation has no profile falls back to what the old
+   * Legal section saved in `property_content`, then to the property name.
+   */
   legal_company_name: string | null;
+  /** Per hotel, from `property_content`. */
   contact_email: string | null;
+  /** Per hotel, from `property_content`. */
   contact_phone: string | null;
+  /** Billing's registration number, else the old `property_content` copy. */
   company_registration: string | null;
+  /** Billing's VAT number, else the old `property_content` copy. */
   vat_number: string | null;
+  /**
+   * The register court that keeps the registration number (Germany:
+   * "Amtsgericht München"), from `org_profile`. Optional: pages cached
+   * before it was added do not have it.
+   */
+  registration_court?: string | null;
+  /**
+   * The company's registered address, from Billing. NULL when Billing has no
+   * address; the page then shows the hotel's own. Optional for the same
+   * reason as registration_court.
+   */
+  registered_address?: RegisteredAddress | null;
 
   highlights: { label: string; icon: string; distance: string }[];
 
@@ -90,8 +121,9 @@ export interface HotelPageData {
  * image inside the gallery while the page did not. One definition is the only
  * durable fix for that class of bug.
  *
- * `property_content` is LEFT JOINed and the highlights are a correlated
- * aggregate, so this is still one round trip.
+ * `property_content`, `billing_profiles` and `org_profile` are LEFT JOINed
+ * and the highlights are a correlated aggregate, so this is still one round
+ * trip.
  *
  * Demo hotels (`is_demo`) are found only when `testing` is on.
  */
@@ -117,8 +149,20 @@ export function buildHeroQuery(slug: string, testing: boolean) {
     c.cta_headline, c.cta_body, c.fine_print,
     c.reception_24h, c.prepayment_required,
     c.children_welcome, c.min_check_in_age, c.pets_allowed,
-    c.legal_company_name, c.contact_email, c.contact_phone,
-    c.company_registration, c.vat_number,
+    -- The operator's legal details live in Billing, once per organisation.
+    -- Each falls back to the old per-hotel copy so nothing goes blank.
+    COALESCE(NULLIF(btrim(bp.legal_name), ''), NULLIF(btrim(c.legal_company_name), ''), p.name) AS legal_company_name,
+    COALESCE(NULLIF(btrim(bp.vat_id), ''), NULLIF(btrim(c.vat_number), '')) AS vat_number,
+    COALESCE(NULLIF(btrim(bp.kvk_number), ''), NULLIF(btrim(c.company_registration), '')) AS company_registration,
+    NULLIF(btrim(op.registration_court), '') AS registration_court,
+    CASE WHEN NULLIF(btrim(bp.address_line1), '') IS NOT NULL THEN json_build_object(
+      'line_1', btrim(bp.address_line1),
+      'line_2', NULLIF(btrim(bp.address_line2), ''),
+      'postal_code', NULLIF(btrim(bp.postal_code), ''),
+      'city', NULLIF(btrim(bp.city), ''),
+      'country', NULLIF(btrim(bp.country_code), '')
+    ) END AS registered_address,
+    c.contact_email, c.contact_phone,
     (
       SELECT COALESCE(json_agg(json_build_object(
         'label', h.label, 'icon', h.icon, 'distance', h.distance
@@ -162,6 +206,8 @@ export function buildHeroQuery(slug: string, testing: boolean) {
     ) AS gallery_images
   FROM properties p
   LEFT JOIN property_content c ON c.property_id = p.id
+  LEFT JOIN billing_profiles bp ON bp.organization_id = p.organization_id
+  LEFT JOIN org_profile op ON op.organization_id = p.organization_id
   WHERE p.slug = ${slug} AND p.is_active
     AND (NOT p.is_demo OR ${testing})
   LIMIT 1
