@@ -6,7 +6,8 @@ import {
   FREE_CANCELLATION_HOURS,
   MASKED_TEXT,
   MODERATION_DEADLINE_HOURS,
-  NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
+  NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
+  RATE_MEALS,
   formatCancellationWindow,
 } from "@openbookings/pricing";
 import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
@@ -65,6 +66,16 @@ describe("In short (the onboarding agreement step)", () => {
 // The facts the agreement states, checked against the code that implements
 // them, so the text cannot quietly drift from the product again.
 describe("Host Agreement registry keeps old versions", () => {
+  test("1.8 stays registered, with the 10% minimum and the right to hide a Non-refundable rate", () => {
+    expect(getHostAgreementVersion("1.8")).toBeDefined();
+    // 10 is what 1.8 said, typed here because the constant it was checked
+    // against (NON_REFUNDABLE_MIN_DISCOUNT_PERCENT) is gone: 1.9 made the
+    // 10% a recommendation (NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT).
+    expect(text("1.8")).toContain("must be at least 10% lower than the price of at least one such refundable Rate Plan");
+    expect(text("1.8")).toContain("on their own or at least 10% below a refundable rate");
+    expect(text("1.8")).toContain("OpenBookings may hide or suspend a Non-refundable Rate Plan that does not meet B.4.2 until it does.");
+  });
+
   test("1.7 stays registered, with the acceptance clause that had no link or emailed copy", () => {
     expect(getHostAgreementVersion("1.7")).toBeDefined();
     expect(text("1.7")).toContain("the Host account identifier, the name and role of the person accepting, and the IP address");
@@ -95,8 +106,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.8 states what the code does", () => {
-  const body = text("1.8");
+describe("Host Agreement 1.9 states what the code does", () => {
+  const body = text("1.9");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -143,15 +154,6 @@ describe("Host Agreement 1.8 states what the code does", () => {
   test("keeps the no-show rule: nothing refunded, commission stands", () => {
     expect(body).toContain("The Host keeps the full amount paid, and the Commission on the Booking stands");
     expect(body).toContain("no amount is refunded, including Tourist Tax and Non-Delivered Services");
-  });
-
-  test("lets a Non-refundable rate stand alone, 10% under a refundable rate beside it", () => {
-    expect(body).toContain("A Non-refundable Rate Plan may be offered on its own");
-    expect(body).toContain(
-      `must be at least ${NON_REFUNDABLE_MIN_DISCOUNT_PERCENT}% lower than the price of at least one such refundable Rate Plan`,
-    );
-    expect(body).toContain(`on their own or at least ${NON_REFUNDABLE_MIN_DISCOUNT_PERCENT}% below a refundable rate`);
-    expect(body).not.toContain("may only be offered for a room type and dates for which the Host also offers");
   });
 
   test("keeps the same early-departure nights as the refund code", () => {
@@ -219,8 +221,8 @@ describe("Host Agreement 1.8 states what the code does", () => {
   });
 });
 
-describe("Host Agreement 1.8: the new onboarding", () => {
-  const body = text("1.8");
+describe("Host Agreement 1.9 keeps the onboarding of 1.8", () => {
+  const body = text("1.9");
   const clause = (from: string, to: string) => body.slice(body.indexOf(from), body.indexOf(to));
   const onboarding = clause("### 2.2", "### 2.3");
   const taxes = clause("### 4.6", "### 4.7");
@@ -228,7 +230,7 @@ describe("Host Agreement 1.8: the new onboarding", () => {
   const providers = clause("### A.4", "### A.5");
 
   test("is the version hosts accept now", () => {
-    expect(HOST_AGREEMENT_VERSION).toBe("1.8");
+    expect(HOST_AGREEMENT_VERSION).toBe("1.9");
   });
 
   test("2.2: the portal opens once Stripe has the details; going live needs a connected account (completeOnboarding, goLiveBlockers)", () => {
@@ -260,7 +262,73 @@ describe("Host Agreement 1.8: the new onboarding", () => {
     expect(providers).toContain(`[Privacy notice for hosts](https://business.openbookings.co${HOST_PRIVACY_PATH})`);
   });
 
-  test("the Lead is unchanged from 1.7, so the In short lines still hold", () => {
-    expect(body.split("</Lead>")[0]).toBe(text("1.7").split("</Lead>")[0]!);
+  test("1.8's Lead was unchanged from 1.7", () => {
+    expect(text("1.8").split("</Lead>")[0]).toBe(text("1.7").split("</Lead>")[0]!);
+  });
+});
+
+// Annex B B.4 as packages/pricing applies it: comparableRefundableCents,
+// checkNonRefundable, NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT, and the
+// rate inclusions of rate-inclusions.ts.
+describe("Host Agreement 1.9: Non-refundable rates and what a rate may include (Annex B B.4)", () => {
+  const body = text("1.9");
+  const lead = body.split("</Lead>")[0]!;
+  const b4 = body.slice(body.indexOf("### B.4"), body.indexOf("### B.5"));
+  const clause = (n: number) => b4.slice(b4.indexOf(`**B.4.${n}`), b4.indexOf(`**B.4.${n + 1}`) === -1 ? undefined : b4.indexOf(`**B.4.${n + 1}`));
+
+  test("B.4.1: a Non-refundable rate may stand alone", () => {
+    expect(clause(1)).toContain("A Non-refundable Rate Plan may be offered on its own");
+    expect(body).not.toContain("may only be offered for a room type and dates for which the Host also offers");
+  });
+
+  test("B.4.2: compared with the cheapest available refundable rate with every meal it has; nothing else counts", () => {
+    const meals = RATE_MEALS.slice(0, -1).join(", ") + " and " + RATE_MEALS.at(-1);
+    expect(clause(2)).toContain(`includes every meal (${meals}) that the Non-refundable Rate Plan includes`);
+    expect(clause(2)).toContain("For a given room type, stay and number of guests");
+    expect(clause(2)).toContain("available for booking for that stay");
+    expect(clause(2)).toContain("parking, spa access, early check-in, late check-out, a welcome drink, or anything the Host describes in its own words");
+    expect(clause(2)).toContain("lower than the price of the cheapest comparable refundable Rate Plan");
+    expect(b4).not.toContain("at least one such refundable Rate Plan");
+  });
+
+  test("B.4.2 and the Lead: the gap is a recommendation, with the number the dashboard suggests", () => {
+    expect(clause(2)).toContain(`OpenBookings recommends at least ${NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT}% lower.`);
+    expect(lead).toContain(`We recommend at least ${NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT}% lower.`);
+    expect(b4).not.toMatch(/must be at least \d+%/);
+    expect(lead).not.toMatch(/at least \d+% below a refundable rate/);
+  });
+
+  test("B.4.3: side by side, chosen explicitly, a saving shown only against exactly the same meals", () => {
+    expect(clause(3)).toContain("displays the Non-refundable and refundable Rate Plans side by side, with both prices");
+    expect(clause(3)).toContain("requires the Guest to select the Non-refundable Rate Plan explicitly before paying");
+    expect(clause(3)).toContain("only against a refundable Rate Plan for the same room type and stay that includes exactly the same meals, and only where the Non-refundable Rate Plan is lower");
+  });
+
+  test("B.4.4 and B.4.6: OpenBookings warns, and never hides or refuses a rate for its price", () => {
+    expect(clause(4)).toContain("does not hide, suspend or refuse a Non-refundable Rate Plan because of its price");
+    expect(clause(4)).toContain("OpenBookings warns the Host and the Non-refundable Rate Plan stays available for booking");
+    expect(clause(6)).toContain("received from a channel manager or another connected system");
+    expect(clause(6)).toContain("as a notice to the Host for a price received from a connected system");
+    expect(body).not.toContain("may hide or suspend a Non-refundable Rate Plan");
+    expect(lead).toContain("If it isn't lower, we warn you, but guests can still book it.");
+  });
+
+  test("B.4.5: no value the Host gives an inclusion is used", () => {
+    expect(clause(5)).toContain("does not use any value the Host gives to an inclusion");
+  });
+
+  test("B.4.7: meals, drinks and the property's own facilities, but no transport or other tourist services (Package Travel Directive)", () => {
+    expect(clause(7)).toContain("A Rate Plan may include meals, drinks and access to the property's own facilities.");
+    expect(clause(7)).toContain(
+      "It may not include transport of passengers, car rental, or other tourist services such as tickets to events, excursions, guided tours, spa treatments, ski passes or equipment rental, unless OpenBookings has approved it in writing under clause 6.7.",
+    );
+    expect(clause(7)).toContain("OpenBookings may review a Rate Plan that appears to include them and ask the Host to remove them.");
+    expect(lead).toContain("It may not include transport, tickets, tours, treatments or other tourist services.");
+  });
+
+  test("the In short lines still hold: the Lead changed only its Non-refundable lines", () => {
+    const old = text("1.8").split("</Lead>")[0]!;
+    const changed = lead.split("\n").filter((l) => !old.split("\n").includes(l));
+    expect(changed.every((l) => /Non-refundable|rate may include|tourist services/.test(l))).toBe(true);
   });
 });
