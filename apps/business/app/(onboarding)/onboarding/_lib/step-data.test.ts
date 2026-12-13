@@ -287,20 +287,40 @@ describe("storedCompanyProblems: a finished company under the current rules", ()
 
   test("a TIN that fails its check, or isn't the VAT number's where the VAT number holds it", () => {
     expect(Object.keys(storedCompanyProblems({ ...stored, tin: "123456789" }))).toEqual(["tin"]);
-    const belgian = { ...stored, vatNumber: "BE0123456749", registeredAddress: { ...stored.registeredAddress, countryCode: "BE" } };
+    const belgian = {
+      ...stored,
+      vatNumber: "BE0123456749",
+      registrationNumber: "0123456749",
+      registeredAddress: { ...stored.registeredAddress, countryCode: "BE" },
+    };
     expect(Object.keys(storedCompanyProblems({ ...belgian, tin: "BE0123456749" }))).toEqual(["tin"]);
     expect(storedCompanyProblems({ ...belgian, tin: "0123.456.749" })).toEqual({});
   });
 
-  test("what Billing can't change isn't asked for: the registration number and court", () => {
+  test("a registration number that is missing or fails its country's rule", () => {
+    expect(Object.keys(storedCompanyProblems({ ...stored, registrationNumber: "" }))).toEqual(["registrationNumber"]);
+    expect(Object.keys(storedCompanyProblems({ ...stored, registrationNumber: "1234" }))).toEqual(["registrationNumber"]);
     const german = {
       ...stored,
       vatNumber: "DE123456788",
-      registrationNumber: "12345",
       tin: "DE123456788-00001",
       registeredAddress: { ...stored.registeredAddress, countryCode: "DE" },
     };
-    expect(storedCompanyProblems(german)).toEqual({});
+    expect(Object.keys(storedCompanyProblems({ ...german, registrationNumber: "12345" }))).toEqual(["registrationNumber"]);
+    expect(storedCompanyProblems({ ...german, registrationNumber: "HRB 245871" })).toEqual({});
+  });
+
+  test("a registration number the VAT number holds must be that number", () => {
+    const belgian = {
+      ...stored,
+      vatNumber: "BE0123456749",
+      tin: "0123456749",
+      registeredAddress: { ...stored.registeredAddress, countryCode: "BE" },
+    };
+    expect(storedCompanyProblems({ ...belgian, registrationNumber: "0123.456.749" })).toEqual({});
+    expect(storedCompanyProblems({ ...belgian, registrationNumber: "0999999999" })).toEqual({
+      registrationNumber: "The Enterprise number is the one in your VAT number",
+    });
   });
 });
 

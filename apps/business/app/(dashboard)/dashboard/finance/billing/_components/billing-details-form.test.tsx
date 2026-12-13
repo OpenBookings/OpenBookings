@@ -16,7 +16,7 @@ const values = {
   city: "Amsterdam",
   countryCode: "NL",
   vatId: "NL123456782B01",
-  kvkNumber: "",
+  kvkNumber: "71920384",
   tin: "123456782",
   tinCountry: "",
   billingEmail: "billing@hotel.test",
@@ -57,5 +57,27 @@ describe("what guests see", () => {
     expect(render()).toContain(
       "Guests see the company name, address, registration number and VAT number on your hotel&#x27;s page.",
     );
+  });
+});
+
+describe("the registration number", () => {
+  test("typed and required where the country has its own: the KvK number", () => {
+    const html = render();
+    expect(html).toContain("KvK number");
+    expect(html).toMatch(/id="kvkNumber"[^>]*required/);
+    expect(html).not.toContain("Company registration number (optional)");
+  });
+
+  test("taken from the VAT number where it holds it: Belgium", () => {
+    const html = render({ countryCode: "BE", vatId: "BE0123456789", kvkNumber: "0123456789" });
+    expect(html).toContain("Enterprise number");
+    expect(html).toContain("Taken from your VAT number.");
+    expect(html).not.toContain('id="kvkNumber"');
+  });
+
+  test("the tax number where they are one: Estonia", () => {
+    const html = render({ countryCode: "EE", vatId: "EE100931558", tin: "10093155", kvkNumber: "10093155" });
+    expect(html).toContain("The same as your Registry code.");
+    expect(html).not.toContain('id="kvkNumber"');
   });
 });

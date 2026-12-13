@@ -430,15 +430,14 @@ export const companySchema = z
   .transform(storedNumbers);
 
 /** What Billing lets a host change: the only problems a finished company is asked to fix there. */
-const BILLING_FIELDS = new Set(["legalName", "vatNumber", "tin", "tinCountry"]);
+const BILLING_FIELDS = new Set(["legalName", "vatNumber", "registrationNumber", "tin", "tinCountry"]);
 
 /**
  * What no longer holds for a company that finished onboarding, under the
- * company step's current rules: its VAT number and tax number (a TIN the VAT
- * number holds must be that number). The signer's name and role aren't kept
- * after onboarding, and the registration number and court can't be changed
- * under Billing, so those aren't asked for. Keyed as validateStep's field
- * errors; empty when it passes.
+ * company step's current rules: its VAT number, registration number and tax
+ * number (a number the VAT number holds must be that number). The signer's
+ * name and role aren't kept after onboarding, so those aren't asked for.
+ * Keyed as validateStep's field errors; empty when it passes.
  */
 export function storedCompanyProblems(
   company: Partial<Omit<CompanyData, "fullName" | "roleTitle" | "registeredAddress">> & {
@@ -450,13 +449,19 @@ export function storedCompanyProblems(
     ? {}
     : Object.fromEntries(Object.entries(result.fieldErrors).filter(([key]) => BILLING_FIELDS.has(key)));
   const rules = companyRules(company.registeredAddress?.countryCode ?? "", company.tinCountry);
-  if (rules.tin.kind === "from-vat" && !("tin" in problems)) {
-    const derived = numbersFromVat(rules, company.vatNumber ?? "").tin;
-    if (derived && compactNumber(company.tin ?? "") !== derived) {
-      return { ...problems, tin: `The ${rules.tin.label} is the one in your VAT number` };
+  const fromVat = numbersFromVat(rules, company.vatNumber ?? "");
+  const extra: Record<string, string> = {};
+  if (rules.registration.kind === "from-vat" && fromVat.registrationNumber && !("registrationNumber" in problems)) {
+    if (compactNumber(company.registrationNumber ?? "") !== compactNumber(fromVat.registrationNumber)) {
+      extra.registrationNumber = `The ${rules.registration.label} is the one in your VAT number`;
     }
   }
-  return problems;
+  if (rules.tin.kind === "from-vat" && fromVat.tin && !("tin" in problems)) {
+    if (compactNumber(company.tin ?? "") !== fromVat.tin) {
+      extra.tin = `The ${rules.tin.label} is the one in your VAT number`;
+    }
+  }
+  return { ...problems, ...extra };
 }
 
 export const hotelSchema = z.object({
