@@ -14,6 +14,7 @@ import {
   viesMarks,
   withCountry,
   withNumbersFromVat,
+  withVatNumber,
   type CompanyFormValues,
 } from "./company-form";
 
@@ -94,15 +95,34 @@ describe("numbers that follow the VAT number", () => {
       tin: "0123456749",
       registeredAddress: { line1: "Rue de Rollebeek 12", postalCode: "1000", city: "Bruxelles", countryCode: "BE" },
     };
-    const nl = withCountry(be, "NL", fill);
+    const nl = withCountry(be, "NL", fill, { locked: false });
     expect(nl.vatNumber).toBe("NL0123456749");
     expect(nl.legalName).toBe("");
     expect(nl.registeredAddress).toEqual({ line1: "", postalCode: "", city: "", countryCode: "NL" });
     expect(nl.registrationNumber).toBe("");
     expect(nl.fullName).toBe("Jane de Vries");
     // Typed by the host: kept.
-    const typed = withCountry({ ...be, legalName: "Le Sablon" }, "NL", fill);
+    const typed = withCountry({ ...be, legalName: "Le Sablon" }, "NL", fill, { locked: false });
     expect(typed.legalName).toBe("Le Sablon");
+    // After the agreement is accepted the legal name is locked: never cleared.
+    expect(withCountry(be, "NL", fill, { locked: true }).legalName).toBe("Hôtel Le Sablon SRL");
+  });
+
+  test("a new VAT number clears what VIES gave for the old one, so the new answer can fill in", () => {
+    const fill = viesFill({ name: "DE GOUDEN LEEUW HOTELS B.V.", address: "HERENGRACHT 00214\n1016BS AMSTERDAM" }, "NL");
+    const filled = fillFromVies({ ...emptyCompanyForm(), vatNumber: "NL123456782B01" }, fill, { locked: false });
+    const next = withVatNumber(filled, "NL111222333B01", fill, { locked: false });
+    expect(next.legalName).toBe("");
+    expect(next.registeredAddress).toEqual({ line1: "", postalCode: "", city: "", countryCode: "NL" });
+    const other = viesFill({ name: "LANTERN HOTELS B.V.", address: "TESTGRACHT 1\n1015AA AMSTERDAM" }, "NL");
+    expect(fillFromVies(next, other, { locked: false }).legalName).toBe("LANTERN HOTELS B.V.");
+    // The host's edits stay; a locked name stays.
+    expect(withVatNumber({ ...filled, legalName: "Leeuw B.V." }, "NL111222333B01", fill, { locked: false }).legalName).toBe(
+      "Leeuw B.V.",
+    );
+    expect(withVatNumber(filled, "NL111222333B01", fill, { locked: true }).legalName).toBe("DE GOUDEN LEEUW HOTELS B.V.");
+    // The same number, written differently, changes nothing.
+    expect(withVatNumber(filled, "NL 123456782B01", fill, { locked: false }).legalName).toBe("DE GOUDEN LEEUW HOTELS B.V.");
   });
 });
 

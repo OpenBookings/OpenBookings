@@ -164,21 +164,55 @@ export function viesMarks(values: CompanyFormValues, fill: ViesFill): { legalNam
 }
 
 /**
+ * The form without what VIES filled in for an earlier VAT number: fields that
+ * still hold `fill` are emptied, so the next answer can fill them. The host's
+ * own text stays, and so does a locked field.
+ */
+export function withoutViesFill(values: CompanyFormValues, fill: ViesFill, opts: { locked: boolean }): CompanyFormValues {
+  const marks = viesMarks(values, fill);
+  if (!marks.address && !(marks.legalName && !opts.locked)) return values;
+  return {
+    ...values,
+    legalName: marks.legalName && !opts.locked ? "" : values.legalName,
+    registeredAddress: marks.address
+      ? { line1: "", postalCode: "", city: "", countryCode: values.registeredAddress.countryCode }
+      : values.registeredAddress,
+  };
+}
+
+/**
+ * The form after the VAT number changes: what VIES filled in for the old
+ * number is cleared (withoutViesFill), and numbers follow the new one.
+ */
+export function withVatNumber(
+  values: CompanyFormValues,
+  vatNumber: string,
+  fill: ViesFill,
+  opts: { locked: boolean },
+): CompanyFormValues {
+  if (compactVat(vatNumber) === compactVat(values.vatNumber)) return { ...values, vatNumber };
+  return withNumbersFromVat(values, { ...withoutViesFill(values, fill, opts), vatNumber });
+}
+
+/**
  * The form after the country changes: the VAT number keeps its digits under
  * the new prefix, what VIES filled in for the old number is cleared (it was
- * about another company), and numbers follow the new country.
+ * about another company; a locked field stays), and numbers follow the new
+ * country.
  */
-export function withCountry(values: CompanyFormValues, countryCode: string, fill: ViesFill): CompanyFormValues {
-  const marks = viesMarks(values, fill);
+export function withCountry(
+  values: CompanyFormValues,
+  countryCode: string,
+  fill: ViesFill,
+  opts: { locked: boolean },
+): CompanyFormValues {
   const digits = vatInputText(values.vatNumber, values.registeredAddress.countryCode);
+  const cleared = withoutViesFill(values, fill, opts);
   const next: CompanyFormValues = {
-    ...values,
+    ...cleared,
     vatNumber: digits ? vatFromInput(digits, countryCode) : "",
     tinCountry: values.tinCountry === countryCode ? "" : values.tinCountry,
-    registeredAddress: marks.address
-      ? { line1: "", postalCode: "", city: "", countryCode }
-      : { ...values.registeredAddress, countryCode },
-    legalName: marks.legalName ? "" : values.legalName,
+    registeredAddress: { ...cleared.registeredAddress, countryCode },
   };
   return withNumbersFromVat(values, next);
 }

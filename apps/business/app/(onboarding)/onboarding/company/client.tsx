@@ -29,6 +29,7 @@ import {
   viesMarks,
   withCountry,
   withNumbersFromVat,
+  withVatNumber,
   type CompanyFormValues,
   type ViesStatus,
 } from "../_lib/company-form";
@@ -148,37 +149,50 @@ export function CompanyStep({
     const vat = compactVat(next.vatNumber);
     const nextRules = formRules(next);
     if (vat) setVatTouched(true);
-    if (validVatDigits(nextRules, vat) === null || vies?.vatNumber === vat) return;
+    if (validVatDigits(nextRules, vat) === null) return;
+    // Fill in from a verified answer: empty fields only, never a locked one.
+    const fillIn = (name: string | null, address: string | null) => {
+      const latest = valuesRef.current;
+      if (compactVat(latest.vatNumber) !== vat) return;
+      const filled = fillFromVies(latest, viesFill({ name, address }, latest.registeredAddress.countryCode), { locked });
+      if (JSON.stringify(filled) !== JSON.stringify(latest)) {
+        setValues(filled);
+        saveOnBlur(filled);
+      }
+    };
+    if (vies?.vatNumber === vat) {
+      // Back to a number VIES already answered for: its details fill in again.
+      if (vies.status === "verified") fillIn(vies.name, vies.address);
+      return;
+    }
     setChecking(true);
     try {
       const result = await verifyCompanyVat(vat);
       if (!result.ok) return;
       setVies({ vatNumber: vat, status: result.status, name: result.viesName, address: result.viesAddress });
       setRevealed(true);
-      const latest = valuesRef.current;
-      if (result.status !== "verified" || compactVat(latest.vatNumber) !== vat) return;
-      const filled = fillFromVies(
-        latest,
-        viesFill({ name: result.viesName, address: result.viesAddress }, latest.registeredAddress.countryCode),
-        { locked },
-      );
-      if (filled !== latest && JSON.stringify(filled) !== JSON.stringify(latest)) {
-        setValues(filled);
-        saveOnBlur(filled);
-      }
+      if (result.status === "verified") fillIn(result.viesName, result.viesAddress);
     } finally {
       setChecking(false);
     }
   }
 
+  /** What VIES filled in for the number the form holds now, if it verified it. */
+  function currentFill(v: CompanyFormValues) {
+    return vies?.status === "verified" && vies.vatNumber === compactVat(v.vatNumber)
+      ? viesFill(vies, v.registeredAddress.countryCode)
+      : { name: null, address: null };
+  }
+
   function onVatChange(text: string) {
     const v = valuesRef.current;
-    setValues(withNumbersFromVat(v, { ...v, vatNumber: vatFromInput(text, v.registeredAddress.countryCode) }));
+    // A new number: what VIES gave for the old one goes, so the new answer can fill in.
+    setValues(withVatNumber(v, vatFromInput(text, v.registeredAddress.countryCode), currentFill(v), { locked }));
     clearError("vatNumber", "registrationNumber", "tin");
   }
 
   function onCountryChange(code: string) {
-    const next = withCountry(valuesRef.current, code, fill);
+    const next = withCountry(valuesRef.current, code, currentFill(valuesRef.current), { locked });
     setValues(next);
     clearError("vatNumber", "registrationNumber", "tin", "registrationCourt", "legalName", "registeredAddress.countryCode");
     void checkVat(next);
