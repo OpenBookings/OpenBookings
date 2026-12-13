@@ -516,6 +516,102 @@ describeWithDb("Rooms editor against Postgres", () => {
     });
   });
 
+  // ── Featured rate (0074) ────────────────────────────────────────────
+
+  const featuredOf = async (id = roomId) =>
+    (await one<{ id: string | null }>(`SELECT featured_rate_plan_id AS id FROM rooms WHERE id = $1`, [id]))!.id;
+
+  test("one featured rate per room: starring another moves it, null clears it", async () => {
+    expect((await m.setFeaturedRate(session(owner), roomId, pricedRate, deps)).ok).toBe(true);
+    expect(await featuredOf()).toBe(pricedRate);
+    // A switched-off rate may take the star; the hotel page shows it once it is on sale.
+    expect((await m.setFeaturedRate(session(owner), roomId, unpricedRate, deps)).ok).toBe(true);
+    expect(await featuredOf()).toBe(unpricedRate);
+    expect((await m.setFeaturedRate(session(owner), roomId, null, deps)).ok).toBe(true);
+    expect(await featuredOf()).toBeNull();
+  });
+
+  test("a rate of another room, or a stranger, can't take the star", async () => {
+    const otherRoom = (await one<{ id: string }>(
+      `INSERT INTO rooms (property_id, name, base_occupancy, max_adults) VALUES ($1, 'Twin', 2, 2) RETURNING id`,
+      [propertyId],
+    ))!.id;
+    expect(await m.setFeaturedRate(session(owner), otherRoom, pricedRate, deps)).toEqual({
+      ok: false,
+      error: "Rate not found",
+    });
+    expect((await m.setFeaturedRate(session(stranger), roomId, pricedRate, deps)).ok).toBe(false);
+    expect(await featuredOf(otherRoom)).toBeNull();
+    expect(await featuredOf()).toBeNull();
+  });
+
+  test("archiving the featured rate clears the star; archiving another leaves it", async () => {
+    await m.setFeaturedRate(session(owner), roomId, pricedRate, deps);
+    expect((await m.archiveRate(session(owner), unpricedRate, deps)).ok).toBe(true);
+    expect(await featuredOf()).toBe(pricedRate);
+    expect((await m.archiveRate(session(owner), pricedRate, deps)).ok).toBe(true);
+    expect(await featuredOf()).toBeNull();
+  });
+
+  test("a duplicate never inherits the star", async () => {
+    await m.setFeaturedRate(session(owner), roomId, pricedRate, deps);
+    const copy = await m.duplicateRate(session(owner), pricedRate, deps);
+    expect(copy.ok).toBe(true);
+    expect(await featuredOf()).toBe(pricedRate);
+  });
+
+  test("the Sheet features the rate it saves, and stops only if it still holds the star", async () => {
+    const sheet = (ratePlanId: string, featured?: "on" | "off") =>
+      form({
+        ratePlanId,
+        roomId,
+        name: "Standard",
+        minAdvanceDays: "0",
+        maxAdvanceDays: "none",
+        refundable: "true",
+        active: "on",
+        ...(featured ? { featured } : {}),
+      });
+    expect((await m.saveRate(session(owner), sheet(pricedRate, "on"), deps)).success).toBe(true);
+    expect(await featuredOf()).toBe(pricedRate);
+    // Saved without touching the switch: the star stays.
+    expect((await m.saveRate(session(owner), sheet(pricedRate), deps)).success).toBe(true);
+    expect(await featuredOf()).toBe(pricedRate);
+    // "off" from a rate that no longer holds the star changes nothing.
+    await m.setFeaturedRate(session(owner), roomId, unpricedRate, deps);
+    expect((await m.saveRate(session(owner), sheet(pricedRate, "off"), deps)).success).toBe(true);
+    expect(await featuredOf()).toBe(unpricedRate);
+  });
+
+  test("a new rate can be featured as it is added", async () => {
+    const state = await m.saveRate(
+      session(owner),
+      form({ roomId, name: "Christmas Special", minAdvanceDays: "0", maxAdvanceDays: "none", refundable: "true", featured: "on" }),
+      deps,
+    );
+    expect(state.success).toBe(true);
+    const created = await one<{ id: string }>(`SELECT id FROM rate_plans WHERE room_id = $1 AND name = 'Christmas Special'`, [roomId]);
+    expect(await featuredOf()).toBe(created!.id);
+  });
+
+  test("the editor reads the star, today where the hotel is, and each rate's open nights", async () => {
+    await m.setFeaturedRate(session(owner), roomId, pricedRate, deps);
+    await db.query(
+      `INSERT INTO rate_plan_restrictions (rate_plan_id, start_date, end_date, is_closed)
+       VALUES ($1, (now() AT TIME ZONE 'Europe/Amsterdam')::date + 5, (now() AT TIME ZONE 'Europe/Amsterdam')::date + 400, true)`,
+      [pricedRate],
+    );
+    const editor = await loadRoomEditor(session(owner), propertyId, roomId, propertyDb(session(owner)));
+    const today = editor!.property.today;
+    expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(editor!.room.featuredRateId).toBe(pricedRate);
+    const priced = editor!.rates.find((r) => r.id === pricedRate)!;
+    const day = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    expect(priced.openRuns).toEqual([[today, day(4)]]);
+    // No closures: open over the whole coming year.
+    expect(editor!.rates.find((r) => r.id === unpricedRate)!.openRuns).toEqual([[today, day(364)]]);
+  });
+
   // ── Room order ──────────────────────────────────────────────────────
 
   test("reorder writes the order, and refuses ids from another property", async () => {

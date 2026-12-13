@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import posthog from "posthog-js";
-import { AlertCircleIcon, ArrowUpRightIcon, TriangleAlert } from "lucide-react";
+import { AlertCircleIcon, ArrowUpRightIcon, StarIcon, TriangleAlert } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,6 +43,7 @@ import {
   NON_REFUNDABLE_PAIRING_LINE,
   TIER_LABELS,
   TIER_SUMMARIES,
+  openNightsWithin,
   touristServiceWords,
   type PropertyCancellationTier,
 } from "@openbookings/pricing";
@@ -62,6 +63,7 @@ import {
   RATE_EXTRAS,
 } from "../_lib/constants";
 import { maxAdvanceLabel, mealLabel, minAdvanceLabel } from "../_lib/derive";
+import { featuredTwinIds, featuredWhenText, featureSwitchText } from "../_lib/featured";
 import type { RateFormState, RateValues } from "../_lib/mutations";
 import type { RatePlanRecord } from "../_lib/types";
 
@@ -76,6 +78,10 @@ interface RateSheetProps {
   propertyTier: PropertyCancellationTier;
   /** Every rate on the room, this one included: what a Non-refundable rate is compared with. */
   roomRates: RatePlanRecord[];
+  /** The rate the room features on the hotel page, or null. */
+  featuredRateId: string | null;
+  /** Today where the property is, YYYY-MM-DD: when "Guests see it" counts from. */
+  today: string;
   onClose: () => void;
 }
 
@@ -209,6 +215,7 @@ function initialValues(rate: RatePlanRecord | null, roomId: string): RateValues 
     refundable: String(rate?.refundable ?? true),
     // New rates start inactive: they have no price until R&A sets one.
     active: rate?.active ?? false,
+    featured: "",
   };
 }
 
@@ -219,6 +226,8 @@ function RateForm({
   pricingHref,
   propertyTier,
   roomRates,
+  featuredRateId,
+  today,
   onDirtyChange,
   onSaved,
   onCancel,
@@ -246,6 +255,10 @@ function RateForm({
   const [descriptionLength, setDescriptionLength] = React.useState(v.description.length);
   const [refundable, setRefundable] = React.useState(v.refundable);
   const [otherInclusion, setOtherInclusion] = React.useState(v.otherInclusion);
+  // Sent only when the host changes it (RateValues.featured), so a Sheet
+  // opened before the star moved in the table doesn't move it back.
+  const initiallyFeatured = rate !== null && featuredRateId === rate.id;
+  const [featured, setFeatured] = React.useState(initiallyFeatured);
 
   // The last form sent, so "Save anyway" and "Use €…" can send it again.
   const lastSubmit = React.useRef<FormData | null>(null);
@@ -294,6 +307,23 @@ function RateForm({
     const rates = roomRates.map(guardRate);
     return { warnings: nonRefundableWarnings(rates, next), standing: nonRefundableStanding(rates, next) };
   }, [rate, roomRates, active, refundable, meals]);
+
+  // What featuring this rate would show, worked out from the form as it
+  // stands: its booking window narrows the nights guests see it.
+  const featuredInstead =
+    featured && !initiallyFeatured && featuredRateId && !featuredTwinIds(roomRates, featuredRateId).has(rate?.id ?? "")
+      ? (roomRates.find((r) => r.id === featuredRateId) ?? null)
+      : null;
+  const featuredWhen = featured
+    ? featuredWhenText(
+        openNightsWithin(rate?.openRuns ?? [], {
+          today,
+          minAdvanceDays: Number(minAdvance) || 0,
+          maxAdvanceDays: maxAdvance === "none" ? null : Number(maxAdvance),
+        }),
+        { active, today },
+      )
+    : null;
 
   const markDirty = React.useCallback(() => onDirtyChange(true), [onDirtyChange]);
 
@@ -406,10 +436,43 @@ function RateForm({
                   </InputGroupText>
                 </InputGroupAddon>
               </InputGroup>
-              <FieldDescription>Shown to guests under the rate name.</FieldDescription>
+              <FieldDescription>
+                Shown to guests under the rate name.
+                {featured && " The first two lines show on the featured card."}
+              </FieldDescription>
               {err("description") && <FieldError>{err("description")}</FieldError>}
             </Field>
           </FieldGroup>
+        </Section>
+
+        <Separator />
+
+        <Section title="On the hotel page">
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="rate-featured">Feature this rate</FieldLabel>
+              <FieldDescription>
+                {featureSwitchText(refundable === "true")}
+                {featuredInstead && ` ${featuredInstead.name} stops being featured.`}
+              </FieldDescription>
+            </FieldContent>
+            {featured !== initiallyFeatured && <input type="hidden" name="featured" value={featured ? "on" : "off"} />}
+            <Switch
+              id="rate-featured"
+              checked={featured}
+              disabled={pending}
+              onCheckedChange={(c) => {
+                setFeatured(c);
+                markDirty();
+              }}
+            />
+          </Field>
+          {featuredWhen && (
+            <AttentionAlert role="status">
+              <StarIcon aria-hidden />
+              <AlertDescription className="text-foreground">{featuredWhen}</AlertDescription>
+            </AttentionAlert>
+          )}
         </Section>
 
         <Separator />
