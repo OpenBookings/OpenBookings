@@ -430,12 +430,13 @@ export const companySchema = z
   .transform(storedNumbers);
 
 /** What Billing lets a host change: the only problems a finished company is asked to fix there. */
-const BILLING_FIELDS = new Set(["legalName", "vatNumber", "registrationNumber", "tin", "tinCountry"]);
+const BILLING_FIELDS = new Set(["legalName", "vatNumber", "registrationNumber", "registrationCourt", "tin", "tinCountry"]);
 
 /**
  * What no longer holds for a company that finished onboarding, under the
- * company step's current rules: its VAT number, registration number and tax
- * number (a number the VAT number holds must be that number). The signer's
+ * company step's current rules: its VAT number, registration number (with
+ * its court, in Germany) and tax number (a number the VAT number holds must
+ * be that number). The signer's
  * name and role aren't kept after onboarding, so those aren't asked for.
  * Keyed as validateStep's field errors; empty when it passes.
  */

@@ -78,6 +78,17 @@ export const billingDetailsSchema = z
       .max(50)
       .refine((v) => !MULTILINE.test(v), "Tax identification number must be a single line")
       .default(""),
+    /**
+     * Germany: the court whose register holds the registration number
+     * (org_profile.registration_court), which guests see with the number.
+     * Required there, dropped for every other country.
+     */
+    registrationCourt: z
+      .string()
+      .trim()
+      .max(120, "Keep the court under 120 characters")
+      .refine((v) => !MULTILINE.test(v), "The court must be a single line")
+      .default(""),
     /** The country that issued the TIN, when it isn't the company's (org_profile.tin_country). */
     tinCountry: z
       .string()
@@ -107,6 +118,9 @@ export const billingDetailsSchema = z
           ctx.addIssue({ code: "custom", path: ["kvkNumber"], message: check === "checksum" ? checksumMessage(rules) : registration.formatMessage });
         }
       }
+      if (registration.court && !v.registrationCourt) {
+        ctx.addIssue({ code: "custom", path: ["registrationCourt"], message: "Register court is required" });
+      }
     }
     if (rules.tin.kind === "from-vat") return;
     if (!v.tin) {
@@ -129,7 +143,8 @@ export const billingDetailsSchema = z
         : rules.registration.kind === "same-as-tin"
           ? tin
           : rules.registration.normalize(v.kvkNumber);
-    return { ...v, kvkNumber, tin, tinCountry: v.tinCountry || v.countryCode };
+    const registrationCourt = rules.registration.kind === "typed" && rules.registration.court ? v.registrationCourt : null;
+    return { ...v, kvkNumber, registrationCourt, tin, tinCountry: v.tinCountry || v.countryCode };
   });
 
 export type BillingDetailsInput = z.infer<typeof billingDetailsSchema>;
@@ -199,9 +214,14 @@ export async function storeBillingDetails(
   input: BillingDetailsInput,
   deps: VatCheckDeps = {},
 ): Promise<{ profile: BillingProfile; outcome: VatCheckOutcome }> {
-  const { tin, tinCountry, ...fields } = input;
+  const { tin, tinCountry, registrationCourt, ...fields } = input;
   const saved = await upsertBillingProfile(db, organizationId, fields);
   await storeCompanyTin(db, organizationId, tin, input.legalName, tinCountry);
+  // After storeCompanyTin, which makes sure the org_profile row exists.
+  await db.query(`UPDATE org_profile SET registration_court = $2, updated_at = now() WHERE organization_id = $1`, [
+    organizationId,
+    registrationCourt,
+  ]);
   const outcome = await runVatCheck(db, saved, deps);
   const profile = (await getBillingProfile(db, organizationId)) ?? saved;
   return { profile, outcome };

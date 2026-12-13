@@ -17,6 +17,7 @@ const values = {
   countryCode: "NL",
   vatId: "NL123456782B01",
   kvkNumber: "71920384",
+  registrationCourt: "",
   tin: "123456782",
   tinCountry: "",
   billingEmail: "billing@hotel.test",
@@ -79,5 +80,18 @@ describe("the registration number", () => {
     const html = render({ countryCode: "EE", vatId: "EE100931558", tin: "10093155", kvkNumber: "10093155" });
     expect(html).toContain("The same as your Registry code.");
     expect(html).not.toContain('id="kvkNumber"');
+  });
+});
+
+describe("the register court", () => {
+  test("asked for a German company, next to the register number", () => {
+    const html = render({ countryCode: "DE", vatId: "DE123456788", kvkNumber: "HRB 245871", registrationCourt: "Amtsgericht München" });
+    expect(html).toContain("Register court");
+    expect(html).toMatch(/id="registrationCourt"[^>]*placeholder="Amtsgericht München"|placeholder="Amtsgericht München"[^>]*id="registrationCourt"/);
+    expect(html.indexOf('id="kvkNumber"')).toBeLessThan(html.indexOf('id="registrationCourt"'));
+  });
+
+  test("not asked elsewhere", () => {
+    expect(render()).not.toContain('id="registrationCourt"');
   });
 });

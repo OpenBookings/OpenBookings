@@ -18,6 +18,8 @@ export type BillingFormValues = {
   countryCode: string;
   vatId: string;
   kvkNumber: string;
+  /** org_profile.registration_court: Germany's register court, "" elsewhere. */
+  registrationCourt: string;
   /** org_profile.tin: the company's tax number under its local name (RSIN, NIF, Steuernummer …). */
   tin: string;
   /** org_profile.tin_country, when another country than the billing country issued the TIN; else "". */
@@ -204,6 +206,19 @@ export function BillingDetailsForm({
                 </p>
               </div>
             )}
+            {regRule.kind === "typed" && regRule.court ? (
+              <Field
+                name="registrationCourt"
+                label="Register court"
+                defaultValue={values.registrationCourt}
+                error={err.registrationCourt}
+                placeholder={regRule.court.example}
+                hint="The court whose register holds your company. Guests see it with the number."
+                readOnly={ro}
+                required
+                autoComplete="off"
+              />
+            ) : null}
             <input type="hidden" name="tinCountry" value={tinIssuer} />
             {tinRule.kind === "from-vat" ? (
               <div className="flex flex-col gap-1.5">

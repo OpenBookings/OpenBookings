@@ -297,7 +297,7 @@ describe("storedCompanyProblems: a finished company under the current rules", ()
     expect(storedCompanyProblems({ ...belgian, tin: "0123.456.749" })).toEqual({});
   });
 
-  test("a registration number that is missing or fails its country's rule", () => {
+  test("a registration number that is missing or fails its country's rule, and Germany's court", () => {
     expect(Object.keys(storedCompanyProblems({ ...stored, registrationNumber: "" }))).toEqual(["registrationNumber"]);
     expect(Object.keys(storedCompanyProblems({ ...stored, registrationNumber: "1234" }))).toEqual(["registrationNumber"]);
     const german = {
@@ -306,8 +306,11 @@ describe("storedCompanyProblems: a finished company under the current rules", ()
       tin: "DE123456788-00001",
       registeredAddress: { ...stored.registeredAddress, countryCode: "DE" },
     };
-    expect(Object.keys(storedCompanyProblems({ ...german, registrationNumber: "12345" }))).toEqual(["registrationNumber"]);
-    expect(storedCompanyProblems({ ...german, registrationNumber: "HRB 245871" })).toEqual({});
+    expect(Object.keys(storedCompanyProblems({ ...german, registrationNumber: "12345", registrationCourt: "Amtsgericht München" }))).toEqual([
+      "registrationNumber",
+    ]);
+    expect(Object.keys(storedCompanyProblems({ ...german, registrationNumber: "HRB 245871" }))).toEqual(["registrationCourt"]);
+    expect(storedCompanyProblems({ ...german, registrationNumber: "HRB 245871", registrationCourt: "Amtsgericht München" })).toEqual({});
   });
 
   test("a registration number the VAT number holds must be that number", () => {

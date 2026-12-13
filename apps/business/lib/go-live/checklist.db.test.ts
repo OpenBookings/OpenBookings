@@ -128,6 +128,17 @@ describeWithDb("Go live facts against Postgres", () => {
     expect((await loadPropertyFacts(db, propertyId))?.companyDetailsMissing).toBe(true);
   });
 
+  test("a German company without its register court is missing it", async () => {
+    await db.query(
+      `UPDATE billing_profiles SET country_code = 'DE', vat_id = 'DE123456788', kvk_number = 'HRB 245871' WHERE organization_id = $1`,
+      [orgId],
+    );
+    await db.query(`UPDATE org_profile SET tin = 'DE123456788-00001' WHERE organization_id = $1`, [orgId]);
+    expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: true });
+    await db.query(`UPDATE org_profile SET registration_court = 'Amtsgericht München' WHERE organization_id = $1`, [orgId]);
+    expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: false, companyDetailsInvalid: false });
+  });
+
   test("a missing registration number is missing; one that fails the country's rule is invalid", async () => {
     await db.query(`UPDATE billing_profiles SET kvk_number = ' ' WHERE organization_id = $1`, [orgId]);
     expect(await loadPropertyFacts(db, propertyId)).toMatchObject({ companyDetailsMissing: true });

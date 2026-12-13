@@ -25,6 +25,7 @@ describe("billing details schema", () => {
       vatId: "NL123456789B01",
       addressLine2: null,
       kvkNumber: "71920384",
+      registrationCourt: null,
       tin: "123456782",
       tinCountry: "NL",
     });
@@ -62,6 +63,23 @@ describe("billing details schema", () => {
     expect(r.data?.kvkNumber).toBe(r.data?.tin);
   });
 
+  test("Germany: the register court is required, and kept with the number", () => {
+    const de = { ...valid, countryCode: "DE", vatId: "DE123456788", kvkNumber: "HRB 245871", tin: "DE123456788-00001" };
+    const issue = (patch: object) =>
+      billingDetailsSchema.safeParse({ ...de, ...patch }).error?.issues.find((i) => i.path[0] === "registrationCourt")?.message;
+    expect(issue({ registrationCourt: "" })).toBe("Register court is required");
+    expect(issue({ registrationCourt: "Amtsgericht\nMünchen" })).toBe("The court must be a single line");
+    expect(billingDetailsSchema.safeParse({ ...de, registrationCourt: " Amtsgericht München " }).data?.registrationCourt).toBe(
+      "Amtsgericht München",
+    );
+  });
+
+  test("away from Germany the court is cleared, whatever the form sends", () => {
+    const r = billingDetailsSchema.safeParse({ ...valid, registrationCourt: "Amtsgericht München" });
+    expect(r.success).toBe(true);
+    expect(r.data?.registrationCourt).toBeNull();
+  });
+
   test("where the VAT number holds the tax number, it is taken from there", () => {
     const r = billingDetailsSchema.safeParse({ ...valid, countryCode: "BE", vatId: "BE0123456789", tin: "" });
     expect(r.success).toBe(true);
@@ -86,7 +104,7 @@ describe("billing details schema", () => {
   });
 
   test("Germany: a W-IdNr. or Steuernummer, checked for format", () => {
-    const de = { ...valid, countryCode: "DE", vatId: "DE123456788", kvkNumber: "HRB 245871" };
+    const de = { ...valid, countryCode: "DE", vatId: "DE123456788", kvkNumber: "HRB 245871", registrationCourt: "Amtsgericht München" };
     expect(billingDetailsSchema.safeParse({ ...de, tin: "DE123456788-00001" }).data?.tin).toBe("DE123456788-00001");
     expect(billingDetailsSchema.safeParse({ ...de, tin: "12345" }).success).toBe(false);
   });
