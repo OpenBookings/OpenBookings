@@ -6,6 +6,7 @@ import { allSectionStatuses } from "@/app/(dashboard)/dashboard/listings/propert
 import { loadEditorData } from "@/app/(dashboard)/dashboard/listings/property/_lib/query";
 import type { PropertyEditorData } from "@/app/(dashboard)/dashboard/listings/property/_lib/types";
 import { stripePhase, summariseStripeAccount, type StripeAccountLike } from "@/lib/stripe-readiness";
+import { storedCompanyProblems } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import {
   checklistProgress,
   checklistRows,
@@ -37,6 +38,8 @@ export type PropertyFacts = {
   cancellationChosen: boolean;
   teamStarted: boolean;
   companyDetailsMissing: boolean;
+  /** The details are there but fail the company step's current rules (storedCompanyProblems). */
+  companyDetailsInvalid: boolean;
 };
 
 type FactsRow = {
@@ -53,6 +56,11 @@ type FactsRow = {
   cancellation_chosen: boolean;
   team_started: boolean;
   company_details_missing: boolean;
+  company_legal_name: string | null;
+  company_vat: string | null;
+  company_tin: string | null;
+  company_tin_country: string | null;
+  company_country: string | null;
 };
 
 const blank = (column: string) => `COALESCE(btrim(${column}), '') = ''`;
@@ -89,7 +97,12 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
               OR bp.organization_id IS NULL
               OR ${blank("bp.address_line1")} OR ${blank("bp.postal_code")}
               OR ${blank("bp.city")} OR ${blank("bp.country_code")}
-            ) AS company_details_missing
+            ) AS company_details_missing,
+            COALESCE(NULLIF(btrim(bp.legal_name), ''), op.legal_entity_name) AS company_legal_name,
+            COALESCE(NULLIF(btrim(bp.vat_id), ''), op.vat_number) AS company_vat,
+            op.tin AS company_tin,
+            op.tin_country AS company_tin_country,
+            bp.country_code AS company_country
        FROM properties p
        LEFT JOIN org_profile op ON op.organization_id = p.organization_id
        LEFT JOIN billing_profiles bp ON bp.organization_id = p.organization_id
@@ -112,6 +125,17 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
     cancellationChosen: row.cancellation_chosen,
     teamStarted: row.team_started,
     companyDetailsMissing: row.company_details_missing,
+    companyDetailsInvalid:
+      !row.company_details_missing &&
+      Object.keys(
+        storedCompanyProblems({
+          legalName: row.company_legal_name ?? "",
+          vatNumber: row.company_vat ?? "",
+          tin: row.company_tin ?? "",
+          tinCountry: row.company_tin_country?.trim() ?? "",
+          registeredAddress: { line1: "-", postalCode: "-", city: "-", countryCode: row.company_country?.trim() ?? "" },
+        }),
+      ).length > 0,
   };
 }
 
@@ -163,6 +187,7 @@ export type GoLiveState = {
   blockers: GoLiveBlocker[];
   /** Q5/P13: for a live hotel this is a notice, not a blocker. */
   companyDetailsMissing: boolean;
+  companyDetailsInvalid: boolean;
 };
 
 type SessionLike = Parameters<typeof loadEditorData>[0];
@@ -212,6 +237,7 @@ export async function loadGoLiveState(
     cancellationChosen: property.cancellationChosen,
     teamStarted: property.teamStarted,
     companyDetailsMissing: property.companyDetailsMissing,
+    companyDetailsInvalid: property.companyDetailsInvalid,
     readiness,
   };
   const rows = checklistRows(facts);
@@ -224,5 +250,6 @@ export async function loadGoLiveState(
     stripe,
     blockers: goLiveBlockers(facts, stripe, { enforced: readinessEnforced(deps.env) }),
     companyDetailsMissing: property.companyDetailsMissing,
+    companyDetailsInvalid: property.companyDetailsInvalid,
   };
 }

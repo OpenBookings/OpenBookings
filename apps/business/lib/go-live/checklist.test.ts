@@ -33,6 +33,7 @@ function fresh(): ChecklistFacts {
     cancellationChosen: false,
     teamStarted: false,
     companyDetailsMissing: false,
+    companyDetailsInvalid: false,
     readiness: ["rates_confirmed"],
   };
 }
@@ -48,6 +49,7 @@ function ready(): ChecklistFacts {
     cancellationChosen: true,
     teamStarted: false,
     companyDetailsMissing: false,
+    companyDetailsInvalid: false,
     readiness: [],
   };
 }
@@ -175,6 +177,16 @@ describe("checklistRows", () => {
     });
     // Before the optional row.
     expect(ids(rows).at(-1)).toBe("team");
+  });
+
+  test("company details that are there but fail the current rules read \"Check company details\"", () => {
+    const facts = fresh();
+    facts.companyDetailsInvalid = true;
+    expect(row(checklistRows(facts), "company")).toMatchObject({ title: "Check company details", required: true, done: false });
+    // Missing wins: there is something to add before anything to check.
+    facts.companyDetailsMissing = true;
+    expect(row(checklistRows(facts), "company").title).toBe("Complete company details");
+    expect(goLiveBlockers({ ...ready(), companyDetailsInvalid: true }, "connected", { enforced: true })).toEqual(["company"]);
   });
 
   test("the conditional rows are not there when there is nothing to do", () => {

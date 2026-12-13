@@ -59,6 +59,12 @@ export type ChecklistFacts = {
   teamStarted: boolean;
   /** No TIN/RSIN, or the registered address isn't complete (Q5: hosts from the old flow). */
   companyDetailsMissing: boolean;
+  /**
+   * The company's details are there but no longer pass the company step's
+   * rules for its country (storedCompanyProblems): a hotel onboarded before
+   * them is checked once more.
+   */
+  companyDetailsInvalid: boolean;
   /** What propertyReadiness still misses (Stripe left out); empty when the gate is off. */
   readiness: ReadinessItem[];
 };
@@ -121,7 +127,8 @@ const SHORT: Record<GoLiveBlocker, string> = {
 /**
  * The checklist, in the concept's order. "Phone for guests" and "Complete
  * company details" appear only while they are open: hotels from the old flow
- * may lack them; a hotel onboarded now never does.
+ * may lack them; a hotel onboarded now never does. "Check company details"
+ * is the same row for details that are there but fail the current rules.
  */
 export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
   const s = facts.sections;
@@ -205,12 +212,20 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
     },
     {
       id: "company",
-      title: "Complete company details",
+      // Present but failing the current rules reads "Check"; anything missing, "Complete".
+      title:
+        facts.companyDetailsInvalid && !facts.companyDetailsMissing && !missing.has("billing_profile")
+          ? "Check company details"
+          : "Complete company details",
       hint: "Tax number and registered address, for tax reporting",
       minutes: 3,
       href: "/dashboard/finance/billing#billing-details",
       required: true,
-      done: !facts.companyDetailsMissing && !missing.has("billing_profile") && !missing.has("vat_id_verified"),
+      done:
+        !facts.companyDetailsMissing &&
+        !facts.companyDetailsInvalid &&
+        !missing.has("billing_profile") &&
+        !missing.has("vat_id_verified"),
     },
     {
       id: "team",

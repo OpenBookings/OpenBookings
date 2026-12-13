@@ -266,19 +266,22 @@ function StripeBlock({ state }: { state: StripeState }) {
 
 /**
  * Q5/P13: a live hotel whose company has no TIN/RSIN or registered address
- * on file. It doesn't block anything (the hotel is live already); DAC7
+ * on file, or (`check`) whose tax or VAT number fails the current rules for
+ * its country. It doesn't block anything (the hotel is live already); DAC7
  * reporting still needs the details.
  */
-export function CompanyDetailsNotice() {
+export function CompanyDetailsNotice({ check = false }: { check?: boolean }) {
   return (
     <AttentionAlert>
       <TriangleAlert aria-hidden />
-      <AlertTitle>Complete company details</AlertTitle>
+      <AlertTitle>{check ? "Check company details" : "Complete company details"}</AlertTitle>
       <AlertDescription>
         <p>
-          We need your company&apos;s tax number and registered address for tax reporting.{" "}
+          {check
+            ? "Your company's tax or VAT number doesn't look right for tax reporting."
+            : "We need your company's tax number and registered address for tax reporting."}{" "}
           <Link href="/dashboard/finance/billing#billing-details" className="text-foreground underline underline-offset-4">
-            Add them in Billing
+            {check ? "Check them in Billing" : "Add them in Billing"}
           </Link>
         </p>
       </AlertDescription>

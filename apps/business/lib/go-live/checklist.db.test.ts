@@ -66,6 +66,7 @@ describeWithDb("Go live facts against Postgres", () => {
       cancellationChosen: false,
       teamStarted: false,
       companyDetailsMissing: false,
+      companyDetailsInvalid: false,
       stripeAccountId: null,
     });
   });
@@ -125,6 +126,21 @@ describeWithDb("Go live facts against Postgres", () => {
     expect((await loadPropertyFacts(db, propertyId))?.companyDetailsMissing).toBe(true);
     await db.query(`DELETE FROM billing_profiles WHERE organization_id = $1`, [orgId]);
     expect((await loadPropertyFacts(db, propertyId))?.companyDetailsMissing).toBe(true);
+  });
+
+  test("company details that are there but fail the current rules for the country", async () => {
+    // A Dutch RSIN that fails the elfproef.
+    await db.query(`UPDATE org_profile SET tin = '123456789' WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.companyDetailsInvalid).toBe(true);
+    // A Belgian company's TIN is its enterprise number, the VAT number's digits.
+    await db.query(`UPDATE billing_profiles SET country_code = 'BE', vat_id = 'BE0123456749' WHERE organization_id = $1`, [orgId]);
+    await db.query(`UPDATE org_profile SET tin = 'BE-1234' WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.companyDetailsInvalid).toBe(true);
+    await db.query(`UPDATE org_profile SET tin = '0123.456.749' WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.companyDetailsInvalid).toBe(false);
+    // Issued by another country: taken as given.
+    await db.query(`UPDATE org_profile SET tin = 'DE123', tin_country = 'DE' WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.companyDetailsInvalid).toBe(false);
   });
 
   test("readiness leaves Stripe to the Stripe block and is empty with the gate off", async () => {
