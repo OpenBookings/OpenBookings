@@ -103,3 +103,10 @@ export async function archiveRate(roomId: string, ratePlanId: string) {
   if (result.ok) revalidate(roomId);
   return result;
 }
+
+/** The star in the rate table: feature this rate on the hotel page, or (null) none. */
+export async function setFeaturedRate(roomId: string, ratePlanId: string | null) {
+  const result = await m.setFeaturedRate(await session(), roomId, ratePlanId);
+  if (result.ok) revalidate(roomId);
+  return result;
+}

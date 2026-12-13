@@ -1,4 +1,4 @@
-import type { PropertyCancellationTier } from "@openbookings/pricing";
+import type { OpenRun, PropertyCancellationTier } from "@openbookings/pricing";
 import type { BedConfig, RateExtraKey } from "./constants";
 
 /** The five sections the room editor's rail lists, in the order a host fills them in. */
@@ -50,6 +50,8 @@ interface RoomRecord {
   featuredAmenityKeys: string[];
   sortOrder: number;
   status: RoomStatus;
+  /** The rate featured on the hotel page (0074), or null. One of this room's rates. */
+  featuredRateId: string | null;
 }
 
 export interface RoomPhotoRecord {
@@ -88,6 +90,12 @@ export interface RatePlanRecord {
    */
   barCents: number;
   sortOrder: number;
+  /**
+   * The runs of nights over the coming year from the property's today that no
+   * closure of the rate or the room covers: what the Sheet's "Guests see it
+   * from … to …" is worked out from, with the rate's booking window.
+   */
+  openRuns: OpenRun[];
 }
 
 /** Everything the room editor screen needs, loaded in one pass. */
@@ -95,7 +103,13 @@ export interface RoomEditorData {
   room: RoomRecord;
   photos: RoomPhotoRecord[];
   rates: RatePlanRecord[];
-  property: { id: string; name: string; cancellationTier: PropertyCancellationTier };
+  property: {
+    id: string;
+    name: string;
+    cancellationTier: PropertyCancellationTier;
+    /** Today where the property is, YYYY-MM-DD. */
+    today: string;
+  };
 }
 
 /** One row of the Rooms index. */

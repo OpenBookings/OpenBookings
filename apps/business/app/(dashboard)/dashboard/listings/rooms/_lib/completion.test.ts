@@ -19,6 +19,7 @@ const rate = (over: Partial<RatePlanRecord> = {}): RatePlanRecord => ({
   priced: true,
   barCents: 10000,
   sortOrder: 0,
+  openRuns: [],
   ...over,
 });
 
@@ -32,7 +33,7 @@ const photo = (n: number, alt: string | null = `Photo ${n}`) => ({
 /** A room with every section complete; tests knock out one thing at a time. */
 function complete(): RoomEditorData {
   return {
-    property: { id: "prop-1", name: "Hotel", cancellationTier: "standard" },
+    property: { id: "prop-1", name: "Hotel", cancellationTier: "standard", today: "2026-12-13" },
     room: {
       id: "room-1",
       propertyId: "prop-1",
@@ -55,6 +56,7 @@ function complete(): RoomEditorData {
       featuredAmenityKeys: ["wifi"],
       sortOrder: 0,
       status: "draft",
+      featuredRateId: null,
     },
     photos: [photo(1), photo(2), photo(3)],
     rates: [rate()],

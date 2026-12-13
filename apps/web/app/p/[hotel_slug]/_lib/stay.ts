@@ -67,6 +67,21 @@ export function stayDatesLabel(s: { checkIn: string; checkOut: string }): string
   return `${day(s.checkIn)} – ${day(s.checkOut)}`;
 }
 
+/**
+ * When a featured rate can be booked, for its card before dates are chosen:
+ * "Bookable Dec 23 – Dec 27", the first and last open night, read as the
+ * stay's dates are. Over several separate runs the two dates alone would
+ * promise the nights between, so it says they are selected nights. Null when
+ * it is open every night of the coming year: there are no dates worth naming.
+ */
+export function bookableLabel(open: { first: string; last: string; stretches: number; everyNight: boolean }): string | null {
+  if (open.everyNight) return null;
+  const day = (d: string) => DAY_LABEL.format(new Date(parseSearchDate(d) ?? 0));
+  if (open.stretches > 1) return `Bookable on selected nights, ${day(open.first)} – ${day(open.last)}`;
+  if (open.first === open.last) return `Bookable on ${day(open.first)}`;
+  return `Bookable ${day(open.first)} – ${day(open.last)}`;
+}
+
 /** "2 adults", "1 adult, 1 child", "2 adults, 1 child, 1 infant". */
 export function guestsLabel(g: { adults: number; children: number; infants?: number }): string {
   const parts = [`${g.adults} ${g.adults === 1 ? "adult" : "adults"}`];

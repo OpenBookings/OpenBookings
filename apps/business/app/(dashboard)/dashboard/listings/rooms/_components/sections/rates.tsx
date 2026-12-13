@@ -13,6 +13,7 @@ import {
   MoreHorizontalIcon,
   PencilIcon,
   PlusIcon,
+  StarIcon,
 } from "lucide-react";
 import {
   AlertDialog,
@@ -40,9 +41,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { archiveRate, duplicateRate, setRateActive } from "../../_lib/actions";
+import { archiveRate, duplicateRate, setFeaturedRate, setRateActive } from "../../_lib/actions";
 import { TIER_LABELS } from "@openbookings/pricing";
 import { conditionsSummary, includesSummary } from "../../_lib/derive";
+import { featuredToastText, featuredTwinIds } from "../../_lib/featured";
+import { cn } from "@/lib/utils";
 import type { RatePlanRecord } from "../../_lib/types";
 import { RateSheet } from "../rate-sheet";
 import { NonRefundableConfirmDialog } from "../../../_components/non-refundable-check";
@@ -73,6 +76,7 @@ export function RatesSection({ data }: RoomSectionProps) {
     warnings: NonRefundableWarning[];
   } | null>(null);
   const [answering, setAnswering] = React.useState(false);
+  const [starringId, setStarringId] = React.useState<string | null>(null);
 
   const rateParam = searchParams.get("rate");
   const sheetRate = rateParam && rateParam !== "new" ? rates.find((r) => r.id === rateParam) ?? null : null;
@@ -119,7 +123,31 @@ export function RatesSection({ data }: RoomSectionProps) {
     router.refresh();
   }
 
+  /**
+   * The star: feature `rate` on the hotel page (or, with null, none). One per
+   * room, so starring another moves it; the toast says from where, and Undo
+   * puts the star back on the rate that had it.
+   */
+  async function feature(rate: RatePlanRecord | null, undo = false) {
+    const previous = rates.find((r) => r.id === room.featuredRateId) ?? null;
+    const twins = featuredTwinIds(rates, room.featuredRateId);
+    setStarringId(rate?.id ?? previous?.id ?? null);
+    setNotice(null);
+    const result = await setFeaturedRate(room.id, rate?.id ?? null);
+    setStarringId(null);
+    if (!result.ok) {
+      setNotice(result.error);
+      return;
+    }
+    router.refresh();
+    if (undo) return;
+    posthog.capture(rate ? "rate_featured" : "rate_unfeatured");
+    const message = rate ? featuredToastText(rate, previous, twins) : `${previous?.name ?? "The rate"} is no longer featured.`;
+    toast.success(message, { action: { label: "Undo", onClick: () => void feature(previous, true) } });
+  }
+
   const activeCount = rates.filter((r) => r.active).length;
+  const twinIds = featuredTwinIds(rates, room.featuredRateId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -169,6 +197,10 @@ export function RatesSection({ data }: RoomSectionProps) {
           <Table>
             <TableHeader className="bg-muted">
               <TableRow>
+                <TableHead className="w-10">
+                  <StarIcon className="size-3.5" aria-hidden />
+                  <span className="sr-only">Featured</span>
+                </TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Includes</TableHead>
                 <TableHead>Conditions</TableHead>
@@ -182,7 +214,7 @@ export function RatesSection({ data }: RoomSectionProps) {
             <TableBody>
               {rates.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
                     No rates yet. Add one to start selling this room.
                   </TableCell>
                 </TableRow>
@@ -202,8 +234,43 @@ export function RatesSection({ data }: RoomSectionProps) {
                       aria-label={`${rate.name} active`}
                     />
                   );
+                  const isFeatured = rate.id === room.featuredRateId;
+                  const isTwin = twinIds.has(rate.id);
+                  const star = (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-pressed={isFeatured}
+                      aria-label={isFeatured ? `Stop featuring ${rate.name}` : `Feature ${rate.name} on the hotel page`}
+                      disabled={!canEdit || starringId !== null}
+                      onClick={() => void feature(isFeatured ? null : rate)}
+                      className={cn(
+                        isFeatured && "bg-state-attention/15 text-state-attention hover:bg-state-attention/20",
+                        isTwin && "text-state-attention/60",
+                        !isFeatured && !isTwin && "text-muted-foreground",
+                      )}
+                    >
+                      <StarIcon className={cn(isFeatured && "fill-current", isTwin && "fill-current opacity-50")} />
+                    </Button>
+                  );
                   return (
                     <TableRow key={rate.id}>
+                      <TableCell>
+                        {!canEdit ? (
+                          <ViewOnlyHint>{star}</ViewOnlyHint>
+                        ) : (
+                          <Tooltip>
+                            <TooltipTrigger asChild>{star}</TooltipTrigger>
+                            <TooltipContent>
+                              {isFeatured
+                                ? "Shown first on the hotel page. Click to stop featuring it."
+                                : isTwin
+                                  ? "Shares the featured card. Click to feature this version instead."
+                                  : "Show it first on the hotel page"}
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </TableCell>
                       <TableCell className="max-w-48">
                         <button
                           type="button"
@@ -212,6 +279,12 @@ export function RatesSection({ data }: RoomSectionProps) {
                         >
                           {rate.name}
                         </button>
+                        {isFeatured && (
+                          <Badge variant="outline" className="mt-1 border-state-attention/30 bg-state-attention/15">
+                            Featured
+                          </Badge>
+                        )}
+                        {isTwin && <p className="mt-1 text-muted-foreground text-xs">Shares the featured card</p>}
                         {!rate.priced && (
                           <Badge variant="outline" className="mt-1">
                             No price yet
@@ -281,6 +354,8 @@ export function RatesSection({ data }: RoomSectionProps) {
         pricingHref={pricingHref}
         propertyTier={data.property.cancellationTier}
         roomRates={rates}
+        featuredRateId={room.featuredRateId}
+        today={data.property.today}
         onClose={() => setRateParam(null)}
       />
 

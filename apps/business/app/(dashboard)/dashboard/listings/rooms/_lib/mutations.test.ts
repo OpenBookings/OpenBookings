@@ -11,6 +11,7 @@ import {
   saveRoomAmenities,
   saveRoomIdentity,
   saveRoomSpace,
+  setFeaturedRate,
   setRateActive,
   setRoomPublished,
   type MutationDeps,
@@ -33,6 +34,8 @@ const ROOM = "22222222-2222-2222-2222-222222222222";
 const RATE = "33333333-3333-3333-3333-333333333333";
 /** Another hotel of the owner's, current in another tab. */
 const OTHER_PROPERTY = "44444444-4444-4444-4444-444444444444";
+/** Another room of the owner's on PROPERTY; RATE is not one of its rates. */
+const OTHER_ROOM = "55555555-5555-5555-5555-555555555555";
 
 const session = (id: string): SessionLike => ({ user: { id, account_type: "business" } });
 
@@ -47,7 +50,7 @@ function fakeDeps(current: string = PROPERTY) {
     if (/SELECT TRUE AS ok/.test(sql)) {
       // A third value is the current-hotel pin: everything here is on PROPERTY.
       const [id, userId, pin] = values as [string, string, string | undefined];
-      const known = [PROPERTY, ROOM, RATE].includes(id);
+      const known = [PROPERTY, ROOM, RATE, OTHER_ROOM].includes(id);
       const onCurrent = pin === undefined || pin === PROPERTY;
       return (known && userId === OWNER && onCurrent ? { ok: true } : null) as T | null;
     }
@@ -108,6 +111,7 @@ describe("a stale tab still showing a hotel the owner switched away from", () =>
     ["setRateActive", (d: MutationDeps) => setRateActive(owner, RATE, false, d)],
     ["duplicateRate", (d: MutationDeps) => duplicateRate(owner, RATE, d)],
     ["archiveRate", (d: MutationDeps) => archiveRate(owner, RATE, d)],
+    ["setFeaturedRate", (d: MutationDeps) => setFeaturedRate(owner, ROOM, RATE, d)],
   ])("is refused by %s as property-switched, and nothing is written", async (_name, run) => {
     const { deps, writes } = fakeDeps(OTHER_PROPERTY);
     const result = await run(deps);
@@ -163,6 +167,8 @@ describe("a host who does not own the property", () => {
     ["setRateActive", (d: MutationDeps) => setRateActive(stranger, RATE, false, d)],
     ["duplicateRate", (d: MutationDeps) => duplicateRate(stranger, RATE, d)],
     ["archiveRate", (d: MutationDeps) => archiveRate(stranger, RATE, d)],
+    ["setFeaturedRate", (d: MutationDeps) => setFeaturedRate(stranger, ROOM, RATE, d)],
+    ["setFeaturedRate (none)", (d: MutationDeps) => setFeaturedRate(stranger, ROOM, null, d)],
   ])("is refused by %s, and nothing is written", async (_name, run) => {
     const { deps, writes } = fakeDeps();
     const result = await run(deps);
@@ -224,6 +230,55 @@ describe("the owner (control)", () => {
     expect(update.sql).toContain("base_occupancy");
     expect(update.sql).toContain("extra_adult_fee_cents");
     expect(update.values).toEqual(expect.arrayContaining([2, 2000, 1000, 1, 0, 2500, false]));
+  });
+
+  test("featuring a rate writes the room's star, and drops the guest page's cache", async () => {
+    const { deps } = fakeDeps();
+    const purged: unknown[] = [];
+    deps.purge = async (target) => {
+      purged.push(target);
+    };
+    const written: unknown[][] = [];
+    const queryOne = deps.queryOne;
+    deps.queryOne = async (sql, values = []) => {
+      if (/UPDATE rooms SET featured_rate_plan_id/.test(sql)) written.push(values);
+      return queryOne(sql, values);
+    };
+    expect(await setFeaturedRate(owner, ROOM, RATE, deps)).toEqual({ ok: true });
+    expect(await setFeaturedRate(owner, ROOM, null, deps)).toEqual({ ok: true });
+    expect(written).toEqual([
+      [RATE, ROOM],
+      [null, ROOM],
+    ]);
+    expect(purged).toEqual([{ roomId: ROOM }, { roomId: ROOM }]);
+  });
+
+  test("a rate of another room is refused, even on the owner's own hotel", async () => {
+    const { deps, writes } = fakeDeps();
+    expect(await setFeaturedRate(owner, OTHER_ROOM, RATE, deps)).toEqual({ ok: false, error: "Rate not found" });
+    expect(writes()).toEqual([]);
+  });
+
+  test("archiving a rate takes its star off the room, in the same transaction", async () => {
+    const { deps, calls } = fakeDeps();
+    let inTransaction = false;
+    deps.transaction = async (fn) => {
+      inTransaction = true;
+      try {
+        return await fn({ query: deps.query, queryOne: deps.queryOne });
+      } finally {
+        inTransaction = false;
+      }
+    };
+    const seen: boolean[] = [];
+    const query = deps.query;
+    deps.query = async (sql, values) => {
+      if (/featured_rate_plan_id = NULL/.test(sql)) seen.push(inTransaction);
+      return query(sql, values);
+    };
+    expect((await archiveRate(owner, RATE, deps)).ok).toBe(true);
+    expect(seen).toEqual([true]);
+    expect(calls.find((c) => /featured_rate_plan_id = NULL/.test(c.sql))?.values).toEqual([ROOM, RATE]);
   });
 
   test("a new rate cannot be created active, because it has no price", async () => {
