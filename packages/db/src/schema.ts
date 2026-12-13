@@ -244,6 +244,14 @@ export const rooms = pgTable(
     extraBedFeeCents: bigint("extra_bed_fee_cents", { mode: "number" }),
     /** false = a guest gets cots or extra beds, not both (0040). */
     cotAndExtraBedTogether: boolean("cot_and_extra_bed_together").notNull().default(true),
+    /**
+     * The rate the host features on this room (0074): the hotel page shows it
+     * first, under its own name and description. One per room, a rate of this
+     * room; cleared when that rate is archived. Order only, never a price.
+     */
+    featuredRatePlanId: uuid("featured_rate_plan_id").references((): AnyPgColumn => ratePlans.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     index("idx_rooms_hotel_id").on(table.propertyId),

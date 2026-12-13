@@ -13,6 +13,7 @@ export * from "./booking-events";
 export * from "./outside-refunds";
 export * from "./booking-reference";
 export * from "./deleted-users";
+export * from "./rate-open-nights";
 export type { VatTreatment } from "./billing-types";
 export { sql } from "drizzle-orm";
 
