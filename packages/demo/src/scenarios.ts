@@ -131,8 +131,9 @@ export const SCENARIOS: Readonly<Record<DemoScenario, ScenarioSpec>> = {
 
 /**
  * The non-refundable bar for a refundable one: whole euros (in cents), 15% off, which
- * stays clear of Annex B B.4.2 (a non-refundable rate must be at least 10%
- * cheaper than the refundable rate beside it).
+ * follows the advice of Annex B B.4.2 (Host Agreement 1.9: price a
+ * non-refundable rate below the comparable refundable one; we recommend at
+ * least NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT lower), so the demo shows no warning.
  */
 export function nonRefundableBar(refundableBarCents: number): number {
   return Math.floor((refundableBarCents * 0.85) / 100) * 100;

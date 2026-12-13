@@ -1,6 +1,6 @@
 /**
  * The help docs state rules the code enforces: the commission rate, the
- * cancellation windows, the Non-refundable price gap, the early-departure
+ * cancellation windows, the recommended Non-refundable price gap, the early-departure
  * nights. These tests read each number from the code that applies it, so a
  * change to the rule fails here until the docs say the same.
  *
@@ -24,9 +24,11 @@ import {
   MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
   REPORT_EXPLANATION_MIN,
-  NON_REFUNDABLE_MIN_DISCOUNT_PERCENT,
+  NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
+  RATE_MEALS,
+  TOURIST_SERVICE_WORDS,
+  checkNonRefundable,
   formatCancellationWindow,
-  nonRefundableQualifies,
 } from "@openbookings/pricing";
 import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import {
@@ -142,26 +144,51 @@ describe("cancellation windows", () => {
   });
 });
 
-describe("Non-refundable rates", () => {
-  test("the rate plan page states the price gap the code checks", () => {
-    expect(page("business/rates-and-availability/managing-rate-plans.mdx")).toContain(
-      `must be at least ${NON_REFUNDABLE_MIN_DISCOUNT_PERCENT}% cheaper`,
-    );
+describe("Non-refundable rates (Host Agreement 1.9, Annex B B.4)", () => {
+  const ratePlans = page("business/rates-and-availability/managing-rate-plans.mdx");
+
+  test("the rate plan page states the recommended gap the dashboard suggests, as advice", () => {
+    expect(ratePlans).toContain(`We recommend at least ${NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT}% lower.`);
   });
 
-  test("no page states another gap", () => {
+  test("no page states another gap, or makes it a requirement", () => {
     const stated = sweep(/at least (\d+)\s?% (?:cheaper|lower|below|less|under)/gi);
-    const wrong = stated.filter((s) => Number(s.groups[0]) !== NON_REFUNDABLE_MIN_DISCOUNT_PERCENT);
+    const wrong = stated.filter((s) => Number(s.groups[0]) !== NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT);
     expect(wrong.map((s) => s.where)).toEqual([]);
+    expect(sweep(/must be at least \d+\s?%/gi).map((s) => s.where)).toEqual([]);
   });
 
-  test("the test data's Non-refundable prices would be offered next to the flexible ones", () => {
-    // "Flexible €165 and Non-refundable €148": the seed must not ship a rate
-    // the guest side hides.
+  test("the comparison counts meals only, the ones the code compares (comparableRefundableCents)", () => {
+    const meals = RATE_MEALS.slice(0, -1).join(", ") + " and " + RATE_MEALS.at(-1);
+    expect(ratePlans).toContain(`Only meals count: ${meals}.`);
+    expect(ratePlans).toContain("include every meal the non-refundable plan includes");
+    expect(ratePlans).toContain("Take the cheapest of those");
+  });
+
+  test("a price that isn't lower is warned about, never refused or hidden (checkNonRefundable)", () => {
+    expect(checkNonRefundable(16_500, 16_500).kind).toBe("not_below");
+    expect(ratePlans).toContain("If the non-refundable price isn't lower, you'll see a warning. You can save it anyway, and guests can still book it.");
+    expect(ratePlans).toContain("they're never refused either: you get a notice instead");
+  });
+
+  test("the page says what a rate may not include, with words the rate editor checks (TOURIST_SERVICE_WORDS)", () => {
+    expect(ratePlans).toContain("It may not include transport");
+    for (const word of ["excursion", "tour", "ticket", "treatment", "rental"]) {
+      expect(TOURIST_SERVICE_WORDS).toContain(word as (typeof TOURIST_SERVICE_WORDS)[number]);
+      expect(ratePlans).toContain(word);
+    }
+  });
+
+  test("the test data's Non-refundable prices are below the flexible ones, by at least the recommended gap", () => {
+    // "Flexible €165 and Non-refundable €148": the seed shows a rate that
+    // follows the advice, so the dashboard shows no warning on it.
     const pairs = sweep(/Flexible €(\d+) and Non-refundable €(\d+)/g);
     expect(pairs.length).toBeGreaterThan(0);
-    const hidden = pairs.filter((p) => !nonRefundableQualifies(Number(p.groups[1]) * 100, [Number(p.groups[0]) * 100]));
-    expect(hidden.map((p) => p.where)).toEqual([]);
+    const warned = pairs.filter((p) => {
+      const check = checkNonRefundable(Number(p.groups[1]) * 100, Number(p.groups[0]) * 100);
+      return check.kind !== "below" || !check.meetsRecommendation;
+    });
+    expect(warned.map((p) => p.where)).toEqual([]);
   });
 });
 
