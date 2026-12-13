@@ -467,7 +467,7 @@ export const hotelSchema = z.object({
     .max(2000, "Contact us for hotels with more than 2,000 rooms"),
   phone: line("Phone for guests", 50).refine(
     (v) => /^\+?[0-9 ()\-./]+$/.test(v) && v.replace(/\D/g, "").length >= 6,
-    "Enter a phone number guests can call, for example +31 20 123 4567",
+    "Enter a phone number guests can call, starting with the country code",
   ),
   address: z.object({
     streetAddress: line("Street address"),
