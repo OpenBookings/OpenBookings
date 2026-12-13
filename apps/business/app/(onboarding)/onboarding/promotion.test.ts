@@ -154,9 +154,11 @@ describe("promoteOnboardingToProperty", () => {
     await promoteOnboardingToProperty(input(), deps);
     const content = inserts.find((i) => i.text.includes("INSERT INTO property_content"))!;
     expect(content.values).toContain("A canal house with eleven rooms.");
-    expect(content.values).toContain("Grand Hotel BV");
-    expect(content.values).toContain("NL001234567B01");
     expect(content.values).toContain("host@example.com");
+    // The company's legal details are Billing's, not copied per hotel.
+    expect(content.values).not.toContain("Grand Hotel BV");
+    expect(content.values).not.toContain("NL001234567B01");
+    expect(content.text).not.toMatch(/legal_company_name|vat_number|company_registration/);
   });
 
   test("splits house rules into fine-print bullets on blank lines", async () => {
@@ -253,9 +255,6 @@ describe("promoteOnboardingToProperty", () => {
       "prop-for-hotel-de-gouden-leeuw",
       null,
       [],
-      "De Gouden Leeuw Hotels B.V.",
-      "NL859371246B01",
-      "71920384",
       "gina@example.com",
       "+31 20 123 4567",
     ]);
