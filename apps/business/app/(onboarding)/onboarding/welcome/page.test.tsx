@@ -35,7 +35,7 @@ describe("the welcome screen", () => {
     expect(shown).toContain("Welcome, Jane");
     expect(shown).toContain("Four steps. About 15 minutes.");
     expect(shown).toContain("Handy to have at hand");
-    expect(shown).toContain("KvK, RSIN and VAT numbers");
+    expect(shown).toContain("Company registration, tax and VAT numbers");
     expect(shown).toContain("Someone who can sign for the company");
     expect(shown).toContain("A Stripe account, or 10 minutes");
     expect(shown).toContain("For hotels with 20+ rooms");

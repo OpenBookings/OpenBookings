@@ -14,7 +14,7 @@ import { StepBar } from "../_components/step-bar";
 import { FIELD_INPUT, FormField } from "../_components/form-field";
 import { SmallHotelEnquiry } from "../_components/small-hotel-enquiry";
 import type { OnboardingProgress } from "../_lib/progress";
-import { hotelFormErrors, meetsRoomMinimum, type HotelFormValues } from "../_lib/hotel-form";
+import { hotelFormErrors, meetsRoomMinimum, phonePlaceholder, type HotelFormValues } from "../_lib/hotel-form";
 import { STEP_HEADINGS, STEP_SUBTITLES, stepPath } from "../steps";
 import { HotelLocation, type HotelLocationValues } from "./location";
 
@@ -154,7 +154,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
             type="tel"
             autoComplete="tel"
             className={FIELD_INPUT}
-            placeholder="e.g. +31 20 123 4567"
+            placeholder={phonePlaceholder(values.address.country)}
             value={values.phone}
             onChange={(e) => update({ phone: e.target.value })}
             onBlur={() => saveOnBlur()}
