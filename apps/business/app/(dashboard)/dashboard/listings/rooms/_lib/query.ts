@@ -1,5 +1,6 @@
-import type { PropertyCancellationTier } from "@openbookings/pricing";
+import { FEATURED_RATE_WINDOW_DAYS, type OpenRun, type PropertyCancellationTier } from "@openbookings/pricing";
 import { CURRENT_PROPERTY_SQL, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
+import { openRunsSql } from "@openbookings/db";
 import { RATE_EXTRA_KEYS, type RateExtraKey } from "./constants";
 import { amenitiesFromLegacy, bedsFromLegacyLabel, normaliseBeds } from "./derive";
 import type {
@@ -141,6 +142,9 @@ interface RoomRow {
   sort_order: number;
   is_active: boolean;
   archived_at: string | null;
+  featured_rate_plan_id: string | null;
+  /** Today where the property is, YYYY-MM-DD. */
+  today: string;
 }
 
 interface CollectionsRow {
@@ -167,6 +171,7 @@ interface RateRow {
   /** bigint as text; see `num`. */
   bar_cents: string;
   sort_order: number;
+  open_runs: OpenRun[] | null;
 }
 
 function toRateRecord(r: RateRow): RatePlanRecord {
@@ -189,15 +194,20 @@ function toRateRecord(r: RateRow): RatePlanRecord {
     priced: r.priced,
     barCents: Number(r.bar_cents),
     sortOrder: r.sort_order,
+    openRuns: r.open_runs ?? [],
   };
 }
 
-/** The columns `RateRow` needs, for every query that builds one. */
+/**
+ * The columns `RateRow` needs, for every query that builds one. `p` must be
+ * the rate's property: its open nights start from today where it is.
+ */
 const RATE_COLUMNS = `
   rp.id, rp.room_id, rp.name, rp.description,
   rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
   rp.extras, rp.other_inclusion, rp.min_advance_booking, rp.max_advance_booking,
-  rp.is_refundable, rp.is_active, (rp.bar_cents > 0) AS priced, rp.bar_cents, rp.sort_order`;
+  rp.is_refundable, rp.is_active, (rp.bar_cents > 0) AS priced, rp.bar_cents, rp.sort_order,
+  ${openRunsSql("rp.id", "rp.room_id", "(now() AT TIME ZONE p.timezone)::date", FEATURED_RATE_WINDOW_DAYS)} AS open_runs`;
 
 /**
  * Two queries, for the same reason the Property editor uses two: the second
@@ -226,7 +236,8 @@ export async function loadRoomEditor(
        r.extra_adult_fee_cents::int, r.extra_child_fee_cents::int, r.cots_max, r.cot_fee_cents::int,
        r.extra_beds_max, r.extra_bed_fee_cents::int, r.cot_and_extra_bed_together,
        r.amenity_keys, r.featured_amenity_keys, r.sort_order,
-       r.is_active, r.archived_at
+       r.is_active, r.archived_at, r.featured_rate_plan_id,
+       (now() AT TIME ZONE p.timezone)::date::text AS today
      FROM rooms r
      JOIN properties p ON p.id = r.property_id
      WHERE ${CURRENT_PROPERTY_SQL} AND r.id = $3::uuid AND r.archived_at IS NULL`,
@@ -263,7 +274,12 @@ export async function loadRoomEditor(
       : { amenityKeys: room.amenity_keys, featuredAmenityKeys: room.featured_amenity_keys };
 
   return {
-    property: { id: room.property_id, name: room.property_name, cancellationTier: room.cancellation_tier },
+    property: {
+      id: room.property_id,
+      name: room.property_name,
+      cancellationTier: room.cancellation_tier,
+      today: room.today,
+    },
     room: {
       id: room.id,
       propertyId: room.property_id,
@@ -286,6 +302,7 @@ export async function loadRoomEditor(
       featuredAmenityKeys: amenities.featuredAmenityKeys,
       sortOrder: room.sort_order,
       status: statusOf(room),
+      featuredRateId: room.featured_rate_plan_id,
     },
     photos: collections?.photos ?? [],
     rates: (collections?.rates ?? []).map(toRateRecord),

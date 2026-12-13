@@ -628,6 +628,12 @@ export type RateValues = {
   maxAdvanceDays: string;
   refundable: string;
   active: boolean;
+  /**
+   * "on" / "off": the Sheet's "Feature this rate" switch, sent only when the
+   * host changed it, so a Sheet opened before the star moved in the table
+   * doesn't move it back. "" leaves the room's featured rate as it is.
+   */
+  featured: "" | "on" | "off";
 };
 
 /**
@@ -670,6 +676,7 @@ export async function saveRate(
     lunch: on(raw.lunch),
     dinner: on(raw.dinner),
     active: on(raw.active),
+    featured: featuredChoice(formData.get("featured")),
   };
 
   // Ownership before validation, like every other section: a stranger's
@@ -722,33 +729,40 @@ export async function saveRate(
     d.active,
   ];
 
-  if (plan) {
-    await deps.query(
-      `UPDATE rate_plans
-       SET name = $1, description = $2, includes_breakfast = $3, includes_lunch = $4,
-           includes_dinner = $5, extras = $6::text[], other_inclusion = $7,
-           min_advance_booking = $8, max_advance_booking = $9, is_refundable = $10,
-           is_active = $11, updated_at = NOW()
-       WHERE id = $12`,
-      [...terms, plan.id],
-    );
-  } else {
-    await deps.query(
-      `INSERT INTO rate_plans
-         (room_id, name, description, includes_breakfast, includes_lunch, includes_dinner,
-          extras, other_inclusion, min_advance_booking, max_advance_booking,
-          is_refundable, is_active, bar_cents, currency, sort_order)
-       SELECT $12, $1, $2, $3, $4, $5, $6::text[], $7, $8, $9, $10, $11,
-              0,
-              -- The property's currency, as its other rates state it.
-              COALESCE((SELECT rp.currency FROM rate_plans rp
-                        JOIN rooms r ON r.id = rp.room_id
-                        WHERE r.property_id = (SELECT property_id FROM rooms WHERE id = $12)
-                        ORDER BY rp.created_at LIMIT 1), 'EUR'),
-              (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM rate_plans WHERE room_id = $12)`,
-      [...terms, roomId],
-    );
-  }
+  // The rate and the room's featured rate change together, or not at all.
+  await deps.transaction(async (tx) => {
+    let id = plan?.id ?? null;
+    if (plan) {
+      await tx.query(
+        `UPDATE rate_plans
+         SET name = $1, description = $2, includes_breakfast = $3, includes_lunch = $4,
+             includes_dinner = $5, extras = $6::text[], other_inclusion = $7,
+             min_advance_booking = $8, max_advance_booking = $9, is_refundable = $10,
+             is_active = $11, updated_at = NOW()
+         WHERE id = $12`,
+        [...terms, plan.id],
+      );
+    } else {
+      const created = await tx.queryOne<{ id: string }>(
+        `INSERT INTO rate_plans
+           (room_id, name, description, includes_breakfast, includes_lunch, includes_dinner,
+            extras, other_inclusion, min_advance_booking, max_advance_booking,
+            is_refundable, is_active, bar_cents, currency, sort_order)
+         SELECT $12, $1, $2, $3, $4, $5, $6::text[], $7, $8, $9, $10, $11,
+                0,
+                -- The property's currency, as its other rates state it.
+                COALESCE((SELECT rp.currency FROM rate_plans rp
+                          JOIN rooms r ON r.id = rp.room_id
+                          WHERE r.property_id = (SELECT property_id FROM rooms WHERE id = $12)
+                          ORDER BY rp.created_at LIMIT 1), 'EUR'),
+                (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM rate_plans WHERE room_id = $12)
+         RETURNING id`,
+        [...terms, roomId],
+      );
+      id = created?.id ?? null;
+    }
+    if (id && values.featured) await writeFeatured(tx, plan?.room_id ?? roomId, id, values.featured === "on");
+  });
 
   await deps.purge({ roomId: plan?.room_id ?? roomId });
   return { values, errors: null, success: true };
@@ -788,7 +802,8 @@ export async function setRateActive(
 /**
  * Copies the rate's own row — terms and its base rate — but not the per-date
  * prices, modifiers or restrictions R&A keeps in other tables. Created
- * inactive, so the host reviews it before it sells.
+ * inactive, so the host reviews it before it sells. Never featured: the star
+ * is on the room, so a copy can't quietly take the top of the hotel page.
  */
 export async function duplicateRate(
   session: SessionLike,
@@ -863,10 +878,80 @@ export async function archiveRate(
   const refusal = await statusChangeError(plan, false, deps);
   if (refusal) return { ok: false, ...refusal };
 
-  await deps.query(
-    `UPDATE rate_plans SET archived_at = NOW(), is_active = false, updated_at = NOW() WHERE id = $1`,
-    [plan.id],
-  );
+  // An archived rate is never featured: the star goes with it, in the same
+  // transaction, so the hotel page never looks for a rate that is gone.
+  await deps.transaction(async (tx) => {
+    await tx.query(
+      `UPDATE rate_plans SET archived_at = NOW(), is_active = false, updated_at = NOW() WHERE id = $1`,
+      [plan.id],
+    );
+    await tx.query(
+      `UPDATE rooms SET featured_rate_plan_id = NULL, updated_at = NOW()
+       WHERE id = $1 AND featured_rate_plan_id = $2`,
+      [plan.room_id, plan.id],
+    );
+  });
   await deps.purge({ roomId: plan.room_id });
+  return { ok: true };
+}
+
+// ─────────────────────────────────────────────
+// Featured rate
+// ─────────────────────────────────────────────
+
+function featuredChoice(v: FormDataEntryValue | null): RateValues["featured"] {
+  return v === "on" || v === "off" ? v : "";
+}
+
+/**
+ * Feature `ratePlanId` on its room, or stop featuring it. Featuring moves the
+ * star: one rate per room, so the one featured before is no longer. Stopping
+ * clears it only if this rate still holds it.
+ */
+async function writeFeatured(tx: Pick<Tx, "query">, roomId: string, ratePlanId: string, featured: boolean) {
+  if (featured) {
+    await tx.query(`UPDATE rooms SET featured_rate_plan_id = $1, updated_at = NOW() WHERE id = $2`, [ratePlanId, roomId]);
+  } else {
+    await tx.query(
+      `UPDATE rooms SET featured_rate_plan_id = NULL, updated_at = NOW()
+       WHERE id = $1 AND featured_rate_plan_id = $2`,
+      [roomId, ratePlanId],
+    );
+  }
+}
+
+/**
+ * The star in the rate table: feature `ratePlanId` on the room (0074), moving
+ * the star from whichever rate had it, or, with null, feature none.
+ *
+ * Both ids are the client's, so both are checked: the room and the rate
+ * through @openbookings/authz pinned to the current hotel, like every write
+ * here, and the rate must be a live rate of that room. A rate of another
+ * room, even of the same hotel, reads like one that does not exist. A
+ * switched-off rate may keep or take the star: the hotel page shows it once
+ * it is on sale.
+ */
+export async function setFeaturedRate(
+  session: SessionLike,
+  roomId: string,
+  ratePlanId: string | null,
+  deps: MutationDeps = defaultDeps,
+): Promise<Result> {
+  const access = await ownsRoom(session, roomId, deps);
+  if (access !== "ok") return { ok: false, error: "Room type not found", ...switchedReason(access) };
+  if (ratePlanId !== null) {
+    const { plan, reason } = await requirePlan(session, ratePlanId, deps);
+    if (!plan || plan.room_id !== roomId) return { ok: false, error: "Rate not found", ...(reason ? { reason } : {}) };
+  }
+
+  // Archived rooms are read-only, as everywhere in this editor.
+  const room = await deps.queryOne<{ id: string }>(
+    `UPDATE rooms SET featured_rate_plan_id = $1, updated_at = NOW()
+     WHERE id = $2 AND archived_at IS NULL
+     RETURNING id`,
+    [ratePlanId, roomId],
+  );
+  if (!room) return { ok: false, error: "Room type not found" };
+  await deps.purge({ roomId });
   return { ok: true };
 }
