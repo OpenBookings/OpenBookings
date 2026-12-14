@@ -113,7 +113,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.13
+          bun-version: 1.4.5
 
       # Turbo's local cache, so a second push to the same PR replays the
       # packages it did not change instead of linting them again. Not on a
@@ -181,7 +181,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.13
+          bun-version: 1.4.5
 
       # Replays a package's tests only when nothing it depends on changed --
       # migrations included, since packages/db/drizzle is part of db's hash.
@@ -390,7 +390,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: github.event_name != 'workflow_dispatch'
         with:
-          bun-version: 1.3.13
+          bun-version: 1.4.5
       - name: Apps the change affects
         id: affected
         if: github.event_name != 'workflow_dispatch'
@@ -949,7 +949,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.detect.outputs.migrate == 'true' || needs.detect.outputs.publish == 'true'
         with:
-          bun-version: 1.3.13
+          bun-version: 1.4.5
 
       - name: Install dependencies
         if: needs.detect.outputs.migrate == 'true'
