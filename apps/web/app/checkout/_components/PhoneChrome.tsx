@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { Check, ChevronLeft, ChevronRight, Clock, Lock } from 'lucide-react';
 import { useCheckoutElements } from '@stripe/react-stripe-js/checkout';
@@ -47,31 +47,40 @@ function subscribe(onChange: () => void) {
   };
 }
 
+/** Where this page keeps, in each history entry, how many checkout steps lie behind it. */
+const DEPTH_KEY = 'obCheckoutDepth';
+
+/** Steps behind the current entry that this page pushed: how far back `history.go` may go. */
+function depthOf(state: unknown): number {
+  const depth = (state as Record<string, unknown> | null)?.[DEPTH_KEY];
+  return typeof depth === 'number' ? depth : 0;
+}
+
 /**
  * The step, kept in the address (`?step=details`) so each one is a history
  * entry: a phone's back gesture goes to the previous step instead of leaving
  * checkout and the hold with it. Going back never pops past the entries this
- * page made, so a guest who reloaded on a later step isn't sent off the page.
+ * page made, so a guest who opened checkout on a later step isn't sent off the
+ * page. Each entry carries its own depth in `history.state`, so the count stays
+ * right through the browser's back and forward buttons and a reload.
  */
 export function useCheckoutStep(): { step: CheckoutStep; goTo: (step: CheckoutStep) => void } {
   const step = useSyncExternalStore(subscribe, stepFromUrl, () => 1 as CheckoutStep);
-  // How many of the entries behind this one were pushed by this page.
-  const pushed = useRef(0);
 
   const goTo = useCallback(
     (next: CheckoutStep) => {
       const current = stepFromUrl();
       if (next === current) return;
+      const state = window.history.state as Record<string, unknown> | null;
+      const depth = depthOf(state);
       if (next > current) {
-        window.history.pushState(window.history.state, '', urlFor(next));
-        pushed.current += 1;
-      } else if (current - next <= pushed.current) {
-        pushed.current -= current - next;
+        window.history.pushState({ ...state, [DEPTH_KEY]: depth + 1 }, '', urlFor(next));
+      } else if (current - next <= depth) {
         window.history.go(next - current);
         return; // popstate re-reads
       } else {
-        window.history.replaceState(window.history.state, '', urlFor(next));
-        pushed.current = 0;
+        // Opened on a later step: nothing of ours to pop, so swap this entry.
+        window.history.replaceState({ ...state, [DEPTH_KEY]: 0 }, '', urlFor(next));
       }
       listeners.forEach((l) => l());
     },
@@ -220,25 +229,42 @@ export function PhoneHeader({
   );
 }
 
-/** True while the guest is typing in one of our own fields, when a phone's keyboard is up. */
+/**
+ * The on-screen keyboard is up: the visible area is well short of the layout
+ * viewport. Zoom shrinks the visible area too, so it is scaled back first.
+ */
+const KEYBOARD_MIN_PX = 150;
+function keyboardUp(): boolean {
+  const vv = window.visualViewport;
+  if (!vv) return true; // can't tell: trust focus alone
+  return window.innerHeight - vv.height * vv.scale > KEYBOARD_MIN_PX;
+}
+
+/**
+ * True while the guest is typing in one of our own fields with the keyboard
+ * up. Focus alone isn't enough: Android's back gesture closes the keyboard but
+ * leaves the field focused, and the bar (with Continue) must come back then.
+ */
 function useTypingInField(): boolean {
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     const check = () => {
       const el = document.activeElement;
-      setTyping(
+      const inField =
         (el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit'].includes(el.type)) ||
-          el instanceof HTMLSelectElement ||
-          el instanceof HTMLTextAreaElement
-      );
+        el instanceof HTMLSelectElement ||
+        el instanceof HTMLTextAreaElement;
+      setTyping(inField && keyboardUp());
     };
     // On focusout the next element isn't active yet.
     const later = () => setTimeout(check, 0);
-    document.addEventListener('focusin', check);
+    document.addEventListener('focusin', later);
     document.addEventListener('focusout', later);
+    window.visualViewport?.addEventListener('resize', check);
     return () => {
-      document.removeEventListener('focusin', check);
+      document.removeEventListener('focusin', later);
       document.removeEventListener('focusout', later);
+      window.visualViewport?.removeEventListener('resize', check);
     };
   }, []);
   return typing;
