@@ -168,7 +168,7 @@ export default async function CheckoutReturnPage({ searchParams }: ReturnPagePro
   return (
     <>
       <Backdrop heroImageUrl={heroImageUrl} />
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
+      <main className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center px-4 py-10">
         <div className="space-y-5 rounded-lg border border-border bg-card p-8 shadow-sm">
           <Icon className={`size-8 ${outcome.tone}`} aria-hidden="true" />
           <div className="space-y-2">

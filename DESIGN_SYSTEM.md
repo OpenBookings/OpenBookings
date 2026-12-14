@@ -266,7 +266,8 @@ Measured radius usage confirms the split is already real: web skews `rounded-xl`
 | App | Surface | Mode |
 |---|---|---|
 | `apps/web` | `app/p/[hotel_slug]`, `app/search`, `app/(root)`, `components/plug-in`, `components/search`, `components/auth`, `components/nav.tsx` | **Glass** |
-| `apps/web` | `app/checkout`, `components/ui` | **Console** |
+| `apps/web` | `app/checkout` | **Glass** — moved from Console, 2026-12: the stepped phone checkout continues the hotel page's dark glass (see §5) |
+| `apps/web` | `components/ui` | **Console** |
 | `apps/business` | `app/page.tsx` + `components/business/*` (marketing), `app/(auth)`, `components/auth` | **Glass** — pending D1/D2; marketing also follows §3.5 |
 | `apps/business` | `app/(dashboard)`, `components/dashboard`, `components/ui` | **Console** |
 | `apps/business` | `app/(onboarding)`, `app/sign` (the Host Agreement signer's page) | **Console** — D3 resolved (a), 2026-12 |
@@ -558,12 +559,15 @@ Two costs to accept up front: `shadcn add` writes to `@/components/ui` per `comp
 ### Already compliant — no change
 
 - `apps/business/app/(dashboard)/**`, `apps/business/components/dashboard/**` — 0 raw alpha, 52 + 86 token uses.
-- `apps/web/app/checkout/**` — 0 raw alpha, 8 token uses.
 - `apps/business/components/ui/dialog.tsx:42`, `apps/business/components/ui/map.tsx:149`, `apps/business/app/(onboarding)/onboarding/hotel/location.tsx` (the empty-map scrim) — functional scrims, legal in both modes.
 - All 13 `apps/web` `backdrop-blur` files — Glass mode by design.
 - `--radius` scale — identical in both apps.
 - Spacing scale — Tailwind default in both.
 - `components.json` — aligned apart from business's two extra registries (intentional).
+
+### Moved between modes
+
+- `apps/web/app/checkout/**` — **Console → Glass**, 2026-12 (was 0 raw alpha, 8 token uses; now 104 raw alpha, 14 token uses). The guest walks into checkout from the hotel page, so it keeps that page's dark glass instead of switching to opaque cards. Form fields still read the shared tokens: `.checkout-glass` in `apps/web/app/globals.css` redefines `--foreground`, `--input`, `--border`, `--ring` and friends for white-on-glass, so `components/ui` and the account fields render correctly inside it without a fork. Stripe's Payment Element follows the same look through `app/checkout/_lib/appearance.ts`.
 
 ### Bug fixes — no decision required
 

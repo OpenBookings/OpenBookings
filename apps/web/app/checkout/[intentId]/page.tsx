@@ -18,6 +18,7 @@ import {
 } from '../_lib/booking';
 import { payAtPropertyNote } from '../_lib/party';
 import { payAtPropertyLine } from '../_lib/reassurance';
+import { stayDates } from '../_lib/stay-recap';
 
 export const metadata: Metadata = {
   title: 'Complete your booking',
@@ -155,6 +156,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ inten
       checkInTime={summary.checkInTime}
       checkOutTime={summary.checkOutTime}
       nightsLabel={formatNights(summary.nights)}
+      stayDatesLabel={stayDates(summary.checkIn, summary.checkOut)}
       cancellations={groupCancellations(summary.rooms)}
       payAtPropertyNote={payAtPropertyNote(summary.rooms)}
       payAtPropertyLine={payAtPropertyLine(summary.rooms)}
