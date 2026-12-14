@@ -310,6 +310,14 @@ fixed bottom-* z-50      → primary action bar
 z-100                    → FocusOverlay portals
 ```
 
+**On phones** (check every Glass surface at 320px and 390px wide, not only at desktop width):
+
+- **Heights are `svh`/`dvh`, never `h-screen`/`100vh`.** On a phone `100vh` is the height with the browser's toolbars hidden, so whatever sits at the bottom of a `100vh` block starts out underneath them.
+- **Rows of controls stack below `sm`.** The search bar is the pattern: three fields and a button in one row from `sm` up; below it, a full-width field, two half-width fields, a full-width button. A field that only fits by `truncate` down to one letter is a stacked field.
+- **Nothing is laid out as a percentage of a stage the phone makes narrow.** The rooms carousel (`app/p/[hotel_slug]/_components/RoomsCarousel.tsx`) layers its panel and rates over the photo from `lg` up; below it the same pieces (`PhotoLayers`, `PanelBody`, `PanelFooter`, `RateList`) stack in the page's flow, and the selection bar pins to the bottom of the screen with `env(safe-area-inset-bottom)`. Add a phone layout from the shared pieces rather than a second copy.
+- **`FocusOverlay` scrolls** when its panel is taller than the screen. Pickers pass `doneButton`: on a touchscreen there is no Escape and "tap outside" is not obvious.
+- **Tap targets are at least 44px tall.** Small text links on a Glass line get a larger hit area with a positioned `::after`, not padding that moves the line (see `components/FooterLinks.tsx`).
+
 ### 3.3 Console mode
 
 This is where `.impeccable.md`'s principles apply, restated as enforceable rules:

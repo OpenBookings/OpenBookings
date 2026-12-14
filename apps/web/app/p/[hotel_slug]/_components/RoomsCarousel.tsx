@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, Fragment, Suspense } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment, Suspense, type ReactNode } from "react";
 import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -26,6 +26,7 @@ import type { RoomCapacity } from "@/components/plug-in/guest-limits";
 import { StayPickers, type StayPanel } from "./StayPickers";
 import { BookSignIn } from "./BookSignIn";
 import { useBookNow } from "./useBookNow";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { extrasLimits, suggestedExtras, type RoomExtras } from "../_lib/book";
 
 type ViewMode = "images" | "rates";
@@ -193,14 +194,6 @@ type RoomPanelProps = {
 };
 
 function RoomPanel({ room, view, stayFields, viewMode, ratesOffset, liked, onToggleLike, onViewRates }: RoomPanelProps) {
-  // With dates, the cheapest quoted night; without, today's prices as before.
-  const quoted = Object.values(view.rates).filter((r): r is PricedRate => r !== null);
-  const fromPrice = stayFields.hasStay
-    ? (quoted.length > 0 ? Math.min(...quoted.map((r) => r.perNightCents)) : null)
-    : room.rate_plans.length > 0
-      ? Math.min(...room.rate_plans.map(nightlyPriceCents))
-      : null;
-
   return (
     <motion.div
       initial={false}
@@ -211,115 +204,150 @@ function RoomPanel({ room, view, stayFields, viewMode, ratesOffset, liked, onTog
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="flex-1 min-h-0 overflow-y-auto p-6 flex flex-col gap-5 [&::-webkit-scrollbar]:w-px [&::-webkit-scrollbar-thumb]:bg-white/10">
-        <div className="flex flex-col items-center text-center">
-          <h3 className="font-serif text-2xl sm:text-[1.7rem] text-white leading-snug">
-            {room.name}
-          </h3>
-          <p className="text-sm text-white/60 mt-1">
-            {/* How many it sleeps, unless the line under it already says so. The
-                rate lines used to carry it; it is the room's, not a rate's. */}
-            {[
-              room.size_sqm != null ? `${room.size_sqm} m²` : null,
-              room.bed_type,
-              !occupancyLine(room, view) && room.max_occupancy != null ? `Sleeps ${room.max_occupancy}` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ") || "—"}
-          </p>
-          {occupancyLine(room, view) && <p className="text-xs text-white/60 mt-1.5">{occupancyLine(room, view)}</p>}
-          <ScarcityCue view={view} />
-        </div>
-
-        {room.description && (
-          <p className="text-sm text-white/90 leading-relaxed">{room.description}</p>
-        )}
-
-        {room.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mt-auto">
-            {room.tags.map((tag) => (
-              <span
-                key={tag}
-                className="px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
+        <PanelBody room={room} view={view} />
       </div>
 
       <div className="px-5 pt-4 pb-5 border-t border-white/10 shrink-0">
-        <AnimatePresence mode="wait" initial={false}>
-          {viewMode === "images" ? (
-            <motion.div
-              key="images"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={QUICK}
-              className="flex flex-col gap-3"
-            >
-              <div>
-                <p className="text-xs text-white/60">From</p>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-serif text-3xl text-white">{fromPrice != null ? formatCents(fromPrice) : "—"}</span>
-                  <span className="text-sm text-white/60">/ night</span>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  aria-label={liked ? "Remove from favourites" : "Add to favourites"}
-                  aria-pressed={liked}
-                  onClick={onToggleLike}
-                  className={`size-11 flex items-center justify-center rounded-xl border transition-colors ${
-                    liked
-                      ? "bg-red-500/15 border-red-500/25 text-red-400"
-                      : "bg-white/5 border-white/15 text-white/60 hover:text-white"
-                  }`}
-                >
-                  <Heart className={`size-4 ${liked ? "fill-current" : ""}`} strokeWidth={1.8} />
-                </button>
-                <button
-                  type="button"
-                  onClick={onViewRates}
-                  className="flex-1 h-11 bg-white text-black font-semibold text-sm rounded-xl hover:bg-white/90 transition-colors"
-                >
-                  View Rates
-                </button>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="rates"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={QUICK}
-              className="flex flex-col gap-3"
-            >
-              <button
-                type="button"
-                onClick={stayFields.onOpenDates}
-                className="w-full h-10 rounded-xl border border-white/15 bg-white/5 px-3.5 flex items-center justify-between text-sm text-white/90 hover:bg-white/10 transition-colors"
-              >
-                <span>{stayFields.datesLabel}</span>
-                <Calendar className="size-3.5 shrink-0 text-white/60" strokeWidth={1.8} />
-              </button>
-              <button
-                type="button"
-                onClick={stayFields.onOpenGuests}
-                className="w-full h-10 rounded-xl border border-white/15 bg-white/5 px-3.5 flex items-center justify-between text-sm text-white/90 hover:bg-white/10 transition-colors"
-              >
-                <span>{stayFields.guestsLabel}</span>
-                <Users className="size-3.5 shrink-0 text-white/60" strokeWidth={1.8} />
-              </button>
-              <ExtrasControls room={room} state={stayFields.extrasFor(room)} onChange={(e) => stayFields.onExtrasChange(room.id, e)} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <PanelFooter
+          room={room}
+          view={view}
+          stayFields={stayFields}
+          viewMode={viewMode}
+          liked={liked}
+          onToggleLike={onToggleLike}
+          onViewRates={onViewRates}
+        />
       </div>
     </motion.div>
+  );
+}
+
+/** The room itself: name, size and bed, scarcity, description and tags. */
+function PanelBody({ room, view }: { room: DbRoom; view: RoomView }) {
+  return (
+    <>
+      <div className="flex flex-col items-center text-center">
+        <h3 className="font-serif text-2xl sm:text-[1.7rem] text-white leading-snug">
+          {room.name}
+        </h3>
+        <p className="text-sm text-white/60 mt-1">
+          {/* How many it sleeps, unless the line under it already says so. The
+              rate lines used to carry it; it is the room's, not a rate's. */}
+          {[
+            room.size_sqm != null ? `${room.size_sqm} m²` : null,
+            room.bed_type,
+            !occupancyLine(room, view) && room.max_occupancy != null ? `Sleeps ${room.max_occupancy}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "—"}
+        </p>
+        {occupancyLine(room, view) && <p className="text-xs text-white/60 mt-1.5">{occupancyLine(room, view)}</p>}
+        <ScarcityCue view={view} />
+      </div>
+
+      {room.description && (
+        <p className="text-sm text-white/90 leading-relaxed">{room.description}</p>
+      )}
+
+      {room.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mt-auto">
+          {room.tags.map((tag) => (
+            <span
+              key={tag}
+              className="px-2.5 py-1 text-xs rounded-full border border-white/15 bg-white/8 text-white/90 leading-none"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Under the room: its "from" price, favourite and View Rates in images mode;
+ * the stay's dates and guests, and the room's extras, in rates mode.
+ */
+function PanelFooter({ room, view, stayFields, viewMode, liked, onToggleLike, onViewRates }: Omit<RoomPanelProps, "ratesOffset">) {
+  // With dates, the cheapest quoted night; without, today's prices as before.
+  const quoted = Object.values(view.rates).filter((r): r is PricedRate => r !== null);
+  const fromPrice = stayFields.hasStay
+    ? (quoted.length > 0 ? Math.min(...quoted.map((r) => r.perNightCents)) : null)
+    : room.rate_plans.length > 0
+      ? Math.min(...room.rate_plans.map(nightlyPriceCents))
+      : null;
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {viewMode === "images" ? (
+        <motion.div
+          key="images"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={QUICK}
+          className="flex flex-col gap-3"
+        >
+          <div>
+            <p className="text-xs text-white/60">From</p>
+            <div className="flex items-baseline gap-1.5">
+              <span className="font-serif text-3xl text-white">{fromPrice != null ? formatCents(fromPrice) : "—"}</span>
+              <span className="text-sm text-white/60">/ night</span>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              aria-label={liked ? "Remove from favourites" : "Add to favourites"}
+              aria-pressed={liked}
+              onClick={onToggleLike}
+              className={`size-11 flex items-center justify-center rounded-xl border transition-colors ${
+                liked
+                  ? "bg-red-500/15 border-red-500/25 text-red-400"
+                  : "bg-white/5 border-white/15 text-white/60 hover:text-white"
+              }`}
+            >
+              <Heart className={`size-4 ${liked ? "fill-current" : ""}`} strokeWidth={1.8} />
+            </button>
+            <button
+              type="button"
+              onClick={onViewRates}
+              className="flex-1 h-11 bg-white text-black font-semibold text-sm rounded-xl hover:bg-white/90 transition-colors"
+            >
+              View Rates
+            </button>
+          </div>
+        </motion.div>
+      ) : (
+        <motion.div
+          key="rates"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={QUICK}
+          className="flex flex-col gap-3"
+        >
+          <button
+            type="button"
+            onClick={stayFields.onOpenDates}
+            className="w-full h-10 rounded-xl border border-white/15 bg-white/5 px-3.5 flex items-center justify-between text-sm text-white/90 hover:bg-white/10 transition-colors"
+          >
+            <span>{stayFields.datesLabel}</span>
+            <Calendar className="size-3.5 shrink-0 text-white/60" strokeWidth={1.8} />
+          </button>
+          <button
+            type="button"
+            onClick={stayFields.onOpenGuests}
+            className="w-full h-10 rounded-xl border border-white/15 bg-white/5 px-3.5 flex items-center justify-between text-sm text-white/90 hover:bg-white/10 transition-colors"
+          >
+            <span>{stayFields.guestsLabel}</span>
+            <Users className="size-3.5 shrink-0 text-white/60" strokeWidth={1.8} />
+          </button>
+          <ExtrasControls room={room} state={stayFields.extrasFor(room)} onChange={(e) => stayFields.onExtrasChange(room.id, e)} />
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -691,7 +719,8 @@ function RateCard({ group, rates, lastOneRate, quantities, onQtyChange, priceNot
 
 // ── Room slide ────────────────────────────────────────────────────────────────
 // Photo, room panel and rate rows for one room. They live in one sliding unit,
-// so a room change moves all of them together.
+// so a room change moves all of them together. On a wide screen they are
+// layered on one stage (RoomSlide); on a phone they stack (CompactSlide).
 
 type RoomSlideProps = {
   room: DbRoom;
@@ -711,51 +740,12 @@ type RoomSlideProps = {
   ratesConfirmed: boolean;
 };
 
-function RoomSlide({
-  room, view, stayFields, quoteFailed, imageIndex, onImageIndex, viewMode, ratesOffset, liked, onToggleLike, onViewRates,
-  quantities, onQtyChange, ratesConfirmed,
-}: RoomSlideProps) {
+/**
+ * The room's photos, cross-blending, with the image controls in images mode
+ * and a blur over them in rates mode. Fills its (positioned) parent.
+ */
+function PhotoLayers({ room, imageIndex, onImageIndex, viewMode }: Pick<RoomSlideProps, "room" | "imageIndex" | "onImageIndex" | "viewMode">) {
   const imageCount = room.images.length;
-  const shownRates = room.rate_plans.filter((rate) => rate.id in view.rates);
-  // The host's featured rate opens the rates. With dates, groupRates shows it
-  // only when the quote offers it; without, only while it has a night left
-  // to book in the coming year.
-  const featured = room.featured ?? null;
-  const featuredId = featured && (stayFields.hasStay || featured.open) ? featured.rateId : null;
-  // The price each line shows, where it can be compared: a "from" price is
-  // only a lower bound, so no saving is worked out from it.
-  const groups = groupRates(
-    shownRates,
-    (rate) => {
-      const priced = view.rates[rate.id];
-      if (priced) return priced.perNightCents;
-      if (stayFields.hasStay || isFromPrice(rate)) return null;
-      return nightlyPriceCents(rate);
-    },
-    { featuredId },
-  );
-  // The rates in the order the cards show them.
-  const lineOrder = groups.flatMap((g) => g.lines.map((l) => l.rate));
-  const picked = room.rate_plans.reduce((n, rate) => n + (quantities[rate.id] ?? 0), 0);
-  const canAdd = view.unitsLeft === null || picked < view.unitsLeft;
-  // "That's the last one" goes on the line the guest just added to; picks made
-  // before this room was on screen fall back to the lowest picked line.
-  const [lastAdded, setLastAdded] = useState<string | null>(null);
-  const lastOneRate = canAdd
-    ? null
-    : lastAdded && (quantities[lastAdded] ?? 0) > 0 && shownRates.some((r) => r.id === lastAdded)
-      ? lastAdded
-      : ([...lineOrder].reverse().find((r) => (quantities[r.id] ?? 0) > 0)?.id ?? null);
-  // What the prices include is said once, under the cards, when it is the
-  // same for every line; otherwise each line says it, as it always has. Only
-  // claimed once the host has confirmed, on record, that their rates include
-  // VAT. Until then the property cannot be booked.
-  const includes = new Set(shownRates.map((rate) => nightlyIncludes(rate, view.rates[rate.id])));
-  const footer = ratesConfirmed && includes.size === 1 ? `All prices ${[...includes][0].replace(/^incl\. /, "include ")}.` : null;
-  const priceNoteFor = (rate: DbRatePlan) =>
-    !ratesConfirmed ? "per night · not bookable yet" : footer ? "per night" : `per night · ${nightlyIncludes(rate, view.rates[rate.id])}`;
-  const packagesStart = groups.findIndex((g) => g.kind === "package");
-
   return (
     <>
       {/* Photos cross-blend: the new one fades in over the old, which stays put
@@ -801,7 +791,7 @@ function RoomSlide({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { ...QUICK, delay: ROWS_OUT + DURATION * 0.6 } }}
             exit={{ opacity: 0, transition: QUICK }}
-            className="absolute bottom-6 left-7 z-10 flex items-center gap-3"
+            className="absolute bottom-4 left-4 md:bottom-6 md:left-7 z-10 flex items-center gap-3"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
@@ -848,6 +838,121 @@ function RoomSlide({
           </motion.div>
         )}
       </AnimatePresence>
+    </>
+  );
+}
+
+/**
+ * The room's rate cards, grouped (featured, meals, packages), with what the
+ * prices include said once underneath where it is the same for every line.
+ * Lays out by the width of its container (`@container`), not the window's.
+ */
+function RateList({ room, view, stayFields, quoteFailed, viewMode, quantities, onQtyChange, ratesConfirmed, className = "" }: Pick<
+  RoomSlideProps,
+  "room" | "view" | "stayFields" | "quoteFailed" | "viewMode" | "quantities" | "onQtyChange" | "ratesConfirmed"
+> & { className?: string }) {
+  const shownRates = room.rate_plans.filter((rate) => rate.id in view.rates);
+  // The host's featured rate opens the rates. With dates, groupRates shows it
+  // only when the quote offers it; without, only while it has a night left
+  // to book in the coming year.
+  const featured = room.featured ?? null;
+  const featuredId = featured && (stayFields.hasStay || featured.open) ? featured.rateId : null;
+  // The price each line shows, where it can be compared: a "from" price is
+  // only a lower bound, so no saving is worked out from it.
+  const groups = groupRates(
+    shownRates,
+    (rate) => {
+      const priced = view.rates[rate.id];
+      if (priced) return priced.perNightCents;
+      if (stayFields.hasStay || isFromPrice(rate)) return null;
+      return nightlyPriceCents(rate);
+    },
+    { featuredId },
+  );
+  // The rates in the order the cards show them.
+  const lineOrder = groups.flatMap((g) => g.lines.map((l) => l.rate));
+  const picked = room.rate_plans.reduce((n, rate) => n + (quantities[rate.id] ?? 0), 0);
+  const canAdd = view.unitsLeft === null || picked < view.unitsLeft;
+  // "That's the last one" goes on the line the guest just added to; picks made
+  // before this room was on screen fall back to the lowest picked line.
+  const [lastAdded, setLastAdded] = useState<string | null>(null);
+  const lastOneRate = canAdd
+    ? null
+    : lastAdded && (quantities[lastAdded] ?? 0) > 0 && shownRates.some((r) => r.id === lastAdded)
+      ? lastAdded
+      : ([...lineOrder].reverse().find((r) => (quantities[r.id] ?? 0) > 0)?.id ?? null);
+  // What the prices include is said once, under the cards, when it is the
+  // same for every line; otherwise each line says it, as it always has. Only
+  // claimed once the host has confirmed, on record, that their rates include
+  // VAT. Until then the property cannot be booked.
+  const includes = new Set(shownRates.map((rate) => nightlyIncludes(rate, view.rates[rate.id])));
+  const footer = ratesConfirmed && includes.size === 1 ? `All prices ${[...includes][0].replace(/^incl\. /, "include ")}.` : null;
+  const priceNoteFor = (rate: DbRatePlan) =>
+    !ratesConfirmed ? "per night · not bookable yet" : footer ? "per night" : `per night · ${nightlyIncludes(rate, view.rates[rate.id])}`;
+  const packagesStart = groups.findIndex((g) => g.kind === "package");
+
+  return (
+    <motion.div
+      variants={rowsVariants}
+      initial={false}
+      animate={viewMode === "rates" ? "shown" : "hidden"}
+      className={`flex flex-col gap-3.5 ${className}`}
+    >
+      {room.rate_plans.length === 0 && (
+        <motion.p
+          variants={rowVariants}
+          className="self-center px-5 py-3 rounded-2xl bg-black/50 backdrop-blur-2xl border border-white/15 text-sm text-white/90"
+        >
+          No rates available for this room yet.
+        </motion.p>
+      )}
+      {groups.map((group, i) => (
+        <Fragment key={group.key}>
+          {i === packagesStart && (
+            <motion.p variants={rowVariants} className="px-1 -mb-1 text-xs font-medium text-white/60">
+              Packages
+            </motion.p>
+          )}
+          <RateCard
+            group={group}
+            rates={view.rates}
+            hasStay={stayFields.hasStay}
+            canAdd={canAdd}
+            lastOneRate={lastOneRate}
+            quantities={quantities}
+            onQtyChange={(id, v) => {
+              if (v > (quantities[id] ?? 0)) setLastAdded(id);
+              onQtyChange(id, v);
+            }}
+            priceNoteFor={priceNoteFor}
+            featuredOpen={group.kind === "featured" ? (featured?.open ?? null) : null}
+          />
+        </Fragment>
+      ))}
+      {footer && groups.length > 0 && (
+        <motion.p variants={rowVariants} className="px-1 text-xs text-white/60">
+          {footer}
+        </motion.p>
+      )}
+      {quoteFailed && (
+        <motion.p
+          variants={rowVariants}
+          className="self-center px-5 py-3 rounded-2xl bg-black/50 backdrop-blur-2xl border border-white/15 text-sm text-white/90"
+        >
+          We couldn&apos;t load prices for these dates.
+        </motion.p>
+      )}
+    </motion.div>
+  );
+}
+
+function RoomSlide({
+  room, view, stayFields, quoteFailed, imageIndex, onImageIndex, viewMode, ratesOffset, liked, onToggleLike, onViewRates,
+  quantities, onQtyChange, ratesConfirmed,
+}: RoomSlideProps) {
+  return (
+    <>
+      <PhotoLayers room={room} imageIndex={imageIndex} onImageIndex={onImageIndex} viewMode={viewMode} />
 
       <RoomPanel
         room={room}
@@ -875,59 +980,91 @@ function RoomSlide({
         inert={viewMode !== "rates"}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <motion.div
-          variants={rowsVariants}
-          initial={false}
-          animate={viewMode === "rates" ? "shown" : "hidden"}
-          className="flex flex-col gap-3.5 min-h-full justify-center"
-        >
-          {room.rate_plans.length === 0 && (
-            <motion.p
-              variants={rowVariants}
-              className="self-center px-5 py-3 rounded-2xl bg-black/50 backdrop-blur-2xl border border-white/15 text-sm text-white/90"
-            >
-              No rates available for this room yet.
-            </motion.p>
-          )}
-          {groups.map((group, i) => (
-            <Fragment key={group.key}>
-              {i === packagesStart && (
-                <motion.p variants={rowVariants} className="px-1 -mb-1 text-xs font-medium text-white/60">
-                  Packages
-                </motion.p>
-              )}
-              <RateCard
-                group={group}
-                rates={view.rates}
-                hasStay={stayFields.hasStay}
-                canAdd={canAdd}
-                lastOneRate={lastOneRate}
-                quantities={quantities}
-                onQtyChange={(id, v) => {
-                  if (v > (quantities[id] ?? 0)) setLastAdded(id);
-                  onQtyChange(id, v);
-                }}
-                priceNoteFor={priceNoteFor}
-                featuredOpen={group.kind === "featured" ? (featured?.open ?? null) : null}
-              />
-            </Fragment>
-          ))}
-          {footer && groups.length > 0 && (
-            <motion.p variants={rowVariants} className="px-1 text-xs text-white/60">
-              {footer}
-            </motion.p>
-          )}
-          {quoteFailed && (
-            <motion.p
-              variants={rowVariants}
-              className="self-center px-5 py-3 rounded-2xl bg-black/50 backdrop-blur-2xl border border-white/15 text-sm text-white/90"
-            >
-              We couldn&apos;t load prices for these dates.
-            </motion.p>
-          )}
-        </motion.div>
+        <RateList
+          room={room}
+          view={view}
+          stayFields={stayFields}
+          quoteFailed={quoteFailed}
+          viewMode={viewMode}
+          quantities={quantities}
+          onQtyChange={onQtyChange}
+          ratesConfirmed={ratesConfirmed}
+          className="min-h-full justify-center"
+        />
       </div>
     </>
+  );
+}
+
+/**
+ * The same room on a phone, stacked in the page's flow: the photo (swipe it
+ * for the next room), the room switcher, the room card, and in rates mode the
+ * rate cards under it. Nothing is laid over the photo but its own controls,
+ * so nothing is squeezed into a share of a narrow screen.
+ */
+function CompactSlide({
+  room, view, stayFields, quoteFailed, imageIndex, onImageIndex, viewMode, liked, onToggleLike, onViewRates,
+  quantities, onQtyChange, ratesConfirmed, nav, onSwipe,
+}: Omit<RoomSlideProps, "ratesOffset"> & {
+  /** The room switcher, shown under the photo. */
+  nav: ReactNode;
+  /** A swipe on the photo: 1 for the next room, -1 for the previous. */
+  onSwipe: (step: 1 | -1) => void;
+}) {
+  return (
+    <div className="flex flex-col">
+      {/* Shorter in rates mode: there the photo is a reminder, the rates are the content. */}
+      <motion.div
+        className={`relative overflow-hidden rounded-2xl bg-white/4 transition-[aspect-ratio] duration-500 ${
+          viewMode === "rates" ? "aspect-[2/1]" : "aspect-[4/3]"
+        }`}
+        // Sideways only: framer sets touch-action pan-y, so the page still scrolls.
+        drag={viewMode === "images" ? "x" : false}
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.12}
+        dragMomentum={false}
+        onDragEnd={(_, info) => {
+          if (info.offset.x < -55) onSwipe(1);
+          else if (info.offset.x > 55) onSwipe(-1);
+        }}
+      >
+        <PhotoLayers room={room} imageIndex={imageIndex} onImageIndex={onImageIndex} viewMode={viewMode} />
+      </motion.div>
+
+      {nav}
+
+      <div className="bg-black/50 backdrop-blur-2xl rounded-2xl border border-white/15 shadow-2xl overflow-hidden">
+        <div className="p-5 flex flex-col gap-4">
+          <PanelBody room={room} view={view} />
+        </div>
+        <div className="px-5 pt-4 pb-5 border-t border-white/10">
+          <PanelFooter
+            room={room}
+            view={view}
+            stayFields={stayFields}
+            viewMode={viewMode}
+            liked={liked}
+            onToggleLike={onToggleLike}
+            onViewRates={onViewRates}
+          />
+        </div>
+      </div>
+
+      {viewMode === "rates" && (
+        <div className="@container mt-4">
+          <RateList
+            room={room}
+            view={view}
+            stayFields={stayFields}
+            quoteFailed={quoteFailed}
+            viewMode={viewMode}
+            quantities={quantities}
+            onQtyChange={onQtyChange}
+            ratesConfirmed={ratesConfirmed}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -967,7 +1104,7 @@ type BookBar = {
   onBook: () => void;
 };
 
-function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ratesConfirmed, activeIndex }: {
+function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ratesConfirmed, activeIndex, placement = "stage" }: {
   /** The rooms shown, and their views in the same order. */
   rooms: DbRoom[];
   views: RoomView[];
@@ -977,6 +1114,11 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
   visible: boolean;
   ratesConfirmed: boolean;
   activeIndex: number;
+  /**
+   * "stage": along the bottom of the stage, beside the panel. "screen": pinned
+   * to the bottom of a phone's screen, the picks over the total and Book now.
+   */
+  placement?: "stage" | "screen";
 }) {
   // Picks grouped by room, in the order the rooms appear. The order never
   // changes with the room on screen, so tags don't swap places.
@@ -1060,6 +1202,92 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
     return () => clearTimeout(id);
   }, [activeIndex, animate, scope, reduceMotion, scrollToRoom]);
 
+  const screen = placement === "screen";
+
+  const picksList = (
+    <motion.div
+      ref={listRef}
+      layoutScroll
+      className="relative flex-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]"
+    >
+      {/* Each pick is set like the total on the right: bold line on top,
+          small grey line under it. A hairline separates picks. */}
+      <ul
+        aria-label="Your selection"
+        className="flex items-center gap-4 w-max pr-6 [&>li:first-child>div:first-child]:border-l-0 [&>li:first-child>div:first-child]:pl-0"
+      >
+        <AnimatePresence initial={false} mode="popLayout">
+          {groups.map((g) => (
+            <motion.li
+              key={g.roomIndex}
+              data-room={g.roomIndex}
+              layout="position"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={MOVE}
+              className="flex items-center gap-4"
+            >
+              {g.picks.map((p) => (
+                <div
+                  key={p.rateId}
+                  className="whitespace-nowrap border-l border-white/15 pl-4"
+                >
+                  <p className="text-sm font-semibold text-white leading-none">
+                    <span className="tabular-nums">{p.qty}×</span> {p.roomName}
+                  </p>
+                  <p className="text-[11px] text-white/60 mt-1 leading-none">
+                    {p.rateName}
+                    {bookBar.pickGuests[p.rateId] ? ` · ${bookBar.pickGuests[p.rateId]}` : ""}
+                  </p>
+                </div>
+              ))}
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
+    </motion.div>
+  );
+
+  // What the stay costs
+  const totalBlock = (
+    <div className={screen ? "min-w-0 flex-1" : "shrink-0 text-right"} aria-live="polite">
+      <p className="text-base font-semibold text-white tabular-nums leading-none">
+        {shownTotal != null ? formatCents(shownTotal) : "—"}
+      </p>
+      <p className={`text-[11px] text-white/60 mt-1 ${screen ? "leading-tight" : "leading-none"}`}>
+        {!ratesConfirmed
+          ? "Not bookable yet"
+          : bookBar.message ?? (stay
+            ? `total · ${stay.nights} ${stay.nights === 1 ? "night" : "nights"} · incl. VAT and tourist tax`
+            : "Pick your dates")}
+      </p>
+      {ratesConfirmed && !bookBar.message && bookBar.atHotelCents !== null && (
+        <p className="text-[11px] text-amber-200/90 mt-1 leading-none">
+          {bookBar.atHotelCents > 0 ? `+ ${formatCents(bookBar.atHotelCents)} at the hotel` : "+ free at the hotel"}
+        </p>
+      )}
+    </div>
+  );
+
+  // Inset 1px top and bottom on the stage: solid white reads taller than the
+  // dark glass beside it, so this makes the two look the same height.
+  const bookButton = (
+    <button
+      type="button"
+      onClick={bookBar.onBook}
+      disabled={!ratesConfirmed || shownTotal == null || !bookBar.canBook || bookBar.pending}
+      aria-busy={bookBar.pending || undefined}
+      className={`group shrink-0 ${screen ? "h-12 px-5 rounded-xl" : "my-px pl-6 pr-5 rounded-[15px]"} bg-white text-black text-sm font-semibold flex items-center gap-2 transition-colors hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-40 disabled:cursor-not-allowed`}
+    >
+      Book now
+      <ArrowRight
+        className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 group-disabled:translate-x-0"
+        strokeWidth={2.2}
+      />
+    </button>
+  );
+
   return (
     <AnimatePresence>
       {visible && (groups.length > 0 || bookBar.keepOpen) && (
@@ -1068,95 +1296,42 @@ function SelectionSummary({ rooms, views, stay, bookBar, quantities, visible, ra
           initial={{ opacity: 0, y: BAR_DROP_PX }}
           animate={{ opacity: 1, y: 0, transition: MOVE }}
           exit={{ opacity: 0, y: BAR_DROP_PX, transition: QUICK }}
-          className="absolute z-20 h-14"
-          style={{
-            bottom: PANEL_INSET_PX,
-            right: PANEL_INSET_PX,
-            left: `calc(${PANEL_WIDTH} + ${PANEL_INSET_PX * 2}px)`,
-          }}
+          className={
+            screen
+              ? "fixed inset-x-0 bottom-0 z-40 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+              : "absolute z-20 h-14"
+          }
+          style={
+            screen
+              ? undefined
+              : {
+                  bottom: PANEL_INSET_PX,
+                  right: PANEL_INSET_PX,
+                  left: `calc(${PANEL_WIDTH} + ${PANEL_INSET_PX * 2}px)`,
+                }
+          }
         >
-          <div ref={scope} className="flex items-stretch gap-2 h-full">
-            <div className="flex-1 min-w-0 bg-black/70 backdrop-blur-md rounded-2xl border border-white/20 shadow-2xl px-5 flex items-center gap-4">
-              {/* What has been picked: one tag per room and rate, grouped by room */}
-              <motion.div
-                ref={listRef}
-                layoutScroll
-                className="relative flex-1 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)]"
-              >
-                {/* Each pick is set like the total on the right: bold line on top,
-                    small grey line under it. A hairline separates picks. */}
-                <ul
-                  aria-label="Your selection"
-                  className="flex items-center gap-4 w-max pr-6 [&>li:first-child>div:first-child]:border-l-0 [&>li:first-child>div:first-child]:pl-0"
-                >
-                  <AnimatePresence initial={false} mode="popLayout">
-                    {groups.map((g) => (
-                      <motion.li
-                        key={g.roomIndex}
-                        data-room={g.roomIndex}
-                        layout="position"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={MOVE}
-                        className="flex items-center gap-4"
-                      >
-                        {g.picks.map((p) => (
-                          <div
-                            key={p.rateId}
-                            className="whitespace-nowrap border-l border-white/15 pl-4"
-                          >
-                            <p className="text-sm font-semibold text-white leading-none">
-                              <span className="tabular-nums">{p.qty}×</span> {p.roomName}
-                            </p>
-                            <p className="text-[11px] text-white/60 mt-1 leading-none">
-                              {p.rateName}
-                              {bookBar.pickGuests[p.rateId] ? ` · ${bookBar.pickGuests[p.rateId]}` : ""}
-                            </p>
-                          </div>
-                        ))}
-                      </motion.li>
-                    ))}
-                  </AnimatePresence>
-                </ul>
-              </motion.div>
-
-              {/* What the stay costs */}
-              <div className="shrink-0 text-right" aria-live="polite">
-                <p className="text-base font-semibold text-white tabular-nums leading-none">
-                  {shownTotal != null ? formatCents(shownTotal) : "—"}
-                </p>
-                <p className="text-[11px] text-white/60 mt-1 leading-none">
-                  {!ratesConfirmed
-                    ? "Not bookable yet"
-                    : bookBar.message ?? (stay
-                      ? `total · ${stay.nights} ${stay.nights === 1 ? "night" : "nights"} · incl. VAT and tourist tax`
-                      : "Pick your dates")}
-                </p>
-                {ratesConfirmed && !bookBar.message && bookBar.atHotelCents !== null && (
-                  <p className="text-[11px] text-amber-200/90 mt-1 leading-none">
-                    {bookBar.atHotelCents > 0 ? `+ ${formatCents(bookBar.atHotelCents)} at the hotel` : "+ free at the hotel"}
-                  </p>
-                )}
+          {screen ? (
+            <div
+              ref={scope}
+              className="mx-auto max-w-xl flex flex-col gap-3 bg-black/80 backdrop-blur-xl rounded-2xl border border-white/20 shadow-2xl p-3 pl-4"
+            >
+              {groups.length > 0 && <div className="flex min-w-0">{picksList}</div>}
+              <div className="flex items-center gap-3">
+                {totalBlock}
+                {bookButton}
               </div>
             </div>
-
-            {/* Inset 1px top and bottom: solid white reads taller than the dark
-                glass beside it, so this makes the two look the same height. */}
-            <button
-              type="button"
-              onClick={bookBar.onBook}
-              disabled={!ratesConfirmed || shownTotal == null || !bookBar.canBook || bookBar.pending}
-              aria-busy={bookBar.pending || undefined}
-              className="group shrink-0 my-px pl-6 pr-5 rounded-[15px] bg-white text-black text-sm font-semibold flex items-center gap-2 transition-colors hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Book now
-              <ArrowRight
-                className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 group-disabled:translate-x-0"
-                strokeWidth={2.2}
-              />
-            </button>
-          </div>
+          ) : (
+            <div ref={scope} className="flex items-stretch gap-2 h-full">
+              <div className="flex-1 min-w-0 bg-black/70 backdrop-blur-md rounded-2xl border border-white/20 shadow-2xl px-5 flex items-center gap-4">
+                {/* What has been picked: one tag per room and rate, grouped by room */}
+                {picksList}
+                {totalBlock}
+              </div>
+              {bookButton}
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>
@@ -1198,16 +1373,33 @@ function RoomsStage({
   const [visible, setVisible] = useState(false);
   const [stageWidth, setStageWidth] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
+  // The layered stage needs the width to give the panel and the rates beside
+  // it a fair share; below lg (phones, tablets upright) they stack
+  // (CompactSlide). The server and the first render assume a wide screen:
+  // this section is far below the fold, so a phone switches before it is seen.
+  const wide = useMediaQuery("(min-width: 1024px)", true);
 
+  // Again when the layout changes: the stage is then a different element.
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.3 });
+    // In view: 30% of the stage on screen. A phone's stage with its rates
+    // open can be several screens tall, so there it is a quarter of the
+    // screen filled by the stage instead.
+    const io = wide
+      ? new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.3 })
+      : new IntersectionObserver(
+          ([entry]) => {
+            const screenH = entry.rootBounds?.height ?? window.innerHeight;
+            setVisible(entry.isIntersecting && entry.intersectionRect.height >= screenH * 0.25);
+          },
+          { threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
+        );
     const ro = new ResizeObserver(([entry]) => setStageWidth(entry.contentRect.width));
     io.observe(el);
     ro.observe(el);
     return () => { io.disconnect(); ro.disconnect(); };
-  }, []);
+  }, [wide]);
 
   // A new room starts on its first photo.
   const [shownRoom, setShownRoom] = useState(activeIndex);
@@ -1239,6 +1431,64 @@ function RoomsStage({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [visible, activeIndex, count, onNavigate]);
+
+  if (!wide) {
+    const nav = <RoomNav activeIndex={activeIndex} count={count} onNavigate={onNavigate} />;
+    return (
+      <div className="select-none w-full max-w-2xl mx-auto px-4 pt-4 pb-2">
+        <div ref={stageRef}>
+          {/* Fades between rooms: the slides differ in height, so they can't slide past each other. */}
+          <AnimatePresence mode="wait" initial={false} custom={dir}>
+            <motion.div
+              key={activeIndex}
+              custom={dir}
+              initial={{ opacity: 0, x: dir * 24 }}
+              animate={{ opacity: 1, x: 0, transition: MOVE }}
+              exit={{ opacity: 0, x: dir * -24, transition: QUICK }}
+            >
+              <CompactSlide
+                room={room}
+                view={views[activeIndex]}
+                stayFields={stayFields}
+                quoteFailed={quoteFailed}
+                imageIndex={imageIndex}
+                onImageIndex={setImageIndex}
+                viewMode={viewMode}
+                liked={liked.has(room.id)}
+                onToggleLike={onToggleLike}
+                onViewRates={onViewRates}
+                quantities={quantities}
+                onQtyChange={onQtyChange}
+                ratesConfirmed={ratesConfirmed}
+                nav={count > 1 ? nav : <div className="h-4" />}
+                onSwipe={(step) => {
+                  const next = activeIndex + step;
+                  if (next >= 0 && next < count) onNavigate(next);
+                }}
+              />
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {/* Keeps the last rate card clear of the bar pinned under it. */}
+        {viewMode === "rates" && (bookBar.keepOpen || Object.values(quantities).some((q) => q > 0)) && (
+          <div aria-hidden className="h-36" />
+        )}
+
+        <SelectionSummary
+          rooms={rooms}
+          views={views}
+          stay={stay}
+          bookBar={bookBar}
+          quantities={quantities}
+          visible={viewMode === "rates" && visible}
+          ratesConfirmed={ratesConfirmed}
+          activeIndex={activeIndex}
+          placement="screen"
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col select-none">
