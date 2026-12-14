@@ -3,7 +3,9 @@ import type { HotelPageData } from "@/app/api/query/pr/route";
 
 export function HeroSection({ hotel }: { hotel: HotelPageData }) {
   return (
-    <section id="hero" className="relative h-screen overflow-hidden bg-[#0a0a0a]">
+    // svh, not vh: on phones 100vh is the height with the browser's toolbars
+    // hidden, so the title and Book Now would start out underneath them.
+    <section id="hero" className="relative h-svh min-h-[30rem] overflow-hidden bg-[#0a0a0a]">
       <div className="absolute inset-0">
         {hotel.hero_image_url && (
           <Image
@@ -24,27 +26,28 @@ export function HeroSection({ hotel }: { hotel: HotelPageData }) {
         />
       </div>
 
-      <div className="absolute bottom-0 left-0 right-0 flex items-end justify-between px-4 sm:px-8 md:px-14 pb-14 sm:pb-16">
-        <div style={{ textShadow: "0 2px 24px rgba(0,0,0,0.85), 0 1px 6px rgba(0,0,0,0.6)" }}>
-          <h1 className="font-serif text-6xl sm:text-7xl md:text-8xl tracking-tight mb-2 select-none">
+      {/* Stacked on phones: name, subtitle, then a full-width Book Now. */}
+      <div className="absolute bottom-0 left-0 right-0 flex flex-col items-stretch gap-6 sm:flex-row sm:items-end sm:justify-between px-4 sm:px-8 md:px-14 pb-10 sm:pb-16">
+        <div className="min-w-0" style={{ textShadow: "0 2px 24px rgba(0,0,0,0.85), 0 1px 6px rgba(0,0,0,0.6)" }}>
+          <h1 className="font-serif text-5xl sm:text-7xl md:text-8xl tracking-tight text-balance mb-2 select-none">
             {hotel.name}
           </h1>
-          <p className="text-3xl sm:text-4xl text-white/80 font-semibold select-none pl-3">
+          <p className="text-xl sm:text-4xl text-white/80 font-semibold text-balance select-none pl-0.5 sm:pl-3">
             {hotel.subtitle}
           </p>
         </div>
 
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-3 sm:shrink-0">
           <a
             href="#rooms"
-            className="min-w-44 max-w-xs w-full bg-black/30 backdrop-blur-2xl rounded-xl border border-white/20 shadow-2xl px-6 py-4 flex items-center justify-center hover:bg-black/50 transition-colors"
+            className="w-full sm:min-w-44 sm:max-w-xs bg-black/30 backdrop-blur-2xl rounded-xl border border-white/20 shadow-2xl px-6 py-4 flex items-center justify-center hover:bg-black/50 transition-colors"
           >
             <span className="text-xl sm:text-2xl font-serif whitespace-nowrap text-white">
               Book Now
             </span>
           </a>
 
-          <div className="flex flex-col items-center">
+          <div className="hidden sm:flex flex-col items-center">
             <span className="text-base text-white/60 select-none">Scroll for more</span>
             <svg
               className="w-8 h-5 text-white/60"

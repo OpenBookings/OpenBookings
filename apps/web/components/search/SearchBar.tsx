@@ -5,11 +5,16 @@ import { SearchBar } from "@/components/plug-in/SearchBar";
 import { GuestSelector } from "@/components/plug-in/GuestSelector";
 import { SearchLight } from "@/components/search/SearchLight";
 import { Spinner } from "@/components/ui/spinner";
+import { compactDateRange, compactGuests, shortDate } from "@/components/search/search-bar-labels";
 import {
   CalendarIcon,
   PersonIcon,
   MagnifyingGlassIcon,
 } from "@/components/Icons";
+
+/** A field of the bar: a tinted cell on phones, a plain segment of the row from sm up. */
+const FIELD =
+  "flex items-center gap-2 min-w-0 px-3 py-3 sm:px-4 sm:flex-2 rounded-xl text-left cursor-pointer bg-white/5 sm:bg-transparent hover:bg-white/10 transition-colors";
 
 interface SearchBarOverlayProps {
   destination: string;
@@ -75,100 +80,109 @@ export function SearchBarOverlay({
 
   return (
     <>
-      {/* Search bar at bottom center - horizontal layout */}
-      
-        <div className="relative bg-black/30 backdrop-blur-2xl rounded-2xl border border-white/20 shadow-2xl p-2">
-          <SearchLight active={isSearching} />
-          <div className="flex items-stretch gap-0">
+      {/* One row from sm up. On phones there is no room for three fields and a
+          button side by side, so it stacks: where, then dates | guests, then Search. */}
+      <div className="relative bg-black/30 backdrop-blur-2xl rounded-2xl border border-white/20 shadow-2xl p-2">
+        <SearchLight active={isSearching} />
+        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-stretch sm:gap-0">
 
-            {/* Destination */}
-            <div
-              className="flex items-center gap-2 px-4 py-3 cursor-pointer flex-2 min-w-0 rounded-xl hover:bg-white/10 transition-colors"
-              onClick={() => {
-                posthog.capture("destination_search_opened");
-                setOpenSearchBar(true);
-              }}
-            >
-              <MagnifyingGlassIcon />
-              <span className={`text-sm font-medium truncate ${destination ? "text-white" : "text-white/40"}`}>
-                {destination || "Where are you going?"}
-              </span>
-            </div>
+          {/* Destination */}
+          <button
+            type="button"
+            data-testid="search-destination"
+            className={`${FIELD} col-span-2`}
+            onClick={() => {
+              posthog.capture("destination_search_opened");
+              setOpenSearchBar(true);
+            }}
+          >
+            <MagnifyingGlassIcon />
+            <span className={`text-sm font-medium truncate ${destination ? "text-white" : "text-white/40"}`}>
+              {destination || "Where are you going?"}
+            </span>
+          </button>
 
-            <div className="w-px bg-white/15 my-2 mx-2 shrink-0" />
+          <div className="hidden sm:block w-px bg-white/15 my-2 mx-2 shrink-0" />
 
-            {/* Date Picker */}
-            <div
-              className="flex items-center gap-2 px-4 py-3 cursor-pointer flex-2 min-w-0 rounded-xl hover:bg-white/10 transition-colors"
-              onClick={() => {
-                posthog.capture("date_picker_opened");
-                setOpenDatePicker(true);
-              }}
-            >
-              <CalendarIcon />
-              <span className={`text-sm font-medium truncate ${checkIn || checkOut ? "text-white" : "text-white/40"}`}>
-                {checkIn
-                  ? new Date(checkIn).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-                  : "Check-in"}
+          {/* Date Picker */}
+          <button
+            type="button"
+            data-testid="search-dates"
+            className={FIELD}
+            onClick={() => {
+              posthog.capture("date_picker_opened");
+              setOpenDatePicker(true);
+            }}
+          >
+            <CalendarIcon />
+            <span className={`text-sm font-medium truncate ${checkIn || checkOut ? "text-white" : "text-white/40"}`}>
+              <span className="sm:hidden">{compactDateRange(checkIn, checkOut)}</span>
+              <span className="hidden sm:inline">
+                {checkIn ? shortDate(checkIn) : "Check-in"}
                 {" — "}
-                {checkOut
-                  ? new Date(checkOut).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-                  : "Check-out"}
+                {checkOut ? shortDate(checkOut) : "Check-out"}
               </span>
-            </div>
+            </span>
+          </button>
 
-            <div className="w-px bg-white/15 my-2 mx-2 shrink-0" />
+          <div className="hidden sm:block w-px bg-white/15 my-2 mx-2 shrink-0" />
 
-            {/* Guests Selector */}
-            <div
-              className="flex items-center gap-2 px-4 py-3 cursor-pointer flex-2 min-w-0 rounded-xl hover:bg-white/10 transition-colors"
-              onClick={() => {
-                posthog.capture("guest_selector_opened");
-                setOpenGuestSelector(true);
-              }}
-            >
-              <PersonIcon />
-              <span className="text-sm text-white font-medium truncate">
+          {/* Guests Selector */}
+          <button
+            type="button"
+            data-testid="search-guests"
+            className={FIELD}
+            onClick={() => {
+              posthog.capture("guest_selector_opened");
+              setOpenGuestSelector(true);
+            }}
+          >
+            <PersonIcon />
+            <span className="text-sm text-white font-medium truncate">
+              <span className="sm:hidden">{compactGuests(adults, childCount, infants, rooms)}</span>
+              <span className="hidden sm:inline">
                 {adults} {adults === 1 ? "adult" : "adults"} · {childCount} {childCount === 1 ? "child" : "children"}
                 {infants > 0 && <> · {infants} {infants === 1 ? "infant" : "infants"}</>} · {rooms} {rooms === 1 ? "room" : "rooms"}
               </span>
-            </div>
+            </span>
+          </button>
 
-            {/* Search Button */}
-            <button
-              disabled={!isDirty}
-              aria-label={showSpinner ? "Searching" : undefined}
-              className={`relative ml-2 px-6 py-3 rounded-xl font-semibold transition-all text-sm shrink-0 ${
-                isDirty
-                  ? "bg-white/95 text-gray-900 hover:bg-white shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                  : showSpinner
-                    ? "bg-white/95 text-gray-900 shadow-lg cursor-default"
-                    : "bg-white/20 text-white/40 cursor-not-allowed"
-              }`}
-              onClick={() => {
-                if (!isDirty) return;
-                posthog.capture("search_initiated", {
-                  destination,
-                  check_in: checkIn,
-                  check_out: checkOut,
-                  adults,
-                  children: childCount,
-                  infants,
-                  rooms,
-                });
-                onSearch();
-              }}
-            >
-              {/* The word keeps its place under the spinner, so the bar doesn't move. */}
-              <span className={showSpinner ? "invisible" : undefined}>Search</span>
-              {showSpinner && (
-                <span className="absolute inset-0 grid place-items-center">
-                  <Spinner role={undefined} aria-label={undefined} aria-hidden className="size-5 motion-reduce:animate-none" />
-                </span>
-              )}
-            </button>
-          </div>
+          {/* Search Button */}
+          <button
+            type="button"
+            disabled={!isDirty}
+            aria-label={showSpinner ? "Searching" : undefined}
+            className={`relative col-span-2 sm:ml-2 px-6 py-3 rounded-xl font-semibold transition-all text-sm shrink-0 ${
+              isDirty
+                ? "bg-white/95 text-gray-900 hover:bg-white shadow-lg hover:shadow-xl sm:hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+                : showSpinner
+                  ? "bg-white/95 text-gray-900 shadow-lg cursor-default"
+                  : "bg-white/20 text-white/40 cursor-not-allowed"
+            }`}
+            onClick={() => {
+              if (!isDirty) return;
+              posthog.capture("search_initiated", {
+                destination,
+                check_in: checkIn,
+                check_out: checkOut,
+                adults,
+                children: childCount,
+                infants,
+                rooms,
+              });
+              onSearch();
+            }}
+          >
+            {/* The word keeps its place under the spinner, so the bar doesn't move. */}
+            <span className={showSpinner ? "invisible" : undefined}>Search</span>
+            {showSpinner && (
+              <span className="absolute inset-0 grid place-items-center">
+                <Spinner role={undefined} aria-label={undefined} aria-hidden className="size-5 motion-reduce:animate-none" />
+              </span>
+            )}
+          </button>
         </div>
+      </div>
 
       {/* Overlays */}
       <FocusOverlay open={openSearchBar} onClose={() => setOpenSearchBar(false)}>
@@ -182,7 +196,7 @@ export function SearchBarOverlay({
         </div>
       </FocusOverlay>
 
-      <FocusOverlay open={openDatePicker} onClose={() => setOpenDatePicker(false)}>
+      <FocusOverlay open={openDatePicker} onClose={() => setOpenDatePicker(false)} doneButton>
         <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
           <Calendar05
             checkIn={checkIn}
@@ -195,7 +209,7 @@ export function SearchBarOverlay({
         </div>
       </FocusOverlay>
 
-      <FocusOverlay open={openGuestSelector} onClose={() => setOpenGuestSelector(false)}>
+      <FocusOverlay open={openGuestSelector} onClose={() => setOpenGuestSelector(false)} doneButton>
         <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
           <GuestSelector
             initial={{ adults, children: childCount, infants, rooms }}
