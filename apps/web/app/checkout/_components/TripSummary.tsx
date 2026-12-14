@@ -9,6 +9,7 @@ import type { PolicyStep } from '@openbookings/pricing';
 import { partyFacts } from '../_lib/party';
 import { formatCents } from '@openbookings/pricing/money';
 import { buildLedger, ledgerPayNowCents, type LedgerRoom } from '../_lib/ledger';
+import { bedFact, roomTitle } from '../_lib/room-facts';
 
 /**
  * The left half of checkout: what the guest is about to buy.
@@ -19,9 +20,11 @@ import { buildLedger, ledgerPayNowCents, type LedgerRoom } from '../_lib/ledger'
  * else arranges itself around them: identity above, ledger below, policy last.
  *
  * Glass mode throughout (DESIGN_SYSTEM.md §3.2): white-alpha over the host's
- * photograph, never an opaque fill. The one opaque surface on this page is the
- * payment card in the other column, which is what makes it read as the thing
- * you act on.
+ * photograph, never an opaque fill, like the cards in the other column.
+ *
+ * On a phone this is the first of checkout's three steps, "Your stay": the
+ * logos move into the phone header and the policies into a sheet behind the
+ * bottom bar's cancellation line (CheckoutClient.tsx).
  */
 
 /** One room of the booking, as listed. */
@@ -65,6 +68,8 @@ export type TripSummaryProps = {
   checkInTime: string | null;
   checkOutTime: string | null;
   nightsLabel: string;
+  /** "Mon 4 Jan – Thu 7 Jan": the recap above Pay on a phone. */
+  stayDatesLabel: string;
 
   /** Each room's price breakdown, for the ledger. In the same order as `rooms`. */
   ledgerRooms: LedgerRoom[];
@@ -113,7 +118,8 @@ function RoomIdentity({
   const Heading = rooms.length === 1 ? 'h1' : 'h2';
   return (
     <div className="space-y-7 sm:space-y-9">
-      <div className="flex items-center justify-center gap-4">
+      {/* On a phone the two marks sit in the header, on every step. */}
+      <div className="flex items-center justify-center gap-4 max-lg:hidden">
         {logoUrl && (
           <Image src={logoUrl} alt={propertyName} width={128} height={48} className="h-10 w-auto sm:h-12 object-contain" />
         )}
@@ -128,10 +134,15 @@ function RoomIdentity({
         />
       </div>
 
-      {rooms.length > 1 && <h1 className="sr-only">Your rooms at {propertyName}</h1>}
+      {rooms.length > 1 && (
+        <h1 className="font-serif text-3xl leading-[1.05] text-white lg:sr-only">
+          {rooms.length} rooms<span className="sr-only"> at {propertyName}</span>
+        </h1>
+      )}
       {rooms.map((room) => {
+        const single = rooms.length === 1;
         const attributes = [
-          room.bedType && `${room.bedType} bed`,
+          bedFact(room.bedType),
           room.sizeSqm && `${room.sizeSqm} m²`,
           room.ratePlanName && `${room.ratePlanName} rate`,
         ].filter((value): value is string => Boolean(value));
@@ -145,27 +156,41 @@ function RoomIdentity({
         ].filter((c): c is { label: string; Icon: typeof Coffee } => Boolean(c));
         return (
           <div key={room.id} className="space-y-4">
-            <div className="flex items-center gap-5 sm:gap-7">
+            {/*
+              One room on a phone: the photo runs the full width above its name,
+              with the spectrum edge it was picked with on the hotel page — the
+              same room, carried into checkout. Several rooms keep a thumbnail
+              beside each name, so the list stays short.
+            */}
+            <div className={`flex gap-4 sm:gap-7 ${single ? 'max-sm:flex-col sm:items-center' : 'items-center'}`}>
               {room.roomImageUrl && (
-                <Image
-                  src={room.roomImageUrl}
-                  alt=""
-                  width={224}
-                  height={126}
-                  className="aspect-16/9 w-40 shrink-0 rounded-2xl object-cover ring-1 ring-white/15 sm:w-56"
-                />
+                <div
+                  className={`spectrum-border shrink-0 rounded-2xl ${single ? 'max-sm:w-full' : ''}`}
+                  data-active={single ? 'true' : undefined}
+                >
+                  <Image
+                    src={room.roomImageUrl}
+                    alt=""
+                    width={448}
+                    height={252}
+                    sizes={single ? '(max-width: 640px) 100vw, 224px' : '224px'}
+                    className={`aspect-16/9 rounded-2xl object-cover ring-1 ring-white/15 sm:w-56 ${single ? 'max-sm:w-full' : 'w-28'}`}
+                  />
+                </div>
               )}
               <div className="min-w-0 flex-1">
-                <Heading className="font-serif text-3xl leading-[1.05] text-balance text-white sm:text-4xl">
-                  {room.roomName}
-                  {room.roomType && room.roomType !== room.roomName ? ` ${room.roomType}` : ''}
+                <Heading
+                  className={`font-serif leading-[1.05] text-balance text-white sm:text-4xl ${single ? 'text-3xl' : 'text-2xl'}`}
+                >
+                  {roomTitle(room.roomName, room.roomType)}
                 </Heading>
                 {attributes.length > 0 && (
                   <p className="mt-3 text-sm text-white/55">
+                    {/* The separator sits between the facts, so the line can break there. */}
                     {attributes.map((fact, i) => (
-                      <span key={fact} className="whitespace-nowrap">
-                        {i > 0 && <span aria-hidden="true"> · </span>}
-                        {fact}
+                      <span key={fact}>
+                        {i > 0 && ' · '}
+                        <span className="whitespace-nowrap">{fact}</span>
                       </span>
                     ))}
                   </p>
@@ -180,9 +205,9 @@ function RoomIdentity({
                     <User className="mt-0.5 size-4 shrink-0 text-white/55" strokeWidth={2} aria-hidden="true" />
                     <span>
                       {party.map((fact, i) => (
-                        <span key={fact} className="whitespace-nowrap">
-                          {i > 0 && <span aria-hidden="true"> · </span>}
-                          {fact}
+                        <span key={fact}>
+                          {i > 0 && ' · '}
+                          <span className="whitespace-nowrap">{fact}</span>
                         </span>
                       ))}
                     </span>
@@ -274,7 +299,7 @@ function StayRail({
   | 'nightsLabel'
 >) {
   return (
-    <div className="rounded-2xl border border-white/15 bg-white/[0.06] p-5 backdrop-blur-md sm:p-6">
+    <div className="rounded-2xl border border-white/[0.18] bg-black/30 p-5 backdrop-blur-xl sm:p-6">
       {/*
         `items-start` plus the connector's own top padding, rather than
         `items-center`: centring aligns the rule against the *whole* column
@@ -298,9 +323,9 @@ function StayRail({
             {nightsLabel}
           </span>
           <span className="flex w-full items-center" aria-hidden="true">
-            <span className="size-1.5 shrink-0 rounded-full bg-[#a5b4f0]" />
-            <span className="h-px flex-1 bg-gradient-to-r from-[#a5b4f0]/60 via-white/25 to-[#a5b4f0]/60" />
-            <span className="size-1.5 shrink-0 rounded-full bg-[#a5b4f0]" />
+            <span className="size-1.5 shrink-0 rounded-full bg-white/70" />
+            <span className="h-px flex-1 bg-gradient-to-r from-white/50 via-white/20 to-white/50" />
+            <span className="size-1.5 shrink-0 rounded-full bg-white/70" />
           </span>
         </div>
 
@@ -405,7 +430,7 @@ function Ledger({ propertyName, ledgerRooms }: { propertyName: string; ledgerRoo
           </span>
         </div>
 
-        <p className="mt-4 text-xs text-white/60">Incl. VAT. No booking or card fees.</p>
+        <p className="mt-4 text-xs text-white/60">Incl. VAT. No booking fees.</p>
       </div>
     );
   }
@@ -436,7 +461,7 @@ function Ledger({ propertyName, ledgerRooms }: { propertyName: string; ledgerRoo
         </div>
       )}
 
-      <p className="mt-4 text-xs text-white/60">Incl. VAT. No booking or card fees.</p>
+      <p className="mt-4 text-xs text-white/60">Incl. VAT. No booking fees.</p>
     </div>
   );
 }
@@ -453,7 +478,7 @@ function Ledger({ propertyName, ledgerRooms }: { propertyName: string; ledgerRoo
  */
 function PolicyPanel({ steps, roomsLabel }: { steps: PolicyStep[]; roomsLabel: string | null }) {
   return (
-    <div className="rounded-2xl border border-[#a5b4f0]/25 bg-[#a5b4f0]/[0.07] p-5 backdrop-blur-md sm:p-6">
+    <div className="rounded-2xl border border-white/[0.18] bg-black/30 p-5 backdrop-blur-xl sm:p-6">
       <p className="text-[11px] font-semibold tracking-[0.18em] text-white/55 uppercase">
         What cancelling costs
         {roomsLabel && ` · ${roomsLabel}`}
@@ -472,7 +497,7 @@ function PolicyPanel({ steps, roomsLabel }: { steps: PolicyStep[]; roomsLabel: s
               )}
               <span className="relative mt-0.5 flex size-[1.375rem] shrink-0 items-center justify-center" aria-hidden="true">
                 {free ? (
-                  <Check className="size-5 text-green-400" strokeWidth={2.25} />
+                  <Check className="size-5 text-(--spectrum-mint)" strokeWidth={2.25} />
                 ) : (
                   <span className="size-2 rounded-full bg-white/45" />
                 )}
@@ -497,12 +522,19 @@ function PolicyPanel({ steps, roomsLabel }: { steps: PolicyStep[]; roomsLabel: s
   );
 }
 
-function PolicyFooter({
+/**
+ * What cancelling costs, per set of terms, then the legal links. Under the
+ * summary on a wide screen; in the Policies sheet on a phone, where `times`
+ * adds the check-in and check-out hours the stay step shows on its rail.
+ */
+export function PolicyFooter({
   cancellations,
   payAtPropertyNote,
+  times,
 }: {
   cancellations: TripSummaryCancellation[];
   payAtPropertyNote: string | null;
+  times?: string | null;
 }) {
   return (
     <footer>
@@ -518,13 +550,15 @@ function PolicyFooter({
 
       {payAtPropertyNote && <p className="mt-4 text-sm text-white/70">{payAtPropertyNote}</p>}
 
-      <p className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-white/60">
+      {times && <p className="mt-4 border-t border-white/15 pt-4 text-sm text-white/75">{times}</p>}
+
+      <p className="mt-3 flex flex-wrap items-center gap-x-5 text-xs text-white/60">
         {/* Legal pages open in a new tab so the guest doesn't lose checkout. */}
         <a
           href="/legal/en/terms"
           target="_blank"
           rel="noopener noreferrer"
-          className="underline-offset-4 transition-colors hover:text-white/85 hover:underline"
+          className="inline-flex min-h-11 items-center underline-offset-4 transition-colors hover:text-white/85 hover:underline lg:min-h-0"
         >
           Terms of service
         </a>
@@ -532,7 +566,7 @@ function PolicyFooter({
           href="/legal/en/terms#cancellations"
           target="_blank"
           rel="noopener noreferrer"
-          className="underline-offset-4 transition-colors hover:text-white/85 hover:underline"
+          className="inline-flex min-h-11 items-center underline-offset-4 transition-colors hover:text-white/85 hover:underline lg:min-h-0"
         >
           Cancellation policy
         </a>
@@ -540,7 +574,7 @@ function PolicyFooter({
           href="/legal/en/privacy"
           target="_blank"
           rel="noopener noreferrer"
-          className="underline-offset-4 transition-colors hover:text-white/85 hover:underline"
+          className="inline-flex min-h-11 items-center underline-offset-4 transition-colors hover:text-white/85 hover:underline lg:min-h-0"
         >
           Privacy policy
         </a>
@@ -570,7 +604,10 @@ export function TripSummary(props: TripSummaryProps) {
 
       <Ledger propertyName={props.propertyName} ledgerRooms={props.ledgerRooms} />
 
-      <PolicyFooter cancellations={props.cancellations} payAtPropertyNote={props.payAtPropertyNote} />
+      {/* On a phone these are in the Policies sheet, one tap from every step. */}
+      <div className="max-lg:hidden">
+        <PolicyFooter cancellations={props.cancellations} payAtPropertyNote={props.payAtPropertyNote} />
+      </div>
     </section>
   );
 }

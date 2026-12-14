@@ -92,9 +92,10 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
 
         <Nav authError={authError} onDismissAuthError={() => setAuthError(null)} />
 
-        {/* Main content - CTA slightly below center */}
-        <div className="fixed inset-0 flex items-center justify-center z-10 pointer-events-none">
-          <div className="text-center translate-y-[12vh]" style={{ textShadow: "0 2px 24px rgba(0,0,0,0.85), 0 1px 6px rgba(0,0,0,0.6)" }}>
+        {/* Main content - CTA slightly below center. On phones the search bar
+            stacks and takes the lower half, so the title sits in the upper third. */}
+        <div className="fixed inset-0 flex items-start pt-[22svh] sm:items-center sm:pt-0 justify-center z-10 pointer-events-none">
+          <div className="text-center text-balance px-4 sm:translate-y-[12vh]" style={{ textShadow: "0 2px 24px rgba(0,0,0,0.85), 0 1px 6px rgba(0,0,0,0.6)" }}>
             <h1 className="font-serif text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight mb-3 select-none">
               Discover {backdrop?.name || ""}
             </h1>

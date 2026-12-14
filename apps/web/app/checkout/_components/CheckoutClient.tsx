@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { loadStripe } from '@stripe/stripe-js';
-import type { Appearance, Stripe } from '@stripe/stripe-js';
+import type { Stripe, StripeCheckoutElementsOptions } from '@stripe/stripe-js';
 import { CheckoutElementsProvider } from '@stripe/react-stripe-js/checkout';
-import { buildAppearance } from '../_lib/appearance';
+import { cn } from '@/lib/utils';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { STRIPE_APPEARANCE, stripeFonts } from '../_lib/appearance';
 import type { GuestDetailsPrefill } from '../_lib/guest-details';
 import type { DialCode } from '@/app/account/personal-details/_components/fields';
 import {
@@ -16,17 +18,18 @@ import {
   STRIPE_JS_UNAVAILABLE,
   type CheckoutErrorCopy,
 } from '../_lib/errors';
-import { payReassurance } from '../_lib/reassurance';
+import { nonRefundableConsent, payReassurance } from '../_lib/reassurance';
+import { recapParty, recapRooms } from '../_lib/stay-recap';
 import { useHoldCountdown } from '../_lib/useHoldCountdown';
 import { TURNSTILE_ACTIONS } from '@/lib/turnstile-actions';
 import { useTurnstileToken } from '@/lib/use-turnstile-token';
 import { Backdrop } from './Backdrop';
-import { CheckoutPhoneBar, PAYMENT_COLUMN_ID } from './CheckoutStickyBar';
 import { CheckoutGate, type GateViewer } from './CheckoutGate';
 import { CheckoutNotice } from './CheckoutNotice';
 import { CHECKOUT_CARD, DetailsCard } from './DetailsCard';
 import { PaymentCard } from './PaymentCard';
 import { PaymentCardBoundary } from './PaymentCardBoundary';
+import { PhoneFooter, PhoneHeader, PoliciesSheet, useCheckoutStep, WIDE_QUERY } from './PhoneChrome';
 import { TripSummary, type TripSummaryProps } from './TripSummary';
 import { useCheckoutDetails } from './useCheckoutDetails';
 
@@ -82,33 +85,23 @@ export type CheckoutClientProps = TripSummaryProps & {
   dialCodes: DialCode[];
 };
 
-function Shell({ heroImageUrl, children }: { heroImageUrl: string; children: React.ReactNode }) {
+/**
+ * One of checkout's three steps. On a phone only the current one shows; the
+ * others stay mounted, out of sight and out of reach, so Stripe's form loads
+ * while the guest is still reading and a half-typed detail survives going back.
+ * From `lg` up every step shows, side by side.
+ */
+function StepPanel({ shown, children }: { shown: boolean; children: React.ReactNode }) {
   return (
-    <>
-      <Backdrop heroImageUrl={heroImageUrl} />
-      <main className="mx-auto w-full max-w-6xl px-4 pt-10 pb-28 sm:px-6 lg:py-16">
-        {/*
-          Summary first on narrow screens, matching the design's reading order;
-          side by side from lg up.
-
-          `items-start`, never `items-center`: the row is as tall as the payment
-          card, so centring made the summary re-centre — and visibly jump —
-          every time Stripe expanded an Element. Anchoring both columns to the
-          top keeps the left half still while only the Stripe side resizes.
-        */}
-        {/*
-          `[&>*]:min-w-0` guards the phone layout: a grid item defaults to
-          `min-width: auto`, so a child with a wide min-content size — the
-          Stripe Elements iframes are the candidate here — would size the whole
-          column and push the page into horizontal overflow rather than
-          scrolling inside its own card.
-        */}
-        <div className="grid items-start gap-10 [&>*]:min-w-0 lg:grid-cols-2 lg:gap-16">
-          {children}
-        </div>
-      </main>
-    </>
+    <div inert={!shown} className={shown ? undefined : 'invisible absolute inset-x-0 top-0 h-0 overflow-hidden'}>
+      {children}
+    </div>
   );
+}
+
+/** A step's heading on a phone; a wide screen shows every step at once and needs none. */
+function StepHeading({ children }: { children: React.ReactNode }) {
+  return <h1 className="font-serif text-3xl leading-[1.05] text-white lg:hidden">{children}</h1>;
 }
 
 /**
@@ -130,7 +123,7 @@ function NoticeShell({
   return (
     <>
       <Backdrop heroImageUrl={heroImageUrl} />
-      <main className="mx-auto flex min-h-screen w-full max-w-6xl items-center px-4 py-10 sm:px-6">
+      <main className="mx-auto flex min-h-svh w-full max-w-6xl items-center px-4 py-10 sm:px-6">
         <CheckoutNotice copy={copy} onRetry={onRetry} backHref={backHref} />
       </main>
     </>
@@ -145,7 +138,11 @@ export function CheckoutClient(props: CheckoutClientProps) {
     () => true,
     () => false
   );
-  const appearance = useMemo(() => (isClient ? buildAppearance() : null), [isClient]);
+  // Stripe fetches the font from this origin, which the server can't know.
+  const elementsOptions = useMemo<StripeCheckoutElementsOptions | null>(
+    () => (isClient ? { appearance: STRIPE_APPEARANCE, fonts: stripeFonts(window.location.origin) } : null),
+    [isClient]
+  );
 
   if (!PUBLISHABLE_KEY) {
     return <NoticeShell heroImageUrl={props.heroImageUrl} copy={checkoutErrorCopy('config_error')} />;
@@ -160,7 +157,7 @@ export function CheckoutClient(props: CheckoutClientProps) {
     return <NoticeShell heroImageUrl={props.heroImageUrl} copy={CHECKOUT_OVERSOLD} backHref={props.backHref} />;
   }
 
-  if (!appearance) {
+  if (!elementsOptions) {
     // Server render and the first client frame. The gate lives inside
     // `CheckoutSession`, which has not mounted yet, so this paints the
     // backdrop it will sit on — not a skeleton of a layout the gate is about
@@ -168,7 +165,7 @@ export function CheckoutClient(props: CheckoutClientProps) {
     return <Backdrop heroImageUrl={props.heroImageUrl} />;
   }
 
-  return <CheckoutSession appearance={appearance} {...props} />;
+  return <CheckoutSession elementsOptions={elementsOptions} {...props} />;
 }
 
 const NO_OP_SUBSCRIBE = () => () => {};
@@ -268,9 +265,9 @@ async function loadStripeOrFail(stripeAccountId: string): Promise<Stripe> {
 
 /** Mounted only in the browser, so the session is created exactly once. */
 function CheckoutSession({
-  appearance,
+  elementsOptions,
   ...props
-}: CheckoutClientProps & { appearance: Omit<Appearance, 'rules'> }) {
+}: CheckoutClientProps & { elementsOptions: StripeCheckoutElementsOptions }) {
   const [attempt, setAttempt] = useState(0);
   // A property with no connected Stripe account cannot be charged at all. Say
   // so straight away, with copy that does not invite a retry, instead of
@@ -284,6 +281,13 @@ function CheckoutSession({
   // Non-refundable rates (Annex B B.4.3): nothing to do with paying is shown
   // until the guest has ticked that they understand.
   const [consented, setConsented] = useState(false);
+  const consentRef = useRef<HTMLInputElement>(null);
+  // Phones walk through the steps; a wide screen shows them all at once.
+  const wide = useMediaQuery(WIDE_QUERY, true);
+  const { step, goTo } = useCheckoutStep();
+  const shown = (n: 1 | 2 | 3) => wide || step === n;
+  const [policiesOpen, setPoliciesOpen] = useState(false);
+  const [paySlot, setPaySlot] = useState<HTMLDivElement | null>(null);
   const { lapsed: holdLapsed, expiresAt: holdExpiresAt } = useHoldCountdown({
     intentId: props.intentId,
     holdExpiresAt: props.holdExpiresAt,
@@ -414,57 +418,159 @@ function CheckoutSession({
     );
   }
 
+  const reassurance = payReassurance(props.cancellations.map((c) => c.steps));
+  const consentPending = props.requiresNonRefundableConsent && !consented;
+  const times =
+    [props.checkInTime && `Check-in from ${props.checkInTime}`, props.checkOutTime && `Check-out until ${props.checkOutTime}`]
+      .filter(Boolean)
+      .join(' · ') || null;
+
+  const onContinue = () => {
+    if (step === 1) goTo(2);
+    // An incomplete or invalid detail opens the card on it, right here.
+    else if (details.validate()) goTo(3);
+  };
+
   return (
     <CheckoutElementsProvider
       // Keyed on the secret so a retry mounts a clean provider against the new
       // Session rather than reusing the one that failed.
       key={resolved.clientSecret}
       stripe={stripe}
-      options={{ clientSecret: resolved.clientSecret, elementsOptions: { appearance } }}
+      options={{ clientSecret: resolved.clientSecret, elementsOptions }}
     >
       {gate}
-      <Shell heroImageUrl={props.heroImageUrl}>
-        <TripSummary {...props} />
+      <Backdrop heroImageUrl={props.heroImageUrl} />
+      <PhoneHeader
+        step={step}
+        onGo={goTo}
+        logoUrl={props.logoUrl}
+        propertyName={props.propertyName}
+        holdExpiresAt={holdExpiresAt}
+      />
+      {/* Bottom padding on a phone: room for the bar fixed over the page's end. */}
+      <main className="mx-auto w-full max-w-6xl px-4 pt-6 pb-44 sm:px-6 lg:py-16">
         {/*
-          Reading order: the non-refundable check (when there is one), the
-          guest's details, then payment. The details card stays usable before
-          the tick; payment appears only after it.
+          `items-start`, never `items-center`: the row is as tall as the payment
+          card, so centring made the summary re-centre — and visibly jump —
+          every time Stripe expanded an Element. Anchoring both columns to the
+          top keeps the left half still while only the Stripe side resizes.
+
+          `[&>*]:min-w-0` guards the phone layout: a grid item defaults to
+          `min-width: auto`, so a child with a wide min-content size — the
+          Stripe Elements iframes are the candidate here — would size the whole
+          column and push the page into horizontal overflow rather than
+          scrolling inside its own card.
         */}
-        <div id={PAYMENT_COLUMN_ID} className="flex scroll-mt-4 flex-col gap-4">
-          {props.requiresNonRefundableConsent && (
-            <label className={`${CHECKOUT_CARD} flex cursor-pointer items-start gap-3 text-sm`}>
-              <input
-                type="checkbox"
-                checked={consented}
-                onChange={(e) => setConsented(e.target.checked)}
-                className="mt-0.5 size-4 shrink-0 accent-neutral-900"
-              />
-              <span>
-                <span className="font-medium">I understand this rate is non-refundable.</span>{' '}
-                If I cancel or don&apos;t show up, I won&apos;t get the room price back.
-              </span>
-            </label>
-          )}
-          <DetailsCard controller={details} countries={props.countries} dialCodes={props.dialCodes} />
-          {(!props.requiresNonRefundableConsent || consented) && (
-            <PaymentCardBoundary onRestart={retry}>
-              <PaymentCard
-                holdLapsed={holdLapsed}
-                onRestart={retry}
-                backHref={props.backHref}
-                details={details}
-                propertyName={props.propertyName}
-                holdExpiresAt={holdExpiresAt}
-                reassurance={payReassurance(props.cancellations.map((c) => c.steps))}
-                payAtPropertyLine={props.payAtPropertyLine}
-              />
-            </PaymentCardBoundary>
-          )}
+        <div className="relative grid items-start [&>*]:min-w-0 lg:grid-cols-2 lg:gap-16">
+          <StepPanel shown={shown(1)}>
+            <TripSummary {...props} />
+          </StepPanel>
+
+          <div className="flex flex-col gap-4">
+            <StepPanel shown={shown(2)}>
+              <div className="flex flex-col gap-4">
+                <StepHeading>Your details</StepHeading>
+                <DetailsCard controller={details} countries={props.countries} dialCodes={props.dialCodes} />
+                <a
+                  href="/legal/en/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 self-start items-center text-[13px] text-white/75 underline underline-offset-4 hover:text-white lg:hidden"
+                >
+                  How we use your details
+                </a>
+              </div>
+            </StepPanel>
+
+            {/*
+              The non-refundable check (when there is one), then payment, which
+              appears only after the tick.
+            */}
+            <StepPanel shown={shown(3)}>
+              <div className="flex flex-col gap-4">
+                <StepHeading>Payment</StepHeading>
+                {/*
+                  What is being paid for, in view right before Pay: on a phone the
+                  summary is a step behind (Terms 7.1). The total is on the button.
+                */}
+                <section aria-label="Your booking" className={cn(CHECKOUT_CARD, 'py-3 text-sm leading-relaxed lg:hidden')}>
+                  <p className="font-semibold text-white">{recapRooms(props.rooms)}</p>
+                  <p className="text-white/70">
+                    {props.stayDatesLabel} · {props.nightsLabel} · {recapParty(props.rooms)}
+                  </p>
+                </section>
+                {props.requiresNonRefundableConsent && (
+                  <label
+                    className={cn(
+                      CHECKOUT_CARD,
+                      'flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-white/80',
+                      consentPending && 'border-(--spectrum-amber)/55'
+                    )}
+                  >
+                    <input
+                      ref={consentRef}
+                      type="checkbox"
+                      checked={consented}
+                      onChange={(e) => setConsented(e.target.checked)}
+                      className="mt-0.5 size-5 shrink-0 accent-white"
+                    />
+                    <span>
+                      <span className="font-semibold text-white">
+                        {nonRefundableConsent(props.cancellations, props.rooms.length)}
+                      </span>{' '}
+                      If I cancel or don&apos;t show up, I won&apos;t get the room price back.
+                    </span>
+                  </label>
+                )}
+                {!consentPending && (
+                  <PaymentCardBoundary onRestart={retry}>
+                    <PaymentCard
+                      holdLapsed={holdLapsed}
+                      onRestart={retry}
+                      backHref={props.backHref}
+                      details={details}
+                      propertyName={props.propertyName}
+                      holdExpiresAt={holdExpiresAt}
+                      reassurance={reassurance}
+                      payAtPropertyLine={props.payAtPropertyLine}
+                      paySlot={wide ? null : paySlot}
+                      onDetailsInvalid={() => {
+                        if (!wide) goTo(2);
+                      }}
+                    />
+                  </PaymentCardBoundary>
+                )}
+              </div>
+            </StepPanel>
+          </div>
         </div>
-      </Shell>
-      <CheckoutPhoneBar
-        payAtPropertyLine={props.payAtPropertyLine}
-        reassurance={payReassurance(props.cancellations.map((c) => c.steps))}
+      </main>
+      <PhoneFooter
+        step={step}
+        onContinue={onContinue}
+        reassurance={reassurance}
+        onOpenPolicies={() => setPoliciesOpen(true)}
+        totalNote={
+          props.payAtPropertyLine ??
+          [props.nightsLabel, props.rooms.length > 1 && `${props.rooms.length} rooms`].filter(Boolean).join(' · ')
+        }
+        paySlotRef={setPaySlot}
+        payBlocked={
+          consentPending
+            ? () => {
+                consentRef.current?.focus();
+                consentRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              }
+            : null
+        }
+      />
+      <PoliciesSheet
+        open={policiesOpen && !wide}
+        onOpenChange={setPoliciesOpen}
+        cancellations={props.cancellations}
+        payAtPropertyNote={props.payAtPropertyNote}
+        times={times}
       />
     </CheckoutElementsProvider>
   );

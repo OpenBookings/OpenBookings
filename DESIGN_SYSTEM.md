@@ -266,7 +266,8 @@ Measured radius usage confirms the split is already real: web skews `rounded-xl`
 | App | Surface | Mode |
 |---|---|---|
 | `apps/web` | `app/p/[hotel_slug]`, `app/search`, `app/(root)`, `components/plug-in`, `components/search`, `components/auth`, `components/nav.tsx` | **Glass** |
-| `apps/web` | `app/checkout`, `components/ui` | **Console** |
+| `apps/web` | `app/checkout` | **Glass** — moved from Console, 2026-12: the stepped phone checkout continues the hotel page's dark glass (see §5) |
+| `apps/web` | `components/ui` | **Console** |
 | `apps/business` | `app/page.tsx` + `components/business/*` (marketing), `app/(auth)`, `components/auth` | **Glass** — pending D1/D2; marketing also follows §3.5 |
 | `apps/business` | `app/(dashboard)`, `components/dashboard`, `components/ui` | **Console** |
 | `apps/business` | `app/(onboarding)`, `app/sign` (the Host Agreement signer's page) | **Console** — D3 resolved (a), 2026-12 |
@@ -309,6 +310,14 @@ fixed top-0 right-0 z-20 → auth / profile
 fixed bottom-* z-50      → primary action bar
 z-100                    → FocusOverlay portals
 ```
+
+**On phones** (check every Glass surface at 320px and 390px wide, not only at desktop width):
+
+- **Heights are `svh`/`dvh`, never `h-screen`/`100vh`.** On a phone `100vh` is the height with the browser's toolbars hidden, so whatever sits at the bottom of a `100vh` block starts out underneath them.
+- **Rows of controls stack below `sm`.** The search bar is the pattern: three fields and a button in one row from `sm` up; below it, a full-width field, two half-width fields, a full-width button. A field that only fits by `truncate` down to one letter is a stacked field.
+- **Nothing is laid out as a percentage of a stage the phone makes narrow.** The rooms carousel (`app/p/[hotel_slug]/_components/RoomsCarousel.tsx`) layers its panel and rates over the photo from `lg` up; below it the same pieces (`PhotoLayers`, `PanelBody`, `PanelFooter`, `RateList`) stack in the page's flow, and the selection bar pins to the bottom of the screen with `env(safe-area-inset-bottom)`. Add a phone layout from the shared pieces rather than a second copy.
+- **`FocusOverlay` scrolls** when its panel is taller than the screen. Pickers pass `doneButton`: on a touchscreen there is no Escape and "tap outside" is not obvious.
+- **Tap targets are at least 44px tall.** Small text links on a Glass line get a larger hit area with a positioned `::after`, not padding that moves the line (see `components/FooterLinks.tsx`).
 
 ### 3.3 Console mode
 
@@ -550,12 +559,15 @@ Two costs to accept up front: `shadcn add` writes to `@/components/ui` per `comp
 ### Already compliant — no change
 
 - `apps/business/app/(dashboard)/**`, `apps/business/components/dashboard/**` — 0 raw alpha, 52 + 86 token uses.
-- `apps/web/app/checkout/**` — 0 raw alpha, 8 token uses.
 - `apps/business/components/ui/dialog.tsx:42`, `apps/business/components/ui/map.tsx:149`, `apps/business/app/(onboarding)/onboarding/hotel/location.tsx` (the empty-map scrim) — functional scrims, legal in both modes.
 - All 13 `apps/web` `backdrop-blur` files — Glass mode by design.
 - `--radius` scale — identical in both apps.
 - Spacing scale — Tailwind default in both.
 - `components.json` — aligned apart from business's two extra registries (intentional).
+
+### Moved between modes
+
+- `apps/web/app/checkout/**` — **Console → Glass**, 2026-12 (was 0 raw alpha, 8 token uses; now 104 raw alpha, 14 token uses). The guest walks into checkout from the hotel page, so it keeps that page's dark glass instead of switching to opaque cards. Form fields still read the shared tokens: `.checkout-glass` in `apps/web/app/globals.css` redefines `--foreground`, `--input`, `--border`, `--ring` and friends for white-on-glass, so `components/ui` and the account fields render correctly inside it without a fork. Stripe's Payment Element follows the same look through `app/checkout/_lib/appearance.ts`.
 
 ### Bug fixes — no decision required
 

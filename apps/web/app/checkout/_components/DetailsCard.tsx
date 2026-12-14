@@ -14,10 +14,12 @@ import type { CheckoutDetailsController } from './useCheckoutDetails';
 
 type Country = { code: string; name: string };
 
-/** The light card both of checkout's own blocks sit in, matching the payment card. */
-export const CHECKOUT_CARD = 'checkout-light rounded-3xl bg-white/70 p-4 shadow-2xl backdrop-blur-md sm:p-5';
-
-const CONFIRMATION_HINT = 'Your confirmation goes here, right after paying.';
+/**
+ * The smoked-glass card checkout's own blocks sit in: details, the
+ * non-refundable tick and payment, with Stripe's fields themed to match
+ * (`.checkout-glass` in globals.css, `_lib/appearance.ts`).
+ */
+export const CHECKOUT_CARD = 'checkout-glass rounded-3xl border border-white/[0.18] bg-black/30 p-4 backdrop-blur-xl sm:p-5';
 
 function addressLine(saved: CheckoutDetailsController['saved'], countries: Country[]): string {
   const a = saved.address;
@@ -36,7 +38,7 @@ function TextButton({ onClick, children }: { onClick: () => void; children: Reac
     <button
       type="button"
       onClick={onClick}
-      className="rounded-sm text-[13px] font-medium underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="-mx-2 inline-flex min-h-11 items-center rounded-sm px-2 text-sm font-semibold underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
     >
       {children}
     </button>
@@ -57,7 +59,8 @@ function Summary({ saved, countries }: { saved: CheckoutDetailsController['saved
   ];
   return (
     <div className="flex flex-col gap-1.5 text-sm">
-      <p className="text-[15px] font-semibold">{`${saved.firstName} ${saved.lastName}`}</p>
+      {/* Room on the right for Edit, which shares this line on a phone. */}
+      <p className="pr-14 text-[15px] font-semibold lg:pr-0">{`${saved.firstName} ${saved.lastName}`}</p>
       <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 gap-y-1.5">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
@@ -66,7 +69,6 @@ function Summary({ saved, countries }: { saved: CheckoutDetailsController['saved
           </div>
         ))}
       </dl>
-      <p className="text-xs text-muted-foreground">{CONFIRMATION_HINT}</p>
     </div>
   );
 }
@@ -86,9 +88,16 @@ export function DetailsCard({
 }) {
   const { mode, saved, errors, bindForm, edit, cancel, canCancel } = controller;
   return (
-    <section aria-labelledby="checkout-details-heading" className={CHECKOUT_CARD}>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 id="checkout-details-heading" className="text-sm font-semibold">
+    // The spectrum hairline is the details step's one moment of light.
+    <section aria-labelledby="checkout-details-heading" className={`${CHECKOUT_CARD} spectrum-hairline`}>
+      {/*
+        On a phone the step's own heading names the card, so this one is for
+        screen readers only and Edit moves up beside the guest's name.
+      */}
+      <div
+        className={`flex items-center justify-between gap-3 lg:mb-1 ${mode === 'summary' ? 'max-lg:absolute max-lg:top-1 max-lg:right-4' : 'max-lg:-mt-2 max-lg:justify-end'}`}
+      >
+        <h2 id="checkout-details-heading" className="text-sm font-semibold max-lg:sr-only">
           Your details
         </h2>
         {mode === 'summary' ? (
@@ -128,7 +137,6 @@ export function DetailsCard({
             <p id="checkout-email-hint" className="sr-only">
               Your account email. It can&apos;t be changed here.
             </p>
-            <p className="text-xs text-muted-foreground">{CONFIRMATION_HINT}</p>
           </div>
           <PhoneField
             country={saved.phone.country}
@@ -173,11 +181,7 @@ export function DetailsCard({
         </form>
       )}
 
-      <p className="mt-3 border-t border-black/10 pt-3 text-xs text-muted-foreground">
-        {mode === 'summary'
-          ? 'From your account. Changes you make here are saved there too.'
-          : 'Saved to your account when you pay.'}
-      </p>
+      {mode === 'form' && <p className="mt-3 text-xs text-muted-foreground">Saved to your account when you pay.</p>}
     </section>
   );
 }

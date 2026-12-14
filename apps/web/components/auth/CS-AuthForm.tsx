@@ -65,7 +65,7 @@ export function CS_AuthForm() {
                 <AuthFormPhaseProvider>
                     <SS_AuthForm
                         cardAction={
-                            <div className="flex items-center gap-2">
+                            <div className="hidden sm:flex items-center gap-2">
                                 <Kbd className="text-white/70 border-white/30 bg-white/10">Esc</Kbd>
                             </div>
                         }

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
 const lineLink = "hover:text-white transition-colors";
+// A 44px-tall tap area around each small link, without moving the line.
+const tapArea = "relative after:absolute after:-inset-x-1.5 after:-inset-y-3.5";
 
 // How long the links stay visible after load before sliding shut.
 const AUTO_CLOSE_DELAY_MS = 1500;
@@ -47,7 +49,8 @@ export function FooterLinks({ photoName }: FooterLinksProps) {
       }}
     >
       <nav aria-label="Footer" className="flex items-center">
-        <span>© {new Date().getFullYear()} OpenBookings</span>
+        {/* The name gives way on phones, so the open links still fit the line. */}
+        <span>© {new Date().getFullYear()}<span className="hidden sm:inline"> OpenBookings</span></span>
         {/* The links sit in a 0fr -> 1fr grid column, so as it widens the
             chevron after it is pushed right and the links are uncovered. */}
         <div
@@ -55,19 +58,20 @@ export function FooterLinks({ photoName }: FooterLinksProps) {
           inert={!linksOpen}
           className={`grid transition-[grid-template-columns] duration-500 ease-in-out motion-reduce:transition-none ${linksOpen ? "grid-cols-[1fr]" : "grid-cols-[0fr]"}`}
         >
-          <div className="overflow-hidden">
+          {/* Clipped sideways only, so the links' tap areas reach above and below. */}
+          <div className="min-w-0 overflow-x-clip">
             <div
               className={`flex items-center gap-x-3 pl-3 py-0.5 whitespace-nowrap transition-opacity duration-500 ease-in-out motion-reduce:transition-none ${linksOpen ? "opacity-100" : "opacity-0"}`}
             >
-              <Link href="/legal/en/privacy" className={lineLink}>Privacy</Link>
-              <a href="/terms" className={lineLink}>Terms</a>
-              <Link href="/account/help" className={lineLink}>Support</Link>
+              <Link href="/legal/en/privacy" className={`${lineLink} ${tapArea}`}>Privacy</Link>
+              <a href="/terms" className={`${lineLink} ${tapArea}`}>Terms</a>
+              <Link href="/account/help" className={`${lineLink} ${tapArea}`}>Support</Link>
               {/* AGPL-3.0 §13: users of the service can get its source code. */}
               <a
                 href="https://github.com/OpenBookings/OpenBookings"
                 target="_blank"
                 rel="noopener noreferrer"
-                className={lineLink}
+                className={`${lineLink} ${tapArea}`}
               >
                 GitHub
               </a>
@@ -80,7 +84,7 @@ export function FooterLinks({ photoName }: FooterLinksProps) {
           aria-expanded={linksOpen}
           aria-controls="footer-links"
           aria-label={linksOpen ? "Hide links" : "Show links"}
-          className={`ml-1.5 -my-1 p-1 rounded-full ${lineLink}`}
+          className={`ml-1.5 -my-1 p-1 rounded-full ${lineLink} ${tapArea}`}
         >
           <ChevronRight
             aria-hidden

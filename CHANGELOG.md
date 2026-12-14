@@ -70,6 +70,12 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - Business support chat: the AI assistant is shown the same way everywhere (one name and icon on
   the intake, its messages, the status, the composer and the ticket list), and links in its replies
   only open when they point to the OpenBookings docs or site.
+- Guest checkout on phones: three steps on one page (your stay, your details, payment), with the
+  step in the URL so the back button walks back through them. The hold timer, the hotel and
+  OpenBookings marks and the policies stay on screen at every step, Pay sits in the bottom bar, and
+  a one-line recap of rooms, dates and guests shows right above it. Details, payment and the
+  Stripe form use the hotel page's dark glass; Libre Franklin is self-hosted for Stripe's form.
+  The search bar, date pickers, hotel hero and rooms carousel fit a phone too.
 
 - **License:** OpenBookings is now licensed under the GNU Affero General Public License v3.0
   (`AGPL-3.0-only`), replacing the Mozilla Public License 2.0. Running a modified version as a
@@ -77,6 +83,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- Checkout: long room facts wrapped off the screen on narrow phones, and the country select zoomed
+  the page in on iOS.
 - Docs site: the animated hero stayed blank in development ("shader compile failed: null"),
   because its WebGL context was released while the canvas was still in use.
 

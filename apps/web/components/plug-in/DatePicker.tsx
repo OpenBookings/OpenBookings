@@ -5,6 +5,7 @@ import { type DateRange, type DayButton, getDefaultClassNames } from "react-day-
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar"
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { useMediaQuery } from "@/lib/use-media-query"
 import { CardTitle } from "../ui/card"
 
 interface Calendar05Props {
@@ -100,6 +101,9 @@ export function Calendar05({ checkIn, checkOut, onDateChange }: Calendar05Props)
     }
   }
 
+  // Two months side by side from sm up; a phone has room for one.
+  const wide = useMediaQuery("(min-width: 640px)", true)
+
   const handleSelect = (range: DateRange | undefined) => {
     onDateChange?.(range)
   }
@@ -119,11 +123,13 @@ export function Calendar05({ checkIn, checkOut, onDateChange }: Calendar05Props)
         onMonthChange={handleMonthChange}
         selected={dateRange}
         onSelect={handleSelect}
-        numberOfMonths={2}
+        numberOfMonths={wide ? 2 : 1}
         showOutsideDays={false}
         disabled={{ before: today }}
         startMonth={today}
-        className="rounded-lg border border-white/20 shadow-2xl bg-black/70 backdrop-blur-md p-4 text-white/90"
+        // On phones the day cells grow to fill the width (up to 44px, a
+        // comfortable tap); 5.5rem is the overlay's and the card's padding.
+        className="mx-auto rounded-lg border border-white/20 shadow-2xl bg-black/70 backdrop-blur-md p-4 text-white/90 [--cell-size:min(2.75rem,calc((100vw-5.5rem)/7))] sm:[--cell-size:--spacing(8)]"
         classNames={{
           caption_label: cn("select-none text-sm font-medium text-white/90", rdp.caption_label),
           button_previous: cn(navButton, rdp.button_previous),

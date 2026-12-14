@@ -82,24 +82,31 @@
 }
 
 /*
- * Checkout's own cards (details, non-refundable consent): light surfaces on the
- * hotel's photograph in every theme, like the Stripe fields beside them. The
- * values match checkout/_lib/appearance.ts so our inputs and Stripe's read as
- * one form.
+ * Checkout's own surfaces (details, the non-refundable tick, payment, notices):
+ * smoked glass over the hotel's photograph, in every theme, like the summary
+ * beside them (DESIGN_SYSTEM.md §3.2). The values match
+ * checkout/_lib/appearance.ts, so our fields and Stripe's read as one form.
  */
-.checkout-light {
-  --foreground: #1a1a1f;
-  --muted-foreground: #5c5c66;
-  --input: #c9ccd6;
-  --border: rgb(0 0 0 / 0.1);
-  --ring: #5b6ee8;
-  --primary: #5b6ee8;
-  --primary-foreground: #ffffff;
-  --destructive: #b4372d;
-  --red-11: #b4372d;
+.checkout-glass {
+  --foreground: #ffffff;
+  --muted-foreground: rgb(255 255 255 / 0.62);
+  --input: rgb(255 255 255 / 0.18);
+  --border: rgb(255 255 255 / 0.14);
+  --ring: rgb(255 255 255 / 0.85);
+  --primary: #ffffff;
+  --primary-foreground: #000000;
+  --destructive: #ff8a80;
+  --red-11: #ff8a80;
   color: var(--foreground);
-  color-scheme: light;
+  color-scheme: dark;
 }
+
+/* Our fields take the same faint fill as Stripe's `.Input`. */
+.checkout-glass input:not([type="checkbox"]),
+.checkout-glass select {
+  background-color: rgb(255 255 255 / 0.06);
+}
+
 /* apps/web sets no default border colour (Tailwind v4 falls back to
    currentColor); the Console surface uses apps/business's. In the base layer,
    so any border utility still wins. */
@@ -716,6 +723,71 @@
 
 .spectrum-border[data-active="true"]::before {
   opacity: 0.85;
+}
+
+/*
+ * The same light as a short line along a card's top edge, fading out at both
+ * ends: checkout's details card (DetailsCard.tsx) and the phone policies sheet.
+ * Its `position: relative` sits in the components layer so a utility such as
+ * `fixed` still wins: the sheet is a fixed dialog.
+ */
+@layer components {
+  .spectrum-hairline {
+    position: relative;
+  }
+}
+
+.spectrum-hairline::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 1.75rem;
+  right: 1.75rem;
+  height: 1.5px;
+  border-radius: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--spectrum-coral),
+    var(--spectrum-amber),
+    var(--spectrum-lemon),
+    var(--spectrum-mint),
+    var(--spectrum-sky),
+    var(--spectrum-lilac),
+    transparent
+  );
+}
+
+/*
+ * A soft glow of the spectrum behind a button: checkout's Pay button
+ * (PaymentCard.tsx), the one moment of light on the payment step.
+ */
+@layer components {
+  .spectrum-halo {
+    position: relative;
+    isolation: isolate;
+  }
+}
+
+.spectrum-halo::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  z-index: -1;
+  border-radius: 1.375rem;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--spectrum-coral),
+    var(--spectrum-amber),
+    var(--spectrum-lemon),
+    var(--spectrum-mint),
+    var(--spectrum-sky),
+    var(--spectrum-lilac)
+  );
+  filter: blur(14px);
+  opacity: 0.4;
 }
 
 /*

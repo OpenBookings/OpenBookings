@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Clock, Loader2, Lock, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Lock, ShieldCheck } from 'lucide-react';
 import * as Sentry from '@sentry/nextjs';
 import { ExpressCheckoutElement, PaymentElement, useCheckoutElements } from '@stripe/react-stripe-js/checkout';
 import type {
@@ -20,11 +21,11 @@ import {
   isExpiredSessionError,
   unexpectedPaymentError,
 } from '../_lib/errors';
+import { SearchLight } from '@/components/search/SearchLight';
 import { toStripeContact } from '../_lib/guest-details';
-import { holdLabel } from '../_lib/reassurance';
-import { PAY_BUTTON_ID } from './CheckoutStickyBar';
 import { CheckoutNotice } from './CheckoutNotice';
 import { CHECKOUT_CARD } from './DetailsCard';
+import { HoldLabel } from './PhoneChrome';
 import type { CheckoutDetailsController } from './useCheckoutDetails';
 
 /**
@@ -52,43 +53,20 @@ export type PaymentCardProps = {
   details: CheckoutDetailsController;
   /** Named in the trust line: the hotel is the merchant (a direct charge). */
   propertyName: string;
-  /** Unix milliseconds the hold ends, for the header label. */
+  /** Unix milliseconds the hold ends, for the card's header on a wide screen (a phone has it in its header). */
   holdExpiresAt: number;
-  /** The cancellation line above Pay. */
+  /** The cancellation line above Pay on a wide screen (a phone has it in its bottom bar). */
   reassurance: { tone: 'free' | 'neutral'; text: string };
   /** "+ €75.00 at the property for the extra bed", under Pay; null when nothing is paid there. */
   payAtPropertyLine: string | null;
+  /** On a phone: the bottom bar's slot, where Pay goes. Null on a wide screen, where Pay stays in the card. */
+  paySlot: HTMLElement | null;
+  /** The details don't pass, so a phone goes back to the details step, where the card shows what's wrong. */
+  onDetailsInvalid: () => void;
 };
 
-/** How often the hold label re-reads the clock. */
-const HOLD_TICK_MS = 15_000;
-
-/** "14:30", 24-hour whatever the browser's locale. */
-const clockTime = (ms: number) =>
-  new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-function HoldLabel({ expiresAt }: { expiresAt: number }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), HOLD_TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-  const { text, urgent } = holdLabel(expiresAt, now, clockTime);
-  return (
-    <span
-      className={`flex items-center gap-1.5 text-xs font-normal ${urgent ? 'text-amber-700' : 'text-muted-foreground'}`}
-    >
-      <Clock aria-hidden className="size-3.5" />
-      {text}
-    </span>
-  );
-}
-
-const NEXT_STEPS = (propertyName: string) => [
-  { Icon: Mail, text: 'Confirmation by email straight away.' },
-  { Icon: UserRound, text: 'Cancel or message the hotel from your account.' },
-  { Icon: Lock, text: `You pay ${propertyName} directly. Stripe handles your card; OpenBookings never sees it.` },
-];
+/** Lets a Pay button outside the form (in the phone's bottom bar) submit it. */
+const PAY_FORM_ID = 'checkout-pay-form';
 
 /**
  * Stripe's elements show nothing until they have loaded. If one never says it
@@ -106,9 +84,9 @@ function isOffline(): boolean {
 function Skeleton() {
   return (
     <div className="space-y-3" aria-hidden="true">
-      <div className="h-11 animate-pulse rounded-xl bg-neutral-300/60" />
-      <div className="h-24 animate-pulse rounded-xl bg-neutral-300/60" />
-      <div className="h-12 animate-pulse rounded-xl bg-neutral-300/60" />
+      <div className="h-11 animate-pulse rounded-xl bg-white/10" />
+      <div className="h-24 animate-pulse rounded-xl bg-white/10" />
+      <div className="h-12 animate-pulse rounded-xl bg-white/10" />
     </div>
   );
 }
@@ -122,6 +100,8 @@ export function PaymentCard({
   holdExpiresAt,
   reassurance,
   payAtPropertyLine,
+  paySlot,
+  onDetailsInvalid,
 }: PaymentCardProps) {
   const checkoutState = useCheckoutElements();
   // Stripe refusing a confirm because the session expired; the countdown
@@ -193,7 +173,10 @@ export function PaymentCard({
     let confirmStarted = false;
     try {
       // Cheapest first, and nothing is written until all of it is complete.
-      if (!details.validate()) return;
+      if (!details.validate()) {
+        onDetailsInvalid();
+        return;
+      }
       const validation = await checkout.validateElements();
       if (validation.type === 'error') {
         setError(describeValidationError(validation.error));
@@ -202,6 +185,7 @@ export function PaymentCard({
       const outcome = await details.save();
       if (!outcome.saved) {
         // Field errors show in the details card; a failed save shows its own sentence.
+        if (outcome.reason === 'invalid') onDetailsInvalid();
         if (outcome.reason === 'failed' && isOffline()) setError(OFFLINE.message);
         return;
       }
@@ -248,7 +232,10 @@ export function PaymentCard({
       const outcome = await details.save();
       if (!outcome.saved) {
         event.paymentFailed();
-        if (outcome.reason === 'invalid') setError('Complete your details above, then pay again.');
+        if (outcome.reason === 'invalid') {
+          setError('Complete your details, then pay again.');
+          onDetailsInvalid();
+        }
         return;
       }
       confirmStarted = true;
@@ -314,14 +301,43 @@ export function PaymentCard({
   // row never appears and then vanishes, or arrives late and shoves the form.
   const ready = (walletsReady && paymentReady) || waitedTooLong;
 
+  /**
+   * Paper on ink with a soft spectrum halo, the payment step's one moment of
+   * light. While Stripe confirms, the light runs round its edge instead, as it
+   * does round the search bar while a search runs. Not disabled on an
+   * incomplete form: pressing it should say what is missing. The amount is
+   * Stripe's, so it can't differ from the charge.
+   */
+  const payButton = (inBar: boolean) => (
+    <div className={`relative rounded-2xl ${busy ? '' : 'spectrum-halo'} ${!inBar && paySlot ? 'hidden' : ''}`}>
+      <button
+        type="submit"
+        form={PAY_FORM_ID}
+        disabled={busy}
+        className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-white text-base font-semibold text-black transition-colors outline-none hover:bg-white/90 focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-80"
+      >
+        {busy ? (
+          'Paying…'
+        ) : (
+          <>
+            <Lock aria-hidden className="size-4" />
+            Pay {session.total.total.amount}
+          </>
+        )}
+      </button>
+      <SearchLight active={busy} />
+    </div>
+  );
+
   return (
     <section aria-labelledby="checkout-payment-heading" className={CHECKOUT_CARD}>
-      <div className="mb-3 flex items-center justify-between gap-3">
+      {/* A phone names this step above the card and shows the hold in its header. */}
+      <div className="mb-3 flex items-center justify-between gap-3 max-lg:sr-only">
         <h2 id="checkout-payment-heading" className="flex items-center gap-2 text-sm font-semibold">
           <Lock aria-hidden className="size-3.5" />
           Payment
         </h2>
-        <HoldLabel expiresAt={holdExpiresAt} />
+        <HoldLabel expiresAt={holdExpiresAt} variant="inline" />
       </div>
 
       <div className="relative">
@@ -329,7 +345,14 @@ export function PaymentCard({
         <div className={ready ? undefined : 'pointer-events-none absolute inset-x-0 top-0 opacity-0'} aria-hidden={!ready}>
           <ExpressCheckoutElement
             // Stripe's typings mark every option required; all but these are optional at runtime.
-            options={{ paymentMethods: { link: 'never', amazonPay: 'never' } } as StripeCheckoutExpressCheckoutElementOptions}
+            options={
+              {
+                paymentMethods: { link: 'never', amazonPay: 'never' },
+                // White on the dark glass, as Apple and Google ask for on dark backgrounds.
+                buttonTheme: { applePay: 'white', googlePay: 'white' },
+                buttonHeight: 48,
+              } as StripeCheckoutExpressCheckoutElementOptions
+            }
             onReady={(event) => {
               setHasWallets(Object.values(event.availablePaymentMethods ?? {}).some(Boolean));
               setWalletsReady(true);
@@ -339,13 +362,13 @@ export function PaymentCard({
           />
           {hasWallets && (
             <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-black/10" />
+              <span className="h-px flex-1 bg-white/15" />
               or pay another way
-              <span className="h-px flex-1 bg-black/10" />
+              <span className="h-px flex-1 bg-white/15" />
             </div>
           )}
 
-          <form onSubmit={pay} noValidate className="space-y-4">
+          <form id={PAY_FORM_ID} onSubmit={pay} noValidate className="space-y-4">
             <PaymentElement
               options={{
                 layout: 'tabs',
@@ -365,58 +388,38 @@ export function PaymentCard({
             </p>
 
             <p
-              className={`flex items-center gap-1.5 text-[13px] ${reassurance.tone === 'free' ? 'font-medium text-green-700' : 'text-muted-foreground'}`}
+              className={`flex items-center gap-1.5 text-[13px] max-lg:hidden ${reassurance.tone === 'free' ? 'font-medium text-(--spectrum-mint)' : 'text-muted-foreground'}`}
             >
-              <ShieldCheck aria-hidden className={`size-4 shrink-0 ${reassurance.tone === 'free' ? 'text-green-600' : ''}`} />
+              <ShieldCheck aria-hidden className="size-4 shrink-0" />
               {reassurance.text}
             </p>
 
-            {/*
-              Not disabled on an incomplete form: pressing it should say what is
-              missing. The amount is Stripe's, so it can't differ from the charge.
-            */}
-            <button
-              id={PAY_BUTTON_ID}
-              type="submit"
-              disabled={busy}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#a5b4f0] text-base font-semibold text-neutral-900 transition-colors outline-none hover:bg-[#93a4e8] focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-70"
-            >
-              {busy ? (
-                <>
-                  <Loader2 aria-hidden className="size-4 animate-spin" />
-                  Paying…
-                </>
-              ) : (
-                <>
-                  <Lock aria-hidden className="size-4" />
-                  Pay {session.total.total.amount}
-                </>
-              )}
-            </button>
-            {payAtPropertyLine && (
+            {payButton(false)}
+            {payAtPropertyLine && !paySlot && (
               <p className="-mt-1 text-center text-xs text-muted-foreground">{payAtPropertyLine}</p>
             )}
           </form>
         </div>
       </div>
 
-      <ul className="mt-5 space-y-2.5 border-t border-black/10 pt-4">
-        {NEXT_STEPS(propertyName).map(({ Icon, text }) => (
-          <li key={text} className="flex items-start gap-2.5 text-xs leading-relaxed text-pretty text-muted-foreground">
-            <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-            {text}
-          </li>
-        ))}
-      </ul>
-      {/* Decorative to a screen reader: the fields above announce themselves as Stripe's. */}
-      {/* eslint-disable-next-line @next/next/no-img-element -- a static badge, nothing to optimise */}
-      <img
-        src="/powered-by-stripe.svg"
-        alt=""
-        aria-hidden="true"
-        className="mx-auto mt-3 h-8 w-auto opacity-70"
-        draggable="false"
-      />
+      {/*
+        The one thing a guest asks at the card form: who takes the money, and
+        who sees the card. A direct charge, so the hotel; and the card goes to
+        Stripe only (Privacy Policy, "card details never reach our servers").
+      */}
+      <p className="mt-4 flex items-start gap-2 text-[13px] leading-snug text-muted-foreground">
+        <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0 text-(--spectrum-sky)" />
+        You pay {propertyName} through Stripe. We never see your card details.
+      </p>
+
+      {paySlot &&
+        createPortal(
+          <>
+            {payButton(true)}
+            {payAtPropertyLine && <p className="mt-1.5 text-center text-xs text-white/70">{payAtPropertyLine}</p>}
+          </>,
+          paySlot
+        )}
     </section>
   );
 }

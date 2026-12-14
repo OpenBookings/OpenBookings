@@ -1,87 +1,81 @@
-import type { Appearance } from '@stripe/stripe-js';
+import type { Appearance, CustomFontSource } from '@stripe/stripe-js';
 
 /**
- * Builds Stripe's Appearance object from our own design tokens.
+ * Stripe's payment form, dressed as the rest of checkout: smoked glass over the
+ * hotel's photograph (DESIGN_SYSTEM.md §3.2).
  *
- * The Payment Element renders in a cross-origin iframe, so the CSS custom
- * properties in globals.css never reach it. Reading them here and passing the
- * resolved values across keeps the embedded fields matching the rest of the
- * page without a second, hand-maintained copy of the palette.
- */
-
-/**
- * Normalises any CSS colour to `#rrggbb`.
+ * The form renders in Stripe's cross-origin iframe, so neither our CSS nor our
+ * custom properties reach it. Everything it needs is passed across here, and
+ * the values match `.checkout-glass` in globals.css so our fields and Stripe's
+ * read as one form.
  *
- * Our tokens are authored in oklch, which Stripe's appearance parser does not
- * accept. Reading fillStyle back is not enough: browsers now serialise wide
- * gamut inputs as `lab(...)`, which Stripe rejects just the same. Painting a
- * single pixel and sampling it gives us sRGB channels we can format ourselves,
- * so the conversion tracks the tokens instead of freezing a snapshot.
+ * The Elements SDK checkout uses (`CheckoutElementsProvider` →
+ * `elementsOptions`) takes the full Appearance, `rules` included: only the
+ * embedded Checkout Form is limited to variables.
  */
-function toHex(color: string, fallback: string): string {
-  if (!color) return fallback;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return fallback;
-    // An unparseable value leaves fillStyle at whatever it was. Two different
-    // sentinels tell a rejected assignment apart from a colour that happens to
-    // match one of them.
-    ctx.fillStyle = '#000000';
-    ctx.fillStyle = color;
-    const first = ctx.fillStyle;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillStyle = color;
-    if (first === '#000000' && ctx.fillStyle === '#ffffff') return fallback;
 
-    ctx.clearRect(0, 0, 1, 1);
-    ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-    return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
-  } catch {
-    return fallback;
-  }
-}
-
-function token(styles: CSSStyleDeclaration, name: string, fallback: string): string {
-  return toHex(styles.getPropertyValue(name).trim(), fallback);
-}
+/** White at these strengths, as in `.checkout-glass`. */
+const FIELD_FILL = 'rgba(255, 255, 255, 0.06)';
+const FIELD_EDGE = 'rgba(255, 255, 255, 0.18)';
+const FOCUS_EDGE = 'rgba(255, 255, 255, 0.85)';
+const LABEL = 'rgba(255, 255, 255, 0.72)';
+const DANGER = '#ff8a80';
 
 /**
- * The payment card floats on the host's photograph rather than on our page
- * background, so its palette is pinned light instead of derived from
- * `--background`: the guest's dark-mode preference must not repaint a card
- * that is sitting on a bright image. Radius, font and the danger colour still
- * come from our tokens, which is what keeps the card recognisably ours.
+ * The iframe can't see our next/font copy, and loading Google Fonts there would
+ * hand the guest's IP address to Google. So Stripe fetches Libre Franklin from
+ * us: public/fonts, SIL Open Font License (libre-franklin-OFL.txt beside it).
  */
-const CARD_SURFACE = '#e8eaf0';
-const CARD_TEXT = '#1a1a1f';
-const CARD_TEXT_SECONDARY = '#5c5c66';
-
-/**
- * The embedded form accepts a theme and variables but not `rules` — its own
- * type is `Omit<Appearance, 'rules'>`. Per-selector overrides for `.Input`,
- * `.Tab` and `.Label` therefore have nowhere to go: Stripe owns the internal
- * layout now, and the variables below are the whole customisation surface.
- */
-export function buildAppearance(): Omit<Appearance, 'rules'> {
-  const styles = getComputedStyle(document.documentElement);
-  const bodyFont = getComputedStyle(document.body).fontFamily;
-
-  return {
-    theme: 'stripe',
-    variables: {
-      colorPrimary: '#5b6ee8',
-      colorBackground: CARD_SURFACE,
-      colorText: CARD_TEXT,
-      colorDanger: token(styles, '--destructive', '#a13b32'),
-      colorTextSecondary: CARD_TEXT_SECONDARY,
-      borderRadius: styles.getPropertyValue('--radius').trim() || '0.5rem',
-      fontFamily: bodyFont || 'system-ui, sans-serif',
-      fontSizeBase: '14px',
-      spacingUnit: '4px',
-    },
-  };
+export function stripeFonts(origin: string): CustomFontSource[] {
+  const face = (file: string, unicodeRange: string): CustomFontSource => ({
+    family: 'Libre Franklin',
+    src: `url(${origin}/fonts/${file}) format('woff2')`,
+    weight: '400 600',
+    display: 'swap',
+    unicodeRange,
+  });
+  return [
+    face(
+      'libre-franklin-latin.woff2',
+      'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD'
+    ),
+    face(
+      'libre-franklin-latin-ext.woff2',
+      'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF'
+    ),
+  ];
 }
+
+export const STRIPE_APPEARANCE: Appearance = {
+  theme: 'night',
+  variables: {
+    colorPrimary: '#ffffff',
+    // Solid, for what Stripe draws on its own (menus, the loader): the glass
+    // card's colour over a dark photograph. The fields themselves use `rules`.
+    colorBackground: '#1c1c21',
+    colorText: '#ffffff',
+    colorTextSecondary: LABEL,
+    colorTextPlaceholder: 'rgba(255, 255, 255, 0.42)',
+    colorDanger: DANGER,
+    iconColor: LABEL,
+    fontFamily: "'Libre Franklin', system-ui, sans-serif",
+    // 16px: a smaller field makes iPhones zoom in when it's tapped.
+    fontSizeBase: '16px',
+    borderRadius: '12px',
+    spacingUnit: '4px',
+    logoColor: 'dark',
+  },
+  rules: {
+    '.Input': { backgroundColor: FIELD_FILL, border: `1px solid ${FIELD_EDGE}`, boxShadow: 'none' },
+    '.Input:focus': { border: `1px solid ${FOCUS_EDGE}`, boxShadow: '0 0 0 3px rgba(255, 255, 255, 0.14)' },
+    '.Input--invalid': { border: `1px solid ${DANGER}`, boxShadow: 'none' },
+    '.Label': { color: LABEL, fontSize: '13px' },
+    '.Tab': { backgroundColor: 'rgba(255, 255, 255, 0.04)', border: `1px solid ${FIELD_EDGE}`, boxShadow: 'none', color: LABEL },
+    '.Tab:hover': { color: '#ffffff' },
+    '.Tab--selected': { backgroundColor: 'rgba(255, 255, 255, 0.1)', border: `1px solid ${FOCUS_EDGE}`, boxShadow: 'none', color: '#ffffff' },
+    '.Tab--selected:focus': { boxShadow: '0 0 0 3px rgba(255, 255, 255, 0.14)' },
+    '.TabIcon': { fill: LABEL },
+    '.TabIcon--selected': { fill: '#ffffff' },
+    '.Error': { color: DANGER },
+  },
+};

@@ -134,6 +134,14 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // Checkout's typeface for Stripe's Payment Element (app/checkout/_lib/
+      // appearance.ts). The element runs in Stripe's iframe on Stripe's own
+      // origin, and a font loaded from another origin needs this header, or
+      // the browser blocks it and Stripe silently falls back to another face.
+      {
+        source: "/fonts/:path*",
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+      },
       // Public pages are cached at Cloudflare, so nothing under /api may be:
       // these answers are per-user (session, bookings, messages) or must be
       // live (prices at checkout). A handler that sets its own Cache-Control
