@@ -11,10 +11,10 @@
     "test": "bun test"
   },
   "dependencies": {
-    "fumadocs-core": "^16.20.0",
-    "fumadocs-mdx": "^16.0.0",
+    "fumadocs-core": "^16.20.4",
+    "fumadocs-mdx": "^16.1.1",
     "fumadocs-ui": "npm:@fumadocs/base-ui@^16.17.7",
-    "lucide-react": "^1.88.0",
+    "lucide-react": "^1.89.0",
     "next": "^16.5.1",
     "postcss": "^8.5.34",
     "react": "^19.3.1",
@@ -29,7 +29,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@types/bun": "^1.4.5",
     "@types/mdx": "^2.0.14",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "eslint": "^10.16.0",
