@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@ai-sdk/mistral": "4.0.98",
-    "@ai-sdk/openai-compatible": "3.0.103",
+    "@ai-sdk/openai-compatible": "3.0.104",
     "ai": "7.1.4"
   },
   "devDependencies": {
