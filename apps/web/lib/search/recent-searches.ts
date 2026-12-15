@@ -114,14 +114,34 @@ function store(storage: RecentStorage, entries: RecentSearch[]): void {
   }
 }
 
+/** The guest's local date as YYYY-MM-DD. */
+export function localToday(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** A check-in before `today` (the guest's local date, YYYY-MM-DD). */
+function datesPast(r: RecentSearch, today: string): boolean {
+  return Boolean(r.checkIn) && r.checkIn < today;
+}
+
+/**
+ * The search without its dates once the check-in has passed, so it runs undated
+ * instead of asking for an arrival in the past. Used when a kept search is read,
+ * and again when it is picked: a page left open overnight still lists yesterday's dates.
+ */
+export function withCurrentDates(r: RecentSearch, today: string): RecentSearch {
+  return datesPast(r, today) ? { ...r, checkIn: "", checkOut: "" } : r;
+}
+
 /**
  * The kept searches, newest first. `today` is the guest's local date, YYYY-MM-DD.
  * Expired and invalid entries are deleted from storage, not only hidden.
  */
 export function readRecentSearches(storage: RecentStorage, today: string, now: number): RecentSearch[] {
   const { entries, dropped } = load(storage, now);
-  const past = (e: RecentSearch) => Boolean(e.checkIn) && e.checkIn < today;
-  const kept = entries.map((e) => (past(e) ? { ...e, checkIn: "", checkOut: "" } : e));
+  const past = (e: RecentSearch) => datesPast(e, today);
+  const kept = entries.map((e) => withCurrentDates(e, today));
   // Dates already past are deleted as well, so they are not kept for the full 90 days.
   if (dropped || entries.some(past)) store(storage, dedupe(kept));
   return dedupe(kept).slice(0, MAX_RECENT_SEARCHES);

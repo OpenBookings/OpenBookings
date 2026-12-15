@@ -6,16 +6,11 @@ import {
   type RecentSearch,
   clearRecentSearches,
   deviceStorage,
+  localToday,
   readRecentSearches,
   saveRecentSearch,
 } from "@/lib/search/recent-searches";
 import type { SearchCriteria } from "@/lib/search/search-request";
-
-/** The guest's local date as YYYY-MM-DD. */
-function localToday(now: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 /**
  * The last searches, kept in this browser only, and only once the guest accepted cookies.

@@ -9,6 +9,7 @@ import { GuestSelector } from "@/components/plug-in/GuestSelector";
 import { SearchLight } from "@/components/search/SearchLight";
 import { Spinner } from "@/components/ui/spinner";
 import { compactDateRange, compactGuests, shortDate } from "@/components/search/search-bar-labels";
+import { localToday, withCurrentDates } from "@/lib/search/recent-searches";
 import { searchBlocker, type SearchBlocker } from "@/lib/search/search-request";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -167,7 +168,10 @@ export function SearchBarOverlay({
   const recentList: RecentSearchesProp | undefined = recent && {
     items: recent.items,
     onClear: recent.onClear,
-    onPick: (r) => {
+    onPick: (picked) => {
+      // Picked from a list read earlier: on a page left open overnight its check-in can
+      // have passed since. Then it runs without dates rather than with a past arrival.
+      const r = withCurrentDates(picked, localToday(new Date()));
       setBlocked(null);
       posthog.capture("search_initiated", {
         destination: r.destination,

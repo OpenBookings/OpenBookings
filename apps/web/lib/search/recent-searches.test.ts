@@ -6,10 +6,12 @@ import {
   RECENT_SEARCH_DAYS,
   clearRecentSearches,
   deviceStorage,
+  localToday,
   readRecentSearches,
   recentSearchLines,
   saveRecentSearch,
   shouldWipeRecentSearches,
+  withCurrentDates,
 } from "./recent-searches";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -308,5 +310,42 @@ describe("blocked storage", () => {
         restore();
       }
     });
+  });
+});
+
+describe("withCurrentDates (a search picked from a list read earlier)", () => {
+  const kept = (checkIn: string, checkOut: string) => ({ ...search({ checkIn, checkOut }), savedAt: NOW });
+
+  test("drops both dates once the check-in has passed", () => {
+    expect(withCurrentDates(kept("2026-12-14", "2026-12-16"), TODAY)).toEqual(kept("", ""));
+  });
+
+  test("keeps a check-in today or later", () => {
+    const today = kept("2026-12-15", "2026-12-17");
+    expect(withCurrentDates(today, TODAY)).toBe(today);
+    const later = kept("2027-01-15", "2027-01-17");
+    expect(withCurrentDates(later, TODAY)).toBe(later);
+  });
+
+  test("leaves an undated search alone", () => {
+    const undated = kept("", "");
+    expect(withCurrentDates(undated, TODAY)).toBe(undated);
+  });
+
+  test("a list read yesterday, picked today", () => {
+    const [item] = (() => {
+      const s = memoryStorage();
+      saveRecentSearch(s, search({ checkIn: "2026-12-15", checkOut: "2026-12-17" }), NOW);
+      return readRecentSearches(s, TODAY, NOW);
+    })();
+    expect(item!.checkIn).toBe("2026-12-15");
+    expect(withCurrentDates(item!, "2026-12-16")).toMatchObject({ checkIn: "", checkOut: "", destination: "Rome, Italy" });
+  });
+});
+
+describe("localToday", () => {
+  test("is the local calendar date, zero-padded", () => {
+    expect(localToday(new Date(2027, 0, 5, 23, 59))).toBe("2027-01-05");
+    expect(localToday(new Date(2026, 11, 15, 0, 0))).toBe("2026-12-15");
   });
 });
