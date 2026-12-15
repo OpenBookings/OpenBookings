@@ -37,6 +37,8 @@ describe("mapSearchResult", () => {
     }));
   test("no nights → undated", () =>
     expect(mapSearchResult({ ...base, nights: [] }).availability).toEqual({ status: "undated" }));
+  test("no nights → not refundable", () =>
+    expect(mapSearchResult({ ...base, nights: [], free_cancellation_until: undefined }).refundable).toBe(false));
   test("no image, no distance", () =>
     expect(mapSearchResult({ ...base, hero_image_url: null })).toMatchObject({ cover: null, distanceKm: null }));
 });

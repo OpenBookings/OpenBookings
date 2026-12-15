@@ -11,19 +11,14 @@ import { freeCancellationUntil, isValidTimeZone, perRoomParty, snapshotTier } fr
 import type { RoomRow } from "@openbookings/pricing";
 import { getPostHogClient } from "@openbookings/analytics/server";
 import { NextRequest, NextResponse } from "next/server";
-import { parseStayInput, todayInZone, type StayInput } from "@/lib/booking/stay-input";
+import { todayInZone } from "@/lib/booking/stay-input";
+import type { HotelSearchApiResult } from "@/lib/search-results";
 import { orderByAvailability, priceCandidates } from "./availability-order";
-import { pointBoundErrors } from "./search-bounds";
 import { priceSearchStays } from "./search-pricing";
+import { parseSearchParams, SEARCH_RADIUS_M, type DatedSearch, type SearchInput } from "./search-params";
 import { resolveSearchTarget } from "./search-target";
+import { buildUndatedSearchQuery } from "./undated-search";
 import { checkRateLimit, getClientIP } from "@/lib/rateLimit";
-
-type SearchInput = StayInput & {
-  lat: number;
-  lon: number;
-  /** The destination label the guest searched, for naming generated demo hotels. */
-  place: string | null;
-};
 
 /**
  * Search spans every EU time zone and has no single property's, so "in the
@@ -32,31 +27,6 @@ type SearchInput = StayInput & {
  * where they are. The stay quote and booking intents use the property's zone.
  */
 const SEARCH_ZONE = "Atlantic/Azores";
-
-/** Parse and validate URL params. Nothing reaches generate_series unless this passes. */
-function parseSearchParams(searchParams: URLSearchParams): { input: SearchInput | null; errors: string[] } {
-  const errors: string[] = [];
-  const coordinate = (name: "lat" | "lon"): number => {
-    const v = searchParams.get(name);
-    if (v == null || v === "") {
-      errors.push(`${name} is required`);
-      return NaN;
-    }
-    const n = Number(v);
-    if (Number.isNaN(n)) errors.push(`${name} must be a number`);
-    return n;
-  };
-  const lat = coordinate("lat");
-  const lon = coordinate("lon");
-  if (errors.length === 0) errors.push(...pointBoundErrors({ lat, lon }));
-
-  const stay = parseStayInput(searchParams, todayInZone(SEARCH_ZONE));
-  if (!stay.ok) errors.push(...stay.errors);
-  if (errors.length > 0 || !stay.ok) return { input: null, errors };
-
-  const place = searchParams.get("place")?.trim().slice(0, 200) || null;
-  return { input: { ...stay.value, lat, lon, place }, errors };
-}
 
 /**
  * Testing mode: the first search near a point creates the eight demo hotels
@@ -165,7 +135,7 @@ candidate_rooms AS (
     AND ST_DWithin(
       p.location::geography,
       ST_SetSRID(ST_MakePoint(u.lng, u.lat), 4326)::geography,
-      250000
+      ${SEARCH_RADIUS_M}
     )
 ),
 
@@ -291,7 +261,7 @@ LEFT JOIN LATERAL (
 `;
 }
 
-async function runSearch(input: SearchInput, testing: boolean) {
+async function runSearch(input: DatedSearch, testing: boolean) {
   const result = await getDb().execute<RoomRow>(buildHotelSearchQuery(input.lat, input.lon, input.checkIn, input.checkOut, testing))
   const rows = result.rows
   if (rows.length === 0) return []
@@ -346,8 +316,32 @@ async function runSearch(input: SearchInput, testing: boolean) {
   return orderByAvailability(results, { testing })
 }
 
+type UndatedRow = Pick<
+  HotelSearchApiResult,
+  "hotel_id" | "hotel_name" | "hotel_slug" | "city" | "country" | "hero_image_url" | "distance_m"
+>;
+
+/** Hotels in the area, nearest first, with nothing priced: no dates, no stay to quote. */
+async function runUndatedSearch(input: { lat: number; lon: number }, testing: boolean): Promise<HotelSearchApiResult[]> {
+  const result = await getDb().execute<UndatedRow>(buildUndatedSearchQuery(input.lat, input.lon, testing))
+  return result.rows.map(row => ({
+    ...row,
+    // node-postgres hands back float8 as a number, but be strict about it.
+    distance_m: Number(row.distance_m),
+    room_name: "",
+    room_description: "",
+    currency: "EUR",
+    is_refundable: false,
+    total_price_cents: 0,
+    nights: [],
+  }))
+}
+
 /** Analytics properties, under the names the search events have always used. */
 function searchProperties(i: SearchInput) {
+  if (!i.dated) {
+    return { lat: i.lat, lon: i.lon, checkin: null, checkout: null, dated: false }
+  }
   return {
     lat: i.lat,
     lon: i.lon,
@@ -357,6 +351,7 @@ function searchProperties(i: SearchInput) {
     children: i.children,
     infants: i.infants,
     rooms: i.rooms,
+    dated: true,
   }
 }
 
@@ -369,7 +364,7 @@ export async function GET(request: NextRequest) {
   if (target.lat != null) searchParams.set("lat", target.lat)
   if (target.lon != null) searchParams.set("lon", target.lon)
   if (target.place) searchParams.set("place", target.place)
-  const { input, errors } = parseSearchParams(searchParams)
+  const { input, errors } = parseSearchParams(searchParams, todayInZone(SEARCH_ZONE))
   const distinctId = request.headers.get("x-posthog-distinct-id") ?? "anonymous"
 
   if (!input) {
@@ -381,7 +376,7 @@ export async function GET(request: NextRequest) {
 
   let results
   try {
-    results = await runSearch(input, testing)
+    results = input.dated ? await runSearch(input, testing) : await runUndatedSearch(input, testing)
   } catch (err) {
     const message = err instanceof Error ? err.message : "Database error"
 

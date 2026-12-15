@@ -64,8 +64,13 @@ export function mapSearchResult(result: HotelSearchApiResult): StayPosterData {
     location: `${result.city}, ${result.country}`,
     distanceKm: Number.isFinite(result.distance_m) ? (result.distance_m as number) / 1000 : null,
     // "Free cancellation" only while the free window for these dates is open.
+    // Without dates there is no window to speak of.
     refundable:
-      result.free_cancellation_until !== undefined ? result.free_cancellation_until !== null : result.is_refundable,
+      nights === 0
+        ? false
+        : result.free_cancellation_until !== undefined
+          ? result.free_cancellation_until !== null
+          : result.is_refundable,
     // Host highlights aren't modelled yet.
     highlights: [],
     // Tint and focal point come from the cover pipeline, which doesn't exist yet.
