@@ -1,0 +1,134 @@
+import { describe, expect, test } from "bun:test";
+import type { SearchCriteria } from "./search-request";
+import {
+  MAX_RECENT_SEARCHES,
+  RECENT_SEARCHES_KEY,
+  RECENT_SEARCH_DAYS,
+  clearRecentSearches,
+  readRecentSearches,
+  recentSearchLines,
+  saveRecentSearch,
+} from "./recent-searches";
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  };
+}
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 15, 12);
+const TODAY = "2026-12-15";
+
+function search(over: Partial<SearchCriteria> = {}): SearchCriteria {
+  return {
+    destination: "Rome, Italy",
+    checkIn: "2027-01-15",
+    checkOut: "2027-01-17",
+    adults: 2,
+    children: 0,
+    infants: 0,
+    rooms: 1,
+    lat: null,
+    lon: null,
+    ...over,
+  };
+}
+
+describe("recent searches", () => {
+  test("keeps the newest first and at most five", () => {
+    const s = memoryStorage();
+    for (let i = 0; i < 7; i++) saveRecentSearch(s, search({ destination: `Town ${i}` }), NOW + i);
+    const items = readRecentSearches(s, TODAY, NOW + 10);
+    expect(items).toHaveLength(MAX_RECENT_SEARCHES);
+    expect(items.map((r) => r.destination)).toEqual(["Town 6", "Town 5", "Town 4", "Town 3", "Town 2"]);
+  });
+
+  test("saving an equal search again moves it to the top", () => {
+    const s = memoryStorage();
+    saveRecentSearch(s, search({ destination: "Rome" }), NOW);
+    saveRecentSearch(s, search({ destination: "Paris" }), NOW + 1);
+    saveRecentSearch(s, search({ destination: " rome " }), NOW + 2);
+    const items = readRecentSearches(s, TODAY, NOW + 3);
+    expect(items.map((r) => r.destination.trim())).toEqual(["rome", "Paris"]);
+  });
+
+  test("drops entries older than 90 days", () => {
+    const s = memoryStorage();
+    saveRecentSearch(s, search({ destination: "Old" }), NOW - (RECENT_SEARCH_DAYS + 1) * DAY);
+    saveRecentSearch(s, search({ destination: "New" }), NOW - DAY);
+    expect(readRecentSearches(s, TODAY, NOW).map((r) => r.destination)).toEqual(["New"]);
+  });
+
+  test("a past check-in loses its dates and merges with an equal dateless entry", () => {
+    const s = memoryStorage();
+    saveRecentSearch(s, search({ checkIn: "", checkOut: "" }), NOW - 2);
+    saveRecentSearch(s, search({ checkIn: "2026-12-01", checkOut: "2026-12-03" }), NOW - 1);
+    const items = readRecentSearches(s, TODAY, NOW);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ checkIn: "", checkOut: "" });
+    expect(items[0]?.savedAt).toBe(NOW - 1);
+  });
+
+  test("a check-in of today is kept", () => {
+    const s = memoryStorage();
+    saveRecentSearch(s, search({ checkIn: TODAY, checkOut: "2026-12-16" }), NOW);
+    expect(readRecentSearches(s, TODAY, NOW)[0]?.checkIn).toBe(TODAY);
+  });
+
+  test("corrupt storage reads as empty", () => {
+    expect(readRecentSearches(memoryStorage({ [RECENT_SEARCHES_KEY]: "{nope" }), TODAY, NOW)).toEqual([]);
+    expect(readRecentSearches(memoryStorage({ [RECENT_SEARCHES_KEY]: '{"a":1}' }), TODAY, NOW)).toEqual([]);
+  });
+
+  test("invalid entries are dropped", () => {
+    const good = { ...search(), savedAt: NOW };
+    const raw = JSON.stringify([{ destination: 3 }, null, good]);
+    expect(readRecentSearches(memoryStorage({ [RECENT_SEARCHES_KEY]: raw }), TODAY, NOW)).toHaveLength(1);
+  });
+
+  test("does not save without a destination, nor keep coordinates", () => {
+    const s = memoryStorage();
+    saveRecentSearch(s, search({ destination: "  " }), NOW);
+    expect(readRecentSearches(s, TODAY, NOW)).toEqual([]);
+    saveRecentSearch(s, search({ lat: "1", lon: "2" }), NOW);
+    expect(s.getItem(RECENT_SEARCHES_KEY)).not.toContain("lat");
+  });
+
+  test("swallows storage errors", () => {
+    const broken = {
+      getItem: () => {
+        throw new Error("no");
+      },
+      setItem: () => {
+        throw new Error("full");
+      },
+      removeItem: () => {
+        throw new Error("no");
+      },
+    };
+    expect(() => saveRecentSearch(broken, search(), NOW)).not.toThrow();
+    expect(readRecentSearches(broken, TODAY, NOW)).toEqual([]);
+    expect(() => clearRecentSearches(broken)).not.toThrow();
+  });
+
+  test("clear empties the list", () => {
+    const s = memoryStorage();
+    saveRecentSearch(s, search(), NOW);
+    clearRecentSearches(s);
+    expect(readRecentSearches(s, TODAY, NOW)).toEqual([]);
+  });
+
+  test("lines without dates", () => {
+    const r = { ...search({ destination: "Lisbon, Portugal", checkIn: "", checkOut: "", adults: 1, children: 2, infants: 1 }), savedAt: NOW };
+    expect(recentSearchLines(r)).toEqual({ place: "Lisbon, Portugal", detail: "1 adult, 2 children, 1 infant" });
+  });
+
+  test("lines with dates and rooms", () => {
+    const r = { ...search({ destination: "Porto", checkIn: "2027-02-03", checkOut: "2027-02-05", children: 1, rooms: 2 }), savedAt: NOW };
+    expect(recentSearchLines(r).detail).toBe("3–5 Feb · 2 adults, 1 child · 2 rooms");
+  });
+});
