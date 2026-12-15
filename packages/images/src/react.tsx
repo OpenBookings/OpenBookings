@@ -52,6 +52,16 @@ function rememberBackdrop(id: string) {
 }
 
 /**
+ * The id to store for this visitor, or null when the stored one is still a
+ * known backdrop and must be kept. Exported for tests: the hook must never
+ * replace a saved photo with a random one.
+ */
+export function backdropToRemember(list: readonly Backdrop[], storedId: string | null): string | null {
+  const { backdrop, persist } = pickBackdrop(list, storedId);
+  return backdrop && persist ? backdrop.id : null;
+}
+
+/**
  * The visitor's backdrop, picked in the browser from the id in their cookie.
  *
  * Picking here rather than on the server keeps the page's HTML the same for
@@ -65,8 +75,11 @@ export function useBackdrop(list: readonly Backdrop[]): Backdrop | null {
 
   useEffect(() => {
     if (known || list.length === 0) return;
-    const { backdrop } = pickBackdrop(list, null);
-    if (backdrop) rememberBackdrop(backdrop.id);
+    // `known` can be null only because this is the hydration render, which
+    // uses the server snapshot (no cookie). Read the cookie itself before
+    // picking, or a returning visitor's photo is replaced by a random one.
+    const id = backdropToRemember(list, readStoredId());
+    if (id) rememberBackdrop(id);
   }, [known, list]);
 
   return known;
