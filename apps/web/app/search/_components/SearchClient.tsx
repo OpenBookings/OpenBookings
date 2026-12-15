@@ -10,6 +10,8 @@ import {
   type StayPosterData,
 } from "@/components/search/stay-poster-data";
 import { SearchBarOverlay } from "@/components/search/SearchBar";
+import { useRecentSearches } from "@/components/search/use-recent-searches";
+import type { RecentSearch } from "@/lib/search/recent-searches";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SlidersHorizontal } from "lucide-react";
 import { GlassBackdrop } from "@/components/GlassBackdrop";
@@ -17,7 +19,7 @@ import type { Backdrop } from "@openbookings/images";
 import { useBackdrop } from "@openbookings/images/react";
 import { mapSearchResult, type HotelSearchApiResult } from "@/lib/search-results";
 import {
-  hasDestination,
+  isDated,
   isSearchable,
   readSearch,
   searchApiQuery,
@@ -25,9 +27,11 @@ import {
   searchHref,
   searchingLabel,
   stayQuery,
+  type SearchCriteria,
   type SearchFailure,
 } from "@/lib/search/search-request";
 import { useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import { useEffect, useMemo, useState, Suspense } from "react";
 
 const NO_HOTELS: StayPosterData[] = [];
@@ -131,6 +135,8 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   }, [request, committed]);
 
   const stayLink = useMemo(() => stayQuery(committed), [committed]);
+  // Without dates there are hotels but no prices: nothing to show per night or sort by.
+  const dated = isDated(committed);
 
   const sortedHotels = useMemo(() => {
     const list = [...hotels];
@@ -149,10 +155,27 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
     rooms !== committed.rooms;
 
 
-  function performSearch() {
-    // Coordinates belong to the place the URL named, not to a newly picked one.
-    const samePlace = destination === committed.destination;
-    const href = searchHref({
+  // Coordinates belong to the place the URL named, not to a newly picked one.
+  const samePlace = destination === committed.destination;
+  const lat = samePlace ? committed.lat : null;
+  const lon = samePlace ? committed.lon : null;
+
+  const recentSearches = useRecentSearches();
+
+  /**
+   * "Select dates" on an undated card: the bar's own date picker. It is a full-screen
+   * overlay, so it shows wherever the guest has scrolled to. Under it the page jumps
+   * back to the bar (no animation, it can't be seen), so Search is right there once the
+   * picker closes. Before the overlay locks the page's scroll.
+   */
+  function selectDatesFromCard() {
+    posthog.capture("date_picker_opened", { source: "card" });
+    window.scrollTo({ top: 0, behavior: "instant" });
+    setOpenDatePicker(true);
+  }
+
+  function performSearch(
+    criteria: SearchCriteria = {
       destination,
       checkIn,
       checkOut,
@@ -160,13 +183,39 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
       children: childCount,
       infants,
       rooms,
-      lat: samePlace ? committed.lat : null,
-      lon: samePlace ? committed.lon : null,
-    });
+      lat,
+      lon,
+    },
+  ) {
+    recentSearches.save(criteria);
     // Not router.push: the page is the same for every search, so asking the
     // server for it again would only add a wait. Next keeps useSearchParams in
     // step with the URL.
-    window.history.pushState(null, "", href);
+    window.history.pushState(null, "", searchHref(criteria));
+  }
+
+  /** A recent search fills the bar and runs as it was kept, without waiting for the state. */
+  function pickRecent(r: RecentSearch) {
+    setDestination(r.destination);
+    setCheckIn(r.checkIn);
+    setCheckOut(r.checkOut);
+    setAdults(r.adults);
+    setChildCount(r.children);
+    setInfants(r.infants);
+    setRooms(r.rooms);
+    setOpenSearchBar(false);
+    // Kept without coordinates: the place name is searched again.
+    performSearch({
+      destination: r.destination,
+      checkIn: r.checkIn,
+      checkOut: r.checkOut,
+      adults: r.adults,
+      children: r.children,
+      infants: r.infants,
+      rooms: r.rooms,
+      lat: null,
+      lon: null,
+    });
   }
 
   return (
@@ -199,8 +248,12 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             setOpenDatePicker={setOpenDatePicker}
             openGuestSelector={openGuestSelector}
             setOpenGuestSelector={setOpenGuestSelector}
-            onSearch={performSearch}
-            isDirty={isDirty}
+            onSearch={() => performSearch()}
+            recent={{ items: recentSearches.items, onPick: pickRecent, onClear: recentSearches.clear }}
+            lat={lat}
+            lon={lon}
+            // A page without a search keeps Search pressable, so the bar can say what is missing.
+            isDirty={isDirty || !isSearchable(committed)}
             isSearching={isLoading}
           />
           {/* Results bar */}
@@ -208,50 +261,61 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             <p aria-live="polite" className="font-sans text-sm text-white/60">
               {isLoading ? (
                 <SearchingText key={request} label={searchingLabel(committed)} />
-              ) : current && !failure ? (
+              ) : current && !failure && dated ? (
                 <>
                   We found{" "}
                   <span className="font-semibold text-white/90">{sortedHotels.length}</span>{" "}
                   {sortedHotels.length === 1 ? "place that fits" : "places that fit"} your search
                 </>
+              ) : current && !failure && sortedHotels.length > 0 ? (
+                <>
+                  <span className="font-semibold text-white/90">{sortedHotels.length}</span>{" "}
+                  {sortedHotels.length === 1 ? "hotel" : "hotels"}
+                  {committed.destination.trim() ? ` near ${committed.destination.trim()}` : ""}. Add your dates to
+                  see prices.
+                </>
               ) : null}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Show prices as"
-                className="flex h-9 items-center rounded-xl border border-white/20 bg-white/10 p-0.5 backdrop-blur-sm"
-              >
-                {PRICE_MODES.map(({ mode, label }) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={priceMode === mode}
-                    onClick={() => setPriceMode(mode)}
-                    className={
-                      priceMode === mode
-                        ? "h-full rounded-[10px] bg-white px-3 font-sans text-sm text-[#111114] transition-colors"
-                        : "h-full rounded-[10px] px-3 font-sans text-sm text-white/80 transition-colors hover:text-white"
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {dated && (
+                <div
+                  role="group"
+                  aria-label="Show prices as"
+                  className="flex h-9 items-center rounded-xl border border-white/20 bg-white/10 p-0.5 backdrop-blur-sm"
+                >
+                  {PRICE_MODES.map(({ mode, label }) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={priceMode === mode}
+                      onClick={() => setPriceMode(mode)}
+                      className={
+                        priceMode === mode
+                          ? "h-full rounded-[10px] bg-white px-3 font-sans text-sm text-[#111114] transition-colors"
+                          : "h-full rounded-[10px] px-3 font-sans text-sm text-white/80 transition-colors hover:text-white"
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button className="flex h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 font-sans text-sm text-white/80 backdrop-blur-sm transition-colors hover:bg-white/15">
                 <SlidersHorizontal className="h-4 w-4 text-white/50" />
                 Filters
               </button>
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="h-9 w-44 rounded-xl border border-white/20 bg-white/10 font-sans text-sm text-white/80 backdrop-blur-sm focus:ring-0 focus:ring-offset-0 [&>svg]:text-white/50">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl border border-white/20 bg-[rgba(18,18,18,0.96)] backdrop-blur-md">
-                  <SelectItem value="top" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Recommended</SelectItem>
-                  <SelectItem value="price_asc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: low to high</SelectItem>
-                  <SelectItem value="price_desc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: high to low</SelectItem>
-                </SelectContent>
-              </Select>
+              {dated && (
+                <Select value={sortBy} onValueChange={setSortBy}>
+                  <SelectTrigger className="h-9 w-44 rounded-xl border border-white/20 bg-white/10 font-sans text-sm text-white/80 backdrop-blur-sm focus:ring-0 focus:ring-offset-0 [&>svg]:text-white/50">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl border border-white/20 bg-[rgba(18,18,18,0.96)] backdrop-blur-md">
+                    <SelectItem value="top" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Recommended</SelectItem>
+                    <SelectItem value="price_asc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: low to high</SelectItem>
+                    <SelectItem value="price_desc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: high to low</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
             </div>
           </div>
         </div>
@@ -286,11 +350,11 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             </div>
           ) : sortedHotels.length === 0 ? (
             <p className="text-center font-sans text-sm text-white/60">
-              {current
-                ? "No hotels matched your search. Try different dates or guest counts."
-                : hasDestination(committed)
-                  ? "Add your dates to see available hotels."
-                  : "Search for a destination to see available hotels."}
+              {!current
+                ? "Search for a destination to see available hotels."
+                : dated
+                  ? "No hotels matched your search. Try different dates or guest counts."
+                  : "No hotels in this area yet."}
             </p>
           ) : (
             <ul aria-label={resultsListLabel(sortedHotels.length, committed.destination)} className={RESULTS_GRID}>
@@ -301,7 +365,13 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
                   className="fill-mode-backwards motion-safe:animate-in motion-safe:duration-500 motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
                 >
                   {/* The first row is above the fold at every width. */}
-                  <StayPosterCard stay={stay} priceMode={priceMode} href={`/p/${stay.slug}${stayLink}`} priority={index < 3} />
+                  <StayPosterCard
+                    stay={stay}
+                    priceMode={priceMode}
+                    href={`/p/${stay.slug}${stayLink}`}
+                    priority={index < 3}
+                    onSelectDates={selectDatesFromCard}
+                  />
                 </li>
               ))}
             </ul>

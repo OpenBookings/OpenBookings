@@ -17,10 +17,10 @@ export const CONSENT_SITES: Record<
   }
 > = {
   guest: {
-    version: 2,
+    version: 3,
     emailTrackingFrom: 2,
     acceptCovers:
-      "We use analytics cookies and session recording to understand how you use our service and improve it. You can decline and nothing will be set.",
+      "We use analytics cookies and session recording to understand how you use our service and improve it, and remember your last searches on this device. You can decline and none of this will be set.",
   },
   host: {
     version: 2,

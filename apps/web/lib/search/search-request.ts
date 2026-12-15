@@ -36,9 +36,24 @@ export function hasDestination(s: Pick<SearchCriteria, "destination" | "lat" | "
   return Boolean(s.destination.trim() || (s.lat && s.lon));
 }
 
-/** Whether there is enough to ask the server for hotels. */
+/** Whether the stay has both dates; without them the search lists hotels, not prices. */
+export function isDated(s: SearchCriteria): boolean {
+  return Boolean(s.checkIn && s.checkOut);
+}
+
+/** Whether there is enough to ask the server for hotels: a destination is enough. */
 export function isSearchable(s: SearchCriteria): boolean {
-  return Boolean(hasDestination(s) && s.checkIn && s.checkOut);
+  return hasDestination(s);
+}
+
+export type SearchBlocker = { field: "destination" | "dates"; message: string };
+
+/** What stops the search bar from searching, if anything. A missing destination comes first. */
+export function searchBlocker(s: SearchCriteria): SearchBlocker | null {
+  if (!hasDestination(s)) return { field: "destination", message: "Enter a destination to start searching." };
+  if (s.checkIn && !s.checkOut) return { field: "dates", message: "Choose a check-out date." };
+  if (s.checkOut && !s.checkIn) return { field: "dates", message: "Choose a check-in date." };
+  return null;
 }
 
 /** The /search URL for a search; `readSearch` reads it back. */
@@ -60,14 +75,15 @@ export function searchHref(s: SearchCriteria): string {
 
 /** The query for GET /api/query. */
 export function searchApiQuery(s: SearchCriteria): string {
-  const params = new URLSearchParams({
-    checkin: s.checkIn,
-    checkout: s.checkOut,
-    adults: String(s.adults),
-    children: String(s.children),
-    infants: String(s.infants),
-    rooms: String(s.rooms),
-  });
+  const params = new URLSearchParams();
+  if (isDated(s)) {
+    params.set("checkin", s.checkIn);
+    params.set("checkout", s.checkOut);
+  }
+  params.set("adults", String(s.adults));
+  params.set("children", String(s.children));
+  params.set("infants", String(s.infants));
+  params.set("rooms", String(s.rooms));
   // The server resolves the name; coordinates only if the URL carries them.
   if (s.destination) params.set("destination", s.destination);
   if (s.lat && s.lon) {

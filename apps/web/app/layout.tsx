@@ -4,6 +4,7 @@ import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
 import { CookieBanner } from "@/components/CookieBanner";
 import { NavigationProgress } from "@/components/NavigationProgress";
+import { RecentSearchesConsentGate } from "@/components/search/RecentSearchesConsentGate";
 import { NAV_HINT_SCRIPT } from "@/lib/nav-hint";
 import { documentVersionId, getCurrentVersion, getDocument } from "@/lib/legal/documents";
 import "./globals.css";
@@ -84,6 +85,7 @@ export default function RootLayout({
         <CookieConsentProvider site="guest" documentId={PRIVACY_DOC_ID}>
           <PostHogProvider>
             <AnalyticsIdentity />
+            <RecentSearchesConsentGate />
             <CookieBanner />
             {children}
           </PostHogProvider>

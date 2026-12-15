@@ -23,7 +23,7 @@ describe("parseConsentVersion", () => {
 
 describe("consentBannerVersion", () => {
   test("joins the version and the document id", () => {
-    expect(consentBannerVersion("guest", "privacy@2026-12-12/en")).toBe("2+privacy@2026-12-12/en");
+    expect(consentBannerVersion("guest", "privacy@2026-12-15/en")).toBe("3+privacy@2026-12-15/en");
   });
   test("without a document it is the version alone", () => {
     expect(consentBannerVersion("host")).toBe("2");
@@ -44,6 +44,9 @@ describe("emailTrackingAllowed", () => {
     expect(emailTrackingAllowed("2.0+privacy@2026-12-12/en")).toBe(true);
     expect(emailTrackingAllowed("2+host-privacy@2026-12-14/en")).toBe(true);
   });
+  test("and in later versions, whose Accept still covers it", () => {
+    expect(emailTrackingAllowed("3+privacy@2026-12-15/en")).toBe(true);
+  });
   test("not before it", () => {
     expect(emailTrackingAllowed("1+privacy@2026-10-03/en")).toBe(false);
   });
@@ -54,7 +57,11 @@ describe("emailTrackingAllowed", () => {
 
 // sha256 of each acceptCovers text, by site and version.
 const PINNED: Record<ConsentSite, Record<number, string[]>> = {
-  guest: { 2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"] },
+  guest: {
+    2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"],
+    // Accept also covers keeping the last searches on the device.
+    3: ["7bdd377858ecbd96b0d13bfe9773cc0c34d0caba8a0d83c0a9f06e5c259381f5"],
+  },
   host: { 2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"] },
 };
 

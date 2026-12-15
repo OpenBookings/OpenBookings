@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  isDated,
   isSearchable,
   readSearch,
   searchApiQuery,
+  searchBlocker,
   searchFailure,
   searchHref,
   searchingLabel,
@@ -25,13 +27,38 @@ describe("readSearch", () => {
 });
 
 describe("isSearchable", () => {
-  test("needs a place and both dates", () => {
+  test("needs a place, and no dates", () => {
     expect(isSearchable(rome)).toBe(true);
     expect(isSearchable({ ...rome, destination: " " })).toBe(false);
-    expect(isSearchable({ ...rome, checkOut: "" })).toBe(false);
+    expect(isSearchable({ ...rome, checkIn: "", checkOut: "" })).toBe(true);
   });
   test("coordinates are a place too", () =>
     expect(isSearchable({ ...rome, destination: "", lat: "41.9", lon: "12.5" })).toBe(true));
+});
+
+describe("isDated", () => {
+  test("needs both dates", () => {
+    expect(isDated(rome)).toBe(true);
+    expect(isDated({ ...rome, checkOut: "" })).toBe(false);
+    expect(isDated({ ...rome, checkIn: "" })).toBe(false);
+  });
+});
+
+describe("searchBlocker", () => {
+  test("a destination is required, and wins over dates", () => {
+    const msg = "Enter a destination to start searching.";
+    expect(searchBlocker({ ...rome, destination: " " })).toEqual({ field: "destination", message: msg });
+    expect(searchBlocker({ ...rome, destination: "", checkOut: "" })).toEqual({ field: "destination", message: msg });
+  });
+  test("half a date range is refused", () => {
+    expect(searchBlocker({ ...rome, checkOut: "" })).toEqual({ field: "dates", message: "Choose a check-out date." });
+    expect(searchBlocker({ ...rome, checkIn: "" })).toEqual({ field: "dates", message: "Choose a check-in date." });
+  });
+  test("a destination alone, or with both dates, is fine", () => {
+    expect(searchBlocker({ ...rome, checkIn: "", checkOut: "" })).toBeNull();
+    expect(searchBlocker(rome)).toBeNull();
+    expect(searchBlocker({ ...rome, destination: "", lat: "41.9", lon: "12.5" })).toBeNull();
+  });
 });
 
 describe("searchHref", () => {
@@ -47,6 +74,11 @@ describe("queries", () => {
     expect(searchApiQuery(rome)).toBe("checkin=2027-01-15&checkout=2027-01-17&adults=2&children=0&infants=0&rooms=1&destination=Rome");
     expect(searchApiQuery({ ...rome, lat: "41.9" })).not.toContain("lat");
     expect(searchApiQuery({ ...rome, lat: "41.9", lon: "12.5" })).toContain("lat=41.9&lon=12.5");
+  });
+  test("the API gets no dates unless there are two", () => {
+    const q = searchApiQuery({ ...rome, checkOut: "" });
+    expect(q).not.toContain("checkin");
+    expect(q).not.toContain("checkout");
   });
   test("hotel links carry the searched stay", () => {
     expect(stayQuery(rome)).toBe("?checkin=2027-01-15&checkout=2027-01-17&adults=2&children=0&rooms=1");
@@ -64,6 +96,10 @@ describe("searchingLabel", () => {
     ));
   test("leaves out what a hand-typed URL got wrong", () =>
     expect(searchingLabel({ ...rome, destination: "", checkIn: "soon", adults: NaN })).toBe("Searching…"));
+  test("leaves out impossible dates instead of throwing", () =>
+    expect(searchingLabel({ ...rome, checkIn: "2027-13-01", checkOut: "2027-13-03" })).toBe(
+      "Searching Rome, 2 adults…",
+    ));
 });
 
 describe("searchFailure", () => {

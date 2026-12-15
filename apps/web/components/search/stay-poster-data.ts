@@ -29,7 +29,9 @@ export type StayPosterData = {
 
 export type PosterPrice =
   | { kind: "price"; amount: string; unit: string; detail: string; long: boolean; cta: "View" }
-  | { kind: "notice"; heading: string; detail: string | null; cta: "Dates" };
+  | { kind: "notice"; heading: string; detail: string | null; cta: "Dates" }
+  /** No dates searched: there is nothing to say about price, only the way to add dates. */
+  | { kind: "notice"; heading: null; detail: null; cta: "Select dates" };
 
 /** Card colour when a cover has no stored tint. Matches `--poster-tint-fallback`. */
 export const POSTER_TINT_FALLBACK = "#0c0b0d";
@@ -49,9 +51,13 @@ export function posterEyebrow(s: Pick<StayPosterData, "location" | "distanceKm">
   return s.distanceKm === null ? s.location : `${s.location} · ${formatDistance(s.distanceKm)} from centre`;
 }
 
-/** Cancellation label first (never dropped), then up to two highlights. */
-export function posterTags(s: Pick<StayPosterData, "refundable" | "highlights">): string[] {
+/**
+ * Cancellation label first, then up to two highlights. Without dates no rate is
+ * chosen, so there is nothing to say about cancellation and the label is left out.
+ */
+export function posterTags(s: Pick<StayPosterData, "refundable" | "highlights" | "availability">): string[] {
   const highlights = s.highlights.map((h) => h.trim()).filter(Boolean).slice(0, MAX_HIGHLIGHTS);
+  if (s.availability.status === "undated") return highlights;
   return [s.refundable ? "Free cancellation" : "Non-refundable", ...highlights];
 }
 
@@ -78,7 +84,7 @@ export function posterPrice(a: StayAvailability, mode: PriceMode): PosterPrice {
     };
   }
   if (a.status === "undated") {
-    return { kind: "notice", heading: "Add dates for prices", detail: null, cta: "Dates" };
+    return { kind: "notice", heading: null, detail: null, cta: "Select dates" };
   }
 
   const total = formatCents(a.totalCents);

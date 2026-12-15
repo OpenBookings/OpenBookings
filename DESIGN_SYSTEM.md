@@ -301,6 +301,8 @@ linear-gradient(to right, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.15) 35%, rgba(0,0,0,0
 
 **Overlays:** use `FocusOverlay` (`apps/web/components/plug-in/FocusOverlay.tsx`, 6 edges) — portal into `document.body`, body-scroll lock, close on backdrop click and `Escape`, inner content `max-w-3xl px-6 sm:px-8`. Never hand-roll a modal wrapper on a Glass surface.
 
+**A refused search** (`components/search/SearchBar.tsx`): a light bubble under the field it names (`bg-white/95`, `#111114` 14px/500, 10px radius, a small arrow pointing up, soft shadow, `role="alert"`) and a faint white ring on that field (`inset 0 0 0 1.5px rgba(255,255,255,0.6)` on `bg-white/12`). No amber or red. Both go as soon as that field changes.
+
 **Page scaffold** — full-viewport fixed layers, not a scrolling document:
 ```
 fixed inset-0            → background (z-0)

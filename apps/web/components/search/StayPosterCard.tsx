@@ -22,23 +22,35 @@ const PUSH_IN = "motion-safe:group-hover:scale-106 motion-safe:group-has-[a:focu
 const EDGE_ON =
   "group-hover:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.22)] group-has-[a:focus-visible]:shadow-[inset_0_0_0_1px_rgb(255_255_255/0.22)]";
 const CTA_LIFT = "motion-safe:group-hover:-translate-y-px motion-safe:group-has-[a:focus-visible]:-translate-y-px";
+const CTA = cn(
+  "flex h-11 shrink-0 items-center rounded-cta text-xs font-bold uppercase tracking-[0.12em]",
+  CTA_LIFT,
+);
+const OUTLINE_CTA = "border border-white/50 px-4 text-white";
 
 export function StayPosterCard({
   stay,
   priceMode,
   href,
   priority = false,
+  onSelectDates,
 }: {
   stay: StayPosterData;
   priceMode: PriceMode;
   href: string;
   priority?: boolean;
+  /**
+   * Opens the search bar's date picker. With it, an undated card's "Select dates" is a
+   * button of its own; the rest of the card still links to the hotel.
+   */
+  onSelectDates?: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const { cover } = stay;
   const unavailable = stay.availability.status === "unavailable";
   const price = posterPrice(stay.availability, priceMode);
+  const tags = posterTags(stay);
   const nameId = `stay-${stay.id}-name`;
 
   return (
@@ -109,9 +121,9 @@ export function StayPosterCard({
               {stay.name}
             </Link>
           </h3>
-          <p className="mt-2.5 line-clamp-2 text-[13px] leading-[1.4] text-white/78">
-            {posterTags(stay).join(" • ")}
-          </p>
+          {tags.length > 0 ? (
+            <p className="mt-2.5 line-clamp-2 text-[13px] leading-[1.4] text-white/78">{tags.join(" • ")}</p>
+          ) : null}
         </div>
 
         <div className="pointer-events-none col-start-1 row-start-2 px-5 pb-5">
@@ -137,26 +149,42 @@ export function StayPosterCard({
                 </>
               ) : (
                 <>
-                  <p className="text-[15px] font-semibold text-white/90">{price.heading}</p>
+                  {price.heading ? <p className="text-[15px] font-semibold text-white/90">{price.heading}</p> : null}
                   {price.detail ? (
                     <p className="mt-[5px] truncate text-xs leading-[1.4] text-white/66">{price.detail}</p>
                   ) : null}
                 </>
               )}
             </div>
-            <span
-              aria-hidden
-              className={cn(
-                "flex h-11 shrink-0 items-center rounded-cta text-xs font-bold uppercase tracking-[0.12em]",
-                "motion-safe:transition-transform motion-safe:duration-300",
-                CTA_LIFT,
-                price.cta === "View"
-                  ? "bg-white px-[18px] text-[#111114]"
-                  : "border border-white/50 px-4 text-white",
-              )}
-            >
-              {price.cta}
-            </span>
+            {price.cta === "Select dates" && onSelectDates ? (
+              // Not inside the link: a sibling of the heading that holds it. Positioned
+              // above the link's ::after (z-10), so a press here never opens the hotel.
+              <button
+                type="button"
+                aria-label={`Select dates for ${stay.name}`}
+                onClick={onSelectDates}
+                className={cn(
+                  CTA,
+                  OUTLINE_CTA,
+                  "pointer-events-auto relative z-20 cursor-pointer transition-[translate,background-color,border-color] duration-300",
+                  "hover:border-white hover:bg-white/12 focus-visible:border-white focus-visible:bg-white/12",
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+                )}
+              >
+                {price.cta}
+              </button>
+            ) : (
+              <span
+                aria-hidden
+                className={cn(
+                  CTA,
+                  "motion-safe:transition-transform motion-safe:duration-300",
+                  price.cta === "View" ? "bg-white px-[18px] text-[#111114]" : OUTLINE_CTA,
+                )}
+              >
+                {price.cta}
+              </span>
+            )}
           </div>
         </div>
 

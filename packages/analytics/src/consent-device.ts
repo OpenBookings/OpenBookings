@@ -115,6 +115,20 @@ export async function adoptExpiry(
 }
 
 /**
+ * Whether a `storage` event (another tab of this site wrote to storage) can have
+ * changed the consent record: the record written or removed, or the whole of
+ * localStorage cleared (`key` is null then). Events from sessionStorage, or for
+ * other keys, cannot.
+ */
+export function concernsConsent(
+  event: { key: string | null; storageArea: unknown },
+  local: unknown,
+): boolean {
+  if (event.storageArea !== local) return false;
+  return event.key === null || event.key === CONSENT_STORAGE_KEY;
+}
+
+/**
  * A random UUID. `crypto.randomUUID` is missing in older Safari and on pages
  * served from a non-secure origin; the banner must still be dismissable there.
  */

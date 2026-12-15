@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { CONSENT_STORAGE_KEY, adoptExpiry, loadConsent, newConsentUuid, saveConsent } from "./consent-device";
+import {
+  CONSENT_STORAGE_KEY,
+  adoptExpiry,
+  concernsConsent,
+  loadConsent,
+  newConsentUuid,
+  saveConsent,
+} from "./consent-device";
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = { ...initial };
@@ -123,5 +130,28 @@ describe("device consent record", () => {
     } finally {
       Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
     }
+  });
+});
+
+describe("concernsConsent (storage events from other tabs)", () => {
+  const local = memoryStorage();
+  const session = memoryStorage();
+
+  test("the consent record written or removed in another tab", () => {
+    expect(concernsConsent({ key: CONSENT_STORAGE_KEY, storageArea: local }, local)).toBe(true);
+  });
+
+  test("localStorage cleared in another tab", () => {
+    expect(concernsConsent({ key: null, storageArea: local }, local)).toBe(true);
+  });
+
+  test("other keys do not", () => {
+    expect(concernsConsent({ key: "ob_recent_searches", storageArea: local }, local)).toBe(false);
+    expect(concernsConsent({ key: "ph_abc_posthog", storageArea: local }, local)).toBe(false);
+  });
+
+  test("sessionStorage does not", () => {
+    expect(concernsConsent({ key: CONSENT_STORAGE_KEY, storageArea: session }, local)).toBe(false);
+    expect(concernsConsent({ key: null, storageArea: session }, local)).toBe(false);
   });
 });

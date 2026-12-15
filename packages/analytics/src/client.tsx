@@ -14,7 +14,15 @@ export type {
 } from 'posthog-js'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useState, useEffect, useRef, useContext, useCallback, createContext, createElement, Suspense } from 'react'
-import { CONSENT_TTL_MS, adoptExpiry, loadConsent, newConsentUuid, saveConsent, type ConsentState } from './consent-device'
+import {
+  CONSENT_TTL_MS,
+  adoptExpiry,
+  concernsConsent,
+  loadConsent,
+  newConsentUuid,
+  saveConsent,
+  type ConsentState,
+} from './consent-device'
 import { consentEventType, type ConsentEvent } from './consent-events'
 import { CONSENT_SITES, consentBannerVersion, type ConsentSite } from './consent-versions'
 import { enqueueConsentEvent, flushConsentOutbox, type FlushResult, type OutboxDeps } from './consent-outbox'
@@ -152,17 +160,28 @@ export function CookieConsentProvider({
 
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+    // Each read of the device record takes a number; only the latest one is applied,
+    // so a slow first read cannot undo a change another tab made in the meantime.
+    let latest = 0
+    const read = async () => {
+      const mine = ++latest
       let result: Awaited<ReturnType<typeof loadConsent>> = { consent: null, cid: null, backfill: false }
       try {
         result = await loadConsent(localStorage, version)
       } catch {
         // No storage: treated as no decision yet.
       }
+      return { result, current: !cancelled && mine === latest }
+    }
+
+    ;(async () => {
+      const { result, current } = await read()
       if (cancelled) return
-      cidRef.current = result.cid
-      consentRef.current = result.consent
-      if (result.consent) setConsent(result.consent)
+      if (current) {
+        cidRef.current = result.cid
+        consentRef.current = result.consent
+        if (result.consent) setConsent(result.consent)
+      }
       setLoaded(true)
       // A choice made before the consent log existed: record it once, as it stands.
       if (result.backfill && result.consent) {
@@ -171,11 +190,40 @@ export function CookieConsentProvider({
       void flush()
     })()
 
+    // The guest decided in another tab (or cleared site data): follow the device
+    // record here too, so this tab stops what consent no longer allows. That tab
+    // already logged its decision, so nothing is sent from here.
+    const onStorage = (event: StorageEvent) => {
+      let local: Storage
+      try {
+        local = localStorage
+      } catch {
+        return
+      }
+      if (!concernsConsent(event, local)) return
+      void (async () => {
+        const { result, current } = await read()
+        if (!current) return
+        const previous = consentRef.current
+        cidRef.current = result.cid
+        consentRef.current = result.consent
+        setConsent(result.consent)
+        setLoaded(true)
+        if (result.consent === previous) return
+        // The banner this tab may have reopened was answered elsewhere.
+        setReviewing(false)
+        // A withdrawal stops analytics here as well, as it did in the tab it came from.
+        if (previous === 'accepted') stopAnalytics()
+      })()
+    }
+
     const onOnline = () => void flush()
     window.addEventListener('online', onOnline)
+    window.addEventListener('storage', onStorage)
     return () => {
       cancelled = true
       window.removeEventListener('online', onOnline)
+      window.removeEventListener('storage', onStorage)
     }
   }, [flush, send, version])
 

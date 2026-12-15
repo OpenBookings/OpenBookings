@@ -13,6 +13,11 @@ describe("nightsBetween", () => {
   test("same day → null", () => expect(nightsBetween("2026-11-10", "2026-11-10")).toBeNull());
   test("reversed → null", () => expect(nightsBetween("2026-11-12", "2026-11-10")).toBeNull());
   test("garbage → null", () => expect(nightsBetween("soon", "later")).toBeNull());
+  test("impossible date → null", () => {
+    expect(nightsBetween("2027-13-01", "2027-13-03")).toBeNull();
+    expect(nightsBetween("2027-02-28", "2027-02-30")).toBeNull();
+    expect(nightsBetween("2027-01-30", "2027-01-32")).toBeNull();
+  });
   test("DST change still whole nights", () => expect(nightsBetween("2026-10-24", "2026-10-26")).toBe(2));
 });
 
@@ -37,6 +42,8 @@ describe("mapSearchResult", () => {
     }));
   test("no nights → undated", () =>
     expect(mapSearchResult({ ...base, nights: [] }).availability).toEqual({ status: "undated" }));
+  test("no nights → not refundable", () =>
+    expect(mapSearchResult({ ...base, nights: [], free_cancellation_until: undefined }).refundable).toBe(false));
   test("no image, no distance", () =>
     expect(mapSearchResult({ ...base, hero_image_url: null })).toMatchObject({ cover: null, distanceKm: null }));
 });

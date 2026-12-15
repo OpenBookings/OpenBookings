@@ -47,7 +47,7 @@ function CookiePreferences() {
           <Row
             icon={<Cookie aria-hidden className="size-5" />}
             name="Analytics"
-            meta={`PostHog usage statistics and session recordings, with text masked. ${status}`}
+            meta={`PostHog usage statistics and session recordings, with text masked, and your last searches on this device. ${status}`}
             actions={
               <Switch
                 checked={on}
