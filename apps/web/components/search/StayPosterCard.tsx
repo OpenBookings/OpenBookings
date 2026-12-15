@@ -161,6 +161,7 @@ export function StayPosterCard({
               // above the link's ::after (z-10), so a press here never opens the hotel.
               <button
                 type="button"
+                aria-label={`Select dates for ${stay.name}`}
                 onClick={onSelectDates}
                 className={cn(
                   CTA,
