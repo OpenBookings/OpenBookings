@@ -106,6 +106,14 @@ describe("device consent record", () => {
     expect(JSON.parse(storage.data[CONSENT_STORAGE_KEY]!).exp).toBe(NOW + 5 * DAY);
   });
 
+  test("a record whose version does not parse is left unchanged", async () => {
+    const storage = memoryStorage();
+    const raw = JSON.stringify({ v: "accepted", cid: "cid-1", ver: "1.1", exp: NOW + 90 * DAY });
+    storage.data[CONSENT_STORAGE_KEY] = raw;
+    await adoptExpiry(storage, { consent: "accepted", cid: "cid-1", expiresAt: NOW + 80 * DAY });
+    expect(storage.data[CONSENT_STORAGE_KEY]).toBe(raw);
+  });
+
   test("ids can be minted where crypto.randomUUID is missing", () => {
     const original = crypto.randomUUID;
     // Older Safari, or a page served from a non-secure origin.

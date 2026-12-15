@@ -38,7 +38,6 @@ interface CookieConsentContextValue {
   link: (userId: string) => void
 }
 
-
 const CONSENT_ENDPOINT = '/api/consent'
 const LINKED_KEY = 'ob_consent_linked'
 

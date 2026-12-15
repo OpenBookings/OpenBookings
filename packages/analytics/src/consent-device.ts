@@ -101,9 +101,11 @@ export async function adoptExpiry(
     const record: ConsentRecord = JSON.parse(raw);
     if (record.cid !== input.cid || record.v !== input.consent) return;
     if (!Number.isFinite(input.expiresAt)) return;
+    const version = parseConsentVersion(String(record.ver));
+    if (version === null || version === undefined) return;
     await saveConsent(storage, {
       consent: input.consent,
-      version: parseConsentVersion(String(record.ver)) ?? 0,
+      version,
       cid: input.cid,
       expiresAt: input.expiresAt,
     });

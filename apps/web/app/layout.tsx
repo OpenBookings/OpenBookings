@@ -57,9 +57,8 @@ export const metadata: Metadata = {
   },
 };
 
-// The wording a visitor is shown when they decide about cookies: the banner
-// (English only) and the privacy policy version it links to. Stored with every
-// consent event.
+// The privacy policy version the cookie banner links to. The consent provider
+// adds the guest site's consent version and stores both with every consent event.
 const privacyPolicy = getDocument("privacy")!;
 const PRIVACY_DOC_ID = documentVersionId("privacy", getCurrentVersion(privacyPolicy).version, "en");
 

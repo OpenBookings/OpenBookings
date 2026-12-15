@@ -244,6 +244,9 @@ describe("isConsented", () => {
   it("is true for a banner version at the site's threshold", async () => {
     expect(await isConsented("u", at("2.0+privacy@2026-12-12/en"))).toBe(true);
   });
+  it("is true for a host banner version at the threshold", async () => {
+    expect(await isConsented("u", at("2.0+host-privacy@2026-12-14/en"))).toBe(true);
+  });
   it("is false when analytics is declined", async () => {
     expect(await isConsented("u", at("2.0+privacy@2026-12-12/en", false))).toBe(false);
   });
