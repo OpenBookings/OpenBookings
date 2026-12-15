@@ -151,6 +151,12 @@ function SearchBox({
     recent?.onPick(r);
   };
 
+  const handleRecentClear = () => {
+    recent?.onClear();
+    // The list, and the Clear button with it, is gone: keep focus in the field.
+    inputRef.current?.focus();
+  };
+
   return (
     <div className="relative w-full min-w-0 max-w-lg mx-auto space-y-3">
       <CardTitle className="pl-4 text-xl font-semibold tracking-[0.16em] text-white/60 uppercase">
@@ -188,7 +194,7 @@ function SearchBox({
             </h2>
             <button
               type="button"
-              onClick={recent.onClear}
+              onClick={handleRecentClear}
               aria-label="Clear recent searches"
               className="text-sm text-white/70 underline-offset-4 hover:text-white hover:underline transition-colors"
             >
