@@ -17,7 +17,7 @@ import type { Backdrop } from "@openbookings/images";
 import { useBackdrop } from "@openbookings/images/react";
 import { mapSearchResult, type HotelSearchApiResult } from "@/lib/search-results";
 import {
-  hasDestination,
+  isDated,
   isSearchable,
   readSearch,
   searchApiQuery,
@@ -131,6 +131,8 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   }, [request, committed]);
 
   const stayLink = useMemo(() => stayQuery(committed), [committed]);
+  // Without dates there are hotels but no prices: nothing to show per night or sort by.
+  const dated = isDated(committed);
 
   const sortedHotels = useMemo(() => {
     const list = [...hotels];
@@ -149,9 +151,12 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
     rooms !== committed.rooms;
 
 
+  // Coordinates belong to the place the URL named, not to a newly picked one.
+  const samePlace = destination === committed.destination;
+  const lat = samePlace ? committed.lat : null;
+  const lon = samePlace ? committed.lon : null;
+
   function performSearch() {
-    // Coordinates belong to the place the URL named, not to a newly picked one.
-    const samePlace = destination === committed.destination;
     const href = searchHref({
       destination,
       checkIn,
@@ -160,8 +165,8 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
       children: childCount,
       infants,
       rooms,
-      lat: samePlace ? committed.lat : null,
-      lon: samePlace ? committed.lon : null,
+      lat,
+      lon,
     });
     // Not router.push: the page is the same for every search, so asking the
     // server for it again would only add a wait. Next keeps useSearchParams in
@@ -200,7 +205,10 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             openGuestSelector={openGuestSelector}
             setOpenGuestSelector={setOpenGuestSelector}
             onSearch={performSearch}
-            isDirty={isDirty}
+            lat={lat}
+            lon={lon}
+            // A page without a search keeps Search pressable, so the bar can say what is missing.
+            isDirty={isDirty || !isSearchable(committed)}
             isSearching={isLoading}
           />
           {/* Results bar */}
@@ -208,50 +216,61 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             <p aria-live="polite" className="font-sans text-sm text-white/60">
               {isLoading ? (
                 <SearchingText key={request} label={searchingLabel(committed)} />
-              ) : current && !failure ? (
+              ) : current && !failure && dated ? (
                 <>
                   We found{" "}
                   <span className="font-semibold text-white/90">{sortedHotels.length}</span>{" "}
                   {sortedHotels.length === 1 ? "place that fits" : "places that fit"} your search
                 </>
+              ) : current && !failure && sortedHotels.length > 0 ? (
+                <>
+                  <span className="font-semibold text-white/90">{sortedHotels.length}</span>{" "}
+                  {sortedHotels.length === 1 ? "hotel" : "hotels"}
+                  {committed.destination.trim() ? ` near ${committed.destination.trim()}` : ""}. Add your dates to
+                  see prices.
+                </>
               ) : null}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Show prices as"
-                className="flex h-9 items-center rounded-xl border border-white/20 bg-white/10 p-0.5 backdrop-blur-sm"
-              >
-                {PRICE_MODES.map(({ mode, label }) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={priceMode === mode}
-                    onClick={() => setPriceMode(mode)}
-                    className={
-                      priceMode === mode
-                        ? "h-full rounded-[10px] bg-white px-3 font-sans text-sm text-[#111114] transition-colors"
-                        : "h-full rounded-[10px] px-3 font-sans text-sm text-white/80 transition-colors hover:text-white"
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {dated && (
+                <div
+                  role="group"
+                  aria-label="Show prices as"
+                  className="flex h-9 items-center rounded-xl border border-white/20 bg-white/10 p-0.5 backdrop-blur-sm"
+                >
+                  {PRICE_MODES.map(({ mode, label }) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={priceMode === mode}
+                      onClick={() => setPriceMode(mode)}
+                      className={
+                        priceMode === mode
+                          ? "h-full rounded-[10px] bg-white px-3 font-sans text-sm text-[#111114] transition-colors"
+                          : "h-full rounded-[10px] px-3 font-sans text-sm text-white/80 transition-colors hover:text-white"
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button className="flex h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 font-sans text-sm text-white/80 backdrop-blur-sm transition-colors hover:bg-white/15">
                 <SlidersHorizontal className="h-4 w-4 text-white/50" />
                 Filters
               </button>
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="h-9 w-44 rounded-xl border border-white/20 bg-white/10 font-sans text-sm text-white/80 backdrop-blur-sm focus:ring-0 focus:ring-offset-0 [&>svg]:text-white/50">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl border border-white/20 bg-[rgba(18,18,18,0.96)] backdrop-blur-md">
-                  <SelectItem value="top" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Recommended</SelectItem>
-                  <SelectItem value="price_asc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: low to high</SelectItem>
-                  <SelectItem value="price_desc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: high to low</SelectItem>
-                </SelectContent>
-              </Select>
+              {dated && (
+                <Select value={sortBy} onValueChange={setSortBy}>
+                  <SelectTrigger className="h-9 w-44 rounded-xl border border-white/20 bg-white/10 font-sans text-sm text-white/80 backdrop-blur-sm focus:ring-0 focus:ring-offset-0 [&>svg]:text-white/50">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl border border-white/20 bg-[rgba(18,18,18,0.96)] backdrop-blur-md">
+                    <SelectItem value="top" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Recommended</SelectItem>
+                    <SelectItem value="price_asc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: low to high</SelectItem>
+                    <SelectItem value="price_desc" className="font-sans text-sm text-white/80 focus:bg-white/10 focus:text-white">Price: high to low</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
             </div>
           </div>
         </div>
@@ -286,11 +305,11 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             </div>
           ) : sortedHotels.length === 0 ? (
             <p className="text-center font-sans text-sm text-white/60">
-              {current
-                ? "No hotels matched your search. Try different dates or guest counts."
-                : hasDestination(committed)
-                  ? "Add your dates to see available hotels."
-                  : "Search for a destination to see available hotels."}
+              {!current
+                ? "Search for a destination to see available hotels."
+                : dated
+                  ? "No hotels matched your search. Try different dates or guest counts."
+                  : "No hotels in this area yet."}
             </p>
           ) : (
             <ul aria-label={resultsListLabel(sortedHotels.length, committed.destination)} className={RESULTS_GRID}>

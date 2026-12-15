@@ -112,12 +112,12 @@ describe("posterPrice", () => {
     }));
   test("unavailable without one", () =>
     expect(posterPrice({ status: "unavailable" }, "total")).toMatchObject({ detail: null }));
-  test("no dates searched", () =>
+  test("no dates searched: no heading, only the button", () =>
     expect(posterPrice({ status: "undated" }, "night")).toEqual({
       kind: "notice",
-      heading: "Add dates for prices",
+      heading: null,
       detail: null,
-      cta: "Dates",
+      cta: "Select dates",
     }));
 });
 

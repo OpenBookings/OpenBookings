@@ -137,7 +137,7 @@ export function StayPosterCard({
                 </>
               ) : (
                 <>
-                  <p className="text-[15px] font-semibold text-white/90">{price.heading}</p>
+                  {price.heading ? <p className="text-[15px] font-semibold text-white/90">{price.heading}</p> : null}
                   {price.detail ? (
                     <p className="mt-[5px] truncate text-xs leading-[1.4] text-white/66">{price.detail}</p>
                   ) : null}

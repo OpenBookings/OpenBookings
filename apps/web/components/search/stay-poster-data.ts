@@ -29,7 +29,9 @@ export type StayPosterData = {
 
 export type PosterPrice =
   | { kind: "price"; amount: string; unit: string; detail: string; long: boolean; cta: "View" }
-  | { kind: "notice"; heading: string; detail: string | null; cta: "Dates" };
+  | { kind: "notice"; heading: string; detail: string | null; cta: "Dates" }
+  /** No dates searched: there is nothing to say about price, only the way to add dates. */
+  | { kind: "notice"; heading: null; detail: null; cta: "Select dates" };
 
 /** Card colour when a cover has no stored tint. Matches `--poster-tint-fallback`. */
 export const POSTER_TINT_FALLBACK = "#0c0b0d";
@@ -78,7 +80,7 @@ export function posterPrice(a: StayAvailability, mode: PriceMode): PosterPrice {
     };
   }
   if (a.status === "undated") {
-    return { kind: "notice", heading: "Add dates for prices", detail: null, cta: "Dates" };
+    return { kind: "notice", heading: null, detail: null, cta: "Select dates" };
   }
 
   const total = formatCents(a.totalCents);
