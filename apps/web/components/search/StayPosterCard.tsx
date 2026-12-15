@@ -39,6 +39,7 @@ export function StayPosterCard({
   const { cover } = stay;
   const unavailable = stay.availability.status === "unavailable";
   const price = posterPrice(stay.availability, priceMode);
+  const tags = posterTags(stay);
   const nameId = `stay-${stay.id}-name`;
 
   return (
@@ -109,9 +110,9 @@ export function StayPosterCard({
               {stay.name}
             </Link>
           </h3>
-          <p className="mt-2.5 line-clamp-2 text-[13px] leading-[1.4] text-white/78">
-            {posterTags(stay).join(" • ")}
-          </p>
+          {tags.length > 0 ? (
+            <p className="mt-2.5 line-clamp-2 text-[13px] leading-[1.4] text-white/78">{tags.join(" • ")}</p>
+          ) : null}
         </div>
 
         <div className="pointer-events-none col-start-1 row-start-2 px-5 pb-5">

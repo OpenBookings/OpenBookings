@@ -53,13 +53,25 @@ test("posterEyebrow", () => {
 
 describe("posterTags", () => {
   test("cancellation first, max 2 highlights", () =>
-    expect(posterTags({ refundable: true, highlights: ["Breakfast included", "Canal view", "Bikes"] })).toEqual([
+    expect(
+      posterTags({
+        refundable: true,
+        highlights: ["Breakfast included", "Canal view", "Bikes"],
+        availability: avail(48600, 3),
+      }),
+    ).toEqual([
       "Free cancellation",
       "Breakfast included",
       "Canal view",
     ]));
   test("non-refundable, blank highlights dropped", () =>
-    expect(posterTags({ refundable: false, highlights: ["", "  "] })).toEqual(["Non-refundable"]));
+    expect(posterTags({ refundable: false, highlights: ["", "  "], availability: avail(48600, 3) })).toEqual([
+      "Non-refundable",
+    ]));
+  test("no dates searched: nothing about cancellation", () =>
+    expect(
+      posterTags({ refundable: false, highlights: ["Canal view"], availability: { status: "undated" } }),
+    ).toEqual(["Canal view"]));
 });
 
 test("formatDateRange", () => {

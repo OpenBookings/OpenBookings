@@ -51,9 +51,13 @@ export function posterEyebrow(s: Pick<StayPosterData, "location" | "distanceKm">
   return s.distanceKm === null ? s.location : `${s.location} · ${formatDistance(s.distanceKm)} from centre`;
 }
 
-/** Cancellation label first (never dropped), then up to two highlights. */
-export function posterTags(s: Pick<StayPosterData, "refundable" | "highlights">): string[] {
+/**
+ * Cancellation label first, then up to two highlights. Without dates no rate is
+ * chosen, so there is nothing to say about cancellation and the label is left out.
+ */
+export function posterTags(s: Pick<StayPosterData, "refundable" | "highlights" | "availability">): string[] {
   const highlights = s.highlights.map((h) => h.trim()).filter(Boolean).slice(0, MAX_HIGHLIGHTS);
+  if (s.availability.status === "undated") return highlights;
   return [s.refundable ? "Free cancellation" : "Non-refundable", ...highlights];
 }
 
