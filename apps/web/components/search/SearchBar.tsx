@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { compactDateRange, compactGuests, shortDate } from "@/components/search/search-bar-labels";
 import { searchBlocker, type SearchBlocker } from "@/lib/search/search-request";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/use-media-query";
 import {
   CalendarIcon,
   PersonIcon,
@@ -28,13 +29,22 @@ const FIELD =
 const FIELD_FLAGGED =
   "bg-white/12 sm:bg-white/12 hover:bg-white/12 shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.6)]";
 
-/** Why the bar refused to search, under the field it names, with an arrow pointing up at it. */
-function FieldMessage({ id, message }: { id: string; message: string }) {
+/**
+ * Why the bar refused to search, with an arrow pointing up at the field it names.
+ * From sm up it floats under that field, over the page. On phones it is a row of
+ * the bar's grid, so it pushes the rows below down and covers no control.
+ */
+function FieldMessage({ id, message, floating }: { id: string; message: string; floating: boolean }) {
   return (
     <div
       id={id}
       role="alert"
-      className="absolute top-full left-0 z-10 mt-3 w-max max-w-[min(20rem,calc(100vw-3rem))] rounded-[10px] bg-white/95 px-3.5 py-2.5 text-sm font-medium text-[#111114] shadow-[0_8px_24px_rgba(0,0,0,0.25)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1"
+      className={cn(
+        "pointer-events-none rounded-[10px] bg-white/95 px-3.5 py-2.5 text-sm font-medium text-[#111114] shadow-[0_8px_24px_rgba(0,0,0,0.25)] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1",
+        floating
+          ? "absolute top-full left-0 z-10 mt-3 w-max max-w-[min(20rem,calc(100vw-3rem))]"
+          : "relative col-span-2 mt-1.5 mb-1 justify-self-start max-w-full",
+      )}
     >
       <span aria-hidden className="absolute -top-[5px] left-5 size-2.5 rotate-45 rounded-[2px] bg-white/95" />
       {message}
@@ -106,6 +116,8 @@ export function SearchBarOverlay({
   // A changed search can be sent while another runs, so then the button is itself again.
   const showSpinner = isSearching && !isDirty;
   const messageId = useId();
+  // Same breakpoint as `sm`: where the bar is one row and the message can float.
+  const wide = useMediaQuery("(min-width: 640px)", true);
 
   const fieldValue = (field: SearchBlocker["field"]) =>
     field === "destination" ? destination : `${checkIn}/${checkOut}`;
@@ -146,9 +158,11 @@ export function SearchBarOverlay({
     onSearch();
   }
 
-  const message = (field: SearchBlocker["field"]) =>
-    blocked && flagged(field) ? (
-      <FieldMessage key={blocked.attempt} id={messageId} message={blocked.blocker.message} />
+  // Rendered in one place only, so there is one alert and one id: inside the field's
+  // cell from sm up, or as the grid row after the field's row on phones.
+  const message = (field: SearchBlocker["field"], floating: boolean) =>
+    blocked && flagged(field) && wide === floating ? (
+      <FieldMessage key={blocked.attempt} id={messageId} message={blocked.blocker.message} floating={floating} />
     ) : null;
 
   const formatDate = (date: Date): string => {
@@ -184,8 +198,9 @@ export function SearchBarOverlay({
                 {destination || "Where are you going?"}
               </span>
             </button>
-            {message("destination")}
+            {message("destination", true)}
           </div>
+          {message("destination", false)}
 
           <div className="hidden sm:block w-px bg-white/15 my-2 mx-2 shrink-0" />
 
@@ -211,7 +226,7 @@ export function SearchBarOverlay({
                 </span>
               </span>
             </button>
-            {message("dates")}
+            {message("dates", true)}
           </div>
 
           <div className="hidden sm:block w-px bg-white/15 my-2 mx-2 shrink-0" />
@@ -237,6 +252,8 @@ export function SearchBarOverlay({
               </span>
             </button>
           </div>
+          {/* On phones, after the dates | guests row; its arrow points at the dates, the left cell. */}
+          {message("dates", false)}
 
           {/* Search Button */}
           <button
