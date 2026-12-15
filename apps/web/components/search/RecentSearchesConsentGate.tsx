@@ -2,7 +2,7 @@
 
 import { useCookieConsent } from "@openbookings/analytics/client";
 import { useEffect } from "react";
-import { clearRecentSearches, shouldWipeRecentSearches } from "@/lib/search/recent-searches";
+import { clearRecentSearches, deviceStorage, shouldWipeRecentSearches } from "@/lib/search/recent-searches";
 
 /**
  * Deletes the recent searches kept in this browser as soon as cookies are not
@@ -17,8 +17,9 @@ export function RecentSearchesConsentGate() {
   const wipe = shouldWipeRecentSearches(consent, loaded);
 
   useEffect(() => {
-    // clearRecentSearches swallows storage errors itself.
-    if (wipe) clearRecentSearches(localStorage);
+    // Blocked storage gives null (nothing kept to wipe); clearRecentSearches swallows the rest.
+    const storage = wipe ? deviceStorage() : null;
+    if (storage) clearRecentSearches(storage);
   }, [wipe]);
 
   return null;

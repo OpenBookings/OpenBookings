@@ -13,6 +13,20 @@ type RecentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const DAY_MS = 86_400_000;
 
+/**
+ * This browser's localStorage, or null where there is none: on the server, or when
+ * the browser blocks site data and merely reading `window.localStorage` throws a
+ * SecurityError. With null, recent searches do nothing; the search itself goes on.
+ */
+export function deviceStorage(): RecentStorage | null {
+  try {
+    if (typeof window === "undefined") return null;
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Both dates and a real stay from one to the other. */
 function hasStay(checkIn: string, checkOut: string): boolean {
   return nightsBetween(checkIn, checkOut) !== null;

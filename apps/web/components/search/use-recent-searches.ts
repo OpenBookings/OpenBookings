@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   type RecentSearch,
   clearRecentSearches,
+  deviceStorage,
   readRecentSearches,
   saveRecentSearch,
 } from "@/lib/search/recent-searches";
@@ -34,24 +35,30 @@ export function useRecentSearches(): {
   useEffect(() => {
     // Without consent `items` stays empty; the consent gate deletes what was kept.
     if (!loaded || !enabled) return;
-    const now = new Date();
     // localStorage only exists in the browser, so it is read after mount, never during render.
+    // Blocked storage gives null: no recent searches, nothing else changes.
+    const storage = deviceStorage();
+    if (!storage) return;
+    const now = new Date();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setItems(readRecentSearches(localStorage, localToday(now), now.getTime()));
+    setItems(readRecentSearches(storage, localToday(now), now.getTime()));
   }, [loaded, enabled]);
 
   const save = useCallback(
     (s: SearchCriteria) => {
       if (!enabled) return;
+      const storage = deviceStorage();
+      if (!storage) return;
       const now = new Date();
-      saveRecentSearch(localStorage, s, now.getTime());
-      setItems(readRecentSearches(localStorage, localToday(now), now.getTime()));
+      saveRecentSearch(storage, s, now.getTime());
+      setItems(readRecentSearches(storage, localToday(now), now.getTime()));
     },
     [enabled],
   );
 
   const clear = useCallback(() => {
-    clearRecentSearches(localStorage);
+    const storage = deviceStorage();
+    if (storage) clearRecentSearches(storage);
     setItems([]);
   }, []);
 

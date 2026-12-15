@@ -5,6 +5,7 @@ import {
   RECENT_SEARCHES_KEY,
   RECENT_SEARCH_DAYS,
   clearRecentSearches,
+  deviceStorage,
   readRecentSearches,
   recentSearchLines,
   saveRecentSearch,
@@ -252,5 +253,60 @@ describe("shouldWipeRecentSearches", () => {
     // No choice yet, or an expired one: the banner shows and nothing is kept.
     expect(shouldWipeRecentSearches(null, true)).toBe(true);
     expect(shouldWipeRecentSearches("accepted", true)).toBe(false);
+  });
+});
+
+describe("blocked storage", () => {
+  const blocked = () => {
+    throw new DOMException("The operation is insecure.", "SecurityError");
+  };
+
+  test("save, read and clear do nothing instead of throwing", () => {
+    const s = { getItem: blocked, setItem: blocked, removeItem: blocked };
+    expect(() => saveRecentSearch(s, search(), NOW)).not.toThrow();
+    expect(readRecentSearches(s, TODAY, NOW)).toEqual([]);
+    expect(() => clearRecentSearches(s)).not.toThrow();
+  });
+
+  describe("deviceStorage", () => {
+    const g = globalThis as { window?: unknown };
+    const original = Object.getOwnPropertyDescriptor(g, "window");
+    const setWindow = (w: unknown) => Object.defineProperty(g, "window", { value: w, configurable: true, writable: true });
+    const restore = () => {
+      if (original) Object.defineProperty(g, "window", original);
+      else delete g.window;
+    };
+
+    test("is null where there is no window (on the server)", () => {
+      setWindow(undefined);
+      try {
+        expect(deviceStorage()).toBeNull();
+      } finally {
+        restore();
+      }
+    });
+
+    test("is null when the browser blocks site data and reading localStorage throws", () => {
+      setWindow({
+        get localStorage() {
+          return blocked();
+        },
+      });
+      try {
+        expect(deviceStorage()).toBeNull();
+      } finally {
+        restore();
+      }
+    });
+
+    test("is the browser's localStorage otherwise", () => {
+      const storage = memoryStorage();
+      setWindow({ localStorage: storage });
+      try {
+        expect(deviceStorage()).toBe(storage);
+      } finally {
+        restore();
+      }
+    });
   });
 });
