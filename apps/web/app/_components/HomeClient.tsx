@@ -8,6 +8,9 @@ import { isTransformable, type Backdrop } from "@openbookings/images";
 import { useBackdrop } from "@openbookings/images/react";
 
 import { SearchBarOverlay } from "@/components/search/SearchBar";
+import { useRecentSearches } from "@/components/search/use-recent-searches";
+import type { RecentSearch } from "@/lib/search/recent-searches";
+import { searchHref, type SearchCriteria } from "@/lib/search/search-request";
 import { Nav } from "@/components/nav";
 import { FooterLinks } from "@/components/FooterLinks";
 
@@ -36,18 +39,46 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const [openSearchBar, setOpenSearchBar] = useState(false);
   const [openDatePicker, setOpenDatePicker] = useState(false);
   const [openGuestSelector, setOpenGuestSelector] = useState(false);
-  function performSearch() {
-    const params = new URLSearchParams();
-    if (destination) params.set("destination", destination);
-    if (checkIn) params.set("arrival", checkIn);
-    if (checkOut) params.set("departure", checkOut);
-    if (adults) params.set("adults", adults.toString());
-    if (children) params.set("children", children.toString());
-    if (infants) params.set("infants", infants.toString());
-    if (rooms) params.set("rooms", rooms.toString());
+  const recentSearches = useRecentSearches();
 
-    const searchUrl = `/search?${params.toString()}`;
-    router.push(searchUrl);
+  function performSearch(
+    criteria: SearchCriteria = {
+      destination,
+      checkIn,
+      checkOut,
+      adults,
+      children,
+      infants,
+      rooms,
+      lat: null,
+      lon: null,
+    },
+  ) {
+    recentSearches.save(criteria);
+    router.push(searchHref(criteria));
+  }
+
+  /** A recent search fills the bar and runs as it was kept, without waiting for the state. */
+  function pickRecent(r: RecentSearch) {
+    setDestination(r.destination);
+    setCheckIn(r.checkIn);
+    setCheckOut(r.checkOut);
+    setAdults(r.adults);
+    setChildren(r.children);
+    setInfants(r.infants);
+    setRooms(r.rooms);
+    setOpenSearchBar(false);
+    performSearch({
+      destination: r.destination,
+      checkIn: r.checkIn,
+      checkOut: r.checkOut,
+      adults: r.adults,
+      children: r.children,
+      infants: r.infants,
+      rooms: r.rooms,
+      lat: null,
+      lon: null,
+    });
   }
 
   // Read auth error from URL on mount, then clean the URL
@@ -127,7 +158,8 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
             setOpenDatePicker={setOpenDatePicker}
             openGuestSelector={openGuestSelector}
             setOpenGuestSelector={setOpenGuestSelector}
-            onSearch={performSearch}
+            onSearch={() => performSearch()}
+            recent={{ items: recentSearches.items, onPick: pickRecent, onClear: recentSearches.clear }}
           />
         </div>
 

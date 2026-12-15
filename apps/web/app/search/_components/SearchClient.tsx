@@ -10,6 +10,8 @@ import {
   type StayPosterData,
 } from "@/components/search/stay-poster-data";
 import { SearchBarOverlay } from "@/components/search/SearchBar";
+import { useRecentSearches } from "@/components/search/use-recent-searches";
+import type { RecentSearch } from "@/lib/search/recent-searches";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SlidersHorizontal } from "lucide-react";
 import { GlassBackdrop } from "@/components/GlassBackdrop";
@@ -25,6 +27,7 @@ import {
   searchHref,
   searchingLabel,
   stayQuery,
+  type SearchCriteria,
   type SearchFailure,
 } from "@/lib/search/search-request";
 import { useSearchParams } from "next/navigation";
@@ -156,8 +159,10 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const lat = samePlace ? committed.lat : null;
   const lon = samePlace ? committed.lon : null;
 
-  function performSearch() {
-    const href = searchHref({
+  const recentSearches = useRecentSearches();
+
+  function performSearch(
+    criteria: SearchCriteria = {
       destination,
       checkIn,
       checkOut,
@@ -167,11 +172,37 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
       rooms,
       lat,
       lon,
-    });
+    },
+  ) {
+    recentSearches.save(criteria);
     // Not router.push: the page is the same for every search, so asking the
     // server for it again would only add a wait. Next keeps useSearchParams in
     // step with the URL.
-    window.history.pushState(null, "", href);
+    window.history.pushState(null, "", searchHref(criteria));
+  }
+
+  /** A recent search fills the bar and runs as it was kept, without waiting for the state. */
+  function pickRecent(r: RecentSearch) {
+    setDestination(r.destination);
+    setCheckIn(r.checkIn);
+    setCheckOut(r.checkOut);
+    setAdults(r.adults);
+    setChildCount(r.children);
+    setInfants(r.infants);
+    setRooms(r.rooms);
+    setOpenSearchBar(false);
+    // Kept without coordinates: the place name is searched again.
+    performSearch({
+      destination: r.destination,
+      checkIn: r.checkIn,
+      checkOut: r.checkOut,
+      adults: r.adults,
+      children: r.children,
+      infants: r.infants,
+      rooms: r.rooms,
+      lat: null,
+      lon: null,
+    });
   }
 
   return (
@@ -204,7 +235,8 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
             setOpenDatePicker={setOpenDatePicker}
             openGuestSelector={openGuestSelector}
             setOpenGuestSelector={setOpenGuestSelector}
-            onSearch={performSearch}
+            onSearch={() => performSearch()}
+            recent={{ items: recentSearches.items, onPick: pickRecent, onClear: recentSearches.clear }}
             lat={lat}
             lon={lon}
             // A page without a search keeps Search pressable, so the bar can say what is missing.

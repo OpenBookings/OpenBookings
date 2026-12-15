@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import posthog from "posthog-js";
 import FocusOverlay from "@/components/plug-in/FocusOverlay";
 import { Calendar05 } from "@/components/plug-in/DatePicker";
-import { SearchBar } from "@/components/plug-in/SearchBar";
+import { SearchBar, type RecentSearchesProp } from "@/components/plug-in/SearchBar";
 import { GuestSelector } from "@/components/plug-in/GuestSelector";
 import { SearchLight } from "@/components/search/SearchLight";
 import { Spinner } from "@/components/ui/spinner";
@@ -84,6 +84,11 @@ interface SearchBarOverlayProps {
   isDirty?: boolean;
   /** A search is running: a light follows the bar's border and the button spins. */
   isSearching?: boolean;
+  /**
+   * The guest's last searches, listed while the destination field is empty. Picking one
+   * runs it straight away: it always has a destination, and both dates or neither.
+   */
+  recent?: RecentSearchesProp;
 }
 
 export function SearchBarOverlay({
@@ -112,6 +117,7 @@ export function SearchBarOverlay({
   lon = null,
   isDirty = true,
   isSearching = false,
+  recent,
 }: SearchBarOverlayProps) {
   // A changed search can be sent while another runs, so then the button is itself again.
   const showSpinner = isSearching && !isDirty;
@@ -157,6 +163,25 @@ export function SearchBarOverlay({
     });
     onSearch();
   }
+
+  const recentList: RecentSearchesProp | undefined = recent && {
+    items: recent.items,
+    onClear: recent.onClear,
+    onPick: (r) => {
+      setBlocked(null);
+      posthog.capture("search_initiated", {
+        destination: r.destination,
+        check_in: r.checkIn,
+        check_out: r.checkOut,
+        adults: r.adults,
+        children: r.children,
+        infants: r.infants,
+        rooms: r.rooms,
+        source: "recent",
+      });
+      recent.onPick(r);
+    },
+  };
 
   // Rendered in one place only, so there is one alert and one id: inside the field's
   // cell from sm up, or as the grid row after the field's row on phones.
@@ -288,6 +313,7 @@ export function SearchBarOverlay({
             onChange={(value: string) => setDestination(value)}
             onSearch={() => setOpenSearchBar(false)}
             placeholder="Where are you going?"
+            recent={recentList}
           />
         </div>
       </FocusOverlay>
