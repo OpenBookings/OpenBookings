@@ -13,7 +13,6 @@ const config: TrackingConfig = {
   key: Buffer.alloc(32, 7),
   baseUrl: "https://openbookings.co",
   ownHosts: ["openbookings.co"],
-  consentVersion: 2,
 };
 
 function setup(over: Parameters<typeof captureOutcome>[3] = {}) {

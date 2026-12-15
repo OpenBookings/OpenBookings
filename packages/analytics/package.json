@@ -7,6 +7,7 @@
     "./server": "./src/server.ts",
     "./consent-route": "./src/consent-route.ts",
     "./consent-events": "./src/consent-events.ts",
+    "./consent-versions": "./src/consent-versions.ts",
     "./redact": "./src/redact.ts"
   },
   "scripts": {

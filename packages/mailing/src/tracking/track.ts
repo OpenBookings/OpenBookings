@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { captureServerEvent, type ServerEvent } from "@openbookings/analytics/server";
-import { consentVersionOf, latestAnalyticsConsent, userIdByEmail as dbUserIdByEmail } from "@openbookings/db";
+import { emailTrackingAllowed } from "@openbookings/analytics/consent-versions";
+import { latestAnalyticsConsent, userIdByEmail as dbUserIdByEmail } from "@openbookings/db";
 import { trackingConfig, type TrackingConfig } from "./config";
 import { instrumentHtml } from "./instrument";
 import { sealToken, type EmailKind } from "./token";
@@ -33,16 +34,14 @@ async function withinBudget<T>(work: Promise<T>, ms: number): Promise<T | typeof
   }
 }
 
-/** Latest unexpired analytics consent, given on a banner version at or above the configured one. */
+/** Latest unexpired analytics consent, given on a banner version at or above its site's email-tracking threshold. */
 export async function isConsented(
   userId: string,
-  config: TrackingConfig,
   latest: typeof latestAnalyticsConsent = latestAnalyticsConsent,
 ): Promise<boolean> {
   const row = await latest(userId);
   if (!row || !row.analytics) return false;
-  const version = consentVersionOf(row.bannerVersion);
-  return version !== null && version >= config.consentVersion;
+  return emailTrackingAllowed(row.bannerVersion);
 }
 
 const noop = async () => {};
@@ -60,7 +59,7 @@ export async function trackMail(
     // No kind is tracked without it, including team invitations: an invitee
     // who has no account yet, or never accepted analytics, gets the html untouched.
     const lookup = deps.userIdByEmail ?? dbUserIdByEmail;
-    const consented = deps.consentAccepted ?? ((id: string) => isConsented(id, config));
+    const consented = deps.consentAccepted ?? ((id: string) => isConsented(id));
     const consentedUser = async () => {
       const id = await lookup(input.to);
       return id && (await consented(id)) ? id : null;

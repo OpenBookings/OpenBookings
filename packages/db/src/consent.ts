@@ -86,9 +86,3 @@ export async function userIdByEmail(email: string): Promise<string | null> {
   );
   return rows[0]?.id ?? null;
 }
-
-/** The integer before the first `+` of a banner version, or null if there is none. */
-export function consentVersionOf(bannerVersion: string): number | null {
-  const head = bannerVersion.split("+")[0] ?? "";
-  return /^\d+$/.test(head) ? Number(head) : null;
-}

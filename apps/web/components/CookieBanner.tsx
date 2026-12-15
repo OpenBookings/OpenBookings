@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
+import { CONSENT_SITES } from '@openbookings/analytics/consent-versions'
 import { useCookieConsent } from '@openbookings/analytics/client'
 
 // Browser-only, so it is false on the server. That doubles as the hydration
@@ -26,8 +27,7 @@ export function CookieBanner() {
   return createPortal(
     <div className="fixed bottom-4 left-4 z-2147483647 max-w-sm rounded-xl border border-white/10 bg-neutral-900 p-4 shadow-lg">
       <p className="text-sm text-neutral-300">
-        We use analytics cookies and session recording to understand how you use
-        our service and improve it. You can decline and nothing will be set.{' '}
+        {CONSENT_SITES.guest.acceptCovers}{' '}
         <Link href="/legal/en/privacy" className="underline underline-offset-2 hover:text-white">
           Learn more
         </Link>

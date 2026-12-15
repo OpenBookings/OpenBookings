@@ -1264,7 +1264,7 @@ export const consentLog = pgTable(
     eventType: text("event_type").notNull(),
     /** e.g. `{ "analytics": true }`. */
     categories: jsonb("categories").notNull(),
-    /** `<CONSENT_VERSION>+<privacy document id>`, e.g. `1.1+privacy@2026-10-02/en`. */
+    /** `<CONSENT_VERSION>+<privacy document id>`, e.g. `2.0+privacy@2026-12-12/en`; the id names the site, see `@openbookings/analytics/consent-versions`. */
     bannerVersion: text("banner_version").notNull(),
     /** web | business. */
     app: text("app").notNull(),

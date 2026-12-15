@@ -15,7 +15,8 @@ export type {
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useState, useEffect, useRef, useContext, useCallback, createContext, createElement, Suspense } from 'react'
 import { CONSENT_TTL_MS, adoptExpiry, loadConsent, newConsentUuid, saveConsent, type ConsentState } from './consent-device'
-import { CONSENT_VERSION, consentEventType, type ConsentEvent } from './consent-events'
+import { consentEventType, type ConsentEvent } from './consent-events'
+import { CONSENT_SITES, consentBannerVersion, type ConsentSite } from './consent-versions'
 import { enqueueConsentEvent, flushConsentOutbox, type FlushResult, type OutboxDeps } from './consent-outbox'
 import { redactDeep } from './redact'
 
@@ -36,8 +37,6 @@ interface CookieConsentContextValue {
   /** Record, once per device and account, whose decision this is. */
   link: (userId: string) => void
 }
-
-export { CONSENT_VERSION }
 
 const CONSENT_ENDPOINT = '/api/consent'
 const LINKED_KEY = 'ob_consent_linked'
@@ -98,16 +97,21 @@ function outboxDeps(): OutboxDeps {
  * sent to the server as evidence, through an outbox: the choice takes effect
  * immediately and the network catches up when it can.
  *
- * `bannerVersion` names the wording the visitor was shown, e.g.
- * `1.1+privacy@2026-10-03/en`; it is stored with each event.
+ * `site` picks the consent version; with `documentId` (the policy document the
+ * banner links to) it names the wording the visitor was shown, e.g.
+ * `2+privacy@2026-12-12/en`, stored with each event.
  */
 export function CookieConsentProvider({
   children,
-  bannerVersion = CONSENT_VERSION,
+  site,
+  documentId,
 }: {
   children: React.ReactNode
-  bannerVersion?: string
+  site: ConsentSite
+  documentId?: string
 }) {
+  const version = CONSENT_SITES[site].version
+  const bannerVersion = consentBannerVersion(site, documentId)
   const [consent, setConsent] = useState<ConsentState>(null)
   const [loaded, setLoaded] = useState(false)
   const [reviewing, setReviewing] = useState(false)
@@ -151,7 +155,7 @@ export function CookieConsentProvider({
     ;(async () => {
       let result: Awaited<ReturnType<typeof loadConsent>> = { consent: null, cid: null, backfill: false }
       try {
-        result = await loadConsent(localStorage, CONSENT_VERSION)
+        result = await loadConsent(localStorage, version)
       } catch {
         // No storage: treated as no decision yet.
       }
@@ -173,7 +177,7 @@ export function CookieConsentProvider({
       cancelled = true
       window.removeEventListener('online', onOnline)
     }
-  }, [flush, send])
+  }, [flush, send, version])
 
   const decide = useCallback(
     (next: Exclude<ConsentState, null>) => {
@@ -192,7 +196,7 @@ export function CookieConsentProvider({
           cidRef.current ??= newConsentUuid()
           await saveConsent(localStorage, {
             consent: next,
-            version: CONSENT_VERSION,
+            version,
             cid: cidRef.current,
             expiresAt: Date.now() + CONSENT_TTL_MS,
           })
@@ -224,7 +228,7 @@ export function CookieConsentProvider({
         }
       })()
     },
-    [flush, send],
+    [flush, send, version],
   )
 
   const accept = useCallback(() => decide('accepted'), [decide])

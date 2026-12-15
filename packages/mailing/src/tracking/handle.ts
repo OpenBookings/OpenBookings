@@ -1,5 +1,5 @@
 import { captureServerEvent } from "@openbookings/analytics/server";
-import { trackingConfig, type ClickRedirectConfig, type TrackingConfig } from "./config";
+import { trackingConfig, type ClickRedirectConfig } from "./config";
 import { isConsented, type TrackDeps } from "./track";
 import { openToken, type TrackingToken } from "./token";
 
@@ -49,14 +49,13 @@ async function captureEngagement(
   event: "email_opened" | "email_clicked",
   payload: TrackingToken,
   userAgent: string | null,
-  config: TrackingConfig,
   deps: HandleDeps,
 ): Promise<void> {
   try {
     // A token without a user predates consent-gating for every kind (old team
     // invitations still in inboxes): the link works, nothing is captured.
     if (payload.u === null) return;
-    const consented = deps.consentAccepted ?? ((id: string) => isConsented(id, config));
+    const consented = deps.consentAccepted ?? ((id: string) => isConsented(id));
     if (!(await consented(payload.u))) return;
     const nowSeconds = Math.floor((deps.now ?? (() => new Date()))().getTime() / 1000);
     const properties: Record<string, string | number | boolean | null> = {
@@ -79,7 +78,7 @@ export async function handleOpen(token: string, userAgent: string | null, deps: 
     if (!config) return;
     const payload = openToken(token, config.key);
     if (!payload) return;
-    await captureEngagement("email_opened", payload, userAgent, config, deps);
+    await captureEngagement("email_opened", payload, userAgent, deps);
   } catch (error) {
     console.error("[email-tracking] open handling failed", error);
   }
@@ -94,7 +93,7 @@ export async function handleClick(
     if (!payload) return;
     const config = deps.config === undefined ? trackingConfig() : deps.config;
     if (!config) return;
-    await captureEngagement("email_clicked", payload, userAgent, config, deps);
+    await captureEngagement("email_clicked", payload, userAgent, deps);
   } catch (error) {
     console.error("[email-tracking] click handling failed", error);
   }

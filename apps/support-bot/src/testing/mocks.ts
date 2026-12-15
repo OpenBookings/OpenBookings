@@ -220,7 +220,6 @@ mock.module("@openbookings/db", () => ({
   claimSupportReplyNotification: async () => replyClaims.shift() ?? null,
 
   // Imported by @openbookings/mailing/tracking (via notify.ts); tests inject `track`, so these never run.
-  consentVersionOf: () => null,
   latestAnalyticsConsent: async () => null,
   userIdByEmail: async () => null,
 
