@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
 import { SUPPORT_BOT_RECORD_RETENTION_DAYS, SUPPORT_CONTEXT_RETENTION_HOURS } from "@openbookings/db";
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
+import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-12";
+const CURRENT = "2026-12-15";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -40,6 +41,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-06")).toBeDefined();
     expect(getVersion(doc, "2026-12-10")).toBeDefined();
     expect(getVersion(doc, "2026-12-11")).toBeDefined();
+    expect(getVersion(doc, "2026-12-12")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -221,6 +223,35 @@ describe("current privacy policy content", () => {
     test(`${locale}: no longer tells visitors to clear storage to change their mind`, () => {
       expect(read(CURRENT, locale)).not.toMatch(/Clear this site's storage|Wis de opslag|Effacez les données de stockage/);
     });
+
+    // Local storage the guest site uses: apps/web/lib/search/recent-searches.ts,
+    // apps/web/lib/nav-hint.ts and app/p/[hotel_slug]/_components/use-room-likes.tsx.
+    test(`${locale}: lists every local storage item the site sets`, () => {
+      const source = read(CURRENT, locale);
+      for (const name of ["ob_recent_searches", "ob_nav_hint", "ob:pending-room-like"]) {
+        expect(source).toContain(`\`${name}\``);
+      }
+    });
+
+    test(`${locale}: states how many recent searches are kept, for how long, and only with consent`, () => {
+      const row = read(CURRENT, locale).split("\n").find((l) => l.includes("`ob_recent_searches`"))!;
+      expect(row).toMatch(new RegExp(`\\b${MAX_RECENT_SEARCHES}\\b`));
+      expect(row).toMatch(new RegExp(`\\| ${RECENT_SEARCH_DAYS} (days|dagen|jours) \\|`));
+      expect(row).toMatch(/\| (Yes|Ja|Oui), (EU\/EEA|EU\/EER|UE\/EEE) \|$/);
+    });
+
+    test(`${locale}: Accept and Decline say what happens to recent searches`, () => {
+      const source = read(CURRENT, locale);
+      const choice = (label: string) => source.split("\n").find((l) => l.includes(`<Choice label="${label}">`))!;
+      const labels: Record<(typeof LEGAL_LOCALES)[number], readonly [string, string]> = {
+        en: ["Accept", "Decline"],
+        nl: ["Accepteren", "Weigeren"],
+        fr: ["Accepter", "Refuser"],
+      };
+      const [accept, decline] = labels[locale];
+      expect(choice(accept)).toMatch(new RegExp(`\\b${MAX_RECENT_SEARCHES}\\b`));
+      expect(choice(decline)).toMatch(/search|zoekopdracht|recherche/);
+    });
   }
 
   test("superseded versions stay registered and readable", () => {
@@ -234,6 +265,7 @@ describe("current privacy policy content", () => {
   });
 
   test("the previous version's files are untouched", () => {
+    expect(read("2026-12-12", "en")).not.toContain("ob_recent_searches");
     expect(read("2026-09-21", "en")).toContain("**Google Cloud**");
     expect(read("2026-11-15", "en")).toContain("No tracking pixels.");
     expect(read("2026-11-16", "en")).toContain("Our AI assistant answers first.");

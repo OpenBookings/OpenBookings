@@ -100,8 +100,27 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
   {
     slug: "privacy",
     fallbackLocale: "en",
-    currentVersion: "2026-12-12",
+    currentVersion: "2026-12-15",
     versions: [
+      {
+        version: "2026-12-15",
+        effectiveFrom: "2026-12-15",
+        lastUpdated: "2026-12-15",
+        locales: {
+          en: {
+            status: "translated",
+            load: () => import("@/content/legal/privacy/2026-12-15/en.mdx"),
+          },
+          nl: {
+            status: "draft",
+            load: () => import("@/content/legal/privacy/2026-12-15/nl.mdx"),
+          },
+          fr: {
+            status: "draft",
+            load: () => import("@/content/legal/privacy/2026-12-15/fr.mdx"),
+          },
+        },
+      },
       {
         version: "2026-12-12",
         effectiveFrom: "2026-12-12",
