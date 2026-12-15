@@ -35,7 +35,11 @@ export interface HotelSearchApiResult {
 function utcDay(date: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   if (!match) return NaN;
-  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const t = Date.UTC(y, m - 1, d);
+  // Date.UTC rolls 2027-13-01 over to 2028-01-01; a date that rolls over is not a date.
+  const back = new Date(t);
+  return back.getUTCFullYear() === y && back.getUTCMonth() === m - 1 && back.getUTCDate() === d ? t : NaN;
 }
 
 /** Whole nights between two YYYY-MM-DD dates, or null if unknown or not a forward stay. */

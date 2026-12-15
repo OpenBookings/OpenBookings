@@ -1,4 +1,5 @@
 import { formatDateRange } from "@/components/search/stay-poster-data";
+import { nightsBetween } from "@/lib/search-results";
 import type { SearchCriteria } from "./search-request";
 
 export const RECENT_SEARCHES_KEY = "ob_recent_searches";
@@ -11,7 +12,11 @@ export type RecentSearch = Omit<SearchCriteria, "lat" | "lon"> & { savedAt: numb
 type RecentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const DAY_MS = 86_400_000;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Both dates and a real stay from one to the other. */
+function hasStay(checkIn: string, checkOut: string): boolean {
+  return nightsBetween(checkIn, checkOut) !== null;
+}
 
 function isCount(n: unknown): n is number {
   return typeof n === "number" && Number.isInteger(n) && n >= 0;
@@ -22,7 +27,8 @@ function parseEntry(raw: unknown): RecentSearch | null {
   const e = raw as Record<string, unknown>;
   if (typeof e.destination !== "string" || !e.destination.trim()) return null;
   if (typeof e.checkIn !== "string" || typeof e.checkOut !== "string") return null;
-  for (const d of [e.checkIn, e.checkOut]) if (d && !DATE.test(d)) return null;
+  // Both dates and a real stay, or no dates at all.
+  if ((e.checkIn || e.checkOut) && !hasStay(e.checkIn, e.checkOut)) return null;
   if (!isCount(e.adults) || !isCount(e.children) || !isCount(e.infants) || !isCount(e.rooms)) return null;
   if (typeof e.savedAt !== "number" || !Number.isFinite(e.savedAt)) return null;
   return {
@@ -100,18 +106,22 @@ function store(storage: RecentStorage, entries: RecentSearch[]): void {
  */
 export function readRecentSearches(storage: RecentStorage, today: string, now: number): RecentSearch[] {
   const { entries, dropped } = load(storage, now);
-  if (dropped) store(storage, entries);
-  const shown = entries.map((e) => (e.checkIn && e.checkIn < today ? { ...e, checkIn: "", checkOut: "" } : e));
-  return dedupe(shown).slice(0, MAX_RECENT_SEARCHES);
+  const past = (e: RecentSearch) => Boolean(e.checkIn) && e.checkIn < today;
+  const kept = entries.map((e) => (past(e) ? { ...e, checkIn: "", checkOut: "" } : e));
+  // Dates already past are deleted as well, so they are not kept for the full 90 days.
+  if (dropped || entries.some(past)) store(storage, dedupe(kept));
+  return dedupe(kept).slice(0, MAX_RECENT_SEARCHES);
 }
 
 export function saveRecentSearch(storage: RecentStorage, s: SearchCriteria, now: number): void {
   if (!s.destination.trim()) return;
   try {
+    // Dates a hand-typed URL got wrong are not kept; the place and guests still are.
+    const dated = hasStay(s.checkIn, s.checkOut);
     const entry: RecentSearch = {
       destination: s.destination.trim(),
-      checkIn: s.checkIn,
-      checkOut: s.checkOut,
+      checkIn: dated ? s.checkIn : "",
+      checkOut: dated ? s.checkOut : "",
       adults: s.adults,
       children: s.children,
       infants: s.infants,
@@ -138,7 +148,7 @@ const counted = (n: number, one: string, many: string) => (n > 0 ? `${n} ${n ===
 
 /** Two lines for the list: "Rome, Italy" and "15–17 Jan · 2 adults". */
 export function recentSearchLines(r: RecentSearch): { place: string; detail: string } {
-  const dates = r.checkIn && r.checkOut ? formatDateRange(r.checkIn, r.checkOut) : null;
+  const dates = hasStay(r.checkIn, r.checkOut) ? formatDateRange(r.checkIn, r.checkOut) : null;
   const guests =
     [
       counted(r.adults, "adult", "adults"),

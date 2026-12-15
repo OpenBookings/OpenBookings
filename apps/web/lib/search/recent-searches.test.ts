@@ -172,6 +172,62 @@ describe("recent searches", () => {
     expect(readRecentSearches(s, TODAY, NOW)).toEqual([]);
   });
 
+  test("saving an impossible or reversed range keeps the search without dates", () => {
+    for (const [checkIn, checkOut] of [
+      ["2027-13-01", "2027-13-03"],
+      ["2027-02-28", "2027-02-30"],
+      ["2027-01-17", "2027-01-15"],
+      ["2027-01-15", ""],
+    ]) {
+      const s = memoryStorage();
+      saveRecentSearch(s, search({ checkIn, checkOut }), NOW);
+      const stored = JSON.parse(s.getItem(RECENT_SEARCHES_KEY)!);
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject({ destination: "Rome, Italy", checkIn: "", checkOut: "" });
+    }
+  });
+
+  test("a stored entry with an impossible date, one date, or check-out before check-in is dropped", () => {
+    const good = { ...search({ destination: "Good" }), savedAt: NOW };
+    const bad = [
+      { ...search({ destination: "Month 13", checkIn: "2027-13-01", checkOut: "2027-13-03" }), savedAt: NOW },
+      { ...search({ destination: "Feb 30", checkIn: "2027-02-28", checkOut: "2027-02-30" }), savedAt: NOW },
+      { ...search({ destination: "Only in", checkIn: "2027-01-15", checkOut: "" }), savedAt: NOW },
+      { ...search({ destination: "Only out", checkIn: "", checkOut: "2027-01-17" }), savedAt: NOW },
+      { ...search({ destination: "Reversed", checkIn: "2027-01-17", checkOut: "2027-01-15" }), savedAt: NOW },
+      { ...search({ destination: "Same day", checkIn: "2027-01-15", checkOut: "2027-01-15" }), savedAt: NOW },
+    ];
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([good, ...bad]) });
+    expect(readRecentSearches(s, TODAY, NOW).map((r) => r.destination)).toEqual(["Good"]);
+    const stored = JSON.parse(s.getItem(RECENT_SEARCHES_KEY)!);
+    expect(stored.map((r: { destination: string }) => r.destination)).toEqual(["Good"]);
+  });
+
+  test("lines never throw on impossible or partial dates, and leave them out", () => {
+    for (const [checkIn, checkOut] of [
+      ["2027-13-01", "2027-13-03"],
+      ["2027-02-28", "2027-02-30"],
+      ["2027-01-15", ""],
+      ["", "2027-01-17"],
+      ["2027-01-17", "2027-01-15"],
+      ["soon", "later"],
+    ]) {
+      const r = { ...search({ destination: "Rome", checkIn, checkOut }), savedAt: NOW };
+      expect(() => recentSearchLines(r)).not.toThrow();
+      expect(recentSearchLines(r)).toEqual({ place: "Rome", detail: "2 adults" });
+    }
+  });
+
+  test("a past check-in's dates are removed from storage too, not only from the list", () => {
+    const past = { ...search({ checkIn: "2026-12-01", checkOut: "2026-12-03" }), savedAt: NOW - DAY };
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([past]) });
+    readRecentSearches(s, TODAY, NOW);
+    const stored = JSON.parse(s.getItem(RECENT_SEARCHES_KEY)!);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ destination: "Rome, Italy", checkIn: "", checkOut: "", savedAt: NOW - DAY });
+    expect(s.getItem(RECENT_SEARCHES_KEY)).not.toContain("2026-12-01");
+  });
+
   test("lines without dates", () => {
     const r = { ...search({ destination: "Lisbon, Portugal", checkIn: "", checkOut: "", adults: 1, children: 2, infants: 1 }), savedAt: NOW };
     expect(recentSearchLines(r)).toEqual({ place: "Lisbon, Portugal", detail: "1 adult, 2 children, 1 infant" });

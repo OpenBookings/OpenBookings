@@ -96,6 +96,10 @@ describe("searchingLabel", () => {
     ));
   test("leaves out what a hand-typed URL got wrong", () =>
     expect(searchingLabel({ ...rome, destination: "", checkIn: "soon", adults: NaN })).toBe("Searching…"));
+  test("leaves out impossible dates instead of throwing", () =>
+    expect(searchingLabel({ ...rome, checkIn: "2027-13-01", checkOut: "2027-13-03" })).toBe(
+      "Searching Rome, 2 adults…",
+    ));
 });
 
 describe("searchFailure", () => {
