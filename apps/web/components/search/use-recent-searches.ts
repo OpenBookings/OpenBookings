@@ -18,7 +18,8 @@ function localToday(now: Date): string {
 
 /**
  * The last searches, kept in this browser only, and only once the guest accepted cookies.
- * Without that consent the list is empty and anything kept earlier is removed.
+ * Without that consent the list is empty; RecentSearchesConsentGate, in the root layout,
+ * removes anything kept earlier, on every page.
  */
 export function useRecentSearches(): {
   enabled: boolean;
@@ -31,12 +32,8 @@ export function useRecentSearches(): {
   const [items, setItems] = useState<RecentSearch[]>([]);
 
   useEffect(() => {
-    if (!loaded) return;
-    if (!enabled) {
-      // `items` is already empty while disabled.
-      clearRecentSearches(localStorage);
-      return;
-    }
+    // Without consent `items` stays empty; the consent gate deletes what was kept.
+    if (!loaded || !enabled) return;
     const now = new Date();
     // localStorage only exists in the browser, so it is read after mount, never during render.
     // eslint-disable-next-line react-hooks/set-state-in-effect

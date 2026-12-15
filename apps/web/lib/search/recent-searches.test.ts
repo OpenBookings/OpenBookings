@@ -8,6 +8,7 @@ import {
   readRecentSearches,
   recentSearchLines,
   saveRecentSearch,
+  shouldWipeRecentSearches,
 } from "./recent-searches";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -236,5 +237,20 @@ describe("recent searches", () => {
   test("lines with dates and rooms", () => {
     const r = { ...search({ destination: "Porto", checkIn: "2027-02-03", checkOut: "2027-02-05", children: 1, rooms: 2 }), savedAt: NOW };
     expect(recentSearchLines(r).detail).toBe("3–5 Feb · 2 adults, 1 child · 2 rooms");
+  });
+});
+
+describe("shouldWipeRecentSearches", () => {
+  test("waits until the consent choice is loaded", () => {
+    expect(shouldWipeRecentSearches(null, false)).toBe(false);
+    expect(shouldWipeRecentSearches("accepted", false)).toBe(false);
+    expect(shouldWipeRecentSearches("declined", false)).toBe(false);
+  });
+
+  test("wipes once loaded unless cookies are accepted", () => {
+    expect(shouldWipeRecentSearches("declined", true)).toBe(true);
+    // No choice yet, or an expired one: the banner shows and nothing is kept.
+    expect(shouldWipeRecentSearches(null, true)).toBe(true);
+    expect(shouldWipeRecentSearches("accepted", true)).toBe(false);
   });
 });

@@ -136,6 +136,14 @@ export function saveRecentSearch(storage: RecentStorage, s: SearchCriteria, now:
   }
 }
 
+/**
+ * Whether kept searches have to go: once the consent choice is known, they stay
+ * only while cookies are accepted. Declined, never chosen or expired all wipe them.
+ */
+export function shouldWipeRecentSearches(consent: string | null, loaded: boolean): boolean {
+  return loaded && consent !== "accepted";
+}
+
 export function clearRecentSearches(storage: RecentStorage): void {
   try {
     storage.removeItem(RECENT_SEARCHES_KEY);
