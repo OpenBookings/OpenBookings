@@ -60,7 +60,7 @@ const PINNED: Record<ConsentSite, Record<number, string[]>> = {
   guest: {
     2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"],
     // Accept also covers keeping the last searches on the device.
-    3: ["67f0c9bac530814609a95fb42038c11967b86ba87f29fbdb32252c0a728a2f9f"],
+    3: ["7bdd377858ecbd96b0d13bfe9773cc0c34d0caba8a0d83c0a9f06e5c259381f5"],
   },
   host: { 2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"] },
 };
