@@ -9,7 +9,6 @@ const config: TrackingConfig = {
   key,
   baseUrl: "https://openbookings.co",
   ownHosts: ["openbookings.co", "business.openbookings.co"],
-  consentVersion: 2,
 };
 const sentAt = 1_800_000_000;
 const now = () => new Date((sentAt + 90) * 1000 + 500);

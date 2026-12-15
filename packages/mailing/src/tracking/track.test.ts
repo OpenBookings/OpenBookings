@@ -9,7 +9,6 @@ const key = Buffer.alloc(32, 7);
 const fullEnv = {
   EMAIL_TRACKING_ENABLED: "true",
   EMAIL_TRACKING_SECRET: key.toString("base64"),
-  EMAIL_TRACKING_CONSENT_VERSION: "2",
   NEXT_PUBLIC_POSTHOG_KEY: "phc_x",
   NEXT_PUBLIC_POSTHOG_HOST: "https://eu.i.posthog.com",
   NEXT_PUBLIC_WEB_URL: "https://openbookings.co",
@@ -17,12 +16,15 @@ const fullEnv = {
 };
 
 describe("trackingConfig", () => {
+  it("builds from an env without a consent version", () => {
+    expect(trackingConfig(fullEnv, false)).not.toBeNull();
+  });
+
   it("builds a config from a full env", () => {
     const c = trackingConfig(fullEnv, false);
     expect(c?.key.equals(key)).toBe(true);
     expect(c?.baseUrl).toBe("https://openbookings.co");
     expect(c?.ownHosts).toEqual(["openbookings.co", "business.openbookings.co"]);
-    expect(c?.consentVersion).toBe(2);
   });
 
   it("uses host incl. port for local dev urls", () => {
@@ -44,7 +46,6 @@ describe("trackingConfig", () => {
     expect(trackingConfig({ ...fullEnv, EMAIL_TRANSPORT: "console" }, false)).toBeNull();
     expect(trackingConfig(fullEnv, true)).toBeNull();
     expect(trackingConfig({ ...fullEnv, EMAIL_TRACKING_SECRET: Buffer.alloc(16).toString("base64") }, false)).toBeNull();
-    expect(trackingConfig({ ...fullEnv, EMAIL_TRACKING_CONSENT_VERSION: "two" }, false)).toBeNull();
   });
 
   it("has no production host fallback: both app urls are required", () => {
@@ -110,7 +111,6 @@ const config: TrackingConfig = {
   key,
   baseUrl: "https://openbookings.co",
   ownHosts: ["openbookings.co", "business.openbookings.co"],
-  consentVersion: 2,
 };
 const html = `<html><body><a href="https://openbookings.co/bookings/1">View</a></body></html>`;
 const fixed = { newId: () => "send-1", now: () => new Date("2026-11-15T10:00:00Z") };
@@ -236,18 +236,18 @@ describe("trackMail", () => {
 describe("isConsented", () => {
   const at = (v: string, analytics = true) => async () => ({ analytics, bannerVersion: v });
   it("is false without a consent row", async () => {
-    expect(await isConsented("u", config, async () => null)).toBe(false);
+    expect(await isConsented("u", async () => null)).toBe(false);
   });
-  it("is false for an older banner version", async () => {
-    expect(await isConsented("u", config, at("1+privacy@abc"))).toBe(false);
+  it("is false for a banner version below the site's threshold", async () => {
+    expect(await isConsented("u", at("1.1+privacy@2026-10-02/en"))).toBe(false);
   });
-  it("is true for a matching banner version", async () => {
-    expect(await isConsented("u", config, at("2+privacy@abc"))).toBe(true);
+  it("is true for a banner version at the site's threshold", async () => {
+    expect(await isConsented("u", at("2.0+privacy@2026-12-12/en"))).toBe(true);
   });
   it("is false when analytics is declined", async () => {
-    expect(await isConsented("u", config, at("3", false))).toBe(false);
+    expect(await isConsented("u", at("2.0+privacy@2026-12-12/en", false))).toBe(false);
   });
   it("is false for an unparseable banner version", async () => {
-    expect(await isConsented("u", config, at("x+y"))).toBe(false);
+    expect(await isConsented("u", at("x+y"))).toBe(false);
   });
 });

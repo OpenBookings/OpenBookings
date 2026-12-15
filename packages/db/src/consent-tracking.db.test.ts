@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { describeWithDb } from "./testing/db-harness";
-import { consentVersionOf, insertConsentEvent, latestAnalyticsConsent, query, userIdByEmail } from "./index";
+import { insertConsentEvent, latestAnalyticsConsent, query, userIdByEmail } from "./index";
 
 const userIds: string[] = [];
 
@@ -62,11 +62,4 @@ describeWithDb("consent tracking lookups", () => {
     expect(await userIdByEmail(email.toUpperCase())).toBe(id);
     expect(await userIdByEmail(`track-${crypto.randomUUID()}@example.test`)).toBeNull();
   }, 30_000);
-});
-
-test("consentVersionOf reads the integer before the first +", () => {
-  expect(consentVersionOf("2+privacy@2026-10-03/en")).toBe(2);
-  expect(consentVersionOf("10")).toBe(10);
-  expect(consentVersionOf("1")).toBe(1);
-  expect(consentVersionOf("x")).toBeNull();
 });

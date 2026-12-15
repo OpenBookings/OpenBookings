@@ -19,7 +19,7 @@ export async function captureOutcome(
     const config = deps.config === undefined ? trackingConfig() : deps.config;
     if (!config) return;
     const capture = deps.capture ?? captureServerEvent;
-    const consented = deps.consentAccepted ?? ((id: string) => isConsented(id, config));
+    const consented = deps.consentAccepted ?? ((id: string) => isConsented(id));
     if (!(await consented(who.userId))) return;
     await capture({ distinctId: who.userId, event, properties });
   } catch (error) {

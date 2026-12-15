@@ -2,7 +2,7 @@ import { isTestingMode } from "@openbookings/demo";
 
 type Env = Record<string, string | undefined>;
 
-/** What opening and redirecting a click token needs: no PostHog, no consent version, no on-switch. */
+/** What opening and redirecting a click token needs: no PostHog, no on-switch. */
 export type ClickRedirectConfig = {
   key: Buffer;
   /** Public web origin, no trailing slash: tracking URLs are `${baseUrl}/e/o/…` and `/e/c/…`. */
@@ -11,9 +11,7 @@ export type ClickRedirectConfig = {
   ownHosts: string[];
 };
 
-export type TrackingConfig = ClickRedirectConfig & {
-  consentVersion: number;
-};
+export type TrackingConfig = ClickRedirectConfig;
 
 /**
  * `process.env` plus a literal reference to each `NEXT_PUBLIC_*` variable, so Next inlines their
@@ -71,10 +69,5 @@ export function trackingConfig(env: Env = defaultEnv(), testing: boolean = isTes
   if (env.EMAIL_TRANSPORT?.trim() === "console") return null;
   if (!env.NEXT_PUBLIC_POSTHOG_KEY || !env.NEXT_PUBLIC_POSTHOG_HOST) return null;
 
-  const version = env.EMAIL_TRACKING_CONSENT_VERSION?.trim();
-  if (!version || !/^\d+$/.test(version)) return null;
-
-  const redirect = clickRedirectConfig(env);
-  if (!redirect) return null;
-  return { ...redirect, consentVersion: Number(version) };
+  return clickRedirectConfig(env);
 }
