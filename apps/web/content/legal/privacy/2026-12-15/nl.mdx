@@ -176,8 +176,9 @@ Bij uw eerste bezoek ziet u een cookiebanner. Uw keuzes zijn eenvoudig:
 | Noodzakelijk | `cf_clearance` | Botbescherming van Cloudflare | 30 minuten | Nee |
 | Noodzakelijk | `ob_cookie_consent` | Onthoudt uw toestemmingskeuze (lokale opslag, onze eigen banner). De keuze wordt ook als bewijs vastgelegd op onze servers, zonder uw IP-adres, en gekoppeld aan uw account als u bent ingelogd | 90 dagen | Nee |
 | Noodzakelijk | `ob_consent_outbox`, `ob_consent_linked` | Stuurt die registratie naar onze servers en onthoudt dat deze aan uw account is gekoppeld (lokale opslag) | Tot aflevering / tot u de sitegegevens wist | Nee |
-| Noodzakelijk | `ob_nav_hint` | Of u bent ingelogd en uw initialen, zodat het menu dat meteen laat zien (lokale opslag) | Tot u uitlogt of de sitegegevens wist | Nee |
-| Noodzakelijk | `ob:pending-room-like` | Een kamer die u leuk vond voordat u inlogde, bewaard zodra u inlogt (lokale opslag) | Tot u inlogt | Nee |
+| Noodzakelijk | `ob_nav_hint` | Of u bent ingelogd en uw initialen, zodat het menu dat meteen laat zien (lokale opslag) | Tot u de sitegegevens wist; bij uitloggen bewaart het alleen dat u bent uitgelogd | Nee |
+| Noodzakelijk | `ob:pending-room-like` | Een kamer die u leuk vond voordat u inlogde, bewaard zodra u inlogt (lokale opslag) | Tot u ingelogd terug bent op de pagina van dat hotel, of het inlogvenster sluit | Nee |
+| Functioneel | `ob_backdrop` | Welke achtergrondfoto u ziet, zodat die bij elk bezoek dezelfde blijft. Bevat alleen het id van de foto, niets over u | 1 jaar | Nee |
 | Functioneel | `ob_recent_searches` | Uw laatste 5 zoekopdrachten, zodat u er een opnieuw kunt uitvoeren (lokale opslag, alleen op dit apparaat) | 90 dagen | Ja, EU/EER |
 | Analytisch | `ph_*` | PostHog-analyse en sessie-opnames | 1 jaar | Ja, EU/EER |
 

@@ -57,22 +57,52 @@ function dedupe(items: RecentSearch[]): RecentSearch[] {
   return out;
 }
 
-function load(storage: RecentStorage): RecentSearch[] {
+/** Saved no more than RECENT_SEARCH_DAYS ago, and not in the future. */
+function isFresh(e: RecentSearch, now: number): boolean {
+  return e.savedAt <= now && now - e.savedAt <= RECENT_SEARCH_DAYS * DAY_MS;
+}
+
+/**
+ * The valid, unexpired entries in storage. `dropped` is true when storage held
+ * anything else (an expired, future-dated or invalid entry, or unreadable data),
+ * so the caller can write the list back without it.
+ */
+function load(storage: RecentStorage, now: number): { entries: RecentSearch[]; dropped: boolean } {
+  let raw: string | null;
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(RECENT_SEARCHES_KEY) ?? "[]");
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(parseEntry).filter((e) => e !== null);
+    raw = storage.getItem(RECENT_SEARCHES_KEY);
   } catch {
-    return [];
+    return { entries: [], dropped: false };
+  }
+  if (raw === null) return { entries: [], dropped: false };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { entries: [], dropped: true };
+    const entries = parsed.map(parseEntry).filter((e) => e !== null && isFresh(e, now)) as RecentSearch[];
+    return { entries, dropped: entries.length !== parsed.length };
+  } catch {
+    return { entries: [], dropped: true };
   }
 }
 
-/** The kept searches, newest first. `today` is the guest's local date, YYYY-MM-DD. */
+function store(storage: RecentStorage, entries: RecentSearch[]): void {
+  try {
+    if (entries.length === 0) storage.removeItem(RECENT_SEARCHES_KEY);
+    else storage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(entries));
+  } catch {
+    // Storage full or blocked: recent searches are a convenience.
+  }
+}
+
+/**
+ * The kept searches, newest first. `today` is the guest's local date, YYYY-MM-DD.
+ * Expired and invalid entries are deleted from storage, not only hidden.
+ */
 export function readRecentSearches(storage: RecentStorage, today: string, now: number): RecentSearch[] {
-  const fresh = load(storage)
-    .filter((e) => now - e.savedAt <= RECENT_SEARCH_DAYS * DAY_MS)
-    .map((e) => (e.checkIn && e.checkIn < today ? { ...e, checkIn: "", checkOut: "" } : e));
-  return dedupe(fresh).slice(0, MAX_RECENT_SEARCHES);
+  const { entries, dropped } = load(storage, now);
+  if (dropped) store(storage, entries);
+  const shown = entries.map((e) => (e.checkIn && e.checkIn < today ? { ...e, checkIn: "", checkOut: "" } : e));
+  return dedupe(shown).slice(0, MAX_RECENT_SEARCHES);
 }
 
 export function saveRecentSearch(storage: RecentStorage, s: SearchCriteria, now: number): void {
@@ -88,8 +118,9 @@ export function saveRecentSearch(storage: RecentStorage, s: SearchCriteria, now:
       rooms: s.rooms,
       savedAt: now,
     };
-    const next = dedupe([entry, ...load(storage)]).slice(0, MAX_RECENT_SEARCHES);
-    storage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+    // Expired entries are dropped before the list is capped.
+    const next = dedupe([entry, ...load(storage, now).entries]).slice(0, MAX_RECENT_SEARCHES);
+    store(storage, next);
   } catch {
     // Storage full or blocked: recent searches are a convenience.
   }

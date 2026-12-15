@@ -226,11 +226,18 @@ describe("current privacy policy content", () => {
 
     // Local storage the guest site uses: apps/web/lib/search/recent-searches.ts,
     // apps/web/lib/nav-hint.ts and app/p/[hotel_slug]/_components/use-room-likes.tsx.
-    test(`${locale}: lists every local storage item the site sets`, () => {
+    test(`${locale}: lists every cookie and local storage item the site sets`, () => {
       const source = read(CURRENT, locale);
-      for (const name of ["ob_recent_searches", "ob_nav_hint", "ob:pending-room-like"]) {
+      for (const name of ["ob_recent_searches", "ob_nav_hint", "ob:pending-room-like", "ob_backdrop"]) {
         expect(source).toContain(`\`${name}\``);
       }
+    });
+
+    test(`${locale}: the backdrop cookie is listed as functional, set without consent, for 1 year`, () => {
+      // packages/images/src/react.tsx: Max-Age one year, holds only the photo's id.
+      const row = read(CURRENT, locale).split("\n").find((l) => l.includes("`ob_backdrop`"))!;
+      expect(row).toMatch(/^\| (Functional|Functioneel|Fonctionnel) \|/);
+      expect(row).toMatch(/\| 1 (year|jaar|an) \| (No|Nee|Non) \|$/);
     });
 
     test(`${locale}: states how many recent searches are kept, for how long, and only with consent`, () => {

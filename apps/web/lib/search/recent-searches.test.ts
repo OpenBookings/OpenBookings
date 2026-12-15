@@ -63,6 +63,56 @@ describe("recent searches", () => {
     expect(readRecentSearches(s, TODAY, NOW).map((r) => r.destination)).toEqual(["New"]);
   });
 
+  test("an expired entry is deleted from storage when the list is read", () => {
+    const old = { ...search({ destination: "Old" }), savedAt: NOW - (RECENT_SEARCH_DAYS + 1) * DAY };
+    const recent = { ...search({ destination: "New" }), savedAt: NOW - DAY };
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([recent, old]) });
+    readRecentSearches(s, TODAY, NOW);
+    expect(s.getItem(RECENT_SEARCHES_KEY)).not.toContain("Old");
+    expect(s.getItem(RECENT_SEARCHES_KEY)).toContain("New");
+  });
+
+  test("reading removes the key once every entry has expired", () => {
+    const old = { ...search({ destination: "Old" }), savedAt: NOW - (RECENT_SEARCH_DAYS + 1) * DAY };
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([old]) });
+    expect(readRecentSearches(s, TODAY, NOW)).toEqual([]);
+    expect(s.getItem(RECENT_SEARCHES_KEY)).toBeNull();
+  });
+
+  test("an expired entry is deleted from storage when a search is saved", () => {
+    const old = { ...search({ destination: "Old" }), savedAt: NOW - (RECENT_SEARCH_DAYS + 1) * DAY };
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([old]) });
+    saveRecentSearch(s, search({ destination: "New" }), NOW);
+    expect(s.getItem(RECENT_SEARCHES_KEY)).not.toContain("Old");
+    expect(s.getItem(RECENT_SEARCHES_KEY)).toContain("New");
+  });
+
+  test("an entry saved in the future is invalid, on read and on save", () => {
+    const future = { ...search({ destination: "Future" }), savedAt: NOW + DAY };
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([future]) });
+    expect(readRecentSearches(s, TODAY, NOW)).toEqual([]);
+    expect(s.getItem(RECENT_SEARCHES_KEY)).toBeNull();
+    const t = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([future]) });
+    saveRecentSearch(t, search({ destination: "Now" }), NOW);
+    expect(t.getItem(RECENT_SEARCHES_KEY)).not.toContain("Future");
+  });
+
+  test("invalid entries are deleted from storage when the list is read", () => {
+    const good = { ...search(), savedAt: NOW };
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: JSON.stringify([{ destination: 3 }, good]) });
+    readRecentSearches(s, TODAY, NOW);
+    const stored = JSON.parse(s.getItem(RECENT_SEARCHES_KEY)!);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ destination: good.destination, savedAt: NOW });
+  });
+
+  test("a read that drops nothing leaves storage as it was", () => {
+    const raw = JSON.stringify([{ ...search(), savedAt: NOW }]);
+    const s = memoryStorage({ [RECENT_SEARCHES_KEY]: raw });
+    readRecentSearches(s, TODAY, NOW);
+    expect(s.getItem(RECENT_SEARCHES_KEY)).toBe(raw);
+  });
+
   test("a past check-in loses its dates and merges with an equal dateless entry", () => {
     const s = memoryStorage();
     saveRecentSearch(s, search({ checkIn: "", checkOut: "" }), NOW - 2);

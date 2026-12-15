@@ -163,8 +163,9 @@ When you first visit, you'll see a cookie banner. Your choices are simple:
 | Essential | `cf_clearance` | Cloudflare bot protection | 30 minutes | No |
 | Essential | `ob_cookie_consent` | Remembers your consent choice (local storage, our own banner). The choice is also recorded on our servers as proof, without your IP address, and linked to your account if you are signed in | 90 days | No |
 | Essential | `ob_consent_outbox`, `ob_consent_linked` | Delivers that record to our servers and remembers it was linked to your account (local storage) | Until delivered / until you clear site data | No |
-| Essential | `ob_nav_hint` | Whether you're signed in and your initials, so the menu shows straight away (local storage) | Until you sign out or clear site data | No |
-| Essential | `ob:pending-room-like` | A room you liked before signing in, saved once you sign in (local storage) | Until you sign in | No |
+| Essential | `ob_nav_hint` | Whether you're signed in and your initials, so the menu shows straight away (local storage) | Until you clear site data; on sign-out it keeps only that you're signed out | No |
+| Essential | `ob:pending-room-like` | A room you liked before signing in, saved once you sign in (local storage) | Until you're back on that hotel's page signed in, or you close the sign-in window | No |
+| Functional | `ob_backdrop` | Which background photo you see, so it stays the same on every visit. Holds only the photo's id, nothing about you | 1 year | No |
 | Functional | `ob_recent_searches` | Your last 5 searches, so you can run one again (local storage, only on this device) | 90 days | Yes, EU/EEA |
 | Analytics | `ph_*` | PostHog analytics and session replay | 1 year | Yes, EU/EEA |
 
