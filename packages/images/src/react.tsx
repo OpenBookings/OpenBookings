@@ -65,8 +65,11 @@ export function useBackdrop(list: readonly Backdrop[]): Backdrop | null {
 
   useEffect(() => {
     if (known || list.length === 0) return;
-    const { backdrop } = pickBackdrop(list, null);
-    if (backdrop) rememberBackdrop(backdrop.id);
+    // `known` can be null only because this is the hydration render, which
+    // uses the server snapshot (no cookie). Read the cookie itself before
+    // picking, or a returning visitor's photo is replaced by a random one.
+    const { backdrop, persist } = pickBackdrop(list, readStoredId());
+    if (backdrop && persist) rememberBackdrop(backdrop.id);
   }, [known, list]);
 
   return known;
