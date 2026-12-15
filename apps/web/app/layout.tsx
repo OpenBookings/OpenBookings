@@ -5,7 +5,6 @@ import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
 import { CookieBanner } from "@/components/CookieBanner";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { NAV_HINT_SCRIPT } from "@/lib/nav-hint";
-import { consentBannerVersion } from "@openbookings/analytics/consent-events";
 import { documentVersionId, getCurrentVersion, getDocument } from "@/lib/legal/documents";
 import "./globals.css";
 
@@ -62,9 +61,7 @@ export const metadata: Metadata = {
 // (English only) and the privacy policy version it links to. Stored with every
 // consent event.
 const privacyPolicy = getDocument("privacy")!;
-const BANNER_VERSION = consentBannerVersion(
-  documentVersionId("privacy", getCurrentVersion(privacyPolicy).version, "en"),
-);
+const PRIVACY_DOC_ID = documentVersionId("privacy", getCurrentVersion(privacyPolicy).version, "en");
 
 export default function RootLayout({
   children,
@@ -85,7 +82,7 @@ export default function RootLayout({
       </head>
       <body>
         <NavigationProgress />
-        <CookieConsentProvider bannerVersion={BANNER_VERSION}>
+        <CookieConsentProvider site="guest" documentId={PRIVACY_DOC_ID}>
           <PostHogProvider>
             <AnalyticsIdentity />
             <CookieBanner />

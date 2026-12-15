@@ -6,6 +6,8 @@
  * has genuinely withdrawn the only thing that was gating them.
  */
 
+import { parseConsentVersion } from "./consent-versions";
+
 export type ConsentState = "accepted" | "declined" | null;
 
 type DeviceStorage = Pick<Storage, "getItem" | "setItem">;
@@ -34,7 +36,7 @@ async function hashRecord(v: ConsentState, exp: number): Promise<string> {
 
 export async function saveConsent(
   storage: DeviceStorage,
-  input: { consent: Exclude<ConsentState, null>; version: string; cid: string | null; expiresAt: number },
+  input: { consent: Exclude<ConsentState, null>; version: number; cid: string | null; expiresAt: number },
 ): Promise<void> {
   try {
     const h = await hashRecord(input.consent, input.expiresAt);
@@ -42,7 +44,7 @@ export async function saveConsent(
       v: input.consent,
       exp: input.expiresAt,
       h,
-      ver: input.version,
+      ver: String(input.version),
       ...(input.cid ? { cid: input.cid } : {}),
     };
     storage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(record));
@@ -59,7 +61,7 @@ export async function saveConsent(
  */
 export async function loadConsent(
   storage: DeviceStorage,
-  version: string,
+  version: number,
   now: number = Date.now(),
 ): Promise<{ consent: ConsentState; cid: string | null; backfill: boolean }> {
   const none = { consent: null, cid: null, backfill: false } as const;
@@ -67,7 +69,7 @@ export async function loadConsent(
     const raw = storage.getItem(CONSENT_STORAGE_KEY);
     if (!raw) return none;
     const record: ConsentRecord = JSON.parse(raw);
-    if (record.ver !== version) return none;
+    if (parseConsentVersion(String(record.ver)) !== version) return none;
     if (record.v !== "accepted" && record.v !== "declined") return none;
     if (typeof record.exp !== "number" || now > record.exp) return none;
     if ((await hashRecord(record.v, record.exp)) !== record.h) return none;
@@ -101,7 +103,7 @@ export async function adoptExpiry(
     if (!Number.isFinite(input.expiresAt)) return;
     await saveConsent(storage, {
       consent: input.consent,
-      version: record.ver,
+      version: parseConsentVersion(String(record.ver)) ?? 0,
       cid: input.cid,
       expiresAt: input.expiresAt,
     });
