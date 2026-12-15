@@ -31,6 +31,7 @@ import {
   type SearchFailure,
 } from "@/lib/search/search-request";
 import { useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import { useEffect, useMemo, useState, Suspense } from "react";
 
 const NO_HOTELS: StayPosterData[] = [];
@@ -160,6 +161,18 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const lon = samePlace ? committed.lon : null;
 
   const recentSearches = useRecentSearches();
+
+  /**
+   * "Select dates" on an undated card: the bar's own date picker. It is a full-screen
+   * overlay, so it shows wherever the guest has scrolled to. Under it the page jumps
+   * back to the bar (no animation, it can't be seen), so Search is right there once the
+   * picker closes. Before the overlay locks the page's scroll.
+   */
+  function selectDatesFromCard() {
+    posthog.capture("date_picker_opened", { source: "card" });
+    window.scrollTo({ top: 0, behavior: "instant" });
+    setOpenDatePicker(true);
+  }
 
   function performSearch(
     criteria: SearchCriteria = {
@@ -352,7 +365,13 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
                   className="fill-mode-backwards motion-safe:animate-in motion-safe:duration-500 motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
                 >
                   {/* The first row is above the fold at every width. */}
-                  <StayPosterCard stay={stay} priceMode={priceMode} href={`/p/${stay.slug}${stayLink}`} priority={index < 3} />
+                  <StayPosterCard
+                    stay={stay}
+                    priceMode={priceMode}
+                    href={`/p/${stay.slug}${stayLink}`}
+                    priority={index < 3}
+                    onSelectDates={selectDatesFromCard}
+                  />
                 </li>
               ))}
             </ul>
