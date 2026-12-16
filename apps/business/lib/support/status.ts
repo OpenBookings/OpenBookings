@@ -19,22 +19,3 @@ export function statusLabel(status: TicketStatus, assistantEnabled = true): stri
   if (status === "pending" && !assistantEnabled) return STATUS_LABELS.open;
   return STATUS_LABELS[status];
 }
-
-export type TicketTab = "open" | "resolved" | "all";
-
-export const TICKET_TABS: { value: TicketTab; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "resolved", label: "Resolved" },
-  { value: "all", label: "All" },
-];
-
-export function parseTicketTab(value: string | string[] | undefined): TicketTab {
-  return value === "resolved" || value === "all" ? value : "open";
-}
-
-/** The statuses each tab shows. */
-export function tabStatuses(tab: TicketTab): TicketStatus[] {
-  if (tab === "open") return ["pending", "open", "snoozed"];
-  if (tab === "resolved") return ["resolved"];
-  return ["pending", "open", "snoozed", "resolved"];
-}

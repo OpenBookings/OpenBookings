@@ -6,7 +6,7 @@
  * The assistant is called Roy, and his name never appears without saying he
  * is an AI (EU AI Act Art. 50; the Commission's guidelines name support
  * chatbots, and a character or picture never discloses on its own):
- *  - before the first message: the intake callout;
+ *  - before the first message: the line under the new ticket's message box;
  *  - at the top of the chat: his name pill with an "AI" tag;
  *  - on every message he writes: the group header;
  *  - while he has the ticket: the status badge and the line under the composer;
@@ -21,18 +21,14 @@ export const AI_COPY = {
   role: "AI assistant",
   /** Name and role together: message headers and announcements. */
   label: "Roy · AI assistant",
-  /** Intake callout, shown before the ticket is sent. */
-  intakeTitle: "You'll start with Roy, our AI assistant",
-  intakeBody:
-    "He looks up your bookings and payments and our help pages, and he can make mistakes. You can ask for a person at any time.",
-  /** Line under the composer while the assistant handles the ticket. */
+  /** Line under the message box: before the first message, and while the assistant handles the ticket. */
   composerAssistant: "Roy · AI assistant · can make mistakes",
   talkToPerson: "Talk to a person",
   /** Label for messages from people on the support team. */
   teamLabel: "Support team",
 } as const;
 
-/** Intake footer when the assistant is switched off. */
+/** Under the new ticket's message box when the assistant is switched off. */
 export const TEAM_ONLY_DISCLOSURE = "Our support team will reply here.";
 
 /** The status line under Roy's name: what he is doing right now. */

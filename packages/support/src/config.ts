@@ -58,7 +58,7 @@ export const chatwootConfig = {
 
 /** The two switches that gate host support. Both default to off. */
 export const supportFlags = {
-  /** The support panel, the /support ticket list and the support webhook. */
+  /** The support panel and the support webhook. */
   get chatEnabled(): boolean {
     return envFlag("SUPPORT_CHAT_ENABLED");
   },

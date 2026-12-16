@@ -72,12 +72,12 @@ describe("business proxy: CSRF on /api", () => {
     expect(calls).toEqual([]);
   });
 
-  test("the matcher covers /api, except better-auth and the multipart support uploads", () => {
+  test("the matcher covers /api, except better-auth", () => {
     const matches = (path: string) => config.matcher.some((source) => pathToRegexp(source).test(path));
-    for (const path of ["/api/threads", "/api/threads/t-1/messages", "/api/upload/confirm", "/api/stripe/account-link", "/api/realtime/token", "/dashboard/listings"]) {
+    for (const path of ["/api/threads", "/api/threads/t-1/messages", "/api/support/tickets", "/api/upload/confirm", "/api/stripe/account-link", "/api/realtime/token", "/dashboard/listings"]) {
       expect(matches(path)).toBe(true);
     }
-    for (const path of ["/api/auth/callback/apple", "/api/auth/sign-in/email", "/api/support/tickets", "/api/support/tickets/t-1/messages", "/"]) {
+    for (const path of ["/api/auth/callback/apple", "/api/auth/sign-in/email", "/"]) {
       expect(matches(path)).toBe(false);
     }
   });

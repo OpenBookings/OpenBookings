@@ -54,7 +54,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -119,7 +119,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -222,5 +222,23 @@ describe("Privacy notice for hosts 2026-12-14 states what the EU company step ke
         .split("\n")
         .filter((l) => !l.startsWith("**The company.**") && !l.startsWith("We check the VAT number") && !l.startsWith("**The hotel.**"));
     expect(changed(body)).toEqual(changed(text("2026-12-13")));
+  });
+});
+
+// Support takes text only: the panel has no attach button and the server
+// actions take no files (lib/support/actions.ts, server/service.ts).
+describe("Privacy notice for hosts 2026-12-16 states that support takes no files", () => {
+  const body = text("2026-12-16");
+
+  test("Chatwoot gets your messages, not files you attach", () => {
+    expect(body).toContain("our support inbox (Chatwoot) gets your name, email address and account ID, your messages, and some context");
+    expect(body).not.toContain("files you attach");
+    expect(row(body, "Support conversations")).toStartWith("| Support conversations: your messages and our replies |");
+  });
+
+  test("nothing else changed from 2026-12-14", () => {
+    const changed = (b: string) =>
+      b.split("\n").filter((l) => !l.startsWith("When you ask for help in the console") && !l.startsWith("| Support conversations"));
+    expect(changed(body)).toEqual(changed(text("2026-12-14")));
   });
 });

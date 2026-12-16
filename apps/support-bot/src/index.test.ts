@@ -492,6 +492,50 @@ describe("POST /webhooks/business-support", () => {
       }),
     ]);
   });
+
+  it("makes no ticket for a conversation drafted before the host pressed Send", async () => {
+    supportTickets.clear();
+    const draft = {
+      id: 91,
+      inbox_id: 9,
+      created_at: 1792400000,
+      custom_attributes: { org_id: "org-1", category: "bookings", draft: "true" },
+      meta: { sender: { identifier: "user_host_1" } },
+    };
+    await postSupport({ ...draft, event: "conversation_created", status: "pending" });
+    // Unused, so closed later: still no ticket.
+    await postSupport({ ...draft, event: "conversation_status_changed", status: "resolved" });
+    expect(backfills).toEqual([]);
+  });
+
+  it("makes the ticket from the host's first message, even while the draft mark is still on", async () => {
+    // Send takes the mark off beside posting the message; the message's
+    // webhook can arrive first. A message from the host means it was sent,
+    // and Roy's turn needs the row to know the organization.
+    supportTickets.clear();
+    await postSupport({
+      event: "message_created",
+      id: 801,
+      content: "Where is the payout for OB-9BF6-209D?",
+      message_type: "incoming",
+      private: false,
+      created_at: 1792400000,
+      sender: { type: "contact", identifier: "user_host_1" },
+      inbox: { id: 9 },
+      conversation: {
+        id: 92,
+        inbox_id: 9,
+        status: "pending",
+        created_at: 1792400000,
+        custom_attributes: { org_id: "org-1", category: "bookings", draft: "true" },
+        meta: { sender: { identifier: "user_host_1" } },
+      },
+    });
+
+    expect(backfills).toEqual([
+      expect.objectContaining({ conversationId: 92, organizationId: "org-1", openedByUserId: "user_host_1" }),
+    ]);
+  });
 });
 
 describe("POST /cron/support-retention", () => {

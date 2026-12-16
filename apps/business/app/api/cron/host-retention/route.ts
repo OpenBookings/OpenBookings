@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { purgeHostAccountData } from "@openbookings/db";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
+import { closeStaleSupportDrafts } from "@/lib/support/server/drafts";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,11 @@ export const dynamic = "force-dynamic";
  * expired, the security log after 2 years, and the note that a small hotel
  * asked to hear from us 2 years after it asked. The periods and the actions
  * that count as the security log live in packages/db/src/host-retention.ts.
+ *
+ * It also closes support conversations made for a first message that was
+ * never sent (lib/support/server/drafts.ts). When Chatwoot refuses to close
+ * one, the run answers 500 so the scheduler shows it failed; the draft is
+ * tried again the next night.
  *
  * It never deletes agreement evidence (org_consent, the `org.provisioned` and
  * `rates.inclusive-confirmed` audit rows) or the billing tables.
@@ -29,5 +35,9 @@ export async function POST(request: Request) {
   }
 
   const deleted = await purgeHostAccountData();
-  return NextResponse.json({ ok: true, deleted });
+  const drafts = await closeStaleSupportDrafts();
+  return NextResponse.json(
+    { ok: drafts.failed === 0, deleted: { ...deleted, supportDrafts: drafts.closed }, supportDraftsFailed: drafts.failed },
+    { status: drafts.failed === 0 ? 200 : 500 },
+  );
 }

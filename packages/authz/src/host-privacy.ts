@@ -13,7 +13,7 @@
  * support bot can use it.
  */
 export const HOST_PRIVACY_TITLE = "Privacy notice for hosts";
-export const HOST_PRIVACY_VERSION = "2026-12-14";
+export const HOST_PRIVACY_VERSION = "2026-12-16";
 
 /**
  * What a consent record stores as the text the cookie banner linked to, in

@@ -109,20 +109,13 @@ export async function listMessages(
   return Array.isArray(data) ? data : [];
 }
 
-/** Post a message as the contact. Files go up as multipart `attachments[]`. */
+/** Post a message as the contact. Text only: host support takes no files. */
 export async function createMessage(
   sourceId: string,
   conversationId: number,
-  message: { content: string; echoId?: string; files?: File[] },
+  message: { content: string; echoId?: string },
 ): Promise<ChatwootMessage> {
   const path = conversationPath(sourceId, conversationId, "/messages");
-  if (message.files?.length) {
-    const form = new FormData();
-    form.append("content", message.content);
-    if (message.echoId) form.append("echo_id", message.echoId);
-    for (const file of message.files) form.append("attachments[]", file, file.name);
-    return clientFetch<ChatwootMessage>(path, { method: "POST", body: form });
-  }
   return clientFetch<ChatwootMessage>(path, {
     method: "POST",
     json: { content: message.content, ...(message.echoId ? { echo_id: message.echoId } : {}) },

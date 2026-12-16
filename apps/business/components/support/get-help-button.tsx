@@ -5,42 +5,69 @@ import { Button } from "@/components/ui/button";
 import type { LinkOption } from "@/lib/support/types";
 import { useOptionalSupport } from "./support-provider";
 
+type HelpTarget = {
+  category: string;
+  linked?: LinkOption | null;
+  /**
+   * Runs before the panel opens. Inside a modal sheet or dialog, pass what
+   * closes it: the panel can't be used while a modal is open (it waits for
+   * the modal to go).
+   */
+  onBeforeOpen?: () => void;
+};
+
+function useOpenHelp({ category, linked, onBeforeOpen }: HelpTarget) {
+  const support = useOptionalSupport();
+  if (!support) return null;
+  return () => {
+    onBeforeOpen?.();
+    support.openPanel({ newTicket: { category, linked: linked ?? null } });
+  };
+}
+
 /**
- * Contextual "Get help" (a booking, a listing): opens the intake with the
- * category preset and the item already linked, so the host only adds a
+ * Contextual "Get help" (a booking, a listing): opens the support panel on a
+ * new ticket with the topic set and the item tagged, so the host only adds a
  * message. Renders nothing while support is switched off.
  */
 export function GetHelpButton({
-  category,
-  linked,
   label = "Get help",
   variant = "outline",
   size = "sm",
   iconOnly = false,
-}: {
-  category: string;
-  linked?: LinkOption | null;
+  ...target
+}: HelpTarget & {
   label?: string;
   variant?: "outline" | "ghost";
   size?: "sm" | "xs" | "icon" | "icon-sm";
   iconOnly?: boolean;
 }) {
-  const support = useOptionalSupport();
-  if (!support) return null;
+  const open = useOpenHelp(target);
+  if (!open) return null;
   return (
-    <Button
-      type="button"
-      variant={variant}
-      size={size}
-      aria-label={iconOnly ? label : undefined}
-      onClick={() =>
-        support.openPanel({
-          newTicket: { category, linked: linked ?? null, locked: Boolean(linked) },
-        })
-      }
-    >
+    <Button type="button" variant={variant} size={size} aria-label={iconOnly ? label : undefined} onClick={open}>
       <LifeBuoy />
       {iconOnly ? null : label}
+    </Button>
+  );
+}
+
+/**
+ * "Contact support" inside a sentence: opens the panel like GetHelpButton,
+ * without leaving the page. While support is off it links to /support.
+ */
+export function ContactSupportLink({ children = "Contact support", ...target }: HelpTarget & { children?: React.ReactNode }) {
+  const open = useOpenHelp(target);
+  if (!open) {
+    return (
+      <Button variant="link" size="sm" asChild className="h-auto p-0">
+        <a href="/support">{children}</a>
+      </Button>
+    );
+  }
+  return (
+    <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={open}>
+      {children}
     </Button>
   );
 }

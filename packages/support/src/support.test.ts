@@ -69,16 +69,12 @@ describe("Client API", () => {
     expect(calls[0]!.url).toEndWith("/contacts/a%2Fb/conversations/12/messages");
   });
 
-  test("messages with files go up as multipart attachments[]", async () => {
+  test("messages go up as JSON text: host support sends no files", async () => {
     responses.push({ status: 200, body: { id: 1, content: "hi", message_type: 0, created_at: 1 } });
-    const file = new File([new Uint8Array([1, 2, 3])], "receipt.pdf", { type: "application/pdf" });
-    await clientApi.createMessage("src", 3, { content: "hi", echoId: "e1", files: [file] });
+    await clientApi.createMessage("src", 3, { content: "hi", echoId: "e1" });
 
-    const body = calls[0]!.body as FormData;
-    expect(body).toBeInstanceOf(FormData);
-    expect(body.get("content")).toBe("hi");
-    expect(body.get("echo_id")).toBe("e1");
-    expect((body.get("attachments[]") as File).name).toBe("receipt.pdf");
+    expect(typeof calls[0]!.body).toBe("string");
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ content: "hi", echo_id: "e1" });
   });
 
   test("non-2xx responses throw ClientApiError with the status", async () => {

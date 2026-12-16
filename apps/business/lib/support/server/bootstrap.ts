@@ -69,6 +69,7 @@ export async function loadSupportBootstrap(): Promise<SupportBootstrap | null> {
       pubsubToken,
       hours,
       openTickets: panel.openTickets,
+      openMore: panel.openMore,
       unreadCount: panel.unreadCount,
       appOrigin,
       assistantLinkOrigins: assistantLinkOrigins(),

@@ -81,20 +81,40 @@ export type NewSupportTicket = {
   lastMessage?: { at: Date; preview: string | null; sender: SupportSenderType } | null;
 };
 
+/** The title the support webhook gives a ticket row it writes before the app's own lands. */
+export const SUPPORT_BACKFILL_TITLE = "Support request";
+
 /**
  * Insert a ticket for a conversation. Idempotent on the conversation id, so
  * the server action and the webhook backfill can both call it. Returns the
  * ticket id either way.
  */
-export async function insertSupportTicket(ticket: NewSupportTicket): Promise<string> {
+export async function insertSupportTicket(
+  ticket: NewSupportTicket,
+  deps: { query?: RetentionQuery } = {},
+): Promise<string> {
+  const run = deps.query ?? query;
   const last = ticket.lastMessage ?? null;
-  const rows = await query<{ id: string }>(
+  // The support webhook may have written a stand-in row first (it hears of
+  // the conversation before the app's insert lands). The app knows more: its
+  // topic, tagged item, follow-up and title fill that row in. A title other
+  // than the stand-in's (Roy's, written from the first message) stays.
+  const rows = await run<{ id: string }>(
     `INSERT INTO support_tickets (
        organization_id, property_id, opened_by_user_id, chatwoot_conversation_id,
        category, linked_type, linked_id, follow_up_of, title, status,
        last_message_at, last_message_preview, last_message_sender, last_activity_at
      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12, $13, COALESCE($11::timestamptz, now()))
-     ON CONFLICT (chatwoot_conversation_id) DO NOTHING
+     ON CONFLICT (chatwoot_conversation_id) DO UPDATE SET
+       category = EXCLUDED.category,
+       linked_type = EXCLUDED.linked_type,
+       linked_id = EXCLUDED.linked_id,
+       follow_up_of = EXCLUDED.follow_up_of,
+       property_id = COALESCE(EXCLUDED.property_id, support_tickets.property_id),
+       title = CASE WHEN support_tickets.title = $14 THEN EXCLUDED.title ELSE support_tickets.title END,
+       updated_at = now()
+     WHERE support_tickets.organization_id = EXCLUDED.organization_id
+       AND support_tickets.opened_by_user_id IS NOT DISTINCT FROM EXCLUDED.opened_by_user_id
      RETURNING id`,
     [
       ticket.organizationId,
@@ -110,10 +130,11 @@ export async function insertSupportTicket(ticket: NewSupportTicket): Promise<str
       last?.at ?? null,
       last?.preview ?? null,
       last?.sender ?? null,
+      SUPPORT_BACKFILL_TITLE,
     ],
   );
   if (rows[0]) return rows[0].id;
-  const existing = await query<{ id: string }>(
+  const existing = await run<{ id: string }>(
     `SELECT id FROM support_tickets WHERE chatwoot_conversation_id = $1`,
     [ticket.conversationId],
   );
@@ -350,4 +371,170 @@ export async function forgetSupportContacts(
     [chatwootContactIds],
   );
   return rows.length;
+}
+
+// ── Drafts: a conversation made before the first message ──────────────────
+
+/** Custom attributes as written to a Chatwoot conversation. */
+export type SupportDraftAttributes = Record<string, string>;
+
+export type SupportTicketDraft = {
+  organization_id: string;
+  conversation_id: number;
+  attributes: SupportDraftAttributes;
+  created_at: Date;
+};
+
+/** How long an unused draft conversation is kept before it's resolved. */
+export const SUPPORT_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
+
+export async function getSupportTicketDraft(userId: string, deps: { query?: RetentionQuery } = {}): Promise<SupportTicketDraft | null> {
+  const run = deps.query ?? query;
+  const rows = await run<SupportTicketDraft>(
+    `SELECT organization_id, chatwoot_conversation_id::int AS conversation_id, attributes, created_at
+       FROM support_ticket_drafts WHERE user_id = $1`,
+    [userId],
+  );
+  return rows[0] ?? null;
+}
+
+/** Store (or replace) the user's draft conversation. */
+export async function saveSupportTicketDraft(
+  userId: string,
+  draft: { organizationId: string; conversationId: number; attributes: SupportDraftAttributes },
+  deps: { query?: RetentionQuery } = {},
+): Promise<void> {
+  const run = deps.query ?? query;
+  await run(
+    `INSERT INTO support_ticket_drafts (user_id, organization_id, chatwoot_conversation_id, attributes)
+     VALUES ($1, $2, $3, $4::jsonb)
+     ON CONFLICT (user_id) DO UPDATE
+       SET organization_id = EXCLUDED.organization_id,
+           chatwoot_conversation_id = EXCLUDED.chatwoot_conversation_id,
+           attributes = EXCLUDED.attributes,
+           created_at = now(),
+           updating_until = NULL`,
+    [userId, draft.organizationId, draft.conversationId, JSON.stringify(draft.attributes)],
+  );
+}
+
+/**
+ * Claim the draft for a change of its Chatwoot attributes, for `leaseMs` at
+ * most, returning the attributes on it now; null when it's gone (Send took
+ * it) or another change holds it. Send leaves a claimed draft alone;
+ * updateSupportTicketDraftAttributes or dropSupportTicketDraft ends the claim.
+ */
+export async function claimSupportTicketDraft(
+  userId: string,
+  conversationId: number,
+  leaseMs: number,
+  deps: { query?: RetentionQuery } = {},
+): Promise<SupportDraftAttributes | null> {
+  const run = deps.query ?? query;
+  const rows = await run<{ attributes: SupportDraftAttributes }>(
+    `UPDATE support_ticket_drafts
+        SET updating_until = now() + $3::int * interval '1 millisecond'
+      WHERE user_id = $1 AND chatwoot_conversation_id = $2
+        AND (updating_until IS NULL OR updating_until < now())
+      RETURNING attributes`,
+    [userId, conversationId, leaseMs],
+  );
+  return rows[0]?.attributes ?? null;
+}
+
+/**
+ * Record the attributes now on the draft's conversation and end the claim.
+ * Also restarts its 30 minutes: the host is still busy with it.
+ */
+export async function updateSupportTicketDraftAttributes(
+  userId: string,
+  conversationId: number,
+  attributes: SupportDraftAttributes,
+  deps: { query?: RetentionQuery } = {},
+): Promise<void> {
+  const run = deps.query ?? query;
+  await run(
+    `UPDATE support_ticket_drafts SET attributes = $3::jsonb, created_at = now(), updating_until = NULL
+      WHERE user_id = $1 AND chatwoot_conversation_id = $2`,
+    [userId, conversationId, JSON.stringify(attributes)],
+  );
+}
+
+/**
+ * Take the user's draft for this org, if it's still fresh and no change of
+ * its attributes is under way: deleted in the same statement, so two sends
+ * can never share one conversation.
+ */
+export async function takeSupportTicketDraft(
+  userId: string,
+  organizationId: string,
+  now: Date = new Date(),
+  deps: { query?: RetentionQuery } = {},
+): Promise<SupportTicketDraft | null> {
+  const run = deps.query ?? query;
+  const rows = await run<SupportTicketDraft>(
+    `DELETE FROM support_ticket_drafts
+      WHERE user_id = $1 AND organization_id = $2
+        AND created_at > $3::timestamptz
+        AND (updating_until IS NULL OR updating_until < now())
+      RETURNING organization_id, chatwoot_conversation_id::int AS conversation_id, attributes, created_at`,
+    [userId, organizationId, new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
+  );
+  return rows[0] ?? null;
+}
+
+/** Remove a draft that's no longer wanted, returning its conversation id. */
+export async function dropSupportTicketDraft(userId: string, deps: { query?: RetentionQuery } = {}): Promise<number | null> {
+  const run = deps.query ?? query;
+  const rows = await run<{ conversation_id: number }>(
+    `DELETE FROM support_ticket_drafts WHERE user_id = $1
+      RETURNING chatwoot_conversation_id::int AS conversation_id`,
+    [userId],
+  );
+  return rows[0]?.conversation_id ?? null;
+}
+
+/** Drafts unused for longer than SUPPORT_DRAFT_MAX_AGE_MS, oldest first. Nothing is removed. */
+export async function staleSupportTicketDrafts(
+  now: Date = new Date(),
+  deps: { query?: RetentionQuery } = {},
+): Promise<{ conversationId: number; createdAt: Date }[]> {
+  const run = deps.query ?? query;
+  const rows = await run<{ conversation_id: number; created_at: Date }>(
+    `SELECT chatwoot_conversation_id::int AS conversation_id, created_at
+       FROM support_ticket_drafts WHERE created_at <= $1::timestamptz
+      ORDER BY created_at`,
+    [new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
+  );
+  return rows.map((row) => ({ conversationId: row.conversation_id, createdAt: new Date(row.created_at) }));
+}
+
+/**
+ * Forget drafts whose conversation is closed. Only while still unused: one
+ * the host picked up again in the meantime (its clock restarted) stays.
+ */
+export async function forgetSupportTicketDrafts(conversationIds: number[], now: Date = new Date(), deps: { query?: RetentionQuery } = {}): Promise<number> {
+  const run = deps.query ?? query;
+  if (conversationIds.length === 0) return 0;
+  const rows = await run<{ conversation_id: number }>(
+    `DELETE FROM support_ticket_drafts
+      WHERE chatwoot_conversation_id = ANY($1::bigint[]) AND created_at <= $2::timestamptz
+      RETURNING chatwoot_conversation_id::int AS conversation_id`,
+    [conversationIds, new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
+  );
+  return rows.length;
+}
+
+/**
+ * Replace a ticket's title (the support bot's, written from the first
+ * message). False when the ticket row isn't there (yet).
+ */
+export async function setSupportTicketTitle(conversationId: number, title: string): Promise<boolean> {
+  const rows = await query<{ id: string }>(
+    `UPDATE support_tickets SET title = $2, updated_at = now()
+      WHERE chatwoot_conversation_id = $1
+      RETURNING id`,
+    [conversationId, title],
+  );
+  return rows.length > 0;
 }

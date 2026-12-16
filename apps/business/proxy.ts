@@ -119,9 +119,7 @@ export const config = {
     // opens from their email (app/sign/[token]). They have no account; the
     // token in the link is the key (lib/onboarding/sign-requests.ts).
     // API writes, for the CSRF check above. Not /api/auth (better-auth checks
-    // origins itself) and not /api/support: its multipart uploads (up to
-    // 5 x 10 MB) would be buffered and cut at the proxy's 10 MB body limit,
-    // so supportRoute runs the same check itself.
-    "/api/((?!auth/|support/).*)",
+    // origins itself).
+    "/api/((?!auth/).*)",
   ],
 };

@@ -42,6 +42,7 @@ import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote } from "./host/prompt";
 import { HOST_AGENT } from "./host/tools";
+import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
 
@@ -120,8 +121,8 @@ async function fetchTurnsFromChatwoot(conversationId: number): Promise<CachedTur
  */
 export async function processConversation(
   payload: ProcessConversationPayload,
-  /** `chat`: every model call of the turn answers through it (tests). */
-  deps: { chat?: ChatFn } = {},
+  /** `chat`: every model call of the turn answers through it (tests). `title`: the ticket-title call (tests). */
+  deps: { chat?: ChatFn; title?: TitleModel } = {},
 ): Promise<void> {
   const { eventId, conversationId, content } = payload;
   // The one place the guest's identity enters the agent. It comes from the
@@ -140,6 +141,8 @@ export async function processConversation(
 
   const isHost = payload.audience === "host";
   const startedAt = Date.now();
+  /** The ticket-title call of a host's first message, run beside the turn. */
+  let naming: Promise<LoopUsage | null> = Promise.resolve(null);
 
   /**
    * Close the turn's usage row (support_bot_turns). Best effort: bookkeeping
@@ -152,6 +155,17 @@ export async function processConversation(
     toolLog: ToolCallLogEntry[] = [],
     handoffReason: HandoffReason | null = null,
   ) => {
+    // The title call's tokens count towards the turn (and the daily budget).
+    const titleUsage = await naming;
+    if (titleUsage) {
+      const base = usage ?? { modelCalls: 0, promptTokens: 0, completionTokens: 0 };
+      usage = {
+        ...base,
+        modelCalls: base.modelCalls + titleUsage.modelCalls,
+        promptTokens: base.promptTokens + titleUsage.promptTokens,
+        completionTokens: base.completionTokens + titleUsage.completionTokens,
+      };
+    }
     const searches = helpSearchCounts(toolLog);
     // Sentry first: if the usage row below fails (as when a migration had
     // not run), the turn is still on record there.
@@ -285,6 +299,17 @@ export async function processConversation(
   // The model this conversation is on. Read before the typing indicator goes
   // on: a database error throws, so the queue retries, as below.
   const preferred = await lastSupportBotModelRef(conversationId);
+
+  // A host's first message also names the ticket, so the support panel lists
+  // what it is about. Beside the turn, never in its way: it can't fail it.
+  // First: nothing before it in the history, and no earlier turn reached a
+  // model (the history can be unavailable to the bot; the turn record isn't).
+  const firstMessage = turns.length === 1 && turns[0]!.role === "user" && preferred === null;
+  // Tests that inject `chat` and no `title` make no title call.
+  const title = deps.title ?? (deps.chat ? null : (message: string) => titleModel(env.models, null)(message));
+  if (isHost && firstMessage && title) {
+    naming = nameTicket(conversationId, content, { model: title });
+  }
 
   // The contact sees "Writing a reply…" while the model works. Best effort:
   // a failed indicator must never cost the reply.

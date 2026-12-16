@@ -3,7 +3,7 @@
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Button } from "@/components/ui/button";
+import { ContactSupportLink } from "@/components/support/get-help-button";
 import { saveIdentity } from "../../_lib/actions";
 import { SectionForm } from "../../../_components/section-form";
 import type { SectionProps } from "./props";
@@ -64,9 +64,10 @@ export function IdentitySection({ data, onDirtyChange }: SectionProps) {
             <FieldDescription>
               Changing this breaks every link you have already shared, so it is fixed once your
               listing is created.{" "}
-              <Button variant="link" size="sm" asChild className="h-auto p-0">
-                <a href="/support">Contact support</a>
-              </Button>{" "}
+              <ContactSupportLink
+                category="listing"
+                linked={{ type: "listing", id: property.id, label: property.name, detail: "" }}
+              />{" "}
               if you need it changed.
             </FieldDescription>
           </Field>

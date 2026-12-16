@@ -53,7 +53,7 @@ const { loadAriGrid } = await import("../app/(dashboard)/dashboard/listings/rate
 const { billingAccess } = await import("./billing/scope");
 const { listInvoices } = await import("./billing/queries");
 const { teamScope, loadTeam } = await import("./team/server");
-const { supportScope, listTickets, searchLinkables, defaultPropertyId } = await import("./support/server/tickets");
+const { supportScope, panelTickets, resolvedTickets, searchLinkables, defaultPropertyId } = await import("./support/server/tickets");
 
 const CHECK_IN = "2031-03-10";
 
@@ -307,9 +307,10 @@ describeWithDb("one hotel at a time, through the console's loaders", () => {
 
     const support = await supportScope(s);
     expect(support?.orgId).toBe(mine.orgId);
-    const tickets = await listTickets(support!, { tab: "all", page: 1 });
-    expect(tickets.tickets.map((t) => t.id)).toEqual([mine.ticketId]);
-    expectNone("support tickets", tickets, theirIds);
+    const open = await panelTickets(support!);
+    const { tickets: resolved } = await resolvedTickets(support!);
+    expect([...open.openTickets, ...resolved].map((t) => t.id)).toEqual([mine.ticketId]);
+    expectNone("support tickets", [open, resolved], theirIds);
     const listings = await searchLinkables(support!, "listing", "");
     expect(listings.map((l) => l.id)).toEqual([mine.propertyId]);
     const bookings = await searchLinkables(support!, "booking", "");

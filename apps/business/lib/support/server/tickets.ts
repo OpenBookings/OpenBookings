@@ -5,7 +5,7 @@ import { cachedCurrentPropertyFor } from "@/lib/current-property";
 import type { LinkedKind } from "../categories";
 import type { LastMessageSender } from "../copy";
 import { isUuid, shortBookingRef } from "../references";
-import { tabStatuses, type TicketStatus, type TicketTab } from "../status";
+import type { TicketStatus } from "../status";
 import type { LinkOption, TicketDetail, TicketSummary } from "../types";
 
 /**
@@ -138,53 +138,36 @@ function toDetail(row: TicketRow, viewerId: string): TicketDetail {
 /** `($3::bool OR t.opened_by_user_id = $2)`: all tickets for owners/admins, else your own. */
 const VISIBLE = `t.organization_id = $1 AND ($3::bool OR t.opened_by_user_id = $2)`;
 
-const TICKETS_PAGE_SIZE = 25;
+/** How many tickets each of the panel's lists loads at once (it shows 5, then "Show more"). */
+export const PANEL_LIST_LIMIT = 20;
 
-export async function listTickets(
-  scope: SupportScope,
-  opts: { tab: TicketTab; page: number },
-): Promise<{
-  tickets: TicketSummary[];
-  counts: Record<TicketTab, number>;
-  hasNextPage: boolean;
-  showOpenedBy: boolean;
-}> {
-  const page = Math.max(1, Math.floor(opts.page) || 1);
-  const [rows, counts, members] = await Promise.all([
-    scope.db.query<TicketRow>(
-      `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
-        WHERE ${VISIBLE} AND t.status = ANY($4::text[])
-        ORDER BY t.last_activity_at DESC, t.id
-        LIMIT $5 OFFSET $6`,
-      [scope.userId, scope.canSeeAll, tabStatuses(opts.tab), TICKETS_PAGE_SIZE + 1, (page - 1) * TICKETS_PAGE_SIZE],
-    ),
-    scope.db.queryOne<{ open: number; resolved: number; all: number }>(
-      `SELECT count(*) FILTER (WHERE t.status <> 'resolved')::int AS open,
-              count(*) FILTER (WHERE t.status = 'resolved')::int AS resolved,
-              count(*)::int AS all
-         FROM support_tickets t WHERE ${VISIBLE}`,
-      [scope.userId, scope.canSeeAll],
-    ),
-    scope.db.queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM "member" WHERE "organizationId" = $1`),
-  ]);
-  return {
-    tickets: rows.slice(0, TICKETS_PAGE_SIZE).map((row) => toSummary(row, scope.userId)),
-    counts: { open: counts?.open ?? 0, resolved: counts?.resolved ?? 0, all: counts?.all ?? 0 },
-    hasNextPage: rows.length > TICKETS_PAGE_SIZE,
-    // "Opened by" only means something when more than one person can open tickets.
-    showOpenedBy: scope.canSeeAll && (members?.n ?? 0) > 1,
-  };
+/**
+ * How many rows a list asks for: what the panel already loaded ("Show more"
+ * asks for more each time), never fewer than one. No upper bound: every
+ * ticket must stay reachable, and the rows are the org's own tickets.
+ */
+function listTake(limit: number | undefined): number {
+  return Math.max(Math.trunc(limit ?? PANEL_LIST_LIMIT) || PANEL_LIST_LIMIT, 1);
 }
 
-/** The panel's home list (your open tickets) and your unread count. */
-export async function panelTickets(scope: SupportScope): Promise<{ openTickets: TicketSummary[]; unreadCount: number }> {
+/**
+ * The panel's open list and your unread count. Open tickets are yours, or the
+ * whole org's for owners and admins (someone else's open read-only). Yours
+ * come first. `openLimit` grows with "Show more"; `openMore` says whether
+ * more remain.
+ */
+export async function panelTickets(
+  scope: SupportScope,
+  openLimit?: number,
+): Promise<{ openTickets: TicketSummary[]; openMore: boolean; unreadCount: number }> {
+  const take = listTake(openLimit);
   const [rows, unread] = await Promise.all([
     scope.db.query<TicketRow>(
       `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
-        WHERE t.organization_id = $1 AND t.opened_by_user_id = $2 AND t.status <> 'resolved'
-        ORDER BY t.last_activity_at DESC
-        LIMIT 3`,
-      [scope.userId],
+        WHERE ${VISIBLE} AND t.status <> 'resolved'
+        ORDER BY (t.opened_by_user_id = $2) DESC, t.last_activity_at DESC, t.id
+        LIMIT $4`,
+      [scope.userId, scope.canSeeAll, take + 1],
     ),
     scope.db.queryOne<{ n: number }>(
       `SELECT count(*)::int AS n
@@ -196,7 +179,30 @@ export async function panelTickets(scope: SupportScope): Promise<{ openTickets: 
       [scope.userId],
     ),
   ]);
-  return { openTickets: rows.map((row) => toSummary(row, scope.userId)), unreadCount: unread?.n ?? 0 };
+  return {
+    openTickets: rows.slice(0, take).map((row) => toSummary(row, scope.userId)),
+    openMore: rows.length > take,
+    unreadCount: unread?.n ?? 0,
+  };
+}
+
+/**
+ * The panel's resolved list, newest first; same visibility as the open list.
+ * `limit` grows with "Show more"; `more` says whether older ones remain.
+ */
+export async function resolvedTickets(
+  scope: SupportScope,
+  limit?: number,
+): Promise<{ tickets: TicketSummary[]; more: boolean }> {
+  const take = listTake(limit);
+  const rows = await scope.db.query<TicketRow>(
+    `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
+      WHERE ${VISIBLE} AND t.status = 'resolved'
+      ORDER BY t.last_activity_at DESC, t.id
+      LIMIT $4`,
+    [scope.userId, scope.canSeeAll, take + 1],
+  );
+  return { tickets: rows.slice(0, take).map((row) => toSummary(row, scope.userId)), more: rows.length > take };
 }
 
 export type TicketAccess = {
@@ -232,6 +238,31 @@ export async function getTicketAccess(scope: SupportScope, ticketId: string): Pr
   };
 }
 
+/**
+ * The bookings "Tag a booking" offers before the host types anything: the
+ * ones a question is likely about. Typing searches every booking.
+ */
+export const USEFUL_BOOKINGS = {
+  /** Arriving within this many days, or staying now. */
+  arrivingWithinDays: 30,
+  /** Left within this many days. */
+  departedWithinDays: 14,
+  /** Booked or cancelled within this many days, whenever the stay. */
+  changedWithinDays: 7,
+  limit: 8,
+} as const;
+const SEARCH_LIMIT = 20;
+
+/**
+ * The hex start of a booking reference or id as typed so far ("OB-9BF6-2",
+ * "9bf6", or a whole pasted booking id), dashes taken out, for a prefix match
+ * on the booking id without its dashes; null when it can't be one.
+ */
+export function bookingReferencePrefix(raw: string): string | null {
+  const hex = raw.toLowerCase().replace(/^#/, "").replace(/[\s-]/g, "").replace(/^ob/, "");
+  return /^[0-9a-f]{1,32}$/.test(hex) ? hex : null;
+}
+
 /** Linkable items for the intake picker, limited to properties the user can read. */
 export async function searchLinkables(
   scope: SupportScope,
@@ -252,7 +283,9 @@ export async function searchLinkables(
     return rows.map((r) => ({ type: "listing", id: r.id, label: r.name, detail: r.city ?? "" }));
   }
 
-  // Recent and upcoming bookings first: nearest check-in to today.
+  // Before the host types: only the bookings a question is likely about
+  // (USEFUL_BOOKINGS). Typing searches all of them, by reference or guest name.
+  const ref = q ? bookingReferencePrefix(q) : null;
   const rows = await scope.db.query<{
     id: string;
     guest_name: string | null;
@@ -260,16 +293,39 @@ export async function searchLinkables(
     check_out_date: string;
     property_name: string;
   }>(
-    `SELECT b.id::text AS id, ${guestNameSql("u")} AS guest_name, b.check_in_date::text AS check_in_date,
-            b.check_out_date::text AS check_out_date, p.name AS property_name
-       FROM bookings b
-       JOIN properties p ON p.id = b.hotel_id
+    `WITH b AS (
+       SELECT b.*, p.name AS property_name, (now() AT TIME ZONE p.timezone)::date AS today
+         FROM bookings b
+         JOIN properties p ON p.id = b.hotel_id
+        WHERE p.organization_id = $1 AND ${propertyReadAccessSql("$2")}
+          AND b.status <> 'pending'
+     )
+     SELECT b.id::text AS id, ${guestNameSql("u")} AS guest_name, b.check_in_date::text AS check_in_date,
+            b.check_out_date::text AS check_out_date, b.property_name
+       FROM b
        LEFT JOIN "user" u ON u.id = b.user_id
-      WHERE p.organization_id = $1 AND ${propertyReadAccessSql("$2")}
-        AND ($3 = '' OR b.id::text LIKE $3 || '%' OR lower(coalesce(u.name, '')) LIKE '%' || $3 || '%')
-      ORDER BY abs(b.check_in_date - current_date), b.created_at DESC
-      LIMIT 20`,
-    [scope.userId, q],
+      WHERE CASE WHEN $3 = '' THEN
+              (b.check_in_date <= b.today + ${USEFUL_BOOKINGS.arrivingWithinDays}
+                 AND b.check_out_date >= b.today - ${USEFUL_BOOKINGS.departedWithinDays})
+              OR b.created_at >= now() - interval '${USEFUL_BOOKINGS.changedWithinDays} days'
+              OR b.cancelled_at >= now() - interval '${USEFUL_BOOKINGS.changedWithinDays} days'
+            ELSE
+              ($4::text IS NOT NULL AND replace(b.id::text, '-', '') LIKE $4 || '%')
+              OR lower(coalesce(u.name, '')) LIKE '%' || $3 || '%'
+            END
+      ORDER BY
+        -- Staying now, then arriving soonest, then just left, then the rest
+        -- (booked or cancelled lately, for a stay further off).
+        CASE
+          WHEN b.check_in_date <= b.today AND b.check_out_date > b.today THEN 0
+          WHEN b.check_in_date > b.today AND b.check_in_date <= b.today + ${USEFUL_BOOKINGS.arrivingWithinDays} THEN 1
+          WHEN b.check_out_date <= b.today AND b.check_out_date >= b.today - ${USEFUL_BOOKINGS.departedWithinDays} THEN 2
+          ELSE 3
+        END,
+        CASE WHEN b.check_in_date > b.today THEN b.check_in_date - b.today ELSE b.today - b.check_out_date END,
+        b.created_at DESC
+      LIMIT $5`,
+    [scope.userId, q, ref, q ? SEARCH_LIMIT : USEFUL_BOOKINGS.limit],
   );
   const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
   return rows.map((r) => ({
