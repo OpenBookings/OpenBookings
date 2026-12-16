@@ -1,18 +1,15 @@
-import Link from "next/link";
+import type { Metadata } from "next";
+import { NotFoundDoor } from "@/components/door/DoorShell";
 
+export const metadata: Metadata = { title: "Page not found" };
+
+/** Any address with no page behind it, and every notFound() in the console. */
 export default function NotFound() {
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center">
-      <div className="text-center">
-        <h1 className="text-4xl font-bold text-foreground mb-2">404</h1>
-        <p className="text-muted-foreground mb-6">Page not found</p>
-        <Link
-          href="/"
-          className="text-sm underline underline-offset-4 text-foreground hover:text-muted-foreground"
-        >
-          Back to dashboard
-        </Link>
-      </div>
-    </main>
+    <NotFoundDoor
+      title="Wrong door"
+      body="There's no page at this address. The link may be old."
+      action={{ label: "Back to your dashboard", href: "/dashboard" }}
+    />
   );
 }

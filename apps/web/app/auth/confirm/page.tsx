@@ -4,7 +4,7 @@ import { ArrowLeftRight } from 'lucide-react';
 import { MAGIC_LINK_EXPIRES_IN_MINUTES, magicLinkEmail, magicLinkVerifyHref } from '@openbookings/auth/magic-link-confirm';
 import { Button } from '@/components/ui/button';
 import { auth, getServerSession } from '@/lib/auth';
-import { ConfirmShell } from './_components/ConfirmShell';
+import { DoorShell } from '@/components/door/DoorShell';
 
 // The token is in this page's URL: keep it out of Referer headers and search engines.
 export const metadata: Metadata = { title: 'Sign in', robots: { index: false, follow: false }, referrer: 'no-referrer' };
@@ -28,20 +28,20 @@ export default async function ConfirmSignInPage({
 
   if (!email || !href) {
     return (
-      <ConfirmShell vacant>
+      <DoorShell state="vacant">
         <h1 className="font-serif text-4xl leading-[1.05]">This link has expired</h1>
         <p className="mt-3 text-[15px] text-white/70">Links work once, for {MAGIC_LINK_EXPIRES_IN_MINUTES} minutes.</p>
         <Button asChild className={BUTTON}>
           <Link href="/account">Get a new link</Link>
         </Button>
-      </ConfirmShell>
+      </DoorShell>
     );
   }
 
   const otherAccount = session?.user.email && session.user.email.toLowerCase() !== email.toLowerCase() ? session.user.email : null;
 
   return (
-    <ConfirmShell>
+    <DoorShell>
       <h1 className="font-serif text-4xl leading-[1.05] sm:text-[40px]">Is this you?</h1>
       <p className="mt-4 inline-flex max-w-full items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.07] py-1.5 pr-4 pl-1.5 text-[15px] font-medium">
         <span aria-hidden className="peephole-initial grid size-7 shrink-0 place-items-center rounded-full bg-[#1c1c20] text-[13px] font-semibold">
@@ -62,6 +62,6 @@ export default async function ConfirmSignInPage({
         <a href={href}>Yes, sign me in</a>
       </Button>
       <p className="mt-4 text-[13.5px] text-white/55">Not you? Just close this page.</p>
-    </ConfirmShell>
+    </DoorShell>
   );
 }

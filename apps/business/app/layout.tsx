@@ -1,24 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Gloock, Libre_Franklin } from "next/font/google";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
 import { HOST_PRIVACY_DOC_ID } from "@openbookings/authz/host-privacy";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
 import { CookieBanner } from "@/components/CookieBanner";
+import { gloock, libreFranklin } from "./fonts";
 import "./globals.css";
-
-const libreFranklin = Libre_Franklin({
-  subsets: ["latin"],
-  variable: "--font-sans",
-  display: "swap",
-  weight: ["300", "400", "500", "600", "700"],
-});
-
-const gloock = Gloock({
-  subsets: ["latin"],
-  weight: "400",
-  variable: "--font-gloock",
-  display: "swap",
-});
 
 export const viewport: Viewport = {
   width: "device-width",

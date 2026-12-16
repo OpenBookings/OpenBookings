@@ -905,12 +905,15 @@ html[data-nav-hint="in"] .nav-hint-out {
 }
 
 /*
- * Sign-in confirm: the peephole door (app/auth/confirm/_components/PeepholeDoor.tsx).
+ * The door: sign-in confirm, not-found and error pages (components/door/PeepholeDoor.tsx).
  * At rest it shows the last frame: the little face in the lens, smiling.
  * With motion allowed it plays once, about 4.6s, then blinks now and then:
  * the light comes on behind the door, the face peeks up until only its eyes
  * show, looks both ways, rises, smiles and blinks. Vacant, the hanger swings
- * and comes to rest on the handle. Transform and opacity only.
+ * and comes to rest on the handle. Puzzled (not-found pages), the face peeks
+ * up the same way, looks left and right once more without smiling, and a "?"
+ * appears; away (error pages), the "back in a minute" hanger swings like the
+ * vacant one. Transform and opacity only.
  */
 .peephole-door .peephole-eyes,
 .peephole-door .peephole-lid {
@@ -978,6 +981,13 @@ html[data-nav-hint="in"] .nav-hint-out {
   .peephole-door .peephole-hanger {
     animation: peephole-swing 2.6s cubic-bezier(0.3, 0.6, 0.3, 1) both;
   }
+  /* Puzzled (404): after rising it looks left and right once more, then the "?" appears. */
+  .peephole-door[data-state="puzzled"] .peephole-eyes {
+    animation-name: peephole-look-puzzled;
+  }
+  .peephole-door .peephole-question {
+    animation: peephole-question 4.6s ease-out both;
+  }
   /* Smiling holds the blink, so it does not blink mid-smile. */
   .peephole-card:has(.peephole-yes:hover, .peephole-yes:focus-visible) .peephole-lid {
     animation-play-state: paused;
@@ -1011,6 +1021,19 @@ html[data-nav-hint="in"] .nav-hint-out {
 @keyframes peephole-mouth {
   0%, 58% { opacity: 0; }
   64%, 100% { opacity: 1; }
+}
+@keyframes peephole-look-puzzled {
+  0%, 30% { transform: translateX(0); }
+  35%, 41% { transform: translateX(-1.8px); }
+  45%, 51% { transform: translateX(1.8px); }
+  57%, 64% { transform: translateX(0); }
+  68%, 73% { transform: translateX(-1.8px); }
+  77%, 82% { transform: translateX(1.8px); }
+  86%, 100% { transform: translateX(0); }
+}
+@keyframes peephole-question {
+  0%, 84% { opacity: 0; }
+  92%, 100% { opacity: 1; }
 }
 @keyframes peephole-swing {
   0% { transform: rotate(14deg); }
