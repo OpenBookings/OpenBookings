@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { botTurns, chatwootCalls, contextCache, conversationStatuses, processedEvents, reservations, resetMocks, typingCalls } from "./testing/mocks";
+import {
+  botTurns,
+  chatwootCalls,
+  contextCache,
+  conversationStatuses,
+  processedEvents,
+  reservations,
+  resetMocks,
+  stripePayment,
+  typingCalls,
+} from "./testing/mocks";
 import { CONVERSATION_LIMIT, CONVERSATION_TOKEN_LIMIT } from "./limits";
 import { HANDOFF_MESSAGES } from "./handoff-message";
 import type { ChatFn, ChatResponse } from "./agent/loop";
@@ -509,6 +519,31 @@ describe("amount check", () => {
     expect(handoffState()).toEqual(ESCALATED);
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("150.00");
     expect(chatwootCalls.some((c) => c.kind === "reply" && c.content.includes("150"))).toBe(false);
+  });
+});
+
+describe("payment rule", () => {
+  // The model reads the payment in euros; the rule still reads it in cents.
+  it("hands a large refund to a person off the payment lookup, before the model answers", async () => {
+    reservations.set("OB-1", { bookingId: "OB-1", guestEmail: "guest@example.com" });
+    stripePayment.summary = {
+      paymentIntentId: "pi_test",
+      status: "succeeded",
+      amount: 250160,
+      currency: "eur",
+      amountRefunded: 100000,
+      fullyRefunded: false,
+      disputed: false,
+      refunds: [{ id: "re_1", status: "succeeded", amount: 100000, currency: "eur", reason: null, created: "2026-12-15T10:00:00.000Z" }],
+    };
+    const chat = scriptedChat([
+      { content: null, toolCalls: [toolCall("get_payment_status", { booking_reference: "OB-1" })] },
+      { content: "Your refund of €1,000.00 is on its way." },
+    ]);
+    await processConversation(payload({ content: "Where is my refund for OB-1?", guestEmailVerified: true }), { chat });
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("refund activity");
+    expect(chat.callCount()).toBe(1);
   });
 });
 

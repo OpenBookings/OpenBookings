@@ -10,6 +10,7 @@ import { reportError } from "../observability";
 import { trace } from "../trace";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { policyView } from "../policy-view";
+import { euros, paymentView } from "../amounts";
 
 /**
  * Tool registry for the guest agent: one Zod schema per tool's arguments,
@@ -125,9 +126,9 @@ function reservationView(r: SupportReservation) {
     check_out_date: r.check_out_date,
     check_in_time: r.check_in_time,
     check_out_time: r.check_out_time,
-    total_cents: r.total_cents,
-    rooms_total_cents: r.rooms_total_cents,
-    tourist_tax_cents: r.tourist_tax_cents,
+    total: euros(r.total_cents),
+    rooms_total: euros(r.rooms_total_cents),
+    tourist_tax: euros(r.tourist_tax_cents),
     currency: r.currency,
     property: { name: r.property_name, city: r.property_city, country: r.property_country },
     cancelled_at: r.cancelled_at,
@@ -138,8 +139,8 @@ function reservationView(r: SupportReservation) {
       adults: room.adults,
       children: room.children,
       nights: room.total_nights,
-      stay_total_cents: room.stay_total_cents,
-      pay_at_property_cents: room.pay_at_property_cents,
+      stay_total: euros(room.stay_total_cents),
+      pay_at_property: euros(room.pay_at_property_cents),
       cancellation: policyView(room, r.timezone, r.confirmed_at, new Date()),
     })),
   };
@@ -248,7 +249,8 @@ export const TOOLS = {
         return { found: false, note: "This booking has no payment on record yet." };
       }
       const summary = await getPaymentSummary(r.stripe_payment_intent_id, r.stripe_account_id);
-      return summary ?? { found: false, note: "No payment found for that booking." };
+      if (!summary) return { found: false, note: "No payment found for that booking." };
+      return new ResultWithFacts(paymentView(summary), summary);
     },
   },
   get_cancellation_policy: {
@@ -309,8 +311,22 @@ export function guestToolSchemas() {
   return buildToolSchemas(TOOLS as Record<string, ToolDefinition>);
 }
 
+/**
+ * A result with two readers: the model reads `forModel`, the rule checks in
+ * process.ts (`onToolResult`) read `facts`. The payment lookups use it so the
+ * model sees euros (amounts.ts) while the dispute and refund rule keeps
+ * reading the payment in cents.
+ */
+export class ResultWithFacts {
+  constructor(
+    readonly forModel: unknown,
+    readonly facts: unknown,
+  ) {}
+}
+
 export type ToolExecutionResult =
-  | { ok: true; result: unknown }
+  /** `facts`: what the rule checks read instead of `result`, when the tool gave them. */
+  | { ok: true; result: unknown; facts?: unknown }
   /** `failed`: the tool itself broke (not the model's call to it). */
   | { ok: false; error: string; failed?: true };
 
@@ -340,7 +356,10 @@ export async function runTool<Ctx>(
     return { ok: false, error };
   }
   try {
-    return { ok: true, result: await def.execute(parsed.data as never, ctx) };
+    const out = await def.execute(parsed.data as never, ctx);
+    return out instanceof ResultWithFacts
+      ? { ok: true, result: out.forModel, facts: out.facts }
+      : { ok: true, result: out };
   } catch (err) {
     console.error("Tool %s failed", name, err);
     // The turn carries on (the model is told, and may hand off): reported so

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { reservations, resetMocks } from "../testing/mocks";
+import { reservations, resetMocks, stripePayment } from "../testing/mocks";
 import type { ToolContext } from "./tools";
 
 // Dynamic, like the other suites: the db doubles above must be registered
@@ -53,20 +53,41 @@ describe("guestToolSchemas", () => {
 });
 
 describe("amounts", () => {
-  // The prompt tells the model every amount is in cents. Only cent fields may
-  // reach it, never a whole-euro name from before 0058.
-  it("gives the model cents only, never the whole-euro columns", async () => {
+  // Written in euros by code, so the model copies a figure instead of
+  // converting cents (it once wrote €250.16 for 250160). Never a whole-euro
+  // column from before 0058.
+  it("gives the model euros, never cents or the whole-euro columns", async () => {
     const result = await executeTool("get_reservation", { booking_reference: OWN_REF }, GUEST);
     expect(result).toMatchObject({
       ok: true,
       result: {
-        total_cents: 20700,
-        rooms_total_cents: 19050,
-        tourist_tax_cents: 1650,
-        rooms: [{ stay_total_cents: 19050, pay_at_property_cents: 2000 }],
+        total: "€207.00",
+        rooms_total: "€190.50",
+        tourist_tax: "€16.50",
+        rooms: [{ stay_total: "€190.50", pay_at_property: "€20.00" }],
       },
     });
-    expect(JSON.stringify(result)).not.toMatch(/total_amount|price_per_night/);
+    expect(JSON.stringify(result)).not.toMatch(/_cents|total_amount|price_per_night/);
+  });
+
+  it("shows the payment in euros and keeps the cents for the dispute and refund rule", async () => {
+    stripePayment.summary = {
+      paymentIntentId: "pi_test",
+      status: "succeeded",
+      amount: 250160,
+      currency: "eur",
+      amountRefunded: 25000,
+      fullyRefunded: false,
+      disputed: false,
+      refunds: [{ id: "re_1", status: "succeeded", amount: 25000, currency: "eur", reason: null, created: "2026-12-15T10:00:00.000Z" }],
+    };
+    const result = await executeTool("get_payment_status", { booking_reference: OWN_REF }, GUEST);
+    expect(result).toMatchObject({
+      ok: true,
+      result: { amount: "€2,501.60", amount_refunded: "€250.00", refunds: [{ amount: "€250.00" }] },
+      facts: stripePayment.summary,
+    });
+    expect(JSON.stringify(result.ok && result.result)).not.toMatch(/250160|25000|amountRefunded/);
   });
 });
 

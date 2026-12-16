@@ -8,8 +8,9 @@ import type { ToolCallLogEntry } from "./agent/loop";
  * fails goes to a person instead.
  *
  * An amount is "given" when it is:
+ *  - a euro amount written in a tool result's text: the lookups write theirs
+ *    as euros (amounts.ts), and help-docs passages quote some;
  *  - a cents value in a tool result (any `*_cents` field, or a Stripe amount);
- *  - a euro amount written in a tool result's text (a help-docs passage);
  *  - a euro amount the guest or host wrote themselves (repeating it back is
  *    not inventing it).
  *
