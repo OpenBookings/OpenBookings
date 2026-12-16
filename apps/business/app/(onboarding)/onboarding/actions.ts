@@ -365,56 +365,59 @@ export async function loadSignatureRequest(): Promise<OpenSignRequest | null> {
 /**
  * Create a Stripe Connect account for the host (idempotent — skips if already provisioned).
  *
- * Two clicks, two tabs or a retry must never open two accounts. The check, the
- * create and the write happen under one per-user advisory lock, so a second
- * request waits and then finds the first one's account; and the create is
- * keyed on the user (`connect-account:<userId>`), so a retry after a create
- * whose answer was lost gets the same account back from Stripe.
+ * Two clicks, two tabs or a retry must never open two accounts. The create is
+ * keyed on the user (`connect-account:<userId>`): Stripe answers a repeated
+ * key with the first account, and a request that arrives while the first is
+ * still running gets a 409 that the SDK retries until it has that answer. The
+ * write keeps an id that is already saved, so the stored id never changes.
+ *
+ * No database connection or transaction is held while Stripe answers: a slow
+ * reply would otherwise outlast `idle_in_transaction_session_timeout` and
+ * lose the id of an account Stripe did create.
  */
 export async function provisionStripeAccount(): Promise<string> {
   const session = await getSession();
   const userId = session.user.id;
 
-  return withTransaction(async (client) => {
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`connect-account:${userId}`]);
+  const row = await queryOne<{ step_data: OnboardingStepData }>(
+    `SELECT step_data FROM host_onboarding WHERE user_id = $1`,
+    [userId]
+  );
+  const stepData = row?.step_data ?? {};
+  if (stepData.stripe_account_id) return stepData.stripe_account_id;
 
-    const existing = await client.query<{ stripe_account_id: string | null }>(
-      `SELECT step_data->>'stripe_account_id' AS stripe_account_id FROM host_onboarding WHERE user_id = $1`,
-      [userId]
-    );
-    const existingId = existing.rows[0]?.stripe_account_id;
-    if (existingId) return existingId;
+  // The new steps, or what the old wizard saved (a host who started there).
+  const legalName = companyData(stepData).legalName?.trim();
+  const hotelCountry = hotelData(stepData).address?.country;
 
-    // The new steps, or what the old wizard saved (a host who started there).
-    const stepData = await loadStepData();
-    const legalName = companyData(stepData).legalName?.trim();
-    const hotelCountry = hotelData(stepData).address?.country;
+  if (!legalName) throw new Error("Company step data is missing");
 
-    if (!legalName) throw new Error("Company step data is missing");
+  // The country decides which regulator the account sits under and cannot be
+  // changed afterwards, so it is never defaulted.
+  if (!hotelCountry) throw new Error("Hotel country is missing");
+  const country = euPropertyCountry(hotelCountry);
+  if (!country) throw new Error("OpenBookings is only for properties in the EU");
 
-    // The country decides which regulator the account sits under and cannot be
-    // changed afterwards, so it is never defaulted.
-    if (!hotelCountry) throw new Error("Hotel country is missing");
-    const country = euPropertyCountry(hotelCountry);
-    if (!country) throw new Error("OpenBookings is only for properties in the EU");
-
-    const accountId = await createConnectAccount({
-      email: session.user.email,
-      legalCompanyName: legalName,
-      country,
-      userId,
-    });
-
-    await client.query(
-      `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-       VALUES ($1, ARRAY[]::text[], jsonb_build_object('stripe_account_id', $2::text))
-       ON CONFLICT (user_id) DO UPDATE SET
-         step_data = host_onboarding.step_data || jsonb_build_object('stripe_account_id', $2::text)`,
-      [userId, accountId]
-    );
-
-    return accountId;
+  const accountId = await createConnectAccount({
+    email: session.user.email,
+    legalCompanyName: legalName,
+    country,
+    userId,
   });
+
+  const saved = await queryOne<{ stripe_account_id: string }>(
+    `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
+     VALUES ($1, ARRAY[]::text[], jsonb_build_object('stripe_account_id', $2::text))
+     ON CONFLICT (user_id) DO UPDATE SET
+       step_data = host_onboarding.step_data || jsonb_build_object(
+         'stripe_account_id',
+         COALESCE(host_onboarding.step_data->>'stripe_account_id', $2::text)
+       )
+     RETURNING step_data->>'stripe_account_id' AS stripe_account_id`,
+    [userId, accountId]
+  );
+
+  return saved?.stripe_account_id ?? accountId;
 }
 
 /**
