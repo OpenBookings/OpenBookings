@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { EXAMPLE_NIGHTLY_CENTS, EXAMPLE_NIGHTS, examplePayout } from "./payout-example";
+import { EXAMPLE_NIGHTLY_CENTS, EXAMPLE_NIGHTS, examplePayout, typicalTotalFeePercent } from "./payout-example";
 
 describe("the example payout", () => {
   test("is 3 nights at €120", () => {
@@ -19,5 +19,10 @@ describe("the example payout", () => {
   test("adds up", () => {
     const p = examplePayout();
     expect(p.commissionCents + p.stripeFeeCents + p.youReceiveCents).toBe(p.guestPaysCents);
+  });
+
+  test("costs the host about 6% in all, commission and Stripe's fee together", () => {
+    // (€16.20 + €5.65) / €360 = 6.07%. Pinned: the FAQ states it, so a change is seen here.
+    expect(typicalTotalFeePercent()).toBe(6);
   });
 });

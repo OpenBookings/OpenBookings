@@ -67,7 +67,7 @@ export function Stepper({ id, name, value, min, max, onChange, disabled, invalid
           }
         }}
         className={cn(
-          "w-8 rounded-sm text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          "w-8 rounded-sm text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
           value === 0 && "text-muted-foreground",
           invalid && "text-destructive",
         )}

@@ -4,7 +4,8 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./money": "./src/money.ts"
+    "./money": "./src/money.ts",
+    "./stay-dates": "./src/stay-dates.ts"
   },
   "scripts": {
     "test": "bun test",

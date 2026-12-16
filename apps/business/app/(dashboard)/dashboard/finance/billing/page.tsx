@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { roleAllows } from "@openbookings/authz/permissions";
 import { getBillingProfile } from "@openbookings/billing/profiles";
@@ -15,6 +16,8 @@ import { BillingDetailsForm, type VatStatus } from "./_components/billing-detail
 import { InvoiceList } from "./_components/invoice-list";
 import { ReadinessChecklist } from "./_components/readiness-checklist";
 import { UpcomingInvoiceCard } from "./_components/upcoming-invoice";
+
+export const metadata: Metadata = { title: "Billing" };
 
 const HEADER = (
   <PageHeader

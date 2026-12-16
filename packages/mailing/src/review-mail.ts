@@ -6,7 +6,7 @@ import {
   type StatementOfReasons,
 } from "@openbookings/pricing";
 import { composeActionMail, type ActionMail } from "./action-mail";
-import { formatStayDate } from "./format";
+import { formatStayDates } from "./format";
 import { escapeHtml } from "./template";
 
 /**
@@ -135,7 +135,7 @@ export function hostUnconfirmedStays(i: {
   const list = i.stays
     .map(
       (s) =>
-        `${STRONG(s.guestName)} · ${escapeHtml(formatStayDate(s.checkInDate))} to ${escapeHtml(formatStayDate(s.checkOutDate))}`,
+        `${STRONG(s.guestName)} · ${escapeHtml(formatStayDates(s.checkInDate, s.checkOutDate))}`,
     )
     .join("<br />");
   return composeActionMail({

@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
 import { openSignRequest } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { getOnboardingContext, getOnboardingStatus, rowProgress, stepRedirect, type OnboardingStatus } from "../_lib/status";
 import { PaymentsStep } from "./client";
+
+export const metadata: Metadata = { title: "Payments" };
 
 /**
  * Step 4 (screens E and G): get paid directly into the host's own Stripe

@@ -47,8 +47,16 @@ function code(value: string, max: number): string {
   return `\`${body}\``;
 }
 
-export function escalationNote(reason: string, toolLog: ToolCallLogEntry[]): string {
+const HELD_BACK_MAX = 2000;
+
+/**
+ * `heldBack`: the answer the amount check stopped (process.ts). Without it the
+ * person picking the ticket up can't tell a slip in one figure from a wrong
+ * answer, or reuse the rest of it.
+ */
+export function escalationNote(reason: string, toolLog: ToolCallLogEntry[], heldBack?: string): string {
   const lines = ["**Support bot escalation**", "", `**Reason:** ${plain(reason, REASON_MAX)}`];
+  if (heldBack) lines.push("", `**The answer it held back:** ${plain(heldBack, HELD_BACK_MAX)}`);
   if (toolLog.length > 0) {
     lines.push("", "**What the bot already looked up:**");
     for (const entry of toolLog) {

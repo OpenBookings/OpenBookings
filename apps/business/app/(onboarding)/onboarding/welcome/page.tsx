@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { FileTextIcon, UserRoundIcon, WalletCardsIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -8,6 +9,8 @@ import { getOnboardingContext, resolveOnboardingRedirect } from "../_lib/status"
 import { welcomeTitle } from "../_lib/welcome";
 import { WELCOME_PATH } from "../steps";
 import { WelcomeActions } from "./client";
+
+export const metadata: Metadata = { title: "Welcome" };
 
 /** What a host needs before step 1: a host who stops to look for a tax number gives up. */
 const AT_HAND = [

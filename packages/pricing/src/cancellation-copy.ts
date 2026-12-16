@@ -36,6 +36,8 @@ export const NON_REFUNDABLE_PAIRING_LINE =
   `Can be the room's only rate. Next to a refundable rate with the same meals, price it lower: we recommend at least ${NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT}% less.`;
 export const TOURIST_TAX_LINE = "Tourist tax is refunded for nights you don't stay, unless you don't show up.";
 export const NO_SHOW_LINE = "If you don't show up, nothing is refunded, tourist tax included.";
+/** The same rule as NO_SHOW_LINE, said to the host marking a guest as a no-show. */
+export const NO_SHOW_HOST_LINE = "The guest gets no refund, tourist tax included.";
 export const REFUND_TIMING_LINE =
   "Refunds usually show on your statement within 5 to 10 business days, depending on your bank.";
 

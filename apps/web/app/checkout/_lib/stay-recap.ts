@@ -1,3 +1,4 @@
+import { formatStayRange } from '@openbookings/pricing/stay-dates';
 import { partyFacts } from './party';
 import { roomTitle } from './room-facts';
 
@@ -8,17 +9,12 @@ import { roomTitle } from './room-facts';
  * total on the button.
  */
 
-const part = (date: Date, options: Intl.DateTimeFormatOptions) =>
-  date.toLocaleDateString('en-GB', { timeZone: 'UTC', ...options });
+/** The calendar date a `date` column names: parsed at UTC midnight, so read in UTC. */
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 
-/** "Mon 4 Jan". UTC, like every other checkout date: a `date` column has no zone. */
-function shortDate(date: Date): string {
-  return `${part(date, { weekday: 'short' })} ${part(date, { day: 'numeric' })} ${part(date, { month: 'short' })}`;
-}
-
-/** "Mon 4 Jan – Thu 7 Jan". */
-export function stayDates(checkIn: Date, checkOut: Date): string {
-  return `${shortDate(checkIn)} – ${shortDate(checkOut)}`;
+/** "Mon 4 Jan – Thu 7 Jan", with the year when the stay isn't all in this year. */
+export function stayDates(checkIn: Date, checkOut: Date, today?: string): string {
+  return formatStayRange(isoDay(checkIn), isoDay(checkOut), { today });
 }
 
 type RecapRoom = { roomName: string; roomType: string | null; adults: number; children: number; infants: number };

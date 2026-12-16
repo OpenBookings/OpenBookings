@@ -13,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes";
 import { PublishToggle } from "../../_components/publish-toggle";
 import { SectionRail } from "../../_components/section-rail";
 import { setPublished } from "../_lib/actions";
@@ -49,6 +50,8 @@ export function PropertyEditor({ data, amenities, readiness, initialSection = "i
 
   const statuses = React.useMemo(() => allSectionStatuses(data), [data]);
   const completed = React.useMemo(() => completedCount(data), [data]);
+  // Leaving the page altogether (a link, a tab close, a reload) asks too.
+  useUnsavedChangesGuard(dirty);
 
   /**
    * No autosave. This screen writes the host's public shopfront, so a silent

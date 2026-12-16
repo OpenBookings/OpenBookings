@@ -101,6 +101,7 @@ export function useRoomLikes(roomIds: string[]) {
   const signIn = (
     <FocusOverlay
       open={askSignIn}
+      label="Sign in to save rooms"
       onClose={() => {
         writePending(null);
         setAskSignIn(false);

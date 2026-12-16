@@ -75,7 +75,7 @@ export function NativeSelect({ className, children, ...props }: React.ComponentP
       <select
         {...props}
         className={cn(
-          "h-10 w-full min-w-0 appearance-none rounded-md border border-input bg-input/30 pr-9 pl-3 text-base shadow-xs md:text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive",
+          "h-10 w-full min-w-0 appearance-none rounded-md border border-input bg-input/30 pr-9 pl-3 text-base shadow-xs md:text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring aria-invalid:border-destructive",
           className,
         )}
       >
@@ -123,7 +123,7 @@ export function PhoneField({
         {required && showLabel ? <Required /> : null}
       </Label>
       <div className="flex gap-2">
-        <div className="relative h-10 shrink-0 rounded-md border border-input bg-input/30 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+        <div className="relative h-10 shrink-0 rounded-md border border-input bg-input/30 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
           <span aria-hidden className="flex h-full items-center gap-2 pr-9 pl-3 text-sm tabular-nums">
             <span className="text-base leading-none">{flag(country)}</span>+{dial}
           </span>

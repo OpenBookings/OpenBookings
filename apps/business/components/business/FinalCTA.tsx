@@ -15,7 +15,7 @@ export function FinalCTA() {
       >
         <div aria-hidden className="spectrum-hairline absolute inset-x-[10%] top-0" />
         <div className="px-6 py-24 text-center sm:px-16 sm:py-[140px]">
-          <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+          <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
             Get Started
           </div>
           <h2 className="mx-auto mb-6 max-w-[600px] font-(family-name:--font-cormorant) text-[52px] leading-[0.95] font-bold tracking-[-1.5px] text-white sm:text-[84px] sm:tracking-[-2.5px]">

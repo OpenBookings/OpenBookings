@@ -11,7 +11,7 @@ import { AuthFormFields, AuthFormPhaseProvider } from "@/components/auth/AuthFor
  */
 export function BookSignIn({ callbackURL, onClose }: { callbackURL: string | null; onClose: () => void }) {
   return (
-    <FocusOverlay open={callbackURL !== null} onClose={onClose}>
+    <FocusOverlay open={callbackURL !== null} onClose={onClose} label="Sign in to book">
       {/* `text-white` is the card's inherited foreground: the shared sign-in
           controls let their text inherit (see CheckoutGate). */}
       <div className="mx-auto w-full max-w-sm rounded-3xl border border-white/15 bg-black/40 p-8 text-white shadow-2xl backdrop-blur-2xl">

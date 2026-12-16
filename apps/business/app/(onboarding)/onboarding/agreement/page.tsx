@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { STEP_HEADINGS } from "../steps";
 import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
 import { currentHostAgreement } from "@/lib/legal/host-agreement";
@@ -9,6 +11,8 @@ import { isCurrentHostAgreement } from "../_lib/host-agreement";
 import { getOnboardingContext, rowProgress, stepRedirect } from "../_lib/status";
 import { companyData } from "../_lib/step-data";
 import { AgreementStep, type AgreementAccepted, type AgreementRequest } from "./client";
+
+export const metadata: Metadata = { title: STEP_HEADINGS.agreement };
 
 /**
  * Step 3 (screens D and G): the Host Agreement on the page, "In short" beside

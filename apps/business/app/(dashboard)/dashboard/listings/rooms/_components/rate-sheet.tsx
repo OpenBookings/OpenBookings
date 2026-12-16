@@ -38,6 +38,7 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { runAction, withConnectionFallback } from "@/lib/run-action";
 import { cn } from "@/lib/utils";
 import {
   NON_REFUNDABLE_PAIRING_LINE,
@@ -66,6 +67,12 @@ import { maxAdvanceLabel, mealLabel, minAdvanceLabel } from "../_lib/derive";
 import { featuredTwinIds, featuredWhenText, featureSwitchText } from "../_lib/featured";
 import type { RateFormState, RateValues } from "../_lib/mutations";
 import type { RatePlanRecord } from "../_lib/types";
+
+// A save that never answered leaves the Sheet as typed (onSubmit keeps the fields) and says so.
+const saveRateSafely = withConnectionFallback<RateFormState, FormData>(saveRate, (previous, _data, message) => {
+  toast.error("Rate not saved", { description: message });
+  return { ...previous, success: false };
+});
 
 interface RateSheetProps {
   open: boolean;
@@ -237,7 +244,7 @@ function RateForm({
   onCancel: () => void;
 }) {
   const { canEdit } = useEditAccess();
-  const [state, formAction, pending] = React.useActionState<RateFormState, FormData>(saveRate, {
+  const [state, formAction, pending] = React.useActionState<RateFormState, FormData>(saveRateSafely, {
     values: initialValues(rate, roomId),
     errors: null,
     success: false,
@@ -278,17 +285,17 @@ function RateForm({
   /** "Use €176": price the rate in R&A, then save the form again, which now passes. */
   async function applyRecommendedPrice(cents: number) {
     if (!rate || !lastSubmit.current) return;
+    const sent = lastSubmit.current;
     setRepricing(true);
-    try {
-      const result = await setBaseRate({ ratePlanId: rate.id, bar: centsToInput(cents) });
-      if (!result.ok) {
-        toast.error("Price not changed", { description: result.error });
-        return;
-      }
-      submit(lastSubmit.current);
-    } finally {
-      setRepricing(false);
+    const outcome = await runAction(() => setBaseRate({ ratePlanId: rate.id, bar: centsToInput(cents) }), {
+      onSettled: () => setRepricing(false),
+    });
+    const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
+    if (!result.ok) {
+      toast.error("Price not changed", { description: result.error });
+      return;
     }
+    submit(sent);
   }
 
   const isNew = rate === null;

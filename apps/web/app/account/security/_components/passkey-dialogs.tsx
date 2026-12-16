@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { runAction } from "@/lib/run-action";
 import { DANGER_OUTLINE, PendingButton } from "../../_components/pending-button";
 
 /** Longest label a passkey can be given on this page. */
@@ -50,10 +51,10 @@ function useAction(run: () => Promise<ActionResult>, onDone: () => void) {
   const start = async () => {
     setPending(true);
     setError(null);
-    const result = await run();
-    setPending(false);
-    if (result.ok) onDone();
-    else setError(result.error ?? null);
+    const outcome = await runAction(run, { onSettled: () => setPending(false) });
+    if (!outcome.ok) setError(outcome.message);
+    else if (outcome.value.ok) onDone();
+    else setError(outcome.value.error ?? null);
   };
   return { pending, error, start };
 }
@@ -135,7 +136,7 @@ function NameForm({
             <button
               key={suggestion}
               type="button"
-              className="h-8 rounded-full border border-input px-3 text-xs font-medium text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="h-8 rounded-full border border-input px-3 text-xs font-medium text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
               onClick={() => {
                 setName(suggestion);
                 inputRef.current?.focus();

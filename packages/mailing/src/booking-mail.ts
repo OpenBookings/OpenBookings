@@ -1,6 +1,6 @@
 import { REFUND_TIMING_LINE } from "@openbookings/pricing";
 import { composeActionMail, type ActionMail } from "./action-mail";
-import { formatStayDate, mailCents } from "./format";
+import { formatStayDate, formatStayDates, mailCents } from "./format";
 import { escapeHtml } from "./template";
 
 /**
@@ -41,7 +41,7 @@ const euro = mailCents;
 
 const roomNames = (rooms: string[]) => rooms.map(STRONG).join(", ");
 
-const stay = (checkIn: string, checkOut: string) => `${escapeHtml(formatStayDate(checkIn))} to ${escapeHtml(formatStayDate(checkOut))}`;
+const stay = (checkIn: string, checkOut: string) => escapeHtml(formatStayDates(checkIn, checkOut));
 
 // ─── The breakdown table ───────────────────────────────────────────────
 

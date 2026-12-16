@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate } from "framer-motion";
+import { animate, useReducedMotion } from "framer-motion";
 import { formatCents } from "@openbookings/pricing/money";
 import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 import {
@@ -26,11 +26,19 @@ function parsePositive(raw: string, fallback: number, max: number): number {
   return Math.min(n, max);
 }
 
-/** Counts from the previous value to the new one whenever `value` changes. */
+/**
+ * Counts from the previous value to the new one whenever `value` changes; shows
+ * the new value straight away for visitors who ask for reduced motion.
+ */
 function CountUpEuro({ value, className }: { value: number; className?: string }) {
+  const reduceMotion = useReducedMotion();
   const [display, setDisplay] = useState(value);
   const prevRef = useRef(value);
   useEffect(() => {
+    if (reduceMotion) {
+      prevRef.current = value;
+      return;
+    }
     const controls = animate(prevRef.current, value, {
       duration: 1.1,
       ease: [0.16, 1, 0.3, 1],
@@ -38,8 +46,8 @@ function CountUpEuro({ value, className }: { value: number; className?: string }
     });
     prevRef.current = value;
     return () => controls.stop();
-  }, [value]);
-  return <span className={className}>{eur(display)}</span>;
+  }, [value, reduceMotion]);
+  return <span className={className}>{eur(reduceMotion ? value : display)}</span>;
 }
 
 export function CostCalculator() {
@@ -118,7 +126,7 @@ export function CostCalculator() {
         <div className="grid gap-16 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-24">
           {/* Left — your three numbers */}
           <div>
-            <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+            <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
               Your Numbers
             </div>
             <h2 className="mb-8 font-(family-name:--font-cormorant) text-[44px] leading-[1.04] font-bold tracking-[-1px] text-white sm:text-[62px] sm:tracking-[-1.5px]">
@@ -141,7 +149,7 @@ export function CostCalculator() {
                     {f.label}
                   </label>
                   <div className="flex items-baseline gap-2">
-                    {f.prefix && <span className="text-[14px] text-white/28">{f.prefix}</span>}
+                    {f.prefix && <span className="text-[14px] text-white/50">{f.prefix}</span>}
                     <input
                       id={f.id}
                       inputMode="decimal"
@@ -151,13 +159,13 @@ export function CostCalculator() {
                       onKeyDown={(e) => e.key === "Enter" && commit()}
                       className={`${f.width} border-b border-white/20 bg-transparent pb-1 text-right text-[17px] font-medium tracking-[-0.01em] text-white tabular-nums transition-colors outline-none hover:border-white/35 focus:border-spectrum-lilac`}
                     />
-                    <span className="w-16 text-[12px] text-white/28">{f.suffix}</span>
+                    <span className="w-16 text-[12px] text-white/50">{f.suffix}</span>
                   </div>
                 </div>
               ))}
             </div>
 
-            <p className="mt-6 text-[13px] leading-[1.7] text-white/30">
+            <p className="mt-6 text-[13px] leading-[1.7] text-white/50">
               That&apos;s <span className="text-white/60 tabular-nums">{eur(annualRevenue)}</span> in
               booking revenue per year, across{" "}
               <span className="text-white/60 tabular-nums">{annualBookings.toLocaleString("en-IE")}</span>{" "}
@@ -169,10 +177,10 @@ export function CostCalculator() {
           <div className="lg:pt-24">
             <div className="rounded-2xl border border-white/8 bg-mk-surface p-7 sm:p-9">
               <div className="mb-7 flex items-baseline justify-between">
-                <span className="text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+                <span className="text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
                   Commission per year
                 </span>
-                <span className="text-[11px] text-white/25">incl. payment processing</span>
+                <span className="text-[11px] text-white/50">incl. payment processing</span>
               </div>
 
               <div className="flex flex-col gap-6">
@@ -188,7 +196,7 @@ export function CostCalculator() {
                         }`}
                       >
                         {eur(row.cost)}
-                        <span className="ml-1.5 text-[11px] font-normal text-white/25">{row.pct.toFixed(1)}%</span>
+                        <span className="ml-1.5 text-[11px] font-normal text-white/50">{row.pct.toFixed(1)}%</span>
                       </span>
                     </div>
                     <div className="h-[6px] rounded-full bg-white/5">
@@ -217,7 +225,7 @@ export function CostCalculator() {
               </div>
             </div>
 
-            <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/22">
+            <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/50">
               Competitor figures are typical published commission rates and vary by market and agreement.
               OpenBookings cost includes Stripe processing ({STRIPE_STANDARD_EEA_LABEL} per booking, standard EEA cards),
               which Stripe charges you directly. We add nothing to it.

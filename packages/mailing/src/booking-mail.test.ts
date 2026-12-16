@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   formatStayDate,
+  formatStayDates,
   guestBookingCancelled,
   guestBookingConfirmed,
   guestOversoldRefunded,
@@ -67,13 +68,14 @@ test("the confirmation lists every room and links to the booking", () => {
   expect(mails.confirmed.html).toContain("Garden Suite");
   expect(mails.confirmed.html).toContain("Deluxe &lt;Room&gt;");
   expect(mails.confirmed.html).toContain("https://web.test/bookings/b1");
-  expect(mails.confirmed.html).toContain("Fri 12 Mar 2027");
+  expect(mails.confirmed.html).toContain("Fri 12 Mar 2027 – Sun 14 Mar 2027");
   expect(mails.confirmed.html).toContain("non-refundable");
 });
 
 test("dates come from the string, never from local time", () => {
   expect(formatStayDate("2027-01-01")).toBe("Fri 1 Jan 2027");
   expect(formatStayDate("2027-12-31")).toBe("Fri 31 Dec 2027");
+  expect(formatStayDates("2026-12-30", "2027-01-02")).toBe("Wed 30 Dec 2026 – Sat 2 Jan 2027");
 });
 
 test("nights priced with cents show to the cent", () => {

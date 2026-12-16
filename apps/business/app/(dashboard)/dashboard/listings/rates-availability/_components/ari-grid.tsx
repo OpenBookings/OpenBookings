@@ -85,7 +85,8 @@ type DraftEditLookup = (
 ) => DraftEdit | undefined;
 
 interface AriGridProps {
-  data: AriGridData;
+  /** `today`: the property's date, from the server. The demo grid has none. */
+  data: AriGridData & { today?: string };
   expandedRooms: Set<string>;
   onToggleRoom: (roomId: string) => void;
   onSelect: (selection: AriSelection) => void;
@@ -127,7 +128,10 @@ export function AriGrid({
   const [focus, setFocus] = React.useState({ row: 0, col: 0 });
   const cellRefs = React.useRef(new Map<string, HTMLElement>());
   const shouldFocus = React.useRef(false);
-  const today = useToday();
+  // The property's date when the server sent it (the same on both sides, so
+  // no hydration mismatch); the browser's only for the demo grid.
+  const browserToday = useToday();
+  const today = data.today ?? browserToday;
 
   /**
    * The legend overlays the bottom of the scroll area, so the rows need to be
@@ -329,7 +333,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 /**
- * Today, resolved after mount. Server and client can sit either side of
+ * The browser's today, resolved after mount (demo grid only). Server and client can sit either side of
  * midnight or a timezone, and a column highlighted in one and not the other is
  * a hydration mismatch on the busiest element of the screen.
  */

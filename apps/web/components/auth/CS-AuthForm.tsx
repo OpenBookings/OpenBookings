@@ -61,6 +61,7 @@ export function CS_AuthForm() {
             <FocusOverlay
                 open={openCSAuthForm}
                 onClose={() => setOpenCSAuthForm(false)}
+                label="Sign in"
             >
                 <AuthFormPhaseProvider>
                     <SS_AuthForm

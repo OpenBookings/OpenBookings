@@ -40,6 +40,7 @@ import {
 } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { LOCKED_MESSAGE, lockedChanges, mergeStep, writeCompanyStep } from "@/lib/onboarding/wizard-writes";
+import { INVALID_DRAFT } from "./_lib/draft-save";
 
 export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
@@ -88,7 +89,7 @@ const ALREADY_COMPLETE = "Your onboarding is already complete.";
 export async function saveDraft(step: ClientStep, data: unknown): Promise<StepActionResult> {
   const session = await getSession();
   const clean = parseDraft(step, data);
-  if (clean === null || !isClientStep(step)) return { ok: false, error: "Invalid onboarding data" };
+  if (clean === null || !isClientStep(step)) return { ok: false, error: INVALID_DRAFT };
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   if (step === "company") {
@@ -361,19 +362,31 @@ export async function loadSignatureRequest(): Promise<OpenSignRequest | null> {
   return openSignRequest(signRequestDeps(), session.user.id);
 }
 
-/** Create a Stripe Connect account for the host (idempotent — skips if already provisioned). */
+/**
+ * Create a Stripe Connect account for the host (idempotent — skips if already provisioned).
+ *
+ * Two clicks, two tabs or a retry must never open two accounts. The create is
+ * keyed on the user (`connect-account:<userId>`): Stripe answers a repeated
+ * key with the first account, and a request that arrives while the first is
+ * still running gets a 409 that the SDK retries until it has that answer. The
+ * write keeps an id that is already saved, so the stored id never changes.
+ *
+ * No database connection or transaction is held while Stripe answers: a slow
+ * reply would otherwise outlast `idle_in_transaction_session_timeout` and
+ * lose the id of an account Stripe did create.
+ */
 export async function provisionStripeAccount(): Promise<string> {
   const session = await getSession();
   const userId = session.user.id;
 
-  const existingRow = await queryOne<{ stripe_account_id: string | null }>(
-    `SELECT step_data->>'stripe_account_id' AS stripe_account_id FROM host_onboarding WHERE user_id = $1`,
+  const row = await queryOne<{ step_data: OnboardingStepData }>(
+    `SELECT step_data FROM host_onboarding WHERE user_id = $1`,
     [userId]
   );
-  if (existingRow?.stripe_account_id) return existingRow.stripe_account_id;
+  const stepData = row?.step_data ?? {};
+  if (stepData.stripe_account_id) return stepData.stripe_account_id;
 
   // The new steps, or what the old wizard saved (a host who started there).
-  const stepData = await loadStepData();
   const legalName = companyData(stepData).legalName?.trim();
   const hotelCountry = hotelData(stepData).address?.country;
 
@@ -392,15 +405,19 @@ export async function provisionStripeAccount(): Promise<string> {
     userId,
   });
 
-  await query(
+  const saved = await queryOne<{ stripe_account_id: string }>(
     `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
      VALUES ($1, ARRAY[]::text[], jsonb_build_object('stripe_account_id', $2::text))
      ON CONFLICT (user_id) DO UPDATE SET
-       step_data = host_onboarding.step_data || jsonb_build_object('stripe_account_id', $2::text)`,
+       step_data = host_onboarding.step_data || jsonb_build_object(
+         'stripe_account_id',
+         COALESCE(host_onboarding.step_data->>'stripe_account_id', $2::text)
+       )
+     RETURNING step_data->>'stripe_account_id' AS stripe_account_id`,
     [userId, accountId]
   );
 
-  return accountId;
+  return saved?.stripe_account_id ?? accountId;
 }
 
 /**

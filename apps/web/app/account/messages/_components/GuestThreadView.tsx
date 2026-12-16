@@ -53,7 +53,7 @@ export function PropertyThumb({ src, className }: { src: string | null; classNam
 /** The stay this conversation is about, pinned above the messages. */
 function StayStrip({ thread, live, onBack }: { thread: GuestThreadItem; live: boolean; onBack?: () => void }) {
   const status = stayStatus(thread.check_in_date, thread.check_out_date, thread.property_today);
-  const range = stayRange(thread.check_in_date, thread.check_out_date);
+  const range = stayRange(thread.check_in_date, thread.check_out_date, thread.property_today);
   const nights =
     thread.check_in_date && thread.check_out_date ? nightsBetween(thread.check_in_date, thread.check_out_date) : null;
   const glows = status?.phase === "upcoming" || status?.phase === "current";
@@ -168,7 +168,7 @@ export function GuestThreadView({
                           <button
                             type="button"
                             onClick={() => prefill(q)}
-                            className="rounded-full border bg-muted px-3 py-1.5 text-xs text-foreground/90 transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            className="rounded-full border bg-muted px-3 py-1.5 text-xs text-foreground/90 transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring"
                           >
                             {q}
                           </button>
@@ -234,13 +234,13 @@ export function GuestThreadView({
         <p className="border-t px-4 py-3 text-sm text-muted-foreground">This conversation is closed.</p>
       ) : (
         <div className="flex flex-col gap-2 px-3 pt-2 pb-3 sm:px-4">
-          <div className="flex items-end gap-2 rounded-3xl border border-input bg-muted py-1.5 pr-1.5 pl-4 transition-shadow focus-within:ring-[3px] focus-within:ring-ring/50">
+          <div className="flex items-end gap-2 rounded-3xl border border-input bg-muted py-1.5 pr-1.5 pl-4 transition-shadow focus-within:ring-[3px] focus-within:ring-ring">
             <Textarea
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   void handleSend();
                 }

@@ -10,6 +10,13 @@ import {
   reviewEligibility,
   reviewWindow,
   stayMonth,
+  REVIEW_BODY_MAX,
+  REVIEW_BODY_MAX_LABEL,
+  REVIEW_CLOSED_MESSAGES,
+  REVIEW_OPENS_AFTER_LABEL,
+  REVIEW_OPENS_AFTER_MS,
+  REVIEW_WINDOW_DAYS,
+  REVIEW_WINDOW_LABEL,
 } from "./reviews";
 
 const AMS = "Europe/Amsterdam";
@@ -79,6 +86,26 @@ describe("isReviewSendHour", () => {
     expect(isReviewSendHour(new Date("2031-11-13T08:00:00Z"), AMS)).toBe(true); // 09:00
     expect(isReviewSendHour(new Date("2031-11-13T18:59:00Z"), AMS)).toBe(true); // 19:59
     expect(isReviewSendHour(new Date("2031-11-13T19:00:00Z"), AMS)).toBe(false); // 20:00
+  });
+});
+
+describe("the review rules in words", () => {
+  // Pinned on purpose: a change to a rule should be a decision, seen here.
+  test("a review opens 24 hours after check-out and stays open for 30 days", () => {
+    expect(REVIEW_OPENS_AFTER_MS).toBe(DAY);
+    expect(REVIEW_WINDOW_DAYS).toBe(30);
+    expect(REVIEW_OPENS_AFTER_LABEL).toBe("24 hours");
+    expect(REVIEW_WINDOW_LABEL).toBe("30 days");
+  });
+
+  test("the text limit reads as the form shows it", () => {
+    expect(REVIEW_BODY_MAX).toBe(2000);
+    expect(REVIEW_BODY_MAX_LABEL).toBe("2,000");
+  });
+
+  test("the closed messages state the window the eligibility check applies", () => {
+    expect(REVIEW_CLOSED_MESSAGES.too_early).toBe("You can review this stay from 24 hours after check-out.");
+    expect(REVIEW_CLOSED_MESSAGES.window_closed).toBe("Reviews can be written up to 30 days after check-out. This one has closed.");
   });
 });
 

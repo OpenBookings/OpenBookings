@@ -12,6 +12,14 @@
  */
 export const DEFAULT_COMMISSION_RATE = 0.045;
 
+/**
+ * The days' notice OpenBookings gives, by email, before a change to the
+ * commission rate takes effect (Host Agreement 4.2 and 11.2). The rate lock on
+ * the homepage and its FAQ state it from here; the agreement and the help docs
+ * state it literally, and their tests check them against this.
+ */
+export const COMMISSION_CHANGE_NOTICE_DAYS = 30;
+
 /** A commission rate as a short percentage, e.g. 0.045 → "4.5%". */
 export function formatCommissionRate(rate: number = DEFAULT_COMMISSION_RATE): string {
   // Round to 2 decimals of a percent, then drop trailing zeros: 0.045 → "4.5".

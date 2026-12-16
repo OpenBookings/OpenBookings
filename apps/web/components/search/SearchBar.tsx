@@ -250,7 +250,7 @@ export function SearchBarOverlay({
                 <span className="sm:hidden">{compactDateRange(checkIn, checkOut)}</span>
                 <span className="hidden sm:inline">
                   {checkIn ? shortDate(checkIn) : "Check-in"}
-                  {" — "}
+                  {" – "}
                   {checkOut ? shortDate(checkOut) : "Check-out"}
                 </span>
               </span>
@@ -310,7 +310,7 @@ export function SearchBarOverlay({
       </div>
 
       {/* Overlays */}
-      <FocusOverlay open={openSearchBar} onClose={() => setOpenSearchBar(false)}>
+      <FocusOverlay open={openSearchBar} onClose={() => setOpenSearchBar(false)} label="Choose a destination">
         <div>
           <SearchBar
             value={destination}
@@ -322,7 +322,7 @@ export function SearchBarOverlay({
         </div>
       </FocusOverlay>
 
-      <FocusOverlay open={openDatePicker} onClose={() => setOpenDatePicker(false)} doneButton>
+      <FocusOverlay open={openDatePicker} onClose={() => setOpenDatePicker(false)} label="Choose dates" doneButton>
         <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
           <Calendar05
             checkIn={checkIn}
@@ -335,7 +335,7 @@ export function SearchBarOverlay({
         </div>
       </FocusOverlay>
 
-      <FocusOverlay open={openGuestSelector} onClose={() => setOpenGuestSelector(false)} doneButton>
+      <FocusOverlay open={openGuestSelector} onClose={() => setOpenGuestSelector(false)} label="Choose guests and rooms" doneButton>
         <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
           <GuestSelector
             initial={{ adults, children: childCount, infants, rooms }}

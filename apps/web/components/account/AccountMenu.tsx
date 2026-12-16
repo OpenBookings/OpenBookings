@@ -44,7 +44,7 @@ export function AccountMenu({
         aria-label="Open account menu"
         className={cn(
           "rounded-full outline-none focus-visible:ring-[3px]",
-          glass ? "focus-visible:ring-white/40" : "focus-visible:ring-ring/50",
+          glass ? "focus-visible:ring-white/40" : "focus-visible:ring-ring",
         )}
         onClick={() => posthog.capture("account_menu_opened")}
       >

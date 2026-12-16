@@ -84,7 +84,12 @@ export function AuthFormFields({
         setPasskeyLoading(true);
         setMagicLinkError(null);
         posthog.capture("sign_in_passkey_clicked");
-        const ok = await passkey.signIn();
+        let ok = false;
+        try {
+            ok = await passkey.signIn();
+        } catch {
+            // The request never answered; treated like a failed prompt.
+        }
         // On success the page reloads; only a failed or dismissed prompt gets here.
         if (!ok) {
             setPasskeyLoading(false);

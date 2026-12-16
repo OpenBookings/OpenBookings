@@ -20,6 +20,7 @@ import { FloatingPanelClose, FloatingPanelTitle } from "@/components/ui/floating
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Textarea } from "@/components/ui/textarea";
+import { runAction } from "@/lib/run-action";
 import { searchLinkablesAction } from "@/lib/support/actions";
 import { findCategory, SUPPORT_CATEGORIES, SUPPORT_MESSAGE_MAX, type LinkedKind } from "@/lib/support/categories";
 import { AI_COPY, TEAM_ONLY_DISCLOSURE } from "@/lib/support/copy";
@@ -120,7 +121,7 @@ export function TopicsView({
               onClick={() => pick(c.id)}
               className={cn(
                 "flex h-14 items-center gap-3 rounded-xl border bg-card px-3.5 text-left text-[15px] font-semibold transition-colors outline-none",
-                "hover:border-muted-foreground/40 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "hover:border-muted-foreground/40 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring",
                 SUPPORT_CATEGORIES.length % 2 === 1 && i === SUPPORT_CATEGORIES.length - 1 && "col-span-2",
               )}
             >
@@ -175,7 +176,10 @@ function Tag({
 function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption) => void }) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
-  const [results, setResults] = React.useState<{ key: string; options: LinkOption[] }>({ key: "", options: [] });
+  const [results, setResults] = React.useState<{ key: string; options: LinkOption[]; error?: string }>({
+    key: "",
+    options: [],
+  });
   const searchKey = `${kind}:${query}`;
   const loading = open && results.key !== searchKey;
 
@@ -184,9 +188,13 @@ function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption
     let cancelled = false;
     const key = `${kind}:${query}`;
     const timer = setTimeout(async () => {
-      const result = await searchLinkablesAction(kind, query).catch(() => null);
+      const outcome = await runAction(() => searchLinkablesAction(kind, query));
       if (cancelled) return;
-      setResults({ key, options: result?.ok ? result.data : [] });
+      if (!outcome.ok) {
+        setResults({ key, options: [], error: outcome.message });
+        return;
+      }
+      setResults({ key, options: outcome.value.ok ? outcome.value.data : [] });
     }, 200);
     return () => {
       cancelled = true;
@@ -219,7 +227,9 @@ function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption
             <CommandEmpty>
               {loading
                 ? "Searching…"
-                : browsing
+                : results.error
+                  ? results.error
+                  : browsing
                   ? "No recent or upcoming bookings. Search by reference or guest name."
                   : "Nothing found."}
             </CommandEmpty>
@@ -300,7 +310,7 @@ export function ComposeView({ draft, error, intake }: { draft: IntakeDraft; erro
         }}
       >
         {draft.followUpOf ? <p className="pb-1.5 text-center text-[11px] text-muted-foreground">Follow-up to an earlier ticket</p> : null}
-        <div className="flex flex-col gap-2 rounded-xl border bg-popover p-2.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+        <div className="flex flex-col gap-2 rounded-xl border bg-popover p-2.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
           <div className="flex flex-wrap items-center gap-1.5">
             <Tag
               strong

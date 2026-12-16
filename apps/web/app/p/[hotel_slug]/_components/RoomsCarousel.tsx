@@ -1370,6 +1370,7 @@ function RoomsStage({
 
   const [imageIndex, setImageIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [visible, setVisible] = useState(false);
   const [stageWidth, setStageWidth] = useState(0);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -1413,12 +1414,13 @@ function RoomsStage({
   const ratesOffset = Math.max(0, stageWidth - PANEL_INSET_PX * 2 - panelWidth);
 
   // Autoplay cycles this room's photos only. Changing room is always the
-  // guest's own action.
+  // guest's own action. Guests who ask for reduced motion flip through them
+  // themselves.
   useEffect(() => {
-    if (hovered || !visible || viewMode === "rates" || imageCount < 2) return;
+    if (reduceMotion || hovered || !visible || viewMode === "rates" || imageCount < 2) return;
     const id = setTimeout(() => setImageIndex((i) => (i + 1) % imageCount), 4000);
     return () => clearTimeout(id);
-  }, [hovered, visible, viewMode, imageIndex, imageCount]);
+  }, [reduceMotion, hovered, visible, viewMode, imageIndex, imageCount]);
 
   useEffect(() => {
     if (!visible) return;

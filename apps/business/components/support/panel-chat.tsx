@@ -171,7 +171,7 @@ function Composer({
 
   return (
     <ComposerShell below={below}>
-      <div className="flex items-end gap-1 rounded-xl border bg-popover p-1.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+      <div className="flex items-end gap-1 rounded-xl border bg-popover p-1.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
         <Textarea
           ref={autoFocusRef}
           value={text}

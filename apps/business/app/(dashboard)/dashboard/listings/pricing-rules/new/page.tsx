@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
@@ -8,6 +9,8 @@ import { BreadcrumbLabel } from "@/components/dashboard/breadcrumb-labels";
 import { RuleForm } from "../_components/rule-form";
 import { NoProperty, PricingRulesLoading } from "../_components/states";
 import { loadPricingRules } from "../_lib/query";
+
+export const metadata: Metadata = { title: "New pricing rule" };
 
 interface PageProps {
   searchParams: Promise<{ section?: string; plan?: string }>;

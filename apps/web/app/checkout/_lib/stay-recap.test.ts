@@ -12,11 +12,15 @@ const room = (roomName: string, adults: number, children = 0, infants = 0) => ({
 
 describe('stayDates', () => {
   test('weekday, day and month on both sides', () => {
-    expect(stayDates(new Date('2027-01-04T00:00:00Z'), new Date('2027-01-07T00:00:00Z'))).toBe('Mon 4 Jan – Thu 7 Jan');
+    expect(stayDates(new Date('2027-01-04T00:00:00Z'), new Date('2027-01-07T00:00:00Z'), '2027-01-01')).toBe(
+      'Mon 4 Jan – Thu 7 Jan',
+    );
   });
 
-  test('across a month and a year', () => {
-    expect(stayDates(new Date('2026-12-31T00:00:00Z'), new Date('2027-01-02T00:00:00Z'))).toBe('Thu 31 Dec – Sat 2 Jan');
+  test('across a year: the year on both sides', () => {
+    expect(stayDates(new Date('2026-12-31T00:00:00Z'), new Date('2027-01-02T00:00:00Z'), '2026-12-16')).toBe(
+      'Thu 31 Dec 2026 – Sat 2 Jan 2027',
+    );
   });
 });
 

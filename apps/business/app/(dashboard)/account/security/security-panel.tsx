@@ -67,23 +67,30 @@ export function SecurityPanel() {
   // Reloads the lists. A list that fails to load keeps what it last showed
   // out of sight behind its own retry card; the other one is unaffected.
   const refresh = useCallback(async () => {
-    const [passkeyResult, sessionsResult, current] = await Promise.all([
-      authClient.passkey.listUserPasskeys(),
-      authClient.listSessions(),
-      authClient.getSession(),
-    ]);
-    if (passkeyResult.data) setPasskeys(passkeyResult.data as Passkey[]);
-    if (sessionsResult.data) setSessions(sessionsResult.data as Session[]);
-    if (current.data) {
-      setCurrentToken(current.data.session.token);
-      setEmail(current.data.user.email);
-      const user = current.data.user as { twoFactorEnabled?: boolean | null };
-      setTwoFactorEnabled(!!user.twoFactorEnabled);
+    try {
+      const [passkeyResult, sessionsResult, current] = await Promise.all([
+        authClient.passkey.listUserPasskeys(),
+        authClient.listSessions(),
+        authClient.getSession(),
+      ]);
+      if (passkeyResult.data) setPasskeys(passkeyResult.data as Passkey[]);
+      if (sessionsResult.data) setSessions(sessionsResult.data as Session[]);
+      if (current.data) {
+        setCurrentToken(current.data.session.token);
+        setEmail(current.data.user.email);
+        const user = current.data.user as { twoFactorEnabled?: boolean | null };
+        setTwoFactorEnabled(!!user.twoFactorEnabled);
+      }
+      setPasskeysFailed(!passkeyResult.data);
+      // Without the current session there is no telling which row is this device.
+      setSessionsFailed(!sessionsResult.data || !current.data);
+    } catch {
+      // The request never answered: both lists show their retry cards.
+      setPasskeysFailed(true);
+      setSessionsFailed(true);
+    } finally {
+      setLoading(false);
     }
-    setPasskeysFailed(!passkeyResult.data);
-    // Without the current session there is no telling which row is this device.
-    setSessionsFailed(!sessionsResult.data || !current.data);
-    setLoading(false);
   }, []);
 
   useEffect(() => {

@@ -240,7 +240,7 @@ function RuleRow({ rule, data, isDiscount }: { rule: RuleGroup; data: PricingRul
   return (
     <TableRow className={cn(!active && "text-muted-foreground")}>
       <TableCell className={cn("font-semibold text-base", isDiscount && active && "text-(--green-11)")}>
-        <Link href={href} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+        <Link href={href} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {amountLabel(rule)}
         </Link>
       </TableCell>

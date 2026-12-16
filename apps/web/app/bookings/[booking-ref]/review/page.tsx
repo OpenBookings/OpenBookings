@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getPool } from '@openbookings/db';
 import { getReviewContext } from '@openbookings/db/reviews';
+import { REVIEW_CLOSED_MESSAGES } from '@openbookings/pricing';
 import { getServerSession } from '@/lib/auth';
 import { AuthFormFields, AuthFormPhaseProvider } from '@/components/auth/AuthFormFields';
 import { guestAnswerTurn } from '@/lib/reviews/answer-turn';
@@ -17,12 +18,7 @@ import { ModerationNotice } from '@/app/review/_components/ModerationNotice';
 export const metadata: Metadata = { title: 'Your review' };
 export const dynamic = 'force-dynamic';
 
-const CLOSED: Record<string, string> = {
-  too_early: 'You can review this stay from 24 hours after check-out.',
-  window_closed: 'Reviews can be written up to 30 days after check-out. This one has closed.',
-  no_show: 'Only stays that took place can be reviewed.',
-  not_stayed: 'Only stays that took place can be reviewed.',
-};
+const CLOSED: Record<string, string> = REVIEW_CLOSED_MESSAGES;
 
 /** When moderation has nothing to say (guestNotice): published as written or kept, or hidden. */
 const STATUS: Record<string, string> = {

@@ -66,14 +66,14 @@ describe("host tools", () => {
     expect(call.text).toContain("property_access");
   });
 
-  it("gives the model cents only: whole-euro and always-zero fee columns stay out", async () => {
+  it("gives the model euros: no cents, whole-euro or always-zero fee columns", async () => {
     sqlResults.push([bookingRow()]);
     const result = await HOST_TOOLS.get_booking.execute({ booking_reference: "#0a1b2c3d" }, ctx);
     expect(result).toMatchObject({
       found: true,
-      booking: { total_cents: 20700, rooms_total_cents: 19050, tourist_tax_cents: 1650, commission_cents: 857 },
+      booking: { total: "€207.00", rooms_total: "€190.50", tourist_tax: "€16.50", commission: "€8.57" },
     });
-    expect(JSON.stringify(result)).not.toMatch(/total_amount|booking_fee/);
+    expect(JSON.stringify(result)).not.toMatch(/_cents|total_amount|booking_fee/);
     expect(sqlCalls[0]!.text).not.toMatch(/b\.total_amount::|booking_fee_amount/);
   });
 

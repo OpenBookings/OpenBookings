@@ -69,17 +69,23 @@ describe("partyFromParams", () => {
 });
 
 describe("labels", () => {
-  test("dates read as month and day, whatever the browser's zone", () => {
-    expect(stayDatesLabel({ checkIn: "2026-12-16", checkOut: "2026-12-20" })).toBe("Dec 16 – Dec 20");
+  test("dates read as a stay is written everywhere: weekday, day, month", () => {
+    expect(stayDatesLabel({ checkIn: "2026-12-16", checkOut: "2026-12-20" }, "2026-12-01")).toBe("Wed 16 Dec – Sun 20 Dec");
+    expect(stayDatesLabel({ checkIn: "2026-12-30", checkOut: "2027-01-02" }, "2026-12-01")).toBe(
+      "Wed 30 Dec 2026 – Sat 2 Jan 2027",
+    );
   });
 
   test("a featured rate's open nights read as the stay's dates do", () => {
     const open = { first: "2026-12-23", last: "2026-12-27", stretches: 1, everyNight: false };
-    expect(bookableLabel(open)).toBe("Bookable Dec 23 – Dec 27");
-    expect(bookableLabel({ ...open, last: "2027-03-31", stretches: 3 })).toBe("Bookable on selected nights, Dec 23 – Mar 31");
-    expect(bookableLabel({ ...open, last: "2026-12-23" })).toBe("Bookable on Dec 23");
+    const today = "2026-12-01";
+    expect(bookableLabel(open, today)).toBe("Bookable 23–27 Dec");
+    expect(bookableLabel({ ...open, last: "2027-03-31", stretches: 3 }, today)).toBe(
+      "Bookable on selected nights, 23 Dec 2026 – 31 Mar 2027",
+    );
+    expect(bookableLabel({ ...open, last: "2026-12-23" }, today)).toBe("Bookable on 23 Dec");
     // Open every night of the coming year: nothing worth saying.
-    expect(bookableLabel({ ...open, everyNight: true })).toBeNull();
+    expect(bookableLabel({ ...open, everyNight: true }, today)).toBeNull();
   });
 
   test("guests read as adults and children", () => {

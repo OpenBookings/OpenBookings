@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
@@ -9,6 +10,8 @@ import { RuleForm } from "../_components/rule-form";
 import { PricingRulesLoading } from "../_components/states";
 import { loadRuleGroup } from "../_lib/query";
 import { sectionOf } from "../_lib/rule-model";
+
+export const metadata: Metadata = { title: "Pricing rule" };
 
 interface PageProps {
   params: Promise<{ groupId: string }>;

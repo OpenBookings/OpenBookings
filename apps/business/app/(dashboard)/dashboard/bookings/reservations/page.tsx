@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { PageHold } from "@/components/dashboard/page-loaders";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Suspense } from "react";
@@ -14,6 +15,8 @@ import {
   RESERVATIONS_PAGE_SIZE,
   searchHostReservations,
 } from "@/lib/reservations/query";
+
+export const metadata: Metadata = { title: "Reservations" };
 
 interface PageProps {
   searchParams: Promise<{ q?: string | string[]; show?: string | string[]; id?: string | string[] }>;

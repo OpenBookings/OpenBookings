@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { runAction } from "@/lib/run-action";
 import { sendSmallHotelEnquiry } from "../actions";
 
 /**
@@ -36,7 +37,8 @@ export function SmallHotelEnquiry({ rooms: initialRooms, city: initialCity }: { 
     event.preventDefault();
     setError(null);
     startTransition(async () => {
-      const result = await sendSmallHotelEnquiry({ rooms: Number(rooms) || 0, city, message });
+      const outcome = await runAction(() => sendSmallHotelEnquiry({ rooms: Number(rooms) || 0, city, message }));
+      const result = outcome.ok ? outcome.value : ({ ok: false, fieldErrors: undefined, error: outcome.message } as const);
       if (result.ok) {
         setSent(true);
         return;

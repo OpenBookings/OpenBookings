@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ComingSoon } from "@/components/dashboard/coming-soon";
 import { SiteHeader } from "@/components/dashboard/site-header";
 import { isUuid } from "@/lib/support/references";
 import { currentSupportScope } from "@/lib/support/server/bootstrap";
+
+export const metadata: Metadata = { title: "Support" };
 
 type PageProps = {
   searchParams: Promise<{ ticket?: string | string[] }>;

@@ -21,6 +21,12 @@ export const HOST_AGREEMENT_TITLE = "Host Agreement";
 export const HOST_AGREEMENT_VERSION = "1.9";
 export const HOST_AGREEMENT_DOC_ID = `host-agreement@${HOST_AGREEMENT_VERSION}`;
 
+/**
+ * The days' written notice either party gives to end the agreement (8.2). The
+ * homepage FAQ states it from here; the agreement's test checks its text.
+ */
+export const HOST_TERMINATION_NOTICE_DAYS = 30;
+
 /** The current version, on the business app. Sign-in required. */
 export const HOST_AGREEMENT_PATH = "/legal/host-agreement";
 

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { headers } from 'next/headers';
 import { getPool } from '@openbookings/db';
 import { bookingForReviewToken, getReviewContext } from '@openbookings/db/reviews';
+import { REVIEW_CLOSED_MESSAGES, REVIEW_WINDOW_LABEL } from '@openbookings/pricing';
 import { getServerSession } from '@/lib/auth';
 import { checkRateLimit, getClientIP } from '@/lib/rateLimit';
 import { ReviewForm } from '../_components/ReviewForm';
@@ -13,12 +14,7 @@ import { removedReview } from '../_lib/removed-review';
 export const metadata: Metadata = { title: 'Review your stay', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 export const dynamic = 'force-dynamic';
 
-const CLOSED: Record<string, string> = {
-  too_early: 'You can review this stay from 24 hours after check-out.',
-  window_closed: 'Reviews can be written up to 30 days after check-out. This one has closed.',
-  no_show: 'Only stays that took place can be reviewed.',
-  not_stayed: 'Only stays that took place can be reviewed.',
-};
+const CLOSED: Record<string, string> = REVIEW_CLOSED_MESSAGES;
 
 /**
  * The emailed link. Opening it changes nothing (mail scanners open links
@@ -43,7 +39,7 @@ export default async function ReviewByLinkPage({ params }: { params: Promise<{ t
     return (
       <ReviewShell title="This link has expired">
         <p className="text-[15px] text-white/75">
-          Review links work for 30 days after check-out, and only until the stay is reviewed. If you can still review it, you&apos;ll find it
+          Review links work for {REVIEW_WINDOW_LABEL} after check-out, and only until the stay is reviewed. If you can still review it, you&apos;ll find it
           under{' '}
           <Link href="/account/bookings?tab=past" className="underline underline-offset-4">
             your past bookings

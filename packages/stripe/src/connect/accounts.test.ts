@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { CONNECT_OWNER_METADATA_KEY, buildConnectAccountParams } from "./accounts";
+import {
+  CONNECT_OWNER_METADATA_KEY,
+  buildConnectAccountParams,
+  buildConnectAccountRequestOptions,
+  connectAccountIdempotencyKey,
+} from "./accounts";
 
 const host = { email: "owner@example.com", legalCompanyName: "Acme Hotels BV", country: "be" };
 
@@ -47,5 +52,25 @@ describe("owner binding", () => {
 
   test("sends no metadata when there is no user to bind", () => {
     expect(buildConnectAccountParams(host).metadata).toBeUndefined();
+  });
+});
+
+describe("buildConnectAccountRequestOptions", () => {
+  test("keys the create on the user, the same key every time", () => {
+    const options = buildConnectAccountRequestOptions({ ...host, userId: "user-1" });
+    expect(options).toEqual({ idempotencyKey: "connect-account:user-1" });
+    expect(buildConnectAccountRequestOptions({ ...host, userId: "user-1", legalCompanyName: "Renamed BV" })).toEqual(options);
+    expect(connectAccountIdempotencyKey("user-1")).toBe("connect-account:user-1");
+  });
+
+  test("two users never share a key", () => {
+    expect(buildConnectAccountRequestOptions({ ...host, userId: "user-2" }).idempotencyKey).not.toBe(
+      buildConnectAccountRequestOptions({ ...host, userId: "user-1" }).idempotencyKey,
+    );
+  });
+
+  test("an explicit key wins; no user and no key sends none", () => {
+    expect(buildConnectAccountRequestOptions({ ...host, userId: "user-1" }, { idempotencyKey: "k" })).toEqual({ idempotencyKey: "k" });
+    expect(buildConnectAccountRequestOptions(host)).toEqual({});
   });
 });

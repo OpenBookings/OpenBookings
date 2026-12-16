@@ -9,7 +9,7 @@ import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { COUNTRIES } from "@/app/(dashboard)/dashboard/listings/property/_lib/countries";
 import { cn } from "@/lib/utils";
 import { maptilerGeocodingUrl } from "@openbookings/maps";
-import { countryCodeFor } from "../_lib/step-data";
+import { DRAFT_LIMITS, countryCodeFor } from "../_lib/step-data";
 import { parseGeocodeFeature, type GeocodeSuggestion } from "../_lib/geocode";
 
 const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_API_KEY ?? "";
@@ -147,6 +147,7 @@ function AddressSearch({
             placeholder="Street and number"
             aria-label="Street and number"
             value={streetAddress}
+            maxLength={DRAFT_LIMITS.hotel.streetAddress}
             onChange={(e) => onFieldChange("streetAddress", e.target.value)}
             onBlur={onFieldBlur}
             aria-invalid={!!errors?.streetAddress}
@@ -157,6 +158,7 @@ function AddressSearch({
               placeholder="Postal code"
               aria-label="Postal code"
               value={postalCode}
+              maxLength={DRAFT_LIMITS.hotel.postalCode}
               onChange={(e) => onFieldChange("postalCode", e.target.value)}
               onBlur={onFieldBlur}
               aria-invalid={!!errors?.postalCode}
@@ -166,6 +168,7 @@ function AddressSearch({
               placeholder="City"
               aria-label="City"
               value={city}
+              maxLength={DRAFT_LIMITS.hotel.city}
               onChange={(e) => onFieldChange("city", e.target.value)}
               onBlur={onFieldBlur}
               aria-invalid={!!errors?.city}

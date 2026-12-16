@@ -1,22 +1,20 @@
 // What the search bar shows in its fields.
 
-/** A YYYY-MM-DD date as the local day it names (bare, it would parse as UTC midnight). */
-function localDay(isoDate: string): Date {
-  return new Date(`${isoDate}T00:00:00`);
-}
+import { formatStayDate, formatStayRange } from "@openbookings/pricing/stay-dates";
 
+// The dates being searched are always ahead and the calendar beside them
+// names the year, so these narrow fields leave it out.
+
+/** "28 Dec": day first, as every stay is written (@openbookings/pricing/stay-dates). */
 export function shortDate(isoDate: string): string {
-  return localDay(isoDate).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return formatStayDate(isoDate, { weekday: false, withYear: "never" });
 }
 
-/** "Dec 28–31", "Dec 28–Jan 2": short enough for half a phone's width. */
+/** "28–31 Dec", "28 Dec – 2 Jan": short enough for half a phone's width. */
 export function compactDateRange(checkIn: string, checkOut: string): string {
   if (!checkIn) return "Add dates";
   if (!checkOut) return `${shortDate(checkIn)} –`;
-  const from = localDay(checkIn);
-  const to = localDay(checkOut);
-  const sameMonth = from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth();
-  return sameMonth ? `${shortDate(checkIn)}–${to.getDate()}` : `${shortDate(checkIn)}–${shortDate(checkOut)}`;
+  return formatStayRange(checkIn, checkOut, { length: "short", withYear: "never" });
 }
 
 /** "2 guests", "3 guests + 1 infant · 2 rooms": one room goes without saying. */

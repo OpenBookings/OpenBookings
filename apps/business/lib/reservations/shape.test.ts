@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toGuestContact, toHostReservation, type HostReservationRow } from "./shape";
+import { displayStatus, toGuestContact, toHostReservation, type HostReservationRow } from "./shape";
 
 const room = (id: string, extra: Partial<HostReservationRow["rooms"][number]> = {}): HostReservationRow["rooms"][number] => ({
   reservation_id: id,
@@ -75,6 +75,25 @@ describe("toHostReservation", () => {
 
   test("completed shows as checked out", () => {
     expect(toHostReservation(row({ status: "completed" }), NOW).status).toBe("checked_out");
+  });
+
+  test("a confirmed or checked-in stay shows as checked out once check-out has passed in the hotel's zone", () => {
+    // Check-out is 11:00 in Amsterdam on 12 Nov: 10:00 UTC.
+    const before = new Date("2031-11-12T09:59:00Z");
+    const after = new Date("2031-11-12T10:00:00Z");
+    expect(toHostReservation(row({ status: "confirmed" }), before).status).toBe("confirmed");
+    expect(toHostReservation(row({ status: "confirmed" }), after).status).toBe("checked_out");
+    expect(toHostReservation(row({ status: "checked_in" }), before).status).toBe("checked_in");
+    expect(toHostReservation(row({ status: "checked_in" }), after).status).toBe("checked_out");
+    expect(displayStatus({ status: "confirmed", check_out_date: "2031-11-12", check_out_time: null, timezone: "Europe/Amsterdam" }, after)).toBe(
+      "checked_out",
+    );
+  });
+
+  test("cancelled and no-show stays keep their status after check-out", () => {
+    const after = new Date("2031-11-13T10:00:00Z");
+    expect(toHostReservation(row({ status: "no_show" }), after).status).toBe("no_show");
+    expect(toHostReservation(row({ status: "cancelled" }), after).status).toBe("cancelled");
   });
 
   test("after the arrival window closes the host can mark a no-show", () => {

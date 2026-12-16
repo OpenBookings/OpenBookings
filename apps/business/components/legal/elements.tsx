@@ -92,15 +92,15 @@ export function Meta({
   labels?: MetaLabels;
 }) {
   return (
-    <div className="mt-3 space-y-1 text-sm text-white/40">
+    <div className="mt-3 space-y-1 text-sm text-white/60">
       {why && (
         <p>
-          <strong className="text-white/50">{labels.why}</strong> {why}
+          <strong className="text-white/80">{labels.why}</strong> {why}
         </p>
       )}
       {basis && (
         <p>
-          <strong className="text-white/50">{labels.legalBasis}</strong> {basis}
+          <strong className="text-white/80">{labels.legalBasis}</strong> {basis}
         </p>
       )}
     </div>
@@ -121,7 +121,7 @@ export function Callout({ title, children }: { title: string; children: ReactNod
 
 /** A de-emphasised trailing note. */
 export function Note({ children }: { children: ReactNode }) {
-  return <p className="mt-4 text-sm text-white/40">{children}</p>;
+  return <p className="mt-4 text-sm text-white/60">{children}</p>;
 }
 
 export function InlineLink({

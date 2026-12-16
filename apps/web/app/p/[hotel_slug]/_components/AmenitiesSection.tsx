@@ -59,7 +59,7 @@ export function AmenitiesSection({
         )}
       </div>
 
-      <FocusOverlay open={overlayOpen} onClose={() => setOverlayOpen(false)}>
+      <FocusOverlay open={overlayOpen} onClose={() => setOverlayOpen(false)} label="All amenities">
         <div
           className="bg-[#0f0f0e] border border-white/[0.07] rounded-2xl flex flex-col overflow-hidden"
           style={{ width: "min(640px, 92vw)", maxHeight: "82vh" }}

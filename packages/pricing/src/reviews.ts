@@ -1,4 +1,5 @@
 import { localTimeToUtc, type BookingStatus } from "./cancellation";
+import { formatCancellationWindow } from "./cancellation-copy";
 
 /**
  * Guest reviews (roadmap 6.3). The booking is the key: one review per booking
@@ -20,6 +21,30 @@ export const REVIEW_OPENS_AFTER_MS = DAY;
 export const REVIEW_WINDOW_DAYS = 30;
 /** The one reminder goes out this long after the invitation, if there's still no review. */
 export const REVIEW_REMINDER_AFTER_MS = 6 * DAY;
+/**
+ * The most a review's text may hold, after trimming. Here rather than in
+ * @openbookings/db so the browser's form can count against it too.
+ */
+export const REVIEW_BODY_MAX = 2000;
+
+/** When a review opens, in words: "24 hours" (after check-out). */
+export const REVIEW_OPENS_AFTER_LABEL = formatCancellationWindow(REVIEW_OPENS_AFTER_MS / HOUR);
+/** How long a review stays open, in words: "30 days" (after check-out). */
+export const REVIEW_WINDOW_LABEL = formatCancellationWindow(REVIEW_WINDOW_DAYS * 24);
+/** The text limit as the form states it: "2,000". */
+export const REVIEW_BODY_MAX_LABEL = REVIEW_BODY_MAX.toLocaleString("en-GB");
+
+/**
+ * What a guest reads when a stay can't be reviewed (yet, or any more): the
+ * review page, the emailed link and the form's action say the same.
+ */
+export const REVIEW_CLOSED_MESSAGES: Record<Exclude<ReviewIneligibleReason, "already_reviewed">, string> = {
+  too_early: `You can review this stay from ${REVIEW_OPENS_AFTER_LABEL} after check-out.`,
+  window_closed: `Reviews can be written up to ${REVIEW_WINDOW_LABEL} after check-out. This one has closed.`,
+  no_show: "Only stays that took place can be reviewed.",
+  not_stayed: "Only stays that took place can be reviewed.",
+};
+
 /** Invitations and reminders are only sent between these hours, property time. */
 export const REVIEW_SEND_HOURS = { from: 9, until: 20 } as const;
 
@@ -31,7 +56,7 @@ export function projectedCheckOutAt(i: { checkOutDate: string; checkOutTime: str
   return localTimeToUtc(i.checkOutDate, (i.checkOutTime ?? "12:00").slice(0, 5), i.timeZone);
 }
 
-/** When a booking can be reviewed: from check-out + 24h until check-out + 30 days. */
+/** When a booking can be reviewed: from check-out + REVIEW_OPENS_AFTER_MS until check-out + REVIEW_WINDOW_DAYS. */
 export function reviewWindow(checkOutAt: Date): { opensAt: Date; closesAt: Date } {
   return {
     opensAt: new Date(checkOutAt.getTime() + REVIEW_OPENS_AFTER_MS),

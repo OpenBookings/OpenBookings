@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Gloock, Libre_Franklin } from "next/font/google";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
 import { CookieBanner } from "@/components/CookieBanner";
@@ -7,23 +6,8 @@ import { NavigationProgress } from "@/components/NavigationProgress";
 import { RecentSearchesConsentGate } from "@/components/search/RecentSearchesConsentGate";
 import { NAV_HINT_SCRIPT } from "@/lib/nav-hint";
 import { documentVersionId, getCurrentVersion, getDocument } from "@/lib/legal/documents";
+import { gloock, libreFranklin } from "./fonts";
 import "./globals.css";
-
-const gloock = Gloock({
-  weight: "400",
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-gloock",
-});
-
-// globals.css has named Libre Franklin as `--font-sans` all along, but nothing
-// ever loaded it, so every `font-sans` surface fell back to ui-sans-serif.
-// DESIGN_SYSTEM.md §2.2, bug fix #1.
-const libreFranklin = Libre_Franklin({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-libre-franklin",
-});
 
 const siteUrl = process.env.NEXT_PUBLIC_WEB_URL || "https://openbookings.co";
 

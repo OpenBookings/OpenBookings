@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { getServerSession } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { getOnboardingContext, resolveOnboardingRedirect } from "./_lib/status";
+
+export const metadata: Metadata = { title: "Onboarding" };
 
 export default async function OnboardingPage() {
   // proxy.ts already guarantees a valid, business-typed session for every
