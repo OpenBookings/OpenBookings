@@ -45,7 +45,7 @@ export function Footer({ embedded = false }: { embedded?: boolean }) {
         <div className="mb-12 flex flex-col gap-10 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-85">
             <div className="mb-4 flex items-center gap-2.75">
-              <Image src="https://cdn.openbookings.co/Public/OB-LIGHT-WORDMARK.png" alt="OpenBookings Business" width={200} height={40} preload />
+              <Image src="/OB-LIGHT-WORDMARK.png" alt="OpenBookings Business" width={200} height={40} preload />
             </div>
             <p className="text-[13px] leading-[1.7] text-white/28">
               Open Source · Data stored in the EU · No surprises.

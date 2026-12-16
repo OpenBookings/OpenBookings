@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { SiteHeader } from "@/components/dashboard/site-header";
 import { ComingSoon } from "@/components/dashboard/coming-soon";
+
+export const metadata: Metadata = { title: "Profile" };
 
 export default function ProfilePage() {
   return (

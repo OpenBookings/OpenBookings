@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { PageHold } from "@/components/dashboard/page-loaders";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Suspense } from "react";
@@ -7,6 +8,8 @@ import { getServerSession } from "@/lib/auth";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { pageAccess } from "@/lib/page-access";
 import { loadHostReviews } from "@/lib/reviews/query";
+
+export const metadata: Metadata = { title: "Reviews" };
 
 export default async function ReviewsPage() {
   const session = await getServerSession();

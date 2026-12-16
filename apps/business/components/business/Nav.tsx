@@ -68,9 +68,9 @@ export function Nav() {
         <div className="absolute inset-0 bg-white/3 mask-[linear-gradient(to_bottom,black_0%,transparent_100%)]" />
       </div>
       <Image
-        src="https://cdn.openbookings.co/Public/OB-LIGHT-WORDMARK.png"
+        src="/OB-LIGHT-WORDMARK.png"
         // The wordmark is 5:1 (600x120); this is its largest rendered size
-        // (md:h-10), so the CDN serves 256px at 1x and 480px at 2x.
+        // (md:h-10), so next/image serves 256px at 1x and 480px at 2x.
         width={200}
         height={40}
         preload

@@ -11,7 +11,7 @@ import { HOST_PRIVACY_VERSIONS, getHostPrivacyVersion } from "@/lib/legal/host-p
  * and the pages are static.
  */
 export const hostPrivacyMetadata: Metadata = {
-  title: `${HOST_PRIVACY_TITLE} | OpenBookings`,
+  title: HOST_PRIVACY_TITLE,
   description: "What OpenBookings keeps about the people who use the business console, why, and for how long.",
 };
 

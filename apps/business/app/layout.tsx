@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Gloock, Allura, Libre_Franklin, Cormorant_Garamond, DM_Sans } from "next/font/google";
+import { Gloock, Libre_Franklin } from "next/font/google";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
 import { HOST_PRIVACY_DOC_ID } from "@openbookings/authz/host-privacy";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
@@ -20,35 +20,13 @@ const gloock = Gloock({
   display: "swap",
 });
 
-const allura = Allura({
-  subsets: ["latin"],
-  weight: "400",
-  variable: "--font-allura",
-  display: "swap",
-});
-
-const cormorant = Cormorant_Garamond({
-  subsets: ["latin"],
-  weight: ["300", "400", "700"],
-  style: ["normal", "italic"],
-  variable: "--font-cormorant",
-  display: "swap",
-});
-
-const dmSans = DM_Sans({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
-  variable: "--font-dm-sans",
-  display: "swap",
-});
-
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
 };
 
 export const metadata: Metadata = {
-  title: "OpenBookings Business",
+  title: { default: "OpenBookings Business", template: "%s · OpenBookings Business" },
   description: "Manage your properties on OpenBookings",
   icons: {
     icon: "/favicon.ico",
@@ -63,7 +41,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${libreFranklin.variable} ${gloock.variable} ${allura.variable} ${cormorant.variable} ${dmSans.variable}`}
+      className={`dark ${libreFranklin.variable} ${gloock.variable}`}
     >
       <head />
       <body>

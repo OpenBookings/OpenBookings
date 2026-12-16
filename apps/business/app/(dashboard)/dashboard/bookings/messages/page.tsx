@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { PageHold } from "@/components/dashboard/page-loaders";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { redirect } from "next/navigation";
@@ -6,6 +7,8 @@ import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { pageAccess } from "@/lib/page-access";
 import { MessagesView } from "@/components/dashboard/messages/messages-view";
 import { loadThreads } from "./_lib/threads";
+
+export const metadata: Metadata = { title: "Messages" };
 
 export default async function MessagesPage() {
   const session = await getServerSession();

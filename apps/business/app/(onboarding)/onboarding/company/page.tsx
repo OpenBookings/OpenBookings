@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { STEP_HEADINGS } from "../steps";
 import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
 import { getOnboardingContext, rowProgress, stepRedirect } from "../_lib/status";
@@ -5,6 +7,8 @@ import { companyData, compactVat } from "../_lib/step-data";
 import { isCurrentHostAgreement } from "../_lib/host-agreement";
 import { companyFormValues } from "../_lib/company-form";
 import { CompanyStep, type InitialVies } from "./client";
+
+export const metadata: Metadata = { title: STEP_HEADINGS.company };
 
 /** Step 1 (screen B): who the agreement is with, and the company data DAC7 needs. */
 export default async function CompanyPage() {

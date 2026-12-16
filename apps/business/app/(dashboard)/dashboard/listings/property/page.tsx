@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { NoListing } from "@/components/dashboard/no-listing";
 import { redirect } from "next/navigation";
@@ -12,6 +13,8 @@ import { PropertyEditor } from "./_components/property-editor";
 import { loadAmenityCatalog, loadEditorData } from "./_lib/query";
 import { sectionFromParam } from "./_lib/section-param";
 import type { SectionId } from "./_lib/types";
+
+export const metadata: Metadata = { title: "Property" };
 
 export default async function PropertyPage({
   searchParams,
