@@ -385,7 +385,8 @@ export function formatDayNumber(date: Date): string {
 }
 
 /**
- * "Wed, Oct" — the context under the numeral.
+ * "Wed Oct" — the context under the numeral, with no comma, as every stay date
+ * is written ("Wed 14 Oct").
  *
  * Composed rather than asked for in one call: `{ weekday, month }` together
  * yield "Oct Wed" in en-GB, which reads as a mistake.
@@ -393,7 +394,7 @@ export function formatDayNumber(date: Date): string {
 export function formatWeekdayMonth(date: Date): string {
   const weekday = dateParts(date, { weekday: 'short' });
   const month = dateParts(date, { month: 'short' });
-  return `${weekday}, ${month}`;
+  return `${weekday} ${month}`;
 }
 
 /** "3 nights". */

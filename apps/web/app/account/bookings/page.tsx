@@ -5,6 +5,7 @@ import { CalendarDays, ChevronRight, Hotel, Star } from "lucide-react";
 import { query } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { formatCents } from "@openbookings/pricing/money";
+import { formatStayRange } from "@openbookings/pricing/stay-dates";
 import { getServerSession } from "@/lib/auth";
 import { todayInEurope } from "@/lib/account/deletion";
 import { Badge } from "@/components/ui/badge";
@@ -26,8 +27,6 @@ export const metadata: Metadata = { title: "Bookings" };
 export const dynamic = "force-dynamic";
 
 const euros = (cents: number) => formatCents(cents, { whole: "always-decimals" });
-const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const fmtDay = (iso: string) => dayFmt.format(new Date(`${iso}T00:00:00Z`));
 
 const STATUS: Partial<Record<GuestBookingListRow["status"], string>> = {
   checked_in: "Checked in",
@@ -69,7 +68,7 @@ function BookingCard({ booking, review }: { booking: GuestBookingListRow; review
               {status ? <Badge variant="secondary" className="text-muted-foreground">{status}</Badge> : null}
             </p>
             <p className="mt-0.5 text-[13px] text-muted-foreground">
-              {fmtDay(booking.check_in_date)} – {fmtDay(booking.check_out_date)}
+              {formatStayRange(booking.check_in_date, booking.check_out_date)}
               {booking.city ? ` · ${booking.city}` : ""}
             </p>
             <p className="mt-0.5 text-[13px] text-muted-foreground">

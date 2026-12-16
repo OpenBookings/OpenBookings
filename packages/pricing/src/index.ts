@@ -15,3 +15,4 @@ export * from "./vat-split";
 export * from "./moderation";
 export * from "./rate-inclusions";
 export * from "./featured-rate";
+export * from "./stay-dates";

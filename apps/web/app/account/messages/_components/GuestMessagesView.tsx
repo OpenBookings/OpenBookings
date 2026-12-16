@@ -20,7 +20,7 @@ function ThreadRow({
   unread: boolean;
   onSelect: () => void;
 }) {
-  const range = stayRange(thread.check_in_date, thread.check_out_date);
+  const range = stayRange(thread.check_in_date, thread.check_out_date, thread.property_today);
   const preview =
     thread.last_message_body === null
       ? "No messages yet"
@@ -33,7 +33,7 @@ function ThreadRow({
         onClick={onSelect}
         aria-current={selected ? "true" : undefined}
         className={cn(
-          "grid w-full grid-cols-[44px_1fr] gap-3 rounded-xl p-2.5 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "grid w-full grid-cols-[44px_1fr] gap-3 rounded-xl p-2.5 text-left transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring",
           selected && "bg-accent",
         )}
       >
@@ -126,7 +126,7 @@ export function GuestMessagesView({ threads, currentUserId }: { threads: GuestTh
               aria-pressed={f.on}
               onClick={() => setUnreadOnly(f.value)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "rounded-full border px-3 py-1 text-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
                 f.on
                   ? "border-transparent bg-foreground/90 font-medium text-neutral-950"
                   : "text-muted-foreground hover:bg-accent hover:text-foreground",

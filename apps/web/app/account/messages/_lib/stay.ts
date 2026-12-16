@@ -6,6 +6,8 @@
  * midnight, not the guest's.
  */
 
+import { formatStayRange } from "@openbookings/pricing/stay-dates";
+
 type StayPhase = "upcoming" | "current" | "past";
 
 export type StayStatus = {
@@ -37,18 +39,13 @@ export function stayStatus(checkIn: string | null, checkOut: string | null, toda
   return { phase: "past", label: "Past stay" };
 }
 
-const stayFormatter = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const dayOfMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "UTC" });
-
-/** "13–15 Nov", or "28 Nov – 2 Dec" across months. */
-export function stayRange(checkIn: string | null, checkOut: string | null): string | null {
+/**
+ * "13–15 Nov", or "28 Nov – 2 Dec" across months; with the year when the stay
+ * isn't all in this year (`today`, YYYY-MM-DD; the current UTC date if left out).
+ */
+export function stayRange(checkIn: string | null, checkOut: string | null, today?: string): string | null {
   if (!checkIn || !checkOut) return null;
-  const a = new Date(`${checkIn}T00:00:00Z`);
-  const b = new Date(`${checkOut}T00:00:00Z`);
-  if (a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()) {
-    return `${dayOfMonth.format(a)}–${stayFormatter.format(b)}`;
-  }
-  return `${stayFormatter.format(a)} – ${stayFormatter.format(b)}`;
+  return formatStayRange(checkIn, checkOut, { length: "short", today });
 }
 
 /** Messages closer together than this, from the same side, share one run. */

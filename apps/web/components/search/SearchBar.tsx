@@ -250,7 +250,7 @@ export function SearchBarOverlay({
                 <span className="sm:hidden">{compactDateRange(checkIn, checkOut)}</span>
                 <span className="hidden sm:inline">
                   {checkIn ? shortDate(checkIn) : "Check-in"}
-                  {" — "}
+                  {" – "}
                   {checkOut ? shortDate(checkOut) : "Check-out"}
                 </span>
               </span>
