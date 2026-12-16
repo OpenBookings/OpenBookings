@@ -42,8 +42,6 @@ import type {
 export type IntakePreset = {
   category?: string;
   linked?: LinkOption | null;
-  /** Opened from a contextual "Get help": category and item are fixed. */
-  locked?: boolean;
   followUpOf?: string | null;
 };
 
@@ -53,7 +51,6 @@ export type IntakeDraft = {
   linked: LinkOption | null;
   message: string;
   followUpOf: string | null;
-  locked: boolean;
 };
 
 /**
@@ -63,7 +60,8 @@ export type IntakeDraft = {
  */
 export type PanelView =
   | { name: "home" }
-  | { name: "topics"; followUpOf: string | null; message?: string }
+  /** `message` and `linked` carry over from the message box when the host changes topic. */
+  | { name: "topics"; followUpOf: string | null; message?: string; linked?: LinkOption | null }
   | { name: "compose"; draft: IntakeDraft; error?: string }
   | { name: "creating"; draft: IntakeDraft; optimistic: ChatMessage }
   | { name: "chat"; ticketId: string };
@@ -304,7 +302,6 @@ export function SupportProvider({
           linked: preset.linked ?? null,
           message: "",
           followUpOf,
-          locked: preset.locked ?? false,
         };
         draftTicket(draft);
         afterModalCloses(() => {

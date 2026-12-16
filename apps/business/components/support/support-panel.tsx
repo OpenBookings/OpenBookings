@@ -198,7 +198,7 @@ export function SupportPanel() {
         {view.name === "home" ? (
           <PanelHome />
         ) : view.name === "topics" ? (
-          <TopicsView followUpOf={view.followUpOf} message={view.message} />
+          <TopicsView followUpOf={view.followUpOf} message={view.message} linked={view.linked} />
         ) : view.name === "compose" ? (
           <ComposeView draft={view.draft} error={view.error} />
         ) : view.name === "creating" ? (

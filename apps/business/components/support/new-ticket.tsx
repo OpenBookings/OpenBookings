@@ -79,7 +79,15 @@ function Disclosure() {
 }
 
 /** "What's it about?": seven tiles, an icon and one word each. */
-export function TopicsView({ followUpOf, message = "" }: { followUpOf: string | null; message?: string }) {
+export function TopicsView({
+  followUpOf,
+  message = "",
+  linked = null,
+}: {
+  followUpOf: string | null;
+  message?: string;
+  linked?: LinkOption | null;
+}) {
   const support = useSupport();
   const firstRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
@@ -88,7 +96,9 @@ export function TopicsView({ followUpOf, message = "" }: { followUpOf: string | 
   }, []);
 
   const pick = (category: string) => {
-    const draft: IntakeDraft = { category, linked: null, message, followUpOf, locked: false };
+    // A tagged booking or listing stays when the new topic takes that kind.
+    const kind = findCategory(category)?.linked;
+    const draft: IntakeDraft = { category, linked: kind && linked?.type === kind ? linked : null, message, followUpOf };
     support.setView({ name: "compose", draft });
     support.draftTicket(draft);
   };
@@ -255,7 +265,8 @@ export function ComposeView({ draft, error }: { draft: IntakeDraft; error?: stri
   // A linked item only travels with the topic that offers it.
   const linked = definition.linked && draft.linked?.type === definition.linked ? draft.linked : null;
 
-  const changeTopic = () => support.setView({ name: "topics", followUpOf: draft.followUpOf, message });
+  const changeTopic = () =>
+    support.setView({ name: "topics", followUpOf: draft.followUpOf, message, linked: draft.linked });
 
   const send = () => {
     if (tooLong) return;
@@ -264,7 +275,7 @@ export function ComposeView({ draft, error }: { draft: IntakeDraft; error?: stri
 
   return (
     <>
-      <TopBar onBack={draft.locked ? undefined : changeTopic} />
+      <TopBar onBack={changeTopic} />
       <FloatingPanelTitle className="sr-only">New ticket: {definition.label}</FloatingPanelTitle>
       <div className="-mt-8 flex justify-center">
         <RoyBell mood="rest" size={120} />
@@ -283,13 +294,13 @@ export function ComposeView({ draft, error }: { draft: IntakeDraft; error?: stri
             <Tag
               strong
               removeLabel={`Change topic (${definition.label})`}
-              onRemove={draft.locked ? undefined : changeTopic}
+              onRemove={changeTopic}
             >
               <CategoryIcon id={definition.id} className="size-3.5 shrink-0" />
               {definition.label}
             </Tag>
             {linked ? (
-              <Tag removeLabel={`Remove ${linked.label}`} onRemove={draft.locked ? undefined : () => update({ linked: null })}>
+              <Tag removeLabel={`Remove ${linked.label}`} onRemove={() => update({ linked: null })}>
                 <span className="truncate">{linked.label}</span>
               </Tag>
             ) : definition.linked ? (

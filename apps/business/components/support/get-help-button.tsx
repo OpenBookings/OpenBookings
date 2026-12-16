@@ -21,7 +21,7 @@ function useOpenHelp({ category, linked, onBeforeOpen }: HelpTarget) {
   if (!support) return null;
   return () => {
     onBeforeOpen?.();
-    support.openPanel({ newTicket: { category, linked: linked ?? null, locked: Boolean(linked) } });
+    support.openPanel({ newTicket: { category, linked: linked ?? null } });
   };
 }
 
