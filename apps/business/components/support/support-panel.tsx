@@ -72,7 +72,7 @@ function TicketList({
   title: string;
   tickets: TicketSummary[];
   resolved?: boolean;
-  /** Older tickets exist beyond `tickets` (resolved list only). */
+  /** More tickets exist on the server than `tickets` holds. */
   moreOnServer?: boolean;
   /** Fetch at least `count` tickets. */
   loadMore?: (count: number) => Promise<void>;
@@ -137,8 +137,23 @@ function PanelHome() {
         </FloatingPanelClose>
       </FloatingPanelHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3">
-        {openTickets.length > 0 ? <TicketList id="support-open" title="Open" tickets={openTickets} /> : null}
-        {resolvedTickets === null ? (
+        {openTickets.length > 0 ? (
+          <TicketList
+            id="support-open"
+            title="Open"
+            tickets={openTickets}
+            moreOnServer={support.openMore}
+            loadMore={support.loadOpen}
+          />
+        ) : null}
+        {resolvedTickets === null && support.resolvedFailed ? (
+          <div className="flex flex-col items-center gap-2 py-6 text-center text-sm text-muted-foreground">
+            <p role="alert">We couldn&apos;t load your resolved tickets.</p>
+            <Button variant="outline" size="sm" onClick={() => void loadResolved()}>
+              Try again
+            </Button>
+          </div>
+        ) : resolvedTickets === null ? (
           <div className="flex justify-center py-6">
             <InlineLoader label="Loading tickets" size="sm" />
           </div>

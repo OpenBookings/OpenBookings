@@ -45,6 +45,8 @@ export type SupportBootstrap = {
   pubsubToken: string | null;
   hours: InboxHours | null;
   openTickets: TicketSummary[];
+  /** More open tickets exist than `openTickets` holds. */
+  openMore: boolean;
   unreadCount: number;
   /** For telling app links from external ones in replies. */
   appOrigin: string | null;

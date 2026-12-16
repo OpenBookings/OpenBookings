@@ -56,11 +56,14 @@ export async function loadTicketAction(ticketId: string): Promise<ActionResult<T
   return run((scope) => loadTicket(scope, ticketId), { key: "support-load", max: 120, windowMs: 60_000 });
 }
 
-export async function refreshPanelAction(): Promise<
-  ActionResult<{ openTickets: TicketSummary[]; unreadCount: number; pubsubToken: string | null }>
+/** The open list (the newest `openLimit`, as many as the panel has loaded), unread count and socket token. */
+export async function refreshPanelAction(
+  openLimit?: number,
+): Promise<
+  ActionResult<{ openTickets: TicketSummary[]; openMore: boolean; unreadCount: number; pubsubToken: string | null }>
 > {
   return run(async (scope) => ({
-    ...(await panelTickets(scope)),
+    ...(await panelTickets(scope, openLimit)),
     pubsubToken: await pubsubTokenFor(scope.userId),
   }));
 }

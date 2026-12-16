@@ -88,10 +88,16 @@ type SupportContextValue = {
   open: boolean;
   view: PanelView;
   openTickets: TicketSummary[];
+  /** More open tickets than the ones loaded exist. */
+  openMore: boolean;
+  /** Load the newest `limit` open tickets ("Show more"). */
+  loadOpen: (limit: number) => Promise<void>;
   /** Null until the panel's home has asked for them. */
   resolvedTickets: TicketSummary[] | null;
   /** Older resolved tickets than the ones loaded exist. */
   resolvedMore: boolean;
+  /** The first load of the resolved list failed: the panel offers to try again. */
+  resolvedFailed: boolean;
   /** Load the newest `limit` resolved tickets (default: as many as last time). */
   loadResolved: (limit?: number) => Promise<void>;
   /** Any of your tickets has a reply you haven't seen. */
@@ -180,8 +186,11 @@ export function SupportProvider({
   const [open, setOpen] = React.useState(false);
   const [view, setView] = React.useState<PanelView>({ name: "home" });
   const [openTickets, setOpenTickets] = React.useState(bootstrap.openTickets);
+  const [openMore, setOpenMore] = React.useState(bootstrap.openMore);
+  const openLimit = React.useRef<number | undefined>(undefined);
   const [resolvedTickets, setResolvedTickets] = React.useState<TicketSummary[] | null>(null);
   const [resolvedMore, setResolvedMore] = React.useState(false);
+  const [resolvedFailed, setResolvedFailed] = React.useState(false);
   const resolvedLimit = React.useRef<number | undefined>(undefined);
   const [serverUnread, setServerUnread] = React.useState(bootstrap.unreadCount);
   const [localUnread, setLocalUnread] = React.useState<Set<number>>(() => new Set());
@@ -198,8 +207,14 @@ export function SupportProvider({
 
   const loadResolved = React.useCallback(async (limit?: number) => {
     if (limit !== undefined) resolvedLimit.current = limit;
+    setResolvedFailed(false);
     const result = await call(() => resolvedTicketsAction(resolvedLimit.current));
-    if (!result.ok) return;
+    // A list already shown stays; one never loaded says so instead of spinning.
+    if (!result.ok) {
+      if (state.current.resolvedTickets === null) setResolvedFailed(true);
+      return;
+    }
+    setResolvedFailed(false);
     setResolvedTickets(result.data.tickets);
     setResolvedMore(result.data.more);
   }, []);
@@ -208,31 +223,46 @@ export function SupportProvider({
     setChats((prev) => (prev[ticketId] ? { ...prev, [ticketId]: fn(prev[ticketId]) } : prev));
   }, []);
 
+  /** Re-read the open list (as many as loaded), unread count and token; true when it worked. */
+  const reloadPanel = React.useCallback(async (): Promise<boolean> => {
+    const result = await call(() => refreshPanelAction(openLimit.current));
+    if (!result.ok) return false;
+    setOpenTickets(result.data.openTickets);
+    setOpenMore(result.data.openMore);
+    // Roy names a new ticket after its first message: an open chat takes the new title too.
+    const titles = new Map(result.data.openTickets.map((t) => [t.id, t.title]));
+    setChats((prev) => {
+      let next = prev;
+      for (const [id, chat] of Object.entries(prev)) {
+        const title = titles.get(id);
+        if (chat.ticket && title && chat.ticket.title !== title) {
+          next = { ...next, [id]: { ...chat, ticket: { ...chat.ticket, title } } };
+        }
+      }
+      return next;
+    });
+    setServerUnread(result.data.unreadCount);
+    if (result.data.pubsubToken) setPubsubToken(result.data.pubsubToken);
+    return true;
+  }, []);
+
+  const loadOpen = React.useCallback(
+    async (limit: number) => {
+      openLimit.current = limit;
+      await reloadPanel();
+    },
+    [reloadPanel],
+  );
+
   const refreshTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const refreshPanel = React.useCallback(() => {
     clearTimeout(refreshTimer.current);
     // Give the support webhook a moment to land before re-reading the list.
     refreshTimer.current = setTimeout(async () => {
-      const result = await refreshPanelAction();
-      if (!result.ok) return;
-      setOpenTickets(result.data.openTickets);
-      // Roy names a new ticket after its first message: an open chat takes the new title too.
-      const titles = new Map(result.data.openTickets.map((t) => [t.id, t.title]));
-      setChats((prev) => {
-        let next = prev;
-        for (const [id, chat] of Object.entries(prev)) {
-          const title = titles.get(id);
-          if (chat.ticket && title && chat.ticket.title !== title) {
-            next = { ...next, [id]: { ...chat, ticket: { ...chat.ticket, title } } };
-          }
-        }
-        return next;
-      });
-      setServerUnread(result.data.unreadCount);
-      if (result.data.pubsubToken) setPubsubToken(result.data.pubsubToken);
+      if (!(await reloadPanel())) return;
       if (state.current.resolvedTickets !== null) void loadResolved();
     }, 1200);
-  }, [loadResolved]);
+  }, [loadResolved, reloadPanel]);
 
   const ticketIdForConversation = React.useCallback((conversationId: number): string | null => {
     const { chats, openTickets } = state.current;
@@ -682,8 +712,11 @@ export function SupportProvider({
       open,
       view,
       openTickets,
+      openMore,
+      loadOpen,
       resolvedTickets,
       resolvedMore,
+      resolvedFailed,
       loadResolved,
       hasUnread: serverUnread > 0 || localUnread.size > 0,
       connection,
@@ -711,8 +744,11 @@ export function SupportProvider({
       open,
       view,
       openTickets,
+      openMore,
+      loadOpen,
       resolvedTickets,
       resolvedMore,
+      resolvedFailed,
       loadResolved,
       serverUnread,
       localUnread,
