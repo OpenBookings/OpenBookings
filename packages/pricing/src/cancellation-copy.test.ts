@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { buildPolicySnapshot, type CancellationTier } from "./cancellation";
-import { describePolicy, describePolicySteps, formatDeadline, TIER_LABELS, TIER_SUMMARIES } from "./cancellation-copy";
+import {
+  describePolicy,
+  describePolicySteps,
+  formatDeadline,
+  NO_SHOW_HOST_LINE,
+  NO_SHOW_LINE as NO_SHOW_GUEST_LINE,
+  TIER_LABELS,
+  TIER_SUMMARIES,
+} from "./cancellation-copy";
 
 const TZ = "Europe/Amsterdam";
 const snapshot = (tier: CancellationTier) =>
@@ -119,5 +127,12 @@ describe("describePolicySteps", () => {
       },
       { kind: "no_show", title: "If you don't show up", detail: "The hotel keeps the full amount." },
     ]);
+  });
+});
+
+describe("no-show", () => {
+  test("guest and host hear the same rule: nothing back, tourist tax included", () => {
+    expect(NO_SHOW_GUEST_LINE).toBe(NO_SHOW_LINE);
+    expect(NO_SHOW_HOST_LINE).toBe("The guest gets no refund, tourist tax included.");
   });
 });

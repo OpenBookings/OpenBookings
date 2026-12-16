@@ -7,9 +7,20 @@ import { TriangleAlertIcon, X } from "lucide-react";
 import { reviewBand } from "@openbookings/pricing";
 import type { ReviewReply } from "@openbookings/db/reviews";
 import { AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { AttentionAlert } from "@/components/dashboard/attention-alert";
+import { runAction } from "@/lib/run-action";
 import { cn } from "@/lib/utils";
 import { deleteReviewReply, editReviewReply } from "@/lib/reviews/actions";
 import type { HostReportStatus, HostReview } from "@/lib/reviews/shape";
@@ -140,11 +151,14 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
   const [text, setText] = React.useState(reply.body);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, startTransition] = React.useTransition();
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
 
   const save = () =>
     startTransition(async () => {
       setError(null);
-      const result = await editReviewReply(reply.id, text);
+      const outcome = await runAction(() => editReviewReply(reply.id, text));
+      if (!outcome.ok) return setError(outcome.message);
+      const result = outcome.value;
       if (!result.ok) return setError(result.message);
       toast.success(result.status === "pending" ? "Reply held for a check" : "Reply updated");
       setEditing(false);
@@ -152,7 +166,10 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
 
   const remove = () =>
     startTransition(async () => {
-      const result = await deleteReviewReply(reply.id);
+      const outcome = await runAction(() => deleteReviewReply(reply.id));
+      setConfirmingDelete(false);
+      if (!outcome.ok) return void toast.error("Reply not deleted", { description: outcome.message });
+      const result = outcome.value;
       if (!result.ok) toast.error(result.message);
       else toast.success("Reply deleted");
     });
@@ -182,7 +199,7 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
               </Button>
             ) : null}
             {isLast ? (
-              <Button variant="ghost" size="xs" onClick={remove} disabled={busy}>
+              <Button variant="ghost" size="xs" onClick={() => setConfirmingDelete(true)} disabled={busy}>
                 Delete
               </Button>
             ) : null}
@@ -210,6 +227,33 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
       {notice && !editing ? <ReplyNotice notice={notice} /> : null}
       {report ? <p className="text-xs text-muted-foreground">{report.line}</p> : null}
       {canReport ? <ReportDialog target={{ kind: "answer", id: reply.id }} open={reporting} onOpenChange={setReporting} /> : null}
+      {isHost && isLast ? (
+        <AlertDialog open={confirmingDelete} onOpenChange={(open) => !busy && setConfirmingDelete(open)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete your reply?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {reply.status === "published"
+                  ? "It's public on your page, so guests may already have read it. Deleting it can't be undone."
+                  : "Deleting it can't be undone."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => {
+                  // Stays open until the delete comes back.
+                  e.preventDefault();
+                  remove();
+                }}
+                disabled={busy}
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </div>
   );
 }
