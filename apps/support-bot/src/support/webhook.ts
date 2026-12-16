@@ -78,11 +78,19 @@ function text(value: unknown): string | null {
  * DB function re-checks org membership, so a forged custom attribute can't
  * place a ticket in someone else's org.
  */
-async function backfill(conversation: Conversation, fallbackSender?: string | null): Promise<void> {
+async function backfill(
+  conversation: Conversation,
+  fallbackSender?: string | null,
+  /** The host has written in it: sent, whatever the draft mark still says. */
+  hostWrote = false,
+): Promise<void> {
   const id = conversation.id;
   const attrs = conversation.custom_attributes ?? {};
-  // Made when the host picked a topic; until they press Send there is no ticket.
-  if (isDraftConversation(attrs)) {
+  // Made when the host picked a topic; until they press Send there is no
+  // ticket. Send takes the mark off beside posting the first message, so the
+  // message's own event can still carry it: that one makes the ticket, as
+  // Roy's turn needs the row for the organization.
+  if (isDraftConversation(attrs) && !hostWrote) {
     trace("support", "backfill skipped: an unsent draft", { conversationId: id });
     return;
   }
@@ -137,7 +145,8 @@ export async function handleSupportEvent(payload: SupportWebhookPayload): Promis
       const at = parseChatwootTime(payload.created_at) ?? new Date();
 
       if (!(await findSupportTicketByConversation(conversation.id))) {
-        await backfill(conversation, sender === "contact" ? payload.sender?.identifier : null);
+        const fromHost = sender === "contact";
+        await backfill(conversation, fromHost ? payload.sender?.identifier : null, fromHost);
       }
       const changed = await recordSupportTicketMessage(conversation.id, {
         at,
