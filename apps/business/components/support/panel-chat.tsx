@@ -21,7 +21,6 @@ import { ticketRef } from "@/lib/support/references";
 import type { TicketDetail } from "@/lib/support/types";
 import { waitEstimate } from "@/lib/support/working-hours";
 import { cn } from "@/lib/utils";
-import { AttachButton, AttachmentChips, sendableFiles, type PickedFile } from "./attach-files";
 import { ChatMessages } from "./chat-messages";
 import { RoyStage } from "./roy-stage";
 import { useSupport, type ChatState } from "./support-provider";
@@ -130,8 +129,7 @@ function Composer({
 }) {
   const support = useSupport();
   const [text, setText] = React.useState("");
-  const [files, setFiles] = React.useState<PickedFile[]>([]);
-  const ready = text.trim().length > 0 || sendableFiles(files).length > 0;
+  const ready = text.trim().length > 0;
   const nearLimit = text.length > SUPPORT_MESSAGE_MAX * 0.9;
 
   // The composer mounts once the ticket has loaded: take focus then.
@@ -141,9 +139,8 @@ function Composer({
 
   const send = () => {
     if (!ready || text.length > SUPPORT_MESSAGE_MAX) return;
-    void support.sendMessage(ticketId, text.trim(), sendableFiles(files));
+    void support.sendMessage(ticketId, text.trim());
     setText("");
-    setFiles([]);
   };
 
   // Roy's disclosure must stay; with people there is nothing to add under the composer.
@@ -174,9 +171,7 @@ function Composer({
 
   return (
     <ComposerShell below={below}>
-      <AttachmentChips files={files} onRemove={(id) => setFiles((prev) => prev.filter((f) => f.id !== id))} />
       <div className="flex items-end gap-1 rounded-xl border bg-popover p-1.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-        <AttachButton files={files} onChange={setFiles} className="size-9 rounded-lg" />
         <Textarea
           ref={autoFocusRef}
           value={text}
@@ -184,7 +179,7 @@ function Composer({
           maxLength={SUPPORT_MESSAGE_MAX}
           aria-label="Message"
           placeholder="Write a message…"
-          className="max-h-32 min-h-9 resize-none border-0 bg-transparent px-1.5 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          className="max-h-32 min-h-9 resize-none border-0 bg-transparent px-2.5 py-2 shadow-none focus-visible:ring-0 dark:bg-transparent"
           onChange={(event) => {
             setText(event.target.value);
             if (event.target.value.trim()) support.notifyTyping(ticketId);

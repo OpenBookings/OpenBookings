@@ -4,19 +4,32 @@ import * as React from "react";
 import { toast } from "sonner";
 import { usePostHog } from "@openbookings/analytics/client";
 import {
+  createTicketAction,
+  draftTicketAction,
   loadTicketAction,
   markSeenAction,
+  prepareSupportAction,
   refreshPanelAction,
   requestPersonAction,
+  resolvedTicketsAction,
   resolveTicketAction,
+  sendMessageAction,
   setTypingAction,
+  type TicketDraftFields,
 } from "@/lib/support/actions";
 import { findCategory } from "@/lib/support/categories";
 import { assigneeName, mapChatwootMessage, mergeMessages, type ChatMessage, type RawChatwootMessage } from "@/lib/support/chat";
 import { connectRealtime, eventConversationId, type RealtimeEvent, type RealtimeStatus } from "@/lib/support/realtime";
-import { ticketRef } from "@/lib/support/references";
+import { isUuid, ticketRef } from "@/lib/support/references";
 import type { TicketStatus } from "@/lib/support/status";
-import type { LinkOption, SupportBootstrap, TicketDetail, TicketSummary, TicketWithMessages } from "@/lib/support/types";
+import type {
+  ActionResult,
+  LinkOption,
+  SupportBootstrap,
+  TicketDetail,
+  TicketSummary,
+  TicketWithMessages,
+} from "@/lib/support/types";
 
 /**
  * Host support, client side: the panel's open state and view, one websocket
@@ -33,22 +46,26 @@ export type IntakePreset = {
   followUpOf?: string | null;
 };
 
+/** A new ticket being written. Text only: support takes no files. */
 export type IntakeDraft = {
   category: string;
   linked: LinkOption | null;
   message: string;
-  files: File[];
   followUpOf: string | null;
   locked: boolean;
 };
 
+/**
+ * What the panel shows: your tickets (home), "What's it about?" (topics),
+ * the message box with its tags (compose), the chat while it's created, and
+ * a chat.
+ */
 export type PanelView =
   | { name: "home" }
+  | { name: "topics"; followUpOf: string | null; message?: string }
+  | { name: "compose"; draft: IntakeDraft; error?: string }
   | { name: "creating"; draft: IntakeDraft; optimistic: ChatMessage }
   | { name: "chat"; ticketId: string };
-
-/** The new-ticket dialog. `key` remounts it, so every open starts fresh. */
-export type IntakeState = { key: number; preset?: IntakePreset; draft?: IntakeDraft; error?: string };
 
 export type ChatState = {
   /** Null only when the first load failed (see `error`). */
@@ -72,28 +89,29 @@ type SupportContextValue = {
   open: boolean;
   view: PanelView;
   openTickets: TicketSummary[];
+  /** Null until the panel's home has asked for them. */
+  resolvedTickets: TicketSummary[] | null;
+  loadResolved: () => void;
   /** Any of your tickets has a reply you haven't seen. */
   hasUnread: boolean;
   connection: RealtimeStatus | "off";
   chats: Record<string, ChatState>;
   openPanel: (target?: OpenTarget) => void;
   closePanel: () => void;
-  /** Null while the new-ticket dialog is closed. */
-  intake: IntakeState | null;
+  /** "New ticket": the topics, or the message box when the topic is preset. */
   openIntake: (preset?: IntakePreset) => void;
-  closeIntake: () => void;
+  /** The topic or a tag changed: have the conversation ready before Send. */
+  draftTicket: (draft: IntakeDraft) => void;
   setView: (view: PanelView) => void;
   returnFocusRef: React.RefObject<HTMLElement | null>;
   loadChat: (ticketId: string) => Promise<void>;
-  sendMessage: (ticketId: string, content: string, files: File[]) => Promise<boolean>;
+  sendMessage: (ticketId: string, content: string) => Promise<boolean>;
   retryMessage: (ticketId: string, key: string) => void;
   submitTicket: (draft: IntakeDraft) => Promise<void>;
   resolveTicket: (ticketId: string) => Promise<boolean>;
   requestPerson: (ticketId: string, reason: "asked" | "not_answered") => Promise<void>;
   notifyTyping: (ticketId: string) => void;
   markSeen: (ticketId: string) => void;
-  /** Called after anything that changes the ticket list (for /support). */
-  onTicketsChanged: (listener: () => void) => () => void;
 };
 
 const SupportContext = React.createContext<SupportContextValue | null>(null);
@@ -113,7 +131,7 @@ function newKey() {
   return `tmp:${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`;
 }
 
-function optimisticMessage(content: string, files: File[]): ChatMessage {
+function optimisticMessage(content: string): ChatMessage {
   return {
     key: newKey(),
     chatwootId: null,
@@ -121,24 +139,15 @@ function optimisticMessage(content: string, files: File[]): ChatMessage {
     content,
     createdAt: Date.now(),
     senderName: null,
-    attachments: files.map((file, i) => ({
-      id: -1 - i,
-      kind: file.type.startsWith("image/") ? "image" : "file",
-      url: "",
-      thumbUrl: null,
-      name: file.name,
-      size: file.size,
-    })),
+    attachments: [],
     state: "sending",
   };
 }
 
-async function postForm<T>(url: string, form: FormData): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+/** A server action that never throws: a network failure reads as offline. */
+async function call<T>(fn: () => Promise<ActionResult<T>>): Promise<ActionResult<T>> {
   try {
-    const res = await fetch(url, { method: "POST", body: form });
-    const json = (await res.json().catch(() => null)) as { ok: boolean; data?: T; error?: string } | null;
-    if (json?.ok) return { ok: true, data: json.data as T };
-    return { ok: false, error: json?.error ?? "Something went wrong. Please try again." };
+    return await fn();
   } catch {
     return { ok: false, error: "You seem to be offline. Please try again." };
   }
@@ -168,8 +177,8 @@ export function SupportProvider({
   const posthog = usePostHog();
   const [open, setOpen] = React.useState(false);
   const [view, setView] = React.useState<PanelView>({ name: "home" });
-  const [intake, setIntake] = React.useState<IntakeState | null>(null);
   const [openTickets, setOpenTickets] = React.useState(bootstrap.openTickets);
+  const [resolvedTickets, setResolvedTickets] = React.useState<TicketSummary[] | null>(null);
   const [serverUnread, setServerUnread] = React.useState(bootstrap.unreadCount);
   const [localUnread, setLocalUnread] = React.useState<Set<number>>(() => new Set());
   const [pubsubToken, setPubsubToken] = React.useState(bootstrap.pubsubToken);
@@ -178,20 +187,14 @@ export function SupportProvider({
   const returnFocusRef = React.useRef<HTMLElement | null>(null);
 
   // Latest values for callbacks that outlive a render (websocket, timers).
-  const state = React.useRef({ open, view, chats, openTickets });
+  const state = React.useRef({ open, view, chats, openTickets, resolvedTickets, pubsubToken });
   React.useLayoutEffect(() => {
-    state.current = { open, view, chats, openTickets };
+    state.current = { open, view, chats, openTickets, resolvedTickets, pubsubToken };
   });
 
-  const listeners = React.useRef(new Set<() => void>());
-  const emitChanged = React.useCallback(() => {
-    for (const listener of listeners.current) listener();
-  }, []);
-  const onTicketsChanged = React.useCallback((listener: () => void) => {
-    listeners.current.add(listener);
-    return () => {
-      listeners.current.delete(listener);
-    };
+  const loadResolved = React.useCallback(async () => {
+    const result = await call(() => resolvedTicketsAction());
+    if (result.ok) setResolvedTickets(result.data);
   }, []);
 
   const updateChat = React.useCallback((ticketId: string, fn: (chat: ChatState) => ChatState) => {
@@ -208,9 +211,9 @@ export function SupportProvider({
       setOpenTickets(result.data.openTickets);
       setServerUnread(result.data.unreadCount);
       if (result.data.pubsubToken) setPubsubToken(result.data.pubsubToken);
-      emitChanged();
+      if (state.current.resolvedTickets !== null) void loadResolved();
     }, 1200);
-  }, [emitChanged]);
+  }, [loadResolved]);
 
   const ticketIdForConversation = React.useCallback((conversationId: number): string | null => {
     const { chats, openTickets } = state.current;
@@ -221,14 +224,76 @@ export function SupportProvider({
 
   // ── Opening and closing ──────────────────────────────────────────────────
 
-  // The dialog takes over from the panel: one support surface at a time.
-  const openIntake = React.useCallback((preset?: IntakePreset) => {
-    if (document.activeElement instanceof HTMLElement) returnFocusRef.current = document.activeElement;
-    setIntake({ key: Date.now(), preset });
-    setOpen(false);
+  // "New ticket" warms up what Send needs: the host's Chatwoot contact (and
+  // with it the websocket for replies), then the conversation once the topic
+  // is known (draftTicket). Each runs at most once at a time.
+  const preparing = React.useRef(false);
+  const prepare = React.useCallback(() => {
+    if (state.current.pubsubToken || preparing.current) return;
+    preparing.current = true;
+    void call(() => prepareSupportAction()).then((result) => {
+      preparing.current = false;
+      if (result.ok) setPubsubToken((current) => current ?? result.data.pubsubToken);
+    });
   }, []);
 
-  const closeIntake = React.useCallback(() => setIntake(null), []);
+  const replayUrl = React.useCallback((): string | null => {
+    try {
+      return posthog?.get_session_replay_url?.({ withTimestamp: true }) ?? null;
+    } catch {
+      return null;
+    }
+  }, [posthog]);
+
+  const draftFields = React.useCallback(
+    (draft: IntakeDraft): TicketDraftFields => ({
+      category: draft.category,
+      linkedType: draft.linked?.type ?? null,
+      linkedId: draft.linked?.id ?? null,
+      followUpOf: draft.followUpOf,
+      route: window.location.pathname,
+      replayUrl: findCategory(draft.category)?.attachReplay ? replayUrl() : null,
+    }),
+    [replayUrl],
+  );
+
+  // Drafts go out one after the other, so Chatwoot ends on the latest tags,
+  // and Send waits for the last one instead of racing it.
+  const drafting = React.useRef<Promise<unknown> | null>(null);
+  const draftTicket = React.useCallback(
+    (draft: IntakeDraft) => {
+      if (!bootstrap.assistantEnabled || !findCategory(draft.category)) return;
+      const fields = draftFields(draft);
+      const previous = drafting.current ?? Promise.resolve();
+      drafting.current = previous.then(() => call(() => draftTicketAction(fields)));
+    },
+    [bootstrap.assistantEnabled, draftFields],
+  );
+
+  const openIntake = React.useCallback(
+    (preset?: IntakePreset) => {
+      if (document.activeElement instanceof HTMLElement && !state.current.open) {
+        returnFocusRef.current = document.activeElement;
+      }
+      prepare();
+      const followUpOf = preset?.followUpOf ?? null;
+      if (preset?.category && findCategory(preset.category)) {
+        const draft: IntakeDraft = {
+          category: preset.category,
+          linked: preset.linked ?? null,
+          message: "",
+          followUpOf,
+          locked: preset.locked ?? false,
+        };
+        setView({ name: "compose", draft });
+        draftTicket(draft);
+      } else {
+        setView({ name: "topics", followUpOf });
+      }
+      setOpen(true);
+    },
+    [draftTicket, prepare],
+  );
 
   const openPanel = React.useCallback(
     (target?: OpenTarget) => {
@@ -236,23 +301,33 @@ export function SupportProvider({
         openIntake(target.newTicket);
         return;
       }
-      if (document.activeElement instanceof HTMLElement) returnFocusRef.current = document.activeElement;
-      if (target && "ticketId" in target) setView({ name: "chat", ticketId: target.ticketId });
-      else {
-        // Home only exists to stop duplicate tickets: with none open, go straight to the intake.
-        const current = state.current.view;
-        const keep = state.current.open || current.name === "chat" || current.name === "creating";
-        if (!keep && state.current.openTickets.length === 0) {
-          openIntake();
-          return;
-        }
-        if (!keep) setView({ name: "home" });
+      if (document.activeElement instanceof HTMLElement && !state.current.open) {
+        returnFocusRef.current = document.activeElement;
       }
-      setIntake(null);
+      if (target && "ticketId" in target) setView({ name: "chat", ticketId: target.ticketId });
+      else if (!state.current.open) {
+        // Support opens on your tickets; only a ticket still being sent stays.
+        if (state.current.view.name !== "creating") setView({ name: "home" });
+      }
       setOpen(true);
     },
     [openIntake],
   );
+
+  // Links into support (/support, and ?ticket= from reply emails) land on the
+  // dashboard with ?support=open or ?support=<ticket id>: open the panel there.
+  const onLanding = React.useEffectEvent(() => {
+    const url = new URL(window.location.href);
+    const target = url.searchParams.get("support");
+    if (!target) return;
+    url.searchParams.delete("support");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    openPanel(isUuid(target) ? { ticketId: target } : undefined);
+  });
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() => onLanding());
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   const closePanel = React.useCallback(() => setOpen(false), []);
 
@@ -309,14 +384,11 @@ export function SupportProvider({
     [acceptTicket],
   );
 
-  const pendingSends = React.useRef(new Map<string, { content: string; files: File[] }>());
+  const pendingSends = React.useRef(new Map<string, { content: string }>());
 
   const deliver = React.useCallback(
-    async (ticketId: string, message: ChatMessage, content: string, files: File[]) => {
-      const form = new FormData();
-      form.set("content", content);
-      for (const file of files) form.append("files", file);
-      const result = await postForm<ChatMessage>(`/api/support/tickets/${encodeURIComponent(ticketId)}/messages`, form);
+    async (ticketId: string, message: ChatMessage, content: string) => {
+      const result = await call(() => sendMessageAction(ticketId, content));
       if (result.ok) {
         pendingSends.current.delete(message.key);
         updateChat(ticketId, (chat) => ({
@@ -328,7 +400,7 @@ export function SupportProvider({
             [result.data],
           ),
         }));
-        emitChanged();
+        refreshPanel();
         return true;
       }
       updateChat(ticketId, (chat) => ({
@@ -338,20 +410,20 @@ export function SupportProvider({
       }));
       return false;
     },
-    [emitChanged, updateChat],
+    [refreshPanel, updateChat],
   );
 
   const sendMessage = React.useCallback(
-    async (ticketId: string, content: string, files: File[]) => {
-      const message = optimisticMessage(content, files);
-      pendingSends.current.set(message.key, { content, files });
+    async (ticketId: string, content: string) => {
+      const message = optimisticMessage(content);
+      pendingSends.current.set(message.key, { content });
       updateChat(ticketId, (chat) => ({
         ...chat,
         error: null,
         lastHostAt: message.createdAt,
         messages: [...chat.messages, message],
       }));
-      return deliver(ticketId, message, content, files);
+      return deliver(ticketId, message, content);
     },
     [deliver, updateChat],
   );
@@ -367,7 +439,7 @@ export function SupportProvider({
         error: null,
         messages: c.messages.map((m) => (m.key === key ? { ...m, state: "sending" } : m)),
       }));
-      void deliver(ticketId, message, pending.content, pending.files);
+      void deliver(ticketId, message, pending.content);
     },
     [deliver, updateChat],
   );
@@ -375,35 +447,19 @@ export function SupportProvider({
   const submitTicket = React.useCallback(
     async (draft: IntakeDraft) => {
       const category = findCategory(draft.category);
-      const optimistic = optimisticMessage(draft.message.trim() || category?.label || "", draft.files);
-      // Hand over to the panel, which shows the chat as it's created.
-      setIntake(null);
+      const optimistic = optimisticMessage(draft.message.trim() || category?.label || "");
+      // The chat shows at once, with the message on its way.
       setView({ name: "creating", draft, optimistic });
       setOpen(true);
 
-      const form = new FormData();
-      form.set("category", draft.category);
-      if (draft.linked) {
-        form.set("linkedType", draft.linked.type);
-        form.set("linkedId", draft.linked.id);
-      }
-      form.set("message", draft.message);
-      if (draft.followUpOf) form.set("followUpOf", draft.followUpOf);
-      form.set("route", window.location.pathname);
-      if (category?.attachReplay) {
-        try {
-          const replay = posthog?.get_session_replay_url?.({ withTimestamp: true });
-          if (replay) form.set("replayUrl", replay);
-        } catch {}
-      }
-      for (const file of draft.files) form.append("files", file);
-
-      const result = await postForm<TicketWithMessages & { pubsubToken: string }>("/api/support/tickets", form);
+      // A draft still on its way is the conversation this message goes to.
+      const pendingDraft = drafting.current;
+      drafting.current = null;
+      await pendingDraft;
+      const result = await call(() => createTicketAction({ ...draftFields(draft), message: draft.message }));
       if (!result.ok) {
-        // Back to the dialog's review step, with everything typed intact.
-        setOpen(false);
-        setView({ name: "home" });
-        setIntake({ key: Date.now(), draft, error: result.error });
+        // Back to the message box, with everything typed intact.
+        setView({ name: "compose", draft, error: result.error });
         return;
       }
       const { pubsubToken: token, ...data } = result.data;
@@ -413,11 +469,10 @@ export function SupportProvider({
         [data.ticket.id]: { ...prev[data.ticket.id]!, lastHostAt: Date.now() },
       }));
       setPubsubToken((current) => current ?? token);
-      setOpenTickets((prev) => [data.ticket, ...prev.filter((t) => t.id !== data.ticket.id)].slice(0, 3));
+      setOpenTickets((prev) => [data.ticket, ...prev.filter((t) => t.id !== data.ticket.id)]);
       setView((current) => (current.name === "creating" ? { name: "chat", ticketId: data.ticket.id } : current));
-      emitChanged();
     },
-    [acceptTicket, emitChanged, posthog],
+    [acceptTicket, draftFields],
   );
 
   const resolveTicket = React.useCallback(
@@ -428,11 +483,16 @@ export function SupportProvider({
         return false;
       }
       updateChat(ticketId, (chat) => ({ ...chat, ticket: chat.ticket && applyStatus(chat.ticket, "resolved") }));
+      const ticket = state.current.openTickets.find((t) => t.id === ticketId);
       setOpenTickets((prev) => prev.filter((t) => t.id !== ticketId));
-      emitChanged();
+      if (ticket) {
+        setResolvedTickets((prev) =>
+          prev ? [{ ...ticket, status: "resolved" }, ...prev.filter((t) => t.id !== ticketId)] : prev,
+        );
+      }
       return true;
     },
-    [emitChanged, updateChat],
+    [updateChat],
   );
 
   const requestPerson = React.useCallback(
@@ -443,9 +503,9 @@ export function SupportProvider({
         return;
       }
       updateChat(ticketId, (chat) => ({ ...chat, botTyping: false, ticket: chat.ticket && applyStatus(chat.ticket, "open") }));
-      emitChanged();
+      refreshPanel();
     },
-    [emitChanged, updateChat],
+    [refreshPanel, updateChat],
   );
 
   const typing = React.useRef<{ ticketId: string | null; sentAt: number; idle?: ReturnType<typeof setTimeout> }>({
@@ -597,14 +657,15 @@ export function SupportProvider({
       open,
       view,
       openTickets,
+      resolvedTickets,
+      loadResolved,
       hasUnread: serverUnread > 0 || localUnread.size > 0,
       connection,
       chats,
       openPanel,
       closePanel,
-      intake,
       openIntake,
-      closeIntake,
+      draftTicket,
       setView,
       returnFocusRef,
       loadChat,
@@ -615,7 +676,6 @@ export function SupportProvider({
       requestPerson,
       notifyTyping,
       markSeen,
-      onTicketsChanged,
     }),
     [
       bootstrap.assistantEnabled,
@@ -625,15 +685,16 @@ export function SupportProvider({
       open,
       view,
       openTickets,
+      resolvedTickets,
+      loadResolved,
       serverUnread,
       localUnread,
       connection,
       chats,
       openPanel,
       closePanel,
-      intake,
       openIntake,
-      closeIntake,
+      draftTicket,
       loadChat,
       sendMessage,
       retryMessage,
@@ -642,7 +703,6 @@ export function SupportProvider({
       requestPerson,
       notifyTyping,
       markSeen,
-      onTicketsChanged,
     ],
   );
 

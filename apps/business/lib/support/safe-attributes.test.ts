@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { safeReplayUrl, safeRoute } from "./safe-attributes";
+import { attributePatch, safeReplayUrl, safeRoute } from "./safe-attributes";
 
 describe("safeReplayUrl", () => {
   test("accepts a PostHog replay link", () => {
@@ -38,5 +38,20 @@ describe("safeRoute", () => {
     for (const bad of ["//evil.example", "/\\evil", "https://evil.example", "dashboard", "/a\nb", "/a\u202eb", "/" + "x".repeat(200), "", null]) {
       expect(safeRoute(bad)).toBeNull();
     }
+  });
+});
+
+describe("attributePatch", () => {
+  test("nothing to send when the draft already has the attributes", () => {
+    expect(attributePatch({ category: "bookings", org_id: "o" }, { org_id: "o", category: "bookings" })).toBeNull();
+  });
+
+  test("changed and new keys, and null for a tag taken off", () => {
+    expect(
+      attributePatch(
+        { category: "bookings", org_id: "o", linked_type: "booking", linked_id: "b-1" },
+        { category: "payments", org_id: "o", route: "/dashboard" },
+      ),
+    ).toEqual({ category: "payments", route: "/dashboard", linked_type: null, linked_id: null });
   });
 });

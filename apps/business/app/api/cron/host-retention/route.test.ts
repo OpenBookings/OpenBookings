@@ -10,6 +10,7 @@ await mockModules(import.meta.dir, {
       return { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4 };
     },
   }),
+  "@/lib/support/server/drafts": () => ({ closeStaleSupportDrafts: async () => 2 }),
 });
 
 const { POST } = await import("./route");
@@ -23,10 +24,10 @@ describe("host retention", () => {
     process.env.CRON_SECRET = "test-cron-secret";
   });
 
-  test("purges expired sessions, old invitations and the old security log", async () => {
+  test("purges expired sessions, old invitations and the old security log, and closes unsent support drafts", async () => {
     const res = await POST(cron());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, deleted: { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4 } });
+    expect(await res.json()).toEqual({ ok: true, deleted: { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4, supportDrafts: 2 } });
     expect(purges).toBe(1);
   });
 

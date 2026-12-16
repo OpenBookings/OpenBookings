@@ -28,3 +28,17 @@ export function safeRoute(value: string | null | undefined): string | null {
   if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(value)) return null;
   return value;
 }
+
+/**
+ * What to send Chatwoot to turn `from` into `to`: changed keys, and null for
+ * keys that went away (the merge keeps anything not named).
+ */
+export function attributePatch(
+  from: Record<string, string>,
+  to: Record<string, string>,
+): Record<string, string | null> | null {
+  const patch: Record<string, string | null> = {};
+  for (const [key, value] of Object.entries(to)) if (from[key] !== value) patch[key] = value;
+  for (const key of Object.keys(from)) if (!(key in to)) patch[key] = null;
+  return Object.keys(patch).length ? patch : null;
+}

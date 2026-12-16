@@ -1,6 +1,6 @@
 /**
- * Ticket categories for host support. Product copy, shared by the intake
- * (browser) and ticket creation (server, which validates against it).
+ * Ticket categories for host support. Product copy, shared by the topic
+ * tiles (browser) and ticket creation (server, which validates against it).
  *
  * The list is the handoff's proposal and still an open question; changing it
  * here changes the intake, titles and the Chatwoot `category` attribute.
@@ -12,74 +12,63 @@ export type LinkedKind = "booking" | "listing";
 
 export type SupportCategory = {
   id: string;
+  /** One word, under the topic's icon and on its tag. */
   label: string;
-  /** One line under the label on the category cards. */
-  blurb: string;
-  /** Quiet callout on the message step: what helps us answer. */
+  /** What helps us answer: the grey text in the empty message box. */
   hint: string;
-  placeholder: string;
-  /** Which item the intake offers to link, if any. */
+  /** Which item the composer offers to tag, if any. */
   linked: LinkedKind | null;
-  /** Attach the PostHog session replay URL to the conversation. */
+  /**
+   * Attach the PostHog session replay URL to the conversation. `note` says so
+   * under the message box (a recording is only made with analytics consent).
+   */
   attachReplay?: true;
+  note?: string;
 };
 
 export const SUPPORT_CATEGORIES: readonly SupportCategory[] = [
   {
     id: "bookings",
-    label: "Bookings & guests",
-    blurb: "Reservations, guests, no-shows",
-    hint: "Pick the booking, or mention the guest name and stay dates.",
-    placeholder: "What's happening with this booking?",
+    label: "Booking",
+    hint: "Tag the booking, or mention the guest name and stay dates.",
     linked: "booking",
   },
   {
     id: "payments",
-    label: "Payments & payouts",
-    blurb: "Charges, refunds, payouts",
-    hint: "Pick the booking and tell us the amount you expected.",
-    placeholder: "Which payment or payout is this about?",
+    label: "Payment",
+    hint: "Tag the booking and tell us the amount you expected.",
     linked: "booking",
   },
   {
     id: "availability",
-    label: "Availability & rates",
-    blurb: "Calendar, prices, restrictions",
-    hint: "Tell us which rooms and dates are affected.",
-    placeholder: "What looks wrong in your calendar or rates?",
+    label: "Rates",
+    hint: "Which rooms and dates look wrong in your calendar or rates?",
     linked: null,
   },
   {
     id: "listing",
-    label: "Listing & content",
-    blurb: "Photos, descriptions, details",
-    hint: "Tell us which page or field looks wrong.",
-    placeholder: "What would you like to change or fix?",
+    label: "Listing",
+    hint: "Which page or field would you like to change or fix?",
     linked: "listing",
   },
   {
     id: "account",
-    label: "Account & access",
-    blurb: "Team members, sign-in",
-    hint: "Tell us who needs access, or what you see when signing in.",
-    placeholder: "What are you trying to do?",
+    label: "Account",
+    hint: "Who needs access, or what do you see when signing in?",
     linked: null,
   },
   {
     id: "broken",
-    label: "Something's broken",
-    blurb: "Errors, bugs, things not loading",
-    hint: "Tell us what you clicked and what you expected. We attach a recording of this session so we can see it too.",
-    placeholder: "What happened, and what did you expect?",
+    label: "Bug",
+    hint: "What did you click, and what did you expect?",
     linked: null,
     attachReplay: true,
+    note: "We add a recording of this session, if you allowed analytics cookies.",
   },
   {
     id: "other",
     label: "Other",
-    blurb: "Anything else",
-    hint: "Anything else about OpenBookings.",
-    placeholder: "How can we help?",
+    hint: "How can we help?",
     linked: null,
   },
 ];

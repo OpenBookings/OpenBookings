@@ -351,3 +351,99 @@ export async function forgetSupportContacts(
   );
   return rows.length;
 }
+
+// ── Drafts: a conversation made before the first message ──────────────────
+
+/** Custom attributes as written to a Chatwoot conversation. */
+export type SupportDraftAttributes = Record<string, string>;
+
+export type SupportTicketDraft = {
+  organization_id: string;
+  conversation_id: number;
+  attributes: SupportDraftAttributes;
+  created_at: Date;
+};
+
+/** How long an unused draft conversation is kept before it's resolved. */
+export const SUPPORT_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
+
+export async function getSupportTicketDraft(userId: string): Promise<SupportTicketDraft | null> {
+  const rows = await query<SupportTicketDraft>(
+    `SELECT organization_id, chatwoot_conversation_id::int AS conversation_id, attributes, created_at
+       FROM support_ticket_drafts WHERE user_id = $1`,
+    [userId],
+  );
+  return rows[0] ?? null;
+}
+
+/** Store (or replace) the user's draft conversation. */
+export async function saveSupportTicketDraft(
+  userId: string,
+  draft: { organizationId: string; conversationId: number; attributes: SupportDraftAttributes },
+): Promise<void> {
+  await query(
+    `INSERT INTO support_ticket_drafts (user_id, organization_id, chatwoot_conversation_id, attributes)
+     VALUES ($1, $2, $3, $4::jsonb)
+     ON CONFLICT (user_id) DO UPDATE
+       SET organization_id = EXCLUDED.organization_id,
+           chatwoot_conversation_id = EXCLUDED.chatwoot_conversation_id,
+           attributes = EXCLUDED.attributes,
+           created_at = now()`,
+    [userId, draft.organizationId, draft.conversationId, JSON.stringify(draft.attributes)],
+  );
+}
+
+/**
+ * Record the attributes now on the draft's conversation. Also restarts its
+ * 30 minutes: the host is still busy with it.
+ */
+export async function updateSupportTicketDraftAttributes(
+  userId: string,
+  conversationId: number,
+  attributes: SupportDraftAttributes,
+): Promise<void> {
+  await query(
+    `UPDATE support_ticket_drafts SET attributes = $3::jsonb, created_at = now()
+      WHERE user_id = $1 AND chatwoot_conversation_id = $2`,
+    [userId, conversationId, JSON.stringify(attributes)],
+  );
+}
+
+/**
+ * Take the user's draft for this org, if it's still fresh: deleted in the
+ * same statement, so two sends can never share one conversation.
+ */
+export async function takeSupportTicketDraft(
+  userId: string,
+  organizationId: string,
+  now: Date = new Date(),
+): Promise<SupportTicketDraft | null> {
+  const rows = await query<SupportTicketDraft>(
+    `DELETE FROM support_ticket_drafts
+      WHERE user_id = $1 AND organization_id = $2
+        AND created_at > $3::timestamptz
+      RETURNING organization_id, chatwoot_conversation_id::int AS conversation_id, attributes, created_at`,
+    [userId, organizationId, new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
+  );
+  return rows[0] ?? null;
+}
+
+/** Remove a draft that's no longer wanted, returning its conversation id. */
+export async function dropSupportTicketDraft(userId: string): Promise<number | null> {
+  const rows = await query<{ conversation_id: number }>(
+    `DELETE FROM support_ticket_drafts WHERE user_id = $1
+      RETURNING chatwoot_conversation_id::int AS conversation_id`,
+    [userId],
+  );
+  return rows[0]?.conversation_id ?? null;
+}
+
+/** Remove drafts unused for longer than SUPPORT_DRAFT_MAX_AGE_MS, returning their conversation ids. */
+export async function takeStaleSupportTicketDrafts(now: Date = new Date()): Promise<number[]> {
+  const rows = await query<{ conversation_id: number }>(
+    `DELETE FROM support_ticket_drafts WHERE created_at <= $1::timestamptz
+      RETURNING chatwoot_conversation_id::int AS conversation_id`,
+    [new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
+  );
+  return rows.map((row) => row.conversation_id);
+}

@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ASSISTANT_CARD_COPY, cardAttributes, cardText } from "@openbookings/support/assistant-card";
 import { presence, SILENT_ASSISTANT_MS } from "./activity";
-import { attachmentProblem } from "./attachments";
 import { AI_COPY, lastMessagePrefix } from "./copy";
 import { assigneeName, lastAssistantMessage, mapChatwootMessage, mergeMessages, timeline, type ChatMessage } from "./chat";
 import { parseInline, parseMarkdown, resolveHref } from "./markdown";
 import { isUuid, shortBookingRef, ticketRef } from "./references";
-import { parseTicketTab, statusLabel, tabStatuses } from "./status";
+import { statusLabel } from "./status";
 import { structuredOpener, ticketTitle } from "./title";
 import { availability, responseLine, waitEstimate, type InboxHours } from "./working-hours";
 
@@ -24,7 +23,7 @@ describe("references", () => {
 describe("ticketTitle", () => {
   test("category and linked item first", () => {
     expect(ticketTitle({ category: "payments", linkedLabel: "Booking #0a1b2c3d", message: "hi" })).toBe(
-      "Payments & payouts · Booking #0a1b2c3d",
+      "Payment · Booking #0a1b2c3d",
     );
   });
 
@@ -37,13 +36,13 @@ describe("ticketTitle", () => {
   });
 
   test("then the category alone; never Untitled", () => {
-    expect(ticketTitle({ category: "account", message: "   " })).toBe("Account & access");
+    expect(ticketTitle({ category: "account", message: "   " })).toBe("Account");
     expect(ticketTitle({ category: "gone" })).toBe("Support request");
   });
 
   test("structured opener for an empty message", () => {
     expect(structuredOpener({ category: "payments", linkedLabel: "Booking #0a1b2c3d" })).toBe(
-      "Category: Payments & payouts · Booking #0a1b2c3d",
+      "Category: Payment · Booking #0a1b2c3d",
     );
   });
 });
@@ -59,13 +58,11 @@ describe("AI labelling", () => {
   test("every assistant-facing label uses the same name", () => {
     expect(statusLabel("pending")).toContain(AI_COPY.name);
     expect(AI_COPY.composerAssistant).toContain(AI_COPY.name);
-    expect(AI_COPY.intakeTitle).toContain(AI_COPY.name);
   });
 
   test("Roy is never named without saying he is an AI", () => {
     expect(AI_COPY.label).toBe("Roy · AI assistant");
     expect(AI_COPY.composerAssistant).toContain(AI_COPY.label);
-    expect(AI_COPY.intakeTitle).toContain("AI assistant");
     expect(lastMessagePrefix("agent_bot")).toContain("AI");
   });
 });
@@ -75,17 +72,6 @@ describe("status", () => {
     expect(statusLabel("pending")).toBe("With Roy");
     expect(statusLabel("snoozed")).toBe("With support team");
     expect(statusLabel("pending", false)).toBe("With support team");
-    expect(tabStatuses("open")).toEqual(["pending", "open", "snoozed"]);
-    expect(parseTicketTab("nope")).toBe("open");
-    expect(parseTicketTab("resolved")).toBe("resolved");
-  });
-});
-
-describe("attachments", () => {
-  test("images and PDF up to 10 MB", () => {
-    expect(attachmentProblem({ name: "a.png", type: "image/png", size: 1000 })).toBeNull();
-    expect(attachmentProblem({ name: "a.zip", type: "application/zip", size: 1000 })).toContain("images and PDF");
-    expect(attachmentProblem({ name: "a.pdf", type: "application/pdf", size: 11 * 1024 * 1024 })).toContain("10 MB");
   });
 });
 

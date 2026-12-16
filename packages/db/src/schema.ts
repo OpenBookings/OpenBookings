@@ -1156,6 +1156,26 @@ export const supportTickets = pgTable(
   ],
 );
 
+/**
+ * A Chatwoot conversation made ahead of a host's first support message, one
+ * per user, so Send only posts the message. Taken (deleted) by Send; resolved
+ * and deleted by the nightly host-retention job once unused for 30 minutes.
+ *
+ * Mirrors packages/db/drizzle/0075_support_ticket_drafts.sql; keep the two in sync.
+ */
+export const supportTicketDrafts = pgTable(
+  "support_ticket_drafts",
+  {
+    userId: text("user_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    chatwootConversationId: bigint("chatwoot_conversation_id", { mode: "number" }).notNull().unique(),
+    /** The custom attributes last written to the conversation. */
+    attributes: jsonb("attributes").notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("support_ticket_drafts_created_idx").on(table.createdAt)],
+);
+
 /** Per-user read state for support tickets. */
 export const supportTicketReads = pgTable(
   "support_ticket_reads",

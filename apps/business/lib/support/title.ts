@@ -5,7 +5,7 @@ const TITLE_FROM_MESSAGE_MAX = 60;
 /**
  * A ticket's title, fixed at creation:
  *
- * 1. category plus the linked item — "Payments & payouts · Booking #0a1b2c3d";
+ * 1. category plus the linked item — "Payment · Booking #0a1b2c3d";
  * 2. otherwise the first line of the host's message, up to 60 characters;
  * 3. otherwise the category label alone.
  *
@@ -33,7 +33,7 @@ export function ticketTitle(input: {
 
 /**
  * The first message when the host left the message empty, so no
- * conversation starts blank: "Category: Payments & payouts · Booking #0a1b2c3d".
+ * conversation starts blank: "Category: Payment · Booking #0a1b2c3d".
  */
 export function structuredOpener(input: { category: string; linkedLabel?: string | null }): string {
   const parts = [`Category: ${categoryLabel(input.category)}`];

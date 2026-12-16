@@ -5,7 +5,7 @@ import { cachedCurrentPropertyFor } from "@/lib/current-property";
 import type { LinkedKind } from "../categories";
 import type { LastMessageSender } from "../copy";
 import { isUuid, shortBookingRef } from "../references";
-import { tabStatuses, type TicketStatus, type TicketTab } from "../status";
+import type { TicketStatus } from "../status";
 import type { LinkOption, TicketDetail, TicketSummary } from "../types";
 
 /**
@@ -138,53 +138,21 @@ function toDetail(row: TicketRow, viewerId: string): TicketDetail {
 /** `($3::bool OR t.opened_by_user_id = $2)`: all tickets for owners/admins, else your own. */
 const VISIBLE = `t.organization_id = $1 AND ($3::bool OR t.opened_by_user_id = $2)`;
 
-const TICKETS_PAGE_SIZE = 25;
+/** How many tickets each of the panel's two lists shows. */
+export const PANEL_LIST_LIMIT = 20;
 
-export async function listTickets(
-  scope: SupportScope,
-  opts: { tab: TicketTab; page: number },
-): Promise<{
-  tickets: TicketSummary[];
-  counts: Record<TicketTab, number>;
-  hasNextPage: boolean;
-  showOpenedBy: boolean;
-}> {
-  const page = Math.max(1, Math.floor(opts.page) || 1);
-  const [rows, counts, members] = await Promise.all([
-    scope.db.query<TicketRow>(
-      `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
-        WHERE ${VISIBLE} AND t.status = ANY($4::text[])
-        ORDER BY t.last_activity_at DESC, t.id
-        LIMIT $5 OFFSET $6`,
-      [scope.userId, scope.canSeeAll, tabStatuses(opts.tab), TICKETS_PAGE_SIZE + 1, (page - 1) * TICKETS_PAGE_SIZE],
-    ),
-    scope.db.queryOne<{ open: number; resolved: number; all: number }>(
-      `SELECT count(*) FILTER (WHERE t.status <> 'resolved')::int AS open,
-              count(*) FILTER (WHERE t.status = 'resolved')::int AS resolved,
-              count(*)::int AS all
-         FROM support_tickets t WHERE ${VISIBLE}`,
-      [scope.userId, scope.canSeeAll],
-    ),
-    scope.db.queryOne<{ n: number }>(`SELECT count(*)::int AS n FROM "member" WHERE "organizationId" = $1`),
-  ]);
-  return {
-    tickets: rows.slice(0, TICKETS_PAGE_SIZE).map((row) => toSummary(row, scope.userId)),
-    counts: { open: counts?.open ?? 0, resolved: counts?.resolved ?? 0, all: counts?.all ?? 0 },
-    hasNextPage: rows.length > TICKETS_PAGE_SIZE,
-    // "Opened by" only means something when more than one person can open tickets.
-    showOpenedBy: scope.canSeeAll && (members?.n ?? 0) > 1,
-  };
-}
-
-/** The panel's home list (your open tickets) and your unread count. */
+/**
+ * The panel's open list and your unread count. Open tickets are yours, or the
+ * whole org's for owners and admins (someone else's open read-only).
+ */
 export async function panelTickets(scope: SupportScope): Promise<{ openTickets: TicketSummary[]; unreadCount: number }> {
   const [rows, unread] = await Promise.all([
     scope.db.query<TicketRow>(
       `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
-        WHERE t.organization_id = $1 AND t.opened_by_user_id = $2 AND t.status <> 'resolved'
-        ORDER BY t.last_activity_at DESC
-        LIMIT 3`,
-      [scope.userId],
+        WHERE ${VISIBLE} AND t.status <> 'resolved'
+        ORDER BY (t.opened_by_user_id = $2) DESC, t.last_activity_at DESC
+        LIMIT $4`,
+      [scope.userId, scope.canSeeAll, PANEL_LIST_LIMIT],
     ),
     scope.db.queryOne<{ n: number }>(
       `SELECT count(*)::int AS n
@@ -197,6 +165,18 @@ export async function panelTickets(scope: SupportScope): Promise<{ openTickets: 
     ),
   ]);
   return { openTickets: rows.map((row) => toSummary(row, scope.userId)), unreadCount: unread?.n ?? 0 };
+}
+
+/** The panel's resolved list, newest first; same visibility as the open list. */
+export async function resolvedTickets(scope: SupportScope): Promise<TicketSummary[]> {
+  const rows = await scope.db.query<TicketRow>(
+    `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
+      WHERE ${VISIBLE} AND t.status = 'resolved'
+      ORDER BY t.last_activity_at DESC
+      LIMIT $4`,
+    [scope.userId, scope.canSeeAll, PANEL_LIST_LIMIT],
+  );
+  return rows.map((row) => toSummary(row, scope.userId));
 }
 
 export type TicketAccess = {

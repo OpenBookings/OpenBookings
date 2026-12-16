@@ -1,11 +1,18 @@
 import {
   applySupportTicketStatus,
+  dropSupportTicketDraft,
   getSupportContact,
+  getSupportTicketDraft,
   insertSupportTicket,
   isSupportTicketStatus,
   markSupportTicketSeen,
   recordSupportTicketMessage,
   saveSupportContact,
+  saveSupportTicketDraft,
+  SUPPORT_DRAFT_MAX_AGE_MS,
+  takeSupportTicketDraft,
+  updateSupportTicketDraftAttributes,
+  type SupportDraftAttributes,
   type SupportSenderType,
 } from "@openbookings/db";
 import {
@@ -13,13 +20,13 @@ import {
   clientApi,
   getConversationMeta,
   handOffToHuman,
+  setConversationCustomAttributes,
   setConversationStatus,
   supportFlags,
 } from "@openbookings/support";
-import { ATTACHMENT_LIMITS, attachmentProblem } from "../attachments";
 import { findCategory, SUPPORT_MESSAGE_MAX, type LinkedKind } from "../categories";
 import { assigneeName, mapChatwootMessage, type ChatMessage } from "../chat";
-import { safeReplayUrl, safeRoute } from "../safe-attributes";
+import { attributePatch, safeReplayUrl, safeRoute } from "../safe-attributes";
 import { structuredOpener, ticketTitle } from "../title";
 import type { TicketWithMessages } from "../types";
 import type { InboxHours } from "../working-hours";
@@ -42,16 +49,6 @@ export class SupportError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SupportError";
-  }
-}
-
-function validateFiles(files: File[]): void {
-  if (files.length > ATTACHMENT_LIMITS.maxFiles) {
-    throw new SupportError(`Attach at most ${ATTACHMENT_LIMITS.maxFiles} files.`);
-  }
-  for (const file of files) {
-    const problem = attachmentProblem(file);
-    if (problem) throw new SupportError(`${file.name}: ${problem}`);
   }
 }
 
@@ -89,38 +86,35 @@ export async function pubsubTokenFor(userId: string): Promise<string | null> {
   return (await getSupportContact(userId))?.pubsub_token ?? null;
 }
 
-export type CreateTicketInput = {
+/** What a ticket is about, known before its first message. */
+export type TicketDraftInput = {
   category: string;
   linkedType: LinkedKind | null;
   linkedId: string | null;
-  message: string;
   followUpOf: string | null;
   route: string | null;
   replayUrl: string | null;
   appVersion: string | null;
-  files: File[];
 };
 
-/**
- * Open a ticket: a new Chatwoot conversation every time (never appended,
- * never deduped), its first message, then the local row. Nothing is
- * half-created: the row is only written once Chatwoot holds the
- * conversation and its first message.
- */
-export async function createTicket(
-  scope: SupportScope,
-  input: CreateTicketInput,
-): Promise<TicketWithMessages & { pubsubToken: string }> {
+export type CreateTicketInput = TicketDraftInput & { message: string };
+
+type TicketContext = {
+  category: NonNullable<ReturnType<typeof findCategory>>;
+  linked: { type: LinkedKind; id: string; label: string; propertyId: string } | null;
+  followUpOf: string | null;
+  propertyId: string | null;
+  /** Triage context for Chatwoot and the assistant, never asked of the host. No guest personal data. */
+  attributes: SupportDraftAttributes;
+};
+
+/** Check what the ticket is about against the org, and build its Chatwoot attributes. */
+async function ticketContext(scope: SupportScope, input: TicketDraftInput): Promise<TicketContext> {
   const category = findCategory(input.category);
   if (!category) throw new SupportError("Pick a category.");
-  const message = input.message.trim();
-  if (message.length > SUPPORT_MESSAGE_MAX) {
-    throw new SupportError(`Keep the message under ${SUPPORT_MESSAGE_MAX} characters.`);
-  }
-  validateFiles(input.files);
 
   // Linked items only where the category offers them, and only the org's own.
-  let linked: { type: LinkedKind; id: string; label: string; propertyId: string } | null = null;
+  let linked: TicketContext["linked"] = null;
   if (input.linkedType && input.linkedId) {
     if (category.linked !== input.linkedType) throw new SupportError("That item can't be linked to this category.");
     const found = await resolveLinked(scope, input.linkedType, input.linkedId);
@@ -131,9 +125,7 @@ export async function createTicket(
   if (input.followUpOf && !followUpOf) throw new SupportError("That ticket can't be followed up.");
   const propertyId = linked?.propertyId ?? (await defaultPropertyId(scope));
 
-  const contact = await ensureContact(scope);
-  // Triage context, never asked of the host. No guest personal data here.
-  const attributes: Record<string, string> = { category: category.id, org_id: scope.orgId };
+  const attributes: SupportDraftAttributes = { category: category.id, org_id: scope.orgId };
   if (propertyId) attributes.property_id = propertyId;
   if (linked) {
     attributes.linked_type = linked.type;
@@ -145,12 +137,128 @@ export async function createTicket(
   if (input.appVersion) attributes.app_version = input.appVersion.slice(0, 64);
   const replayUrl = category.attachReplay ? safeReplayUrl(input.replayUrl) : null;
   if (replayUrl) attributes.replay_url = replayUrl;
+  return { category, linked, followUpOf, propertyId, attributes };
+}
 
-  // The public create stores the attributes (verified on 4.18), so no second
-  // call as the agent is needed.
-  const conversation = await clientApi.createConversation(contact.source_id, attributes);
+/** Close a conversation nobody will use, without failing the caller. */
+async function discardConversation(sourceId: string, conversationId: number) {
+  await clientApi.resolveConversation(sourceId, conversationId).catch((err) => logChatwootFailure("closing a draft", err));
+}
 
+/**
+ * The host opened "New ticket": make sure they have a Chatwoot contact, so
+ * the panel can listen for replies before the first message goes out.
+ */
+export async function prepareSupport(scope: SupportScope): Promise<{ pubsubToken: string }> {
+  const contact = await ensureContact(scope);
+  return { pubsubToken: contact.pubsub_token };
+}
+
+/**
+ * The host picked a topic (or a tag) and is typing: have the Chatwoot
+ * conversation ready with its attributes, so Send only posts the message.
+ * One draft per user, reused by the next "New ticket".
+ *
+ * Only with the assistant on: then Chatwoot keeps a new conversation pending,
+ * which doesn't notify or assign anyone. Never throws for Chatwoot trouble:
+ * Send just creates the conversation itself, as it always could.
+ */
+export async function draftTicket(scope: SupportScope, input: TicketDraftInput): Promise<{ drafted: boolean }> {
+  if (!supportFlags.assistantEnabled) return { drafted: false };
+  const [context, contact, existing] = await Promise.all([
+    ticketContext(scope, input),
+    ensureContact(scope),
+    getSupportTicketDraft(scope.userId),
+  ]);
+
+  const fresh =
+    existing &&
+    existing.organization_id === scope.orgId &&
+    Date.now() - new Date(existing.created_at).getTime() < SUPPORT_DRAFT_MAX_AGE_MS;
+  if (existing && fresh) {
+    const patch = attributePatch(existing.attributes, context.attributes);
+    try {
+      if (patch) await setConversationCustomAttributes(existing.conversation_id, patch);
+      await updateSupportTicketDraftAttributes(scope.userId, existing.conversation_id, context.attributes);
+      return { drafted: true };
+    } catch (err) {
+      logChatwootFailure("updating a draft", err);
+      if ((await dropSupportTicketDraft(scope.userId)) !== null) {
+        await discardConversation(contact.source_id, existing.conversation_id);
+      }
+      return { drafted: false };
+    }
+  }
+  if (existing && (await dropSupportTicketDraft(scope.userId)) !== null) {
+    await discardConversation(contact.source_id, existing.conversation_id);
+  }
+
+  try {
+    const conversation = await clientApi.createConversation(contact.source_id, context.attributes);
+    if (conversation.status !== "pending") {
+      // No assistant on the inbox after all: an empty open conversation would
+      // sit in the team's queue. Close it; Send creates its own.
+      await discardConversation(contact.source_id, conversation.id);
+      return { drafted: false };
+    }
+    await saveSupportTicketDraft(scope.userId, {
+      organizationId: scope.orgId,
+      conversationId: conversation.id,
+      attributes: context.attributes,
+    });
+    return { drafted: true };
+  } catch (err) {
+    logChatwootFailure("drafting a conversation", err);
+    return { drafted: false };
+  }
+}
+
+/**
+ * Open a ticket: post its first message to the conversation drafted while
+ * the host typed, or to a new one, then write the local row. Nothing is
+ * half-created: the row is only written once Chatwoot holds the
+ * conversation and its first message. A new conversation every time (never
+ * appended, never deduped).
+ */
+export async function createTicket(
+  scope: SupportScope,
+  input: CreateTicketInput,
+): Promise<TicketWithMessages & { pubsubToken: string }> {
+  const message = input.message.trim();
+  if (message.length > SUPPORT_MESSAGE_MAX) {
+    throw new SupportError(`Keep the message under ${SUPPORT_MESSAGE_MAX} characters.`);
+  }
   const assistant = supportFlags.assistantEnabled;
+  const [context, contact] = await Promise.all([ticketContext(scope, input), ensureContact(scope)]);
+  // Taken only once the input checks out, so a refused send keeps the draft.
+  // A draft is only a head start: if it can't be read, send without one.
+  const draft = assistant
+    ? await takeSupportTicketDraft(scope.userId, scope.orgId).catch((err) => {
+        console.error("[support] reading the draft failed:", err);
+        return null;
+      })
+    : null;
+  const { category, linked, followUpOf, propertyId, attributes } = context;
+
+  // The draft's attributes only need a call when the host changed something
+  // since the last one went out (the assistant reads them with the message).
+  let conversation: { id: number; status: string } | null = null;
+  if (draft) {
+    const patch = attributePatch(draft.attributes, attributes);
+    try {
+      if (patch) await setConversationCustomAttributes(draft.conversation_id, patch);
+      conversation = { id: draft.conversation_id, status: "pending" };
+    } catch (err) {
+      logChatwootFailure("updating a draft before sending", err);
+      await discardConversation(contact.source_id, draft.conversation_id);
+    }
+  }
+  if (!conversation) {
+    // The public create stores the attributes (verified on 4.18), so no second
+    // call as the agent is needed.
+    conversation = await clientApi.createConversation(contact.source_id, attributes);
+  }
+
   let status = isSupportTicketStatus(conversation.status) ? conversation.status : "open";
   if (!assistant && status === "pending") {
     // No assistant: straight to the support team.
@@ -165,13 +273,12 @@ export async function createTicket(
   try {
     const raw = await clientApi.createMessage(contact.source_id, conversation.id, {
       content: message || structuredOpener({ category: category.id, linkedLabel: linked?.label }),
-      files: input.files,
     });
     first = mapChatwootMessage(raw);
   } catch (err) {
     // An empty conversation helps nobody: close it, and leave no local row.
     logChatwootFailure("posting the first message", err);
-    await clientApi.resolveConversation(contact.source_id, conversation.id).catch(() => {});
+    await discardConversation(contact.source_id, conversation.id);
     throw new SupportError("We couldn't start the chat. Please try again.");
   }
 
@@ -243,14 +350,13 @@ async function writableTicket(scope: SupportScope, ticketId: string) {
 export async function sendMessage(
   scope: SupportScope,
   ticketId: string,
-  input: { content: string; files: File[] },
+  input: { content: string },
 ): Promise<ChatMessage> {
   const content = input.content.trim();
-  if (!content && input.files.length === 0) throw new SupportError("Write a message first.");
+  if (!content) throw new SupportError("Write a message first.");
   if (content.length > SUPPORT_MESSAGE_MAX) {
     throw new SupportError(`Keep the message under ${SUPPORT_MESSAGE_MAX} characters.`);
   }
-  validateFiles(input.files);
 
   const access = await writableTicket(scope, ticketId);
   // Chatwoot is the authority on status; our row can lag a webhook.
@@ -260,10 +366,7 @@ export async function sendMessage(
     throw new SupportError("This ticket is resolved. Open a new ticket to continue.");
   }
 
-  const raw = await clientApi.createMessage(access.openerSourceId, access.conversationId, {
-    content,
-    files: input.files,
-  });
+  const raw = await clientApi.createMessage(access.openerSourceId, access.conversationId, { content });
   const message = mapChatwootMessage(raw);
   if (!message) throw new SupportError("The message was sent but couldn't be shown. Reload to see it.");
   await recordSupportTicketMessage(access.conversationId, {

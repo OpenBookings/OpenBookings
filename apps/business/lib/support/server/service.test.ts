@@ -1,0 +1,205 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mockModules } from "@/lib/mock-modules";
+
+/**
+ * The fast path to Roy: "New ticket" makes the Chatwoot conversation while
+ * the host types, and Send only posts the message. Chatwoot and the database
+ * are fakes; every call is recorded.
+ */
+
+type Draft = { organization_id: string; conversation_id: number; attributes: Record<string, string>; created_at: Date };
+
+let calls: string[];
+let drafts: Map<string, Draft>;
+let assistant: boolean;
+let createdStatus: string;
+let failAttributes: boolean;
+let nextConversation: number;
+let draftTableMissing: boolean;
+
+await mockModules(
+  import.meta.dir,
+  {
+    "@openbookings/db": () => ({
+      applySupportTicketStatus: async () => true,
+      getSupportContact: async () => ({ user_id: "u1", chatwoot_contact_id: 1, source_id: "src-1", pubsub_token: "pub-1" }),
+      saveSupportContact: async () => {
+        throw new Error("contact exists");
+      },
+      insertSupportTicket: async (row: { conversationId: number }) => {
+        calls.push(`db:insert ${row.conversationId}`);
+        return "ticket-1";
+      },
+      isSupportTicketStatus: (v: unknown) => ["pending", "open", "snoozed", "resolved"].includes(String(v)),
+      markSupportTicketSeen: async () => {},
+      recordSupportTicketMessage: async () => true,
+      getSupportTicketDraft: async (userId: string) => drafts.get(userId) ?? null,
+      saveSupportTicketDraft: async (userId: string, d: { organizationId: string; conversationId: number; attributes: Record<string, string> }) => {
+        drafts.set(userId, { organization_id: d.organizationId, conversation_id: d.conversationId, attributes: d.attributes, created_at: new Date() });
+      },
+      updateSupportTicketDraftAttributes: async (userId: string, id: number, attributes: Record<string, string>) => {
+        const d = drafts.get(userId);
+        if (d && d.conversation_id === id) drafts.set(userId, { ...d, attributes, created_at: new Date() });
+      },
+      takeSupportTicketDraft: async (userId: string, orgId: string) => {
+        if (draftTableMissing) throw new Error('relation "support_ticket_drafts" does not exist');
+        const d = drafts.get(userId);
+        if (!d || d.organization_id !== orgId) return null;
+        drafts.delete(userId);
+        return d;
+      },
+      dropSupportTicketDraft: async (userId: string) => {
+        const d = drafts.get(userId);
+        drafts.delete(userId);
+        return d?.conversation_id ?? null;
+      },
+      SUPPORT_DRAFT_MAX_AGE_MS: 30 * 60 * 1000,
+    }),
+    "@openbookings/support": () => ({
+      ClientApiError: class ClientApiError extends Error {},
+      clientApi: {
+        createContact: async () => {
+          throw new Error("contact exists");
+        },
+        createConversation: async (_src: string, attrs: Record<string, string>) => {
+          const id = nextConversation++;
+          calls.push(`cw:create ${id} ${attrs.category}${attrs.linked_id ? ` ${attrs.linked_id}` : ""}`);
+          return { id, status: createdStatus };
+        },
+        createMessage: async (_src: string, id: number, message: { content: string; files?: unknown }) => {
+          calls.push(`cw:message ${id}${"files" in message ? " FILES" : ""}`);
+          return { id: 500, content: message.content, message_type: 0, created_at: 1792400000 };
+        },
+        resolveConversation: async (_src: string, id: number) => {
+          calls.push(`cw:resolve ${id}`);
+        },
+      },
+      setConversationCustomAttributes: async (id: number, patch: Record<string, string | null>) => {
+        calls.push(`cw:attrs ${id} ${JSON.stringify(patch)}`);
+        if (failAttributes) throw new Error("403");
+      },
+      setConversationStatus: async (id: number, status: string) => {
+        calls.push(`cw:status ${id} ${status}`);
+      },
+      getConversationMeta: async () => null,
+      handOffToHuman: async () => {},
+      supportFlags: {
+        get assistantEnabled() {
+          return assistant;
+        },
+        chatEnabled: true,
+      },
+    }),
+    "./tickets": () => ({
+      defaultPropertyId: async () => "prop-1",
+      resolveLinked: async (_scope: unknown, type: string, id: string) =>
+        id === "b-1" ? { label: "Booking #b-1", propertyId: "prop-1" } : null,
+      resolveFollowUp: async () => null,
+      getTicketAccess: async () => ({ ticket: { id: "ticket-1" }, conversationId: 0, openerSourceId: "src-1", canWrite: true }),
+    }),
+  },
+  [],
+);
+
+const { createTicket, draftTicket } = await import("./service");
+
+const scope = { userId: "u1", userName: "Host", userEmail: "h@example.test", orgId: "org-1" } as never;
+const input = (over: Record<string, unknown> = {}) => ({
+  category: "bookings",
+  linkedType: null,
+  linkedId: null,
+  followUpOf: null,
+  route: "/dashboard",
+  replayUrl: null,
+  appVersion: null,
+  ...over,
+});
+
+beforeEach(() => {
+  calls = [];
+  drafts = new Map();
+  assistant = true;
+  createdStatus = "pending";
+  failAttributes = false;
+  nextConversation = 70;
+  draftTableMissing = false;
+});
+
+describe("draft, then send", () => {
+  test("a topic makes the conversation; Send then only posts the message", async () => {
+    expect(await draftTicket(scope, input())).toEqual({ drafted: true });
+    expect(calls).toEqual(["cw:create 70 bookings"]);
+
+    calls = [];
+    await createTicket(scope, { ...input(), message: "Can she arrive a day later?" });
+    expect(calls).toEqual(["cw:message 70", "db:insert 70"]);
+    expect(drafts.size).toBe(0);
+  });
+
+  test("a tag picked while typing updates the same conversation, so Send still only posts", async () => {
+    await draftTicket(scope, input());
+    await draftTicket(scope, input({ linkedType: "booking", linkedId: "b-1" }));
+    expect(calls).toEqual(["cw:create 70 bookings", 'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1"}']);
+
+    calls = [];
+    await createTicket(scope, { ...input({ linkedType: "booking", linkedId: "b-1" }), message: "" });
+    expect(calls).toEqual(["cw:message 70", "db:insert 70"]);
+  });
+
+  test("a change Send hasn't drafted yet goes out first, before the message the assistant reads", async () => {
+    await draftTicket(scope, input());
+    calls = [];
+    await createTicket(scope, { ...input({ category: "other" }), message: "hi" });
+    expect(calls).toEqual(['cw:attrs 70 {"category":"other"}', "cw:message 70", "db:insert 70"]);
+  });
+
+  test("when the draft can't be updated, Send closes it and starts a new conversation", async () => {
+    await draftTicket(scope, input());
+    failAttributes = true;
+    calls = [];
+    await createTicket(scope, { ...input({ category: "other" }), message: "hi" });
+    expect(calls).toEqual(['cw:attrs 70 {"category":"other"}', "cw:resolve 70", "cw:create 71 other", "cw:message 71", "db:insert 71"]);
+  });
+
+  test("a refused send keeps the draft", async () => {
+    await draftTicket(scope, input());
+    await expect(createTicket(scope, { ...input({ linkedType: "booking", linkedId: "nope" }), message: "hi" })).rejects.toThrow();
+    expect(drafts.get("u1")?.conversation_id).toBe(70);
+  });
+
+  test("the next New ticket reuses an unsent draft", async () => {
+    await draftTicket(scope, input());
+    await draftTicket(scope, input({ category: "payments" }));
+    expect(calls).toEqual(["cw:create 70 bookings", 'cw:attrs 70 {"category":"payments"}']);
+  });
+
+  test("a draft from another hotel group is closed, not reused", async () => {
+    drafts.set("u1", { organization_id: "org-2", conversation_id: 9, attributes: {}, created_at: new Date() });
+    await draftTicket(scope, input());
+    expect(calls).toEqual(["cw:resolve 9", "cw:create 70 bookings"]);
+  });
+
+  test("without the assistant nothing is drafted: an empty open conversation would reach the team", async () => {
+    assistant = false;
+    expect(await draftTicket(scope, input())).toEqual({ drafted: false });
+    expect(calls).toEqual([]);
+  });
+
+  test("an inbox that opens new conversations straight away gets no draft", async () => {
+    createdStatus = "open";
+    expect(await draftTicket(scope, input())).toEqual({ drafted: false });
+    expect(calls).toEqual(["cw:create 70 bookings", "cw:resolve 70"]);
+    expect(drafts.size).toBe(0);
+  });
+
+  test("Send works without drafts, e.g. before their table exists", async () => {
+    draftTableMissing = true;
+    await createTicket(scope, { ...input(), message: "hi" });
+    expect(calls).toEqual(["cw:create 70 bookings", "cw:message 70", "db:insert 70"]);
+  });
+
+  test("messages go out as text: no files", async () => {
+    await createTicket(scope, { ...input(), message: "hi" });
+    expect(calls.some((c) => c.includes("FILES"))).toBe(false);
+  });
+});
