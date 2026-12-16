@@ -7,7 +7,7 @@ import { Client } from "pg";
 import { confirmBookingPolicy } from "@openbookings/db";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedGuest, seedProperty } from "@openbookings/db/testing";
 import type { GuestBookingRow } from "./shape";
-import { loadGuestBooking } from "./load";
+import { findGuestBookingId, loadGuestBooking, readBookingPath } from "./load";
 
 const CHECK_IN = "2031-11-10";
 const NOW = new Date("2031-10-01T10:00:00Z");
@@ -72,5 +72,13 @@ describeWithDb("loadGuestBooking against Postgres", () => {
 
   test("anyone else gets nothing", async () => {
     expect(await loadGuestBooking(bookingId, "someone-else", run, NOW)).toBeNull();
+  });
+
+  test("the reference the guest sees finds their booking, and nobody else's", async () => {
+    const find = async (sql: string, values: unknown[]) => (await db.query(sql, values)).rows as { id: string }[];
+    const path = readBookingPath(`OB-${bookingId.slice(0, 4)}-${bookingId.slice(4, 8)}`.toUpperCase());
+    if (path.kind !== "reference") throw new Error(`expected a reference, got ${path.kind}`);
+    expect(await findGuestBookingId(path.reference, guest, find)).toBe(bookingId);
+    expect(await findGuestBookingId(path.reference, "someone-else", find)).toBeNull();
   });
 });

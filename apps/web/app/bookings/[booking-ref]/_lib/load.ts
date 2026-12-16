@@ -1,4 +1,5 @@
 import { query } from '@openbookings/db';
+import { bookingReferenceMatchSql, parseBookingReference } from '@openbookings/db/booking-reference';
 import { toGuestBooking, type GuestBooking, type GuestBookingRow } from './shape';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,4 +57,44 @@ export async function loadGuestBooking(
   if (!UUID.test(bookingId)) return null;
   const [row] = await run(GUEST_BOOKING_SQL, [bookingId, userId]);
   return row ? toGuestBooking(row, now) : null;
+}
+
+/**
+ * What the `/bookings/[booking-ref]` segment holds: the booking id the page
+ * links to, a reference as the guest sees it (`OB-5EED-4001`, `5eed4001`, an
+ * id typed in capitals or without dashes) to look up and redirect, or
+ * nothing that can be a booking.
+ */
+export type BookingPath = { kind: 'id'; id: string } | { kind: 'reference'; reference: string } | { kind: 'invalid' };
+
+export function readBookingPath(segment: string): BookingPath {
+  let raw = segment;
+  try {
+    raw = decodeURIComponent(segment);
+  } catch {
+    // A stray % that isn't an escape: read the segment as it is.
+  }
+  if (UUID.test(raw) && raw === raw.toLowerCase()) return { kind: 'id', id: raw };
+  const reference = parseBookingReference(raw);
+  return reference ? { kind: 'reference', reference } : { kind: 'invalid' };
+}
+
+/** The same ownership rule as GUEST_BOOKING_SQL: the guest's own, never a pending intent. */
+const GUEST_BOOKING_ID_SQL = `
+  SELECT b.id FROM bookings b
+  WHERE ${bookingReferenceMatchSql('b.id', '$1')} AND b.user_id = $2 AND b.status <> 'pending'
+`;
+
+/**
+ * The id of the booking a reference names, only if it belongs to `userId`;
+ * null otherwise, the same answer as for a reference that does not exist.
+ * `reference` is parseBookingReference's output (8 hex characters or a full id).
+ */
+export async function findGuestBookingId(
+  reference: string,
+  userId: string,
+  run: (sql: string, values: unknown[]) => Promise<{ id: string }[]> = query,
+): Promise<string | null> {
+  const [row] = await run(GUEST_BOOKING_ID_SQL, [reference, userId]);
+  return row?.id ?? null;
 }

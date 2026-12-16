@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { CircleCheck, CircleX, Star } from 'lucide-react';
 import { getPool } from '@openbookings/db';
 import { getReviewContext } from '@openbookings/db/reviews';
@@ -18,7 +18,7 @@ import { BookingTimeline } from './_components/BookingTimeline';
 import { CancelDialog } from './_components/CancelDialog';
 import { EditRoomsButton, EditRoomsProvider, WhenEditing } from './_components/edit-rooms';
 import { MessagePropertyButton } from './_components/MessagePropertyButton';
-import { loadGuestBooking } from './_lib/load';
+import { findGuestBookingId, loadGuestBooking, readBookingPath } from './_lib/load';
 
 export const metadata: Metadata = { title: 'Your booking' };
 export const dynamic = 'force-dynamic';
@@ -46,7 +46,11 @@ const SPECTRUM_HAIRLINE =
   'linear-gradient(to right, transparent, var(--spectrum-coral) 15%, var(--spectrum-amber), var(--spectrum-lemon), var(--spectrum-mint), var(--spectrum-sky), var(--spectrum-lilac) 85%, transparent)';
 
 export default async function BookingPage({ params }: { params: Promise<{ 'booking-ref': string }> }) {
-  const { 'booking-ref': bookingId } = await params;
+  const { 'booking-ref': raw } = await params;
+  // A reference as the guest sees it (OB-5EED-4001) is looked up below and
+  // redirected to the booking's id; anything that can't be a booking is a 404.
+  const path = readBookingPath(raw);
+  if (path.kind === 'invalid') notFound();
   const [session, { backdrop }] = await Promise.all([
     getServerSession(),
     cookies().then((c) => getBackdrop(c.get(BACKDROP_COOKIE)?.value)),
@@ -61,13 +65,21 @@ export default async function BookingPage({ params }: { params: Promise<{ 'booki
           <h1 className="text-center font-serif text-3xl">Sign in to see your booking</h1>
           <div className="w-full max-w-sm">
             <AuthFormPhaseProvider>
-              <AuthFormFields callbackURL={`/bookings/${encodeURIComponent(bookingId)}`} />
+              <AuthFormFields callbackURL={`/bookings/${encodeURIComponent(path.kind === 'id' ? path.id : path.reference)}`} />
             </AuthFormPhaseProvider>
           </div>
         </main>
       </div>
     );
   }
+
+  if (path.kind === 'reference') {
+    // Scoped to the signed-in guest: someone else's reference is a 404, as if it didn't exist.
+    const id = await findGuestBookingId(path.reference, session.user.id);
+    if (!id) notFound();
+    redirect(`/bookings/${id}`);
+  }
+  const bookingId = path.id;
 
   const [booking, review] = await Promise.all([
     loadGuestBooking(bookingId, session.user.id),

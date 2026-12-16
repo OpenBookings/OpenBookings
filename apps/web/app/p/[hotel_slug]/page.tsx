@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { cache } from "react";
+import { cache, Suspense } from "react";
 import * as Sentry from "@sentry/nextjs";
 import { getPool } from "@openbookings/db";
 import { infantsPayTouristTax, isValidTimeZone } from "@openbookings/pricing";
@@ -25,6 +25,7 @@ import { RoomsSection }     from "./_components/RoomsCarousel";
 import { PoliciesSection }  from "./_components/PoliciesSection";
 import { LocationSection }  from "./_components/LocationSection";
 import { FootnoteSection }  from "./_components/FootnoteSection";
+import { HotelPageSkeleton } from "./_components/HotelPageSkeleton";
 
 // The page is the same for every visitor (the nav loads the session in the
 // browser), so it is rendered once and cached, here and at Cloudflare.
@@ -42,13 +43,14 @@ export function generateStaticParams() {
 
 // The metadata and the page both need the listing; this makes it one load.
 const loadHotelPage = cache((slug: string) => getHotelPage(slug));
+type HotelPagePayload = NonNullable<Awaited<ReturnType<typeof loadHotelPage>>>;
 
 type Props = { params: Promise<{ hotel_slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = (await params).hotel_slug.toLowerCase();
   const page = await loadHotelPage(slug);
-  if (!page) return {};
+  if (!page) notFound();
   const { hotel } = page;
 
   // `country` is stored as an ISO code; a title reads "Saturnia, Italy".
@@ -70,6 +72,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+// The slug is checked before anything streams, so an unknown one answers
+// HTTP 404 (a loading.tsx here would send 200 first). The listing load is
+// cached, absences included (lib/hotel-page-data.ts), and shared with the
+// body and the metadata; prices and reviews load inside the Suspense.
 export default async function HotelPage({ params }: Props) {
   const { hotel_slug } = await params;
   const slug = hotel_slug.toLowerCase();
@@ -77,6 +83,14 @@ export default async function HotelPage({ params }: Props) {
   const page = await loadHotelPage(slug);
   if (!page) notFound();
 
+  return (
+    <Suspense fallback={<HotelPageSkeleton />}>
+      <HotelPageBody slug={slug} page={page} />
+    </Suspense>
+  );
+}
+
+async function HotelPageBody({ slug, page }: { slug: string; page: HotelPagePayload }) {
   const { hotel, amenities: rawAmenities } = page;
   // Cached for a day on its own (lib/property-reviews.ts); never throws.
   const reviews = await getPropertyReviews(hotel.id);
@@ -131,7 +145,7 @@ export default async function HotelPage({ params }: Props) {
 
       {gallery.length > 0 && (
         <div className="py-4 bg-[#0a0a0a]">
-          <GalleryBar images={gallery} />
+          <GalleryBar images={gallery} propertyName={hotel.name} />
         </div>
       )}
 
