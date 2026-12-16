@@ -62,7 +62,11 @@ export type PanelView =
   | { name: "home" }
   /** `message` and `linked` carry over from the message box when the host changes topic. */
   | { name: "topics"; followUpOf: string | null; message?: string; linked?: LinkOption | null }
-  | { name: "compose"; draft: IntakeDraft; error?: string }
+  /**
+   * `intake` names one "Get help" or "New ticket" with a topic already
+   * picked: a new one gets a fresh message box, not the last one's text.
+   */
+  | { name: "compose"; draft: IntakeDraft; error?: string; intake?: number }
   | { name: "creating"; draft: IntakeDraft; optimistic: ChatMessage }
   | { name: "chat"; ticketId: string };
 
@@ -319,12 +323,14 @@ export function SupportProvider({
     [bootstrap.assistantEnabled, draftFields],
   );
 
+  const intakeCount = React.useRef(0);
   const openIntake = React.useCallback(
     (preset?: IntakePreset) => {
       if (document.activeElement instanceof HTMLElement && !state.current.open) {
         returnFocusRef.current = document.activeElement;
       }
       prepare();
+      const intake = ++intakeCount.current;
       const followUpOf = preset?.followUpOf ?? null;
       if (preset?.category && findCategory(preset.category)) {
         const draft: IntakeDraft = {
@@ -335,7 +341,7 @@ export function SupportProvider({
         };
         draftTicket(draft);
         afterModalCloses(() => {
-          setView({ name: "compose", draft });
+          setView({ name: "compose", draft, intake });
           setOpen(true);
         });
       } else {

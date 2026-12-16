@@ -255,7 +255,7 @@ function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption
  * listing as a second one, the topic's tip as the grey text. Send opens the
  * chat at once.
  */
-export function ComposeView({ draft, error }: { draft: IntakeDraft; error?: string }) {
+export function ComposeView({ draft, error, intake }: { draft: IntakeDraft; error?: string; intake?: number }) {
   const support = useSupport();
   const definition = findCategory(draft.category);
   const [message, setMessage] = React.useState(draft.message);
@@ -270,7 +270,7 @@ export function ComposeView({ draft, error }: { draft: IntakeDraft; error?: stri
   if (!definition) return null;
   const update = (next: Partial<IntakeDraft>) => {
     const changed: IntakeDraft = { ...draft, message, ...next };
-    support.setView({ name: "compose", draft: changed });
+    support.setView({ name: "compose", draft: changed, intake });
     support.draftTicket(changed);
   };
   // A linked item only travels with the topic that offers it.

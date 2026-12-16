@@ -215,7 +215,7 @@ export function SupportPanel() {
         ) : view.name === "topics" ? (
           <TopicsView followUpOf={view.followUpOf} message={view.message} linked={view.linked} />
         ) : view.name === "compose" ? (
-          <ComposeView draft={view.draft} error={view.error} />
+          <ComposeView key={view.intake ?? "compose"} draft={view.draft} error={view.error} intake={view.intake} />
         ) : view.name === "creating" ? (
           <PanelChat
             ticketId={null}
