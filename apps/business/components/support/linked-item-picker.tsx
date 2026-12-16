@@ -5,6 +5,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { runAction } from "@/lib/run-action";
 import { searchLinkablesAction } from "@/lib/support/actions";
 import type { LinkedKind } from "@/lib/support/categories";
 import type { LinkOption } from "@/lib/support/types";
@@ -29,7 +30,10 @@ export function LinkedItemPicker({
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   // Results remember which search they answer, so "loading" is derived.
-  const [results, setResults] = React.useState<{ key: string; options: LinkOption[] }>({ key: "", options: [] });
+  const [results, setResults] = React.useState<{ key: string; options: LinkOption[]; error?: string }>({
+    key: "",
+    options: [],
+  });
   const searchKey = `${kind}:${query}`;
   const loading = open && results.key !== searchKey;
   const options = results.options;
@@ -40,9 +44,13 @@ export function LinkedItemPicker({
     let cancelled = false;
     const key = `${kind}:${query}`;
     const timer = setTimeout(async () => {
-      const result = await searchLinkablesAction(kind, query);
+      const outcome = await runAction(() => searchLinkablesAction(kind, query));
       if (cancelled) return;
-      setResults({ key, options: result.ok ? result.data : [] });
+      if (!outcome.ok) {
+        setResults({ key, options: [], error: outcome.message });
+        return;
+      }
+      setResults({ key, options: outcome.value.ok ? outcome.value.data : [] });
     }, 200);
     return () => {
       cancelled = true;
@@ -82,7 +90,7 @@ export function LinkedItemPicker({
             placeholder={kind === "booking" ? "Reference or guest name" : "Listing name"}
           />
           <CommandList>
-            <CommandEmpty>{loading ? "Searching…" : "Nothing found."}</CommandEmpty>
+            <CommandEmpty>{loading ? "Searching…" : (results.error ?? "Nothing found.")}</CommandEmpty>
             <CommandGroup>
               <CommandItem
                 value={NONE}

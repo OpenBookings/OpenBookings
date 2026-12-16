@@ -3,8 +3,8 @@ import { compactDateRange, compactGuests, shortDate } from "./search-bar-labels"
 
 describe("shortDate", () => {
   test("shows the day the string names, in any time zone", () => {
-    expect(shortDate("2026-12-28")).toBe("Dec 28");
-    expect(shortDate("2027-01-01")).toBe("Jan 1");
+    expect(shortDate("2026-12-28")).toBe("28 Dec");
+    expect(shortDate("2027-01-01")).toBe("1 Jan");
   });
 });
 
@@ -13,14 +13,14 @@ describe("compactDateRange", () => {
     expect(compactDateRange("", "")).toBe("Add dates");
   });
   test("shows an open range while check-out is missing", () => {
-    expect(compactDateRange("2026-12-28", "")).toBe("Dec 28 –");
+    expect(compactDateRange("2026-12-28", "")).toBe("28 Dec –");
   });
   test("names the month once within a month", () => {
-    expect(compactDateRange("2026-12-28", "2026-12-31")).toBe("Dec 28–31");
+    expect(compactDateRange("2026-12-28", "2026-12-31")).toBe("28–31 Dec");
   });
   test("names both months across a month or a year", () => {
-    expect(compactDateRange("2026-12-28", "2027-01-02")).toBe("Dec 28–Jan 2");
-    expect(compactDateRange("2026-01-28", "2027-01-30")).toBe("Jan 28–Jan 30");
+    expect(compactDateRange("2026-12-28", "2027-01-02")).toBe("28 Dec – 2 Jan");
+    expect(compactDateRange("2026-01-28", "2027-01-30")).toBe("28 Jan – 30 Jan");
   });
 });
 

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { AcceptedReceipt } from "@/app/(onboarding)/onboarding/_components/agreement-parts";
 import { SignPanel } from "@/app/(onboarding)/onboarding/_components/sign-panel";
 import { formatAcceptedAt, signerErrorMessage } from "@/app/(onboarding)/onboarding/_lib/agreement-view";
+import { runAction } from "@/lib/run-action";
 import { acceptAsSigner } from "./actions";
 
 /** The signer's Accept, then the receipt. */
@@ -31,7 +32,12 @@ export function SignerAccept({
   function accept() {
     setError(null);
     startTransition(async () => {
-      const result = await acceptAsSigner(token, { authorised: true });
+      const outcome = await runAction(() => acceptAsSigner(token, { authorised: true }));
+      if (!outcome.ok) {
+        setError(outcome.message);
+        return;
+      }
+      const result = outcome.value;
       if (result.ok) setSignedAt(result.signedAt);
       else setError(signerErrorMessage(result.reason, { hostName, company }));
     });

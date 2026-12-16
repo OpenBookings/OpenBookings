@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GuestBookingRow } from "./shape";
-import { buildTimeline, timeLeft } from "./timeline";
+import { buildTimeline, displayStatus, timeLeft } from "./timeline";
 
 const room = (id: string, extra: Partial<GuestBookingRow["rooms"][number]> = {}): GuestBookingRow["rooms"][number] => ({
   reservation_id: id,
@@ -119,6 +119,56 @@ describe("buildTimeline", () => {
     const t = buildTimeline(row({ status: "completed" }), new Date("2031-11-20T10:00:00Z"));
     expect(t.steps.every((s) => s.state === "past")).toBe(true);
     expect(t.headline.eyebrow).toBe("Stay completed");
+  });
+
+  test("a past stay nobody marked completed reads as completed", () => {
+    const t = buildTimeline(row({ status: "confirmed" }), new Date("2031-11-12T10:00:01Z"));
+    expect(t.headline).toEqual({ tone: "done", eyebrow: "Stay completed", sentence: "You checked out on Wed 12 Nov." });
+    expect(t.trip.countdown).toBeNull();
+  });
+
+  test("a stay across New Year carries the year on every date", () => {
+    const t = buildTimeline(
+      row({
+        check_in_date: "2031-12-30",
+        check_out_date: "2032-01-02",
+        rooms: [room("1", { check_in_at: "2031-12-30T14:00:00+00:00", full_refund_until: "2031-12-23T14:00:00+00:00" })],
+      }),
+      new Date("2031-12-01T10:00:00Z"),
+    );
+    expect(t.trip).toMatchObject({ checkInDate: "Tue 30 Dec 2031", checkOutDate: "Fri 2 Jan 2032" });
+    expect(t.headline.sentence).toBe("Cancel before Tue 23 Dec 2031, 15:00 for a full refund.");
+  });
+
+  test("a stay in another year: the year where it isn't this year", () => {
+    const t = buildTimeline(row(), new Date("2030-12-20T10:00:00Z"));
+    expect(t.trip).toMatchObject({ checkInDate: "Mon 10 Nov 2031", checkOutDate: "Wed 12 Nov 2031" });
+  });
+});
+
+describe("displayStatus", () => {
+  // Check-out is 11:00 in Rome on 12 Nov: 10:00 UTC.
+  const before = new Date("2031-11-12T09:59:00Z");
+  const after = new Date("2031-11-12T10:00:00Z");
+
+  test("confirmed and checked-in stays read as completed once check-out has passed in the hotel's zone", () => {
+    expect(displayStatus(row({ status: "confirmed" }), before)).toBe("confirmed");
+    expect(displayStatus(row({ status: "confirmed" }), after)).toBe("completed");
+    expect(displayStatus(row({ status: "checked_in" }), before)).toBe("checked_in");
+    expect(displayStatus(row({ status: "checked_in" }), after)).toBe("completed");
+  });
+
+  test("cancelled and no-show keep their own label", () => {
+    expect(displayStatus(row({ status: "no_show" }), after)).toBe("no_show");
+    expect(displayStatus(row({ status: "cancelled" }), after)).toBe("cancelled");
+    expect(displayStatus(row({ rooms: [room("1", { cancelled_at: "2031-10-15T09:00:00+00:00" })] }), after)).toBe("cancelled");
+  });
+
+  test("agrees with the timeline's headline", () => {
+    for (const now of [before, after]) {
+      const r = row({ status: "confirmed" });
+      expect(displayStatus(r, now) === "completed").toBe(buildTimeline(r, now).headline.eyebrow === "Stay completed");
+    }
   });
 });
 

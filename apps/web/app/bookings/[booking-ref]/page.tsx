@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { CircleCheck, CircleX, Star } from 'lucide-react';
 import { getPool } from '@openbookings/db';
 import { getReviewContext } from '@openbookings/db/reviews';
 import { REFUND_TIMING_LINE } from '@openbookings/pricing';
 import { formatCents } from '@openbookings/pricing/money';
+import { formatStayDate } from '@openbookings/pricing/stay-dates';
 import { BACKDROP_COOKIE } from '@openbookings/images';
 import { getBackdrop } from '@openbookings/images/server';
 import { getServerSession } from '@/lib/auth';
@@ -18,19 +19,14 @@ import { BookingTimeline } from './_components/BookingTimeline';
 import { CancelDialog } from './_components/CancelDialog';
 import { EditRoomsButton, EditRoomsProvider, WhenEditing } from './_components/edit-rooms';
 import { MessagePropertyButton } from './_components/MessagePropertyButton';
-import { loadGuestBooking } from './_lib/load';
+import { findGuestBookingId, loadGuestBooking, readBookingPath } from './_lib/load';
 
 export const metadata: Metadata = { title: 'Your booking' };
 export const dynamic = 'force-dynamic';
 
 const euros = (cents: number) => formatCents(cents, { whole: 'always-decimals' });
-const day = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
-const fmtDay = (iso: string) => day.format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+/** "Sun 4 Jan 2026": the UTC day of a timestamp, always with its year. */
+const fmtDay = (iso: string) => formatStayDate(iso.slice(0, 10), { withYear: 'always' });
 
 /** The reassurance line above the property name. */
 const STATUS: Record<string, { label: string; ok: boolean }> = {
@@ -46,7 +42,11 @@ const SPECTRUM_HAIRLINE =
   'linear-gradient(to right, transparent, var(--spectrum-coral) 15%, var(--spectrum-amber), var(--spectrum-lemon), var(--spectrum-mint), var(--spectrum-sky), var(--spectrum-lilac) 85%, transparent)';
 
 export default async function BookingPage({ params }: { params: Promise<{ 'booking-ref': string }> }) {
-  const { 'booking-ref': bookingId } = await params;
+  const { 'booking-ref': raw } = await params;
+  // A reference as the guest sees it (OB-5EED-4001) is looked up below and
+  // redirected to the booking's id; anything that can't be a booking is a 404.
+  const path = readBookingPath(raw);
+  if (path.kind === 'invalid') notFound();
   const [session, { backdrop }] = await Promise.all([
     getServerSession(),
     cookies().then((c) => getBackdrop(c.get(BACKDROP_COOKIE)?.value)),
@@ -61,13 +61,21 @@ export default async function BookingPage({ params }: { params: Promise<{ 'booki
           <h1 className="text-center font-serif text-3xl">Sign in to see your booking</h1>
           <div className="w-full max-w-sm">
             <AuthFormPhaseProvider>
-              <AuthFormFields callbackURL={`/bookings/${encodeURIComponent(bookingId)}`} />
+              <AuthFormFields callbackURL={`/bookings/${encodeURIComponent(path.kind === 'id' ? path.id : path.reference)}`} />
             </AuthFormPhaseProvider>
           </div>
         </main>
       </div>
     );
   }
+
+  if (path.kind === 'reference') {
+    // Scoped to the signed-in guest: someone else's reference is a 404, as if it didn't exist.
+    const id = await findGuestBookingId(path.reference, session.user.id);
+    if (!id) notFound();
+    redirect(`/bookings/${id}`);
+  }
+  const bookingId = path.id;
 
   const [booking, review] = await Promise.all([
     loadGuestBooking(bookingId, session.user.id),
@@ -84,7 +92,7 @@ export default async function BookingPage({ params }: { params: Promise<{ 'booki
 
   const { trip } = booking.timeline;
   const activeRooms = booking.rooms.filter((r) => !r.cancelledAt);
-  const status = STATUS[booking.status] ?? { label: booking.status, ok: true };
+  const status = STATUS[booking.displayStatus] ?? { label: booking.displayStatus, ok: true };
   const live = trip.countdown !== null;
   // Cancelling one room only makes sense with more than one left.
   const canCancelRooms = booking.canCancel && activeRooms.length > 1;
@@ -220,7 +228,7 @@ export default async function BookingPage({ params }: { params: Promise<{ 'booki
                   <div className="flex justify-between gap-4">
                     <dt className="text-white/55">
                       Refunded
-                      <span className="block text-xs text-white/40">{REFUND_TIMING_LINE}</span>
+                      <span className="block text-xs text-white/60">{REFUND_TIMING_LINE}</span>
                     </dt>
                     <dd className="tabular-nums">{euros(booking.refundedCents)}</dd>
                   </div>

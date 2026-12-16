@@ -1,36 +1,19 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { RouteError } from "@/components/route-error";
 
 /**
  * A figure that cannot be read shows no figures: wrong numbers are worse than
- * none. The error itself reaches Sentry through onRequestError; this only
- * keeps the dashboard chrome and offers a retry (`retry`, not the older `reset`).
+ * none. This keeps the dashboard chrome and offers a retry (`retry`, not the
+ * older `reset`).
  */
-export default function AnalyticsError({ retry }: { error: unknown; retry: () => void }) {
+export default function AnalyticsError({ error, retry }: { error: unknown; retry: () => void }) {
   return (
-    <Empty className="gap-5 md:p-10">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <TriangleAlert aria-hidden />
-        </EmptyMedia>
-        <EmptyTitle>Analytics couldn&apos;t load</EmptyTitle>
-        <EmptyDescription>
-          Something went wrong while reading your figures. Try again in a moment.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button onClick={() => retry()}>Try again</Button>
-      </EmptyContent>
-    </Empty>
+    <RouteError
+      error={error}
+      retry={retry}
+      title="Analytics couldn't load"
+      description="Something went wrong while reading your figures. Try again in a moment."
+    />
   );
 }

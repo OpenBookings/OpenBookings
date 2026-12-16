@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ComingSoon } from "@/components/dashboard/coming-soon";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -7,6 +8,8 @@ import { currentSupportScope } from "@/lib/support/server/bootstrap";
 import { listTickets } from "@/lib/support/server/tickets";
 import { parseTicketTab } from "@/lib/support/status";
 import { TicketsView } from "./_components/tickets-view";
+
+export const metadata: Metadata = { title: "Support" };
 
 type PageProps = {
   searchParams: Promise<{ tab?: string; page?: string; ticket?: string }>;

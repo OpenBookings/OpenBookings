@@ -1,5 +1,6 @@
 import { formatDateRange } from "@/components/search/stay-poster-data";
 import { nightsBetween } from "@/lib/search-results";
+import { partyFromParams } from "@/app/p/[hotel_slug]/_lib/stay";
 
 /** One search, as the /search URL holds it. Dates are YYYY-MM-DD, or empty. */
 export type SearchCriteria = {
@@ -18,15 +19,18 @@ export type SearchFailure = { message: string; canRetry: boolean };
 
 const SEARCH_UNAVAILABLE = "Search is unavailable right now";
 
+/**
+ * The search in a /search URL. The party is read as the property page reads
+ * it (partyFromParams): whole numbers only, a missing or garbled count falls
+ * back to the default (2 adults, 1 room), and the rest is clamped to what the
+ * guest picker allows.
+ */
 export function readSearch(params: URLSearchParams): SearchCriteria {
   return {
     destination: params.get("destination") ?? "",
     checkIn: params.get("arrival") ?? "",
     checkOut: params.get("departure") ?? "",
-    adults: Number(params.get("adults") ?? 2),
-    children: Number(params.get("children") ?? 0),
-    infants: Number(params.get("infants") ?? 0),
-    rooms: Number(params.get("rooms") ?? 1),
+    ...partyFromParams(params),
     lat: params.get("lat"),
     lon: params.get("lon"),
   };

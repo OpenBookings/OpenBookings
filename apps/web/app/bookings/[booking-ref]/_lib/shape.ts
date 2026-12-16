@@ -6,7 +6,7 @@ import {
   type CancellationTier,
   type NightValue,
 } from '@openbookings/pricing';
-import { buildTimeline, formatWhen, type Timeline } from './timeline';
+import { buildTimeline, displayStatus, formatWhen, type Timeline } from './timeline';
 import { bookingReference } from '@openbookings/db/booking-reference';
 
 /** One row of the guest booking query (load.ts). Timestamps arrive as ISO text. */
@@ -64,6 +64,8 @@ export type GuestBooking = {
   checkInDate: string;
   checkOutDate: string;
   status: BookingStatus;
+  /** The status as the guest reads it: a stay past its check-out reads as completed (timeline.ts). */
+  displayStatus: BookingStatus;
   canCancel: boolean;
   totalPaidCents: number;
   /** Still to pay at the hotel for the cots and extra beds of rooms not cancelled, cents. */
@@ -97,7 +99,7 @@ export function toGuestBooking(row: GuestBookingRow, now: Date): GuestBooking {
       tierLabel: TIER_LABELS[tier],
       cancelHint:
         freeUntil && freeUntil.getTime() >= now.getTime()
-          ? `Full refund until ${formatWhen(freeUntil, row.timezone)}.`
+          ? `Full refund until ${formatWhen(freeUntil, row.timezone, now)}.`
           : "The room price isn't refunded. Tourist tax is.",
       cancelledAt: r.cancelled_at,
       paidCents: r.nights.reduce((sum, n) => sum + n.priceCents + (n.touristTaxCents ?? 0), 0),
@@ -131,6 +133,7 @@ export function toGuestBooking(row: GuestBookingRow, now: Date): GuestBooking {
     checkInDate: row.check_in_date,
     checkOutDate: row.check_out_date,
     status: row.status,
+    displayStatus: displayStatus(row, now),
     canCancel,
     totalPaidCents: rooms.reduce((sum, r) => sum + r.paidCents, 0),
     payAtPropertyCents: rooms.filter((r) => !r.cancelledAt).reduce((sum, r) => sum + r.payAtPropertyCents, 0),

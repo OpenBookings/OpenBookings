@@ -35,6 +35,7 @@ import type { TouristTaxRuleRecord } from "../../_lib/types";
 import { ExampleCalculator } from "../tourist-tax/example-calculator";
 import { RuleDialog } from "../tourist-tax/rule-dialog";
 import type { SectionProps } from "./props";
+import { runAction } from "@/lib/run-action";
 
 /** "1 January 2027". A date has no time zone, so it is formatted as UTC. */
 const longDate = (value: string) =>
@@ -163,13 +164,16 @@ function NoTouristTaxButton({ propertyId, today, disabled }: { propertyId: strin
   const [pending, startTransition] = React.useTransition();
   function save() {
     startTransition(async () => {
-      const result = await addTouristTaxRule(propertyId, {
-        effectiveFrom: today,
-        charges: [],
-        childrenExempt: false,
-        infantsTaxed: false,
-        maxNights: null,
-      });
+      const outcome = await runAction(() =>
+        addTouristTaxRule(propertyId, {
+          effectiveFrom: today,
+          charges: [],
+          childrenExempt: false,
+          infantsTaxed: false,
+          maxNights: null,
+        }),
+      );
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         toast.error("Could not save", { description: result.error });
         return;
@@ -218,7 +222,8 @@ function RuleCard({
 
   function remove() {
     startTransition(async () => {
-      const result = await deleteTouristTaxRule(propertyId, rule.id);
+      const outcome = await runAction(() => deleteTouristTaxRule(propertyId, rule.id));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         toast.error("Could not delete this rule", { description: result.error });
         return;

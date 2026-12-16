@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { runAction } from "@/lib/run-action";
 import { DANGER_OUTLINE, PendingButton } from "./pending-button";
 
 /** Longest label a passkey can be given on this page. */
@@ -52,8 +53,8 @@ function useAction(run: () => Promise<ActionResult>, onDone: () => void) {
   const start = async () => {
     setPending(true);
     setError(null);
-    const result = await run();
-    setPending(false);
+    const outcome = await runAction(run, { onSettled: () => setPending(false) });
+    const result: ActionResult = outcome.ok ? outcome.value : { ok: false, error: outcome.message };
     if (result.ok) onDone();
     else setError(result.error ?? null);
   };

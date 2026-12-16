@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { LifecycleResult } from "@openbookings/db/booking-lifecycle";
 import { formatCents, parseEuroInput } from "@openbookings/pricing/money";
+import { NO_SHOW_HOST_LINE } from "@openbookings/pricing";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -30,6 +31,7 @@ import {
   hostRetryRefunds,
 } from "@/lib/reservations/actions";
 import type { HostReservation } from "@/lib/reservations/shape";
+import { runAction } from "@/lib/run-action";
 
 /** "€12.50": a refund amount in cents, always with cents. */
 const refundText = (cents: number) => formatCents(cents, { whole: "always-decimals" });
@@ -61,21 +63,20 @@ export function HostBookingActions({ reservation }: { reservation: HostReservati
 
   async function perform(act: () => Promise<LifecycleResult>, success: string) {
     setBusy(true);
-    try {
-      const result = await act();
-      if (!result.ok) {
-        toast.error(ERRORS[result.error] ?? "Something went wrong.");
-        return;
-      }
-      if (result.refunds.some((r) => r.status === "failed")) toast.warning(REFUND_FAILED);
-      else toast.success(success);
-      setPending(null);
-      router.refresh();
-    } catch {
-      toast.error("Something went wrong. Please try again.");
-    } finally {
-      setBusy(false);
+    const outcome = await runAction(act, { onSettled: () => setBusy(false) });
+    if (!outcome.ok) {
+      toast.error("Nothing changed", { description: outcome.message });
+      return;
     }
+    const result = outcome.value;
+    if (!result.ok) {
+      toast.error(ERRORS[result.error] ?? "Something went wrong.");
+      return;
+    }
+    if (result.refunds.some((r) => r.status === "failed")) toast.warning(REFUND_FAILED);
+    else toast.success(success);
+    setPending(null);
+    router.refresh();
   }
 
   const canRetry = reservation.refundIssue && reservation.canRetryRefunds;
@@ -146,7 +147,7 @@ export function HostBookingActions({ reservation }: { reservation: HostReservati
             {pending?.kind === "no_show" && (
               <Confirm
                 title="Mark as no-show?"
-                body="The guest gets no refund, tourist tax included. This can't be undone."
+                body={`${NO_SHOW_HOST_LINE} This can't be undone.`}
                 action="Mark no-show"
                 busy={busy}
                 onConfirm={() => perform(() => hostMarkNoShow(reservation.id), "Marked as no-show")}
@@ -226,8 +227,11 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
   React.useEffect(() => {
     if (!lastNight) return;
     let live = true;
-    hostPreviewEarlyDeparture(reservation.id, lastNight).then((p) => {
-      if (live) setPreview({ night: lastNight, totalCents: p?.totalCents ?? 0 });
+    void runAction(() => hostPreviewEarlyDeparture(reservation.id, lastNight)).then((outcome) => {
+      if (!live) return;
+      // No answer: the button stays disabled rather than offering a guessed refund.
+      if (!outcome.ok) return void toast.error("Couldn't work out the refund", { description: outcome.message });
+      setPreview({ night: lastNight, totalCents: outcome.value?.totalCents ?? 0 });
     });
     return () => {
       live = false;

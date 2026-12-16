@@ -153,9 +153,7 @@ describe("publishAriChanges", () => {
   const publish = (price: string | null) =>
     publishAriChanges({
       propertyId: PROP,
-      from: "2031-03-01",
-      to: "2031-03-31",
-      version: "v1",
+      windows: [{ from: "2031-03-01", to: "2031-03-31", version: "v1" }],
       changes: [{ type: "price", ratePlanId: PLAN, dates: ["2031-03-10", "2031-03-11"], price }],
     });
 
@@ -174,5 +172,55 @@ describe("publishAriChanges", () => {
   test("a price with three decimals is refused, and nothing is written", async () => {
     expect(await publish("120.255")).toEqual({ ok: false, error: "Use at most two decimals, without a thousands separator" });
     expect(calls).toEqual([]);
+  });
+
+  test("a zero night price is refused, like a zero base rate", async () => {
+    expect(await publish("0")).toEqual({ ok: false, error: "Enter a price above 0" });
+    expect(calls).toEqual([]);
+  });
+
+  // A draft staged on week 1, then week 3, published from week 3.
+  const week1 = { from: "2031-03-03", to: "2031-03-09" };
+  const week3 = { from: "2031-03-17", to: "2031-03-23" };
+  const twoWeeks = (windows: { from: string; to: string; version: string }[]) =>
+    publishAriChanges({
+      propertyId: PROP,
+      windows,
+      changes: [
+        { type: "price", ratePlanId: PLAN, dates: ["2031-03-04"], price: "100" },
+        { type: "price", ratePlanId: PLAN, dates: ["2031-03-18"], price: "110" },
+      ],
+    });
+  const versionReads = () => calls.filter((c) => c.sql.includes("AS version")).map((c) => c.values.slice(2));
+
+  test("every window holding a staged date is checked, not only the one on screen", async () => {
+    expect(await twoWeeks([{ ...week1, version: "v1" }, { ...week3, version: "v1" }])).toMatchObject({ ok: true });
+    // Two checks inside the transaction, then the re-read of the visible window.
+    expect(versionReads()).toEqual([
+      [week1.from, week1.to],
+      [week3.from, week3.to],
+      [week3.from, week3.to],
+    ]);
+  });
+
+  test("week 1 changed since it was loaded: the whole draft is refused", async () => {
+    expect(await twoWeeks([{ ...week1, version: "old" }, { ...week3, version: "v1" }])).toMatchObject({
+      ok: false,
+      stale: true,
+    });
+    expect(wrote("rate_overrides")).toBe(false);
+  });
+
+  test("a staged date outside every window it sends is refused before anything runs", async () => {
+    expect(await twoWeeks([{ ...week3, version: "v1" }])).toMatchObject({ ok: false, stale: true });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("createRatePlan base rate", () => {
+  test("a zero base rate is refused", async () => {
+    const input = { roomId: "22222222-2222-4222-8222-222222222222", name: "Flexible", bar: "0", currency: "EUR" as const, isRefundable: true, minStay: 1, maxStay: null };
+    expect(await createRatePlan(input)).toMatchObject({ ok: false, error: "Enter a base rate above 0" });
+    expect(wrote("rate_plans")).toBe(false);
   });
 });

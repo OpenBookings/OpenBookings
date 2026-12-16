@@ -12,6 +12,7 @@
     "./env": "./src/env.ts",
     "./same-origin": "./src/same-origin.ts",
     "./magic-link-confirm": "./src/magic-link-confirm.ts",
+    "./invitation": "./src/invitation.ts",
     "./names": "./src/names.ts"
   },
   "scripts": {

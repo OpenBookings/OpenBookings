@@ -8,7 +8,7 @@
 --   id …0005  stayed, reviewed, host replied   Emma    Canal Lantern  Family Room           −40 → −37
 --   id …0006  stayed, reviewed, no reply yet   Lukas   Dom Garden     Dom View Suite        −20 → −18
 --   id …0007  stayed, checked out yesterday    Emma    Dom Garden     Garden Studio         −3 → −1
---   id …0008  cancelled by the guest           Emma    Canal Lantern  Classic Double        +20 → +22
+--   id …0008  cancelled by the guest, refunded Emma    Canal Lantern  Classic Double        +20 → +22
 --   id …0009  no-show                          Lukas   Dom Garden     Garden Studio         −10 → −8
 --
 -- A booking's reference is the first 8 characters of its id, and must be
@@ -17,6 +17,8 @@
 -- Only the basics are written here. testing/scripts/setup.ts then runs each
 -- booking through the same policy code checkout uses (cancellation windows,
 -- per-night prices, tourist tax) and fills in the totals and commission.
+-- A cancelled booking's refund is written there too, from the same
+-- cancellation rules the app applies, since its amount depends on them.
 
 INSERT INTO bookings
   (id, hotel_id, user_id, check_in_date, check_out_date, status, currency,

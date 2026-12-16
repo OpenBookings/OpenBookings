@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Ban, Undo2, X } from "lucide-react";
-import { parseEuroInput } from "@openbookings/pricing/money";
+import { parseNightPrice } from "../_lib/price-floor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { RangeSelection } from "../_lib/types";
@@ -62,8 +62,8 @@ export function RangeActionBar({
   const stage = (build: (date: string) => DraftEdit) =>
     onStage(dates.map(build));
 
-  // "89,50" and "89.5" both mean 8950 cents; anything else stages nothing.
-  const parsed = parseEuroInput(price);
+  // "89,50" and "89.5" both mean 8950 cents; anything else, €0 included, stages nothing.
+  const parsed = parseNightPrice(price);
   const priceCents = parsed.ok ? parsed.cents : null;
   const priceValid = priceCents !== null;
 

@@ -3,6 +3,7 @@ import {
   checkInClosesAt,
   hostNoShowDeadline,
   describePolicy,
+  localTimeToUtc,
   POLICY_VERSION,
   TIER_LABELS,
   type BookingAction,
@@ -166,6 +167,24 @@ const DISPLAY_STATUS: Record<BookingStatus, ReservationStatus> = {
   no_show: "no_show",
 };
 
+/**
+ * The status the host reads. Nothing moves a booking to `completed`, so a
+ * confirmed or checked-in stay reads as checked out once its check-out has
+ * passed in the property's zone: the property's check-out time on the
+ * check-out date, the same moment the reservation's timeline (./timeline.ts)
+ * calls the stay over. Cancelled and no-show keep their own status.
+ */
+export function displayStatus(
+  row: Pick<HostReservationRow, "status" | "check_out_date" | "check_out_time" | "timezone">,
+  now: Date,
+): ReservationStatus {
+  if (row.status === "confirmed" || row.status === "checked_in") {
+    const checkOut = localTimeToUtc(row.check_out_date, row.check_out_time ?? "11:00", row.timezone);
+    if (now.getTime() >= checkOut.getTime()) return "checked_out";
+  }
+  return DISPLAY_STATUS[row.status];
+}
+
 const date = (v: string | null) => (v === null ? null : new Date(v));
 
 export function toHostReservation(row: HostReservationRow, now: Date): HostReservation {
@@ -229,7 +248,7 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     partyLabel: partyLabel(row),
     extrasLabel: extrasLabel(row),
     atHotelCents: Number(row.pay_at_property_cents),
-    status: DISPLAY_STATUS[row.status],
+    status: displayStatus(row, now),
     totalCents: snapshotted ? rooms.reduce((sum, r) => sum + r.paidCents, 0) : Number(row.total_cents),
     timezone: row.timezone,
     checkInTime: row.check_in_time,

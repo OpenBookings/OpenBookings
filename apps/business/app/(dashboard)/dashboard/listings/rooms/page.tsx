@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { NoListing } from "@/components/dashboard/no-listing";
 import { redirect } from "next/navigation";
@@ -8,6 +9,8 @@ import { EditAccessProvider } from "@/components/dashboard/edit-access";
 import { PageHold, PageLoading } from "@/components/dashboard/page-loaders";
 import { RoomsIndex } from "./_components/rooms-index";
 import { loadRoomsIndex } from "./_lib/query";
+
+export const metadata: Metadata = { title: "Rooms" };
 
 export default function RoomsPage() {
   return (

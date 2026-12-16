@@ -1,5 +1,11 @@
-import { EARLY_DEPARTURE_KEPT_NIGHTS, localTimeToUtc, type CancellationTier } from '@openbookings/pricing';
+import {
+  EARLY_DEPARTURE_KEPT_NIGHTS,
+  localTimeToUtc,
+  type BookingStatus,
+  type CancellationTier,
+} from '@openbookings/pricing';
 import { formatCents } from '@openbookings/pricing/money';
+import { formatStayDate, stayShowsYear, type StayDateOptions } from '@openbookings/pricing/stay-dates';
 import type { GuestBookingRow } from './shape';
 
 /**
@@ -44,8 +50,8 @@ export type Timeline = {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const dayFormat = new Map<string, Intl.DateTimeFormat>();
 const timeFormat = new Map<string, Intl.DateTimeFormat>();
+const isoDayFormat = new Map<string, Intl.DateTimeFormat>();
 
 function fmt(cache: Map<string, Intl.DateTimeFormat>, timeZone: string, opts: Intl.DateTimeFormatOptions) {
   let f = cache.get(timeZone);
@@ -56,17 +62,35 @@ function fmt(cache: Map<string, Intl.DateTimeFormat>, timeZone: string, opts: In
   return f;
 }
 
-const dayOf = (d: number, tz: string) =>
-  fmt(dayFormat, tz, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(d)).replace(',', '');
-const timeOf = (d: number, tz: string) =>
-  fmt(timeFormat, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(d));
-const when = (d: number, tz: string) => `${dayOf(d, tz)}, ${timeOf(d, tz)}`;
-/** "Sat 28 Nov, 14:00" in the property's time zone. */
-export const formatWhen = (d: Date, tz: string) => when(d.getTime(), tz);
-const isoDayFormat = new Map<string, Intl.DateTimeFormat>();
 /** The calendar day (YYYY-MM-DD) at `d` in `tz`. */
 const isoDayIn = (d: number, tz: string) =>
   fmt(isoDayFormat, tz, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d)).split('/').reverse().join('-');
+/** "Sat 28 Nov": the day at `d` in the property's zone, written as every stay date is. */
+const dayOf = (d: number, tz: string, year: StayDateOptions) => formatStayDate(isoDayIn(d, tz), year);
+const timeOf = (d: number, tz: string) =>
+  fmt(timeFormat, tz, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(d));
+const when = (d: number, tz: string, year: StayDateOptions) => `${dayOf(d, tz, year)}, ${timeOf(d, tz)}`;
+/** "Sat 28 Nov, 14:00" in the property's time zone; the year too when it isn't this year there. */
+export const formatWhen = (d: Date, tz: string, now: Date = new Date()) =>
+  when(d.getTime(), tz, { today: isoDayIn(now.getTime(), tz) });
+
+/** Check-out: the property's check-out time on the check-out date, in its zone. */
+function checkOutAt(row: GuestBookingRow): number {
+  return localTimeToUtc(row.check_out_date, row.check_out_time, row.timezone).getTime();
+}
+
+/**
+ * The status as the guest reads it. Nothing moves a booking to `completed`, so
+ * a confirmed or checked-in stay reads as completed once its check-out has
+ * passed in the property's zone; a booking whose rooms are all cancelled reads
+ * as cancelled. The page's header and its timeline both read this, so they
+ * always agree.
+ */
+export function displayStatus(row: GuestBookingRow, now: Date): BookingStatus {
+  if (row.status === 'cancelled' || (row.rooms.length > 0 && row.rooms.every((r) => r.cancelled_at))) return 'cancelled';
+  if ((row.status === 'confirmed' || row.status === 'checked_in') && now.getTime() >= checkOutAt(row)) return 'completed';
+  return row.status;
+}
 
 /** "12 days", "5 hours", "under an hour". */
 export function timeLeft(ms: number): string {
@@ -85,16 +109,26 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
   const checkIn = snapshotCheckIn
     ? Date.parse(snapshotCheckIn)
     : localTimeToUtc(row.check_in_date, row.check_in_time ?? '15:00', tz).getTime();
-  const checkOut = localTimeToUtc(row.check_out_date, row.check_out_time, tz).getTime();
+  const checkOut = checkOutAt(row);
   const booked = Math.min(row.confirmed_at ? Date.parse(row.confirmed_at) : checkIn, checkIn);
 
   const nights = Math.round(
     (Date.parse(`${row.check_out_date}T00:00:00Z`) - Date.parse(`${row.check_in_date}T00:00:00Z`)) / DAY,
   );
   const active = row.rooms.filter((r) => !r.cancelled_at);
-  const cancelled = row.status === 'cancelled' || (row.rooms.length > 0 && active.length === 0);
-  const noShow = row.status === 'no_show';
-  const over = row.status === 'completed' || t >= checkOut;
+  const status = displayStatus(row, now);
+  const cancelled = status === 'cancelled';
+  const noShow = status === 'no_show';
+  const over = status === 'completed';
+
+  // Dates read as the guest's stay does: with the year on every date once the
+  // stay isn't all in this year (across New Year, say), else on a date that isn't.
+  const today = isoDayIn(t, tz);
+  const year: StayDateOptions = {
+    today,
+    withYear: stayShowsYear(row.check_in_date, row.check_out_date, today) ? 'always' : 'auto',
+  };
+  const day = (d: number) => dayOf(d, tz, year);
 
   // Rooms that share a policy share a deadline.
   const groups = new Map<string, { tier: CancellationTier; deadline: number | null; rooms: string[] }>();
@@ -154,7 +188,7 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
     return {
       key: p.key,
       label: p.label,
-      date: dayOf(p.at, tz),
+      date: day(p.at),
       time: p.showTime ? timeOf(p.at, tz) : null,
       ...(p.note ? { note: p.note } : {}),
       // A rule only matters while it is still ahead.
@@ -166,15 +200,15 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
   // "Today" sits among the steps while anything is still ahead.
   const ahead = steps.findIndex((s) => s.state === 'future');
   if (ahead > 0) {
-    steps.splice(ahead, 0, { key: 'today', label: 'Today', date: dayOf(t, tz), time: null, state: 'today' });
+    steps.splice(ahead, 0, { key: 'today', label: 'Today', date: day(t), time: null, state: 'today' });
   }
 
   // ── The trip ──
-  const daysToGo = Math.round((Date.parse(`${row.check_in_date}T00:00:00Z`) - Date.parse(`${isoDayIn(t, tz)}T00:00:00Z`)) / DAY);
+  const daysToGo = Math.round((Date.parse(`${row.check_in_date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY);
   const trip: Trip = {
-    checkInDate: dayOf(checkIn, tz),
+    checkInDate: day(checkIn),
     checkInTime: timeOf(checkIn, tz),
-    checkOutDate: dayOf(checkOut, tz),
+    checkOutDate: day(checkOut),
     checkOutTime: timeOf(checkOut, tz),
     nights,
     countdown: cancelled || noShow || over
@@ -206,13 +240,13 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
       return { tone: 'noshow', eyebrow: 'No-show', sentence: "The stay wasn't refunded. Message the property if this is a mistake." };
     }
     if (over) {
-      return { tone: 'done', eyebrow: 'Stay completed', sentence: `You checked out on ${dayOf(checkOut, tz)}.` };
+      return { tone: 'done', eyebrow: 'Stay completed', sentence: `You checked out on ${day(checkOut)}.` };
     }
     if (t >= checkIn) {
       return {
         tone: 'stay',
         eyebrow: row.status === 'checked_in' ? "You're checked in" : 'Check-in is open',
-        sentence: `Check-out is on ${dayOf(checkOut, tz)}.`,
+        sentence: `Check-out is on ${day(checkOut)}.`,
       };
     }
     // Before check-in: the earliest free window still open decides.
@@ -225,13 +259,13 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
       return {
         tone: 'free',
         eyebrow: `Free cancellation${some}`,
-        sentence: `Cancel before ${when(open[0], tz)} for a full refund.`,
+        sentence: `Cancel before ${when(open[0], tz, year)} for a full refund.`,
       };
     }
     return {
       tone: 'fee',
       eyebrow: `Check-in in ${timeLeft(checkIn - t)}`,
-      sentence: `Check in from ${when(checkIn, tz)}. Cancelling now won't refund the room price.`,
+      sentence: `Check in from ${when(checkIn, tz, year)}. Cancelling now won't refund the room price.`,
     };
   }
 }

@@ -9,7 +9,9 @@ import { toast } from "sonner";
 import { useCookieConsent } from "@openbookings/analytics/client";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import { authClient } from "@/lib/auth-client";
+import { runAction } from "@/lib/run-action";
 import { DANGER_OUTLINE, PendingButton } from "../../_components/pending-button";
 import { Row, RowList, Section } from "../../_components/section";
 import { AccountDialog, useAction, type ActionResult } from "../../security/_components/passkey-dialogs";
@@ -87,10 +89,10 @@ function ReviewEmails({ initial }: { initial: boolean }) {
                 onCheckedChange={(next) => {
                   setOn(next);
                   startTransition(async () => {
-                    const result = await setMyReviewEmails(next);
-                    if (!result.ok) {
+                    const outcome = await runAction(() => setMyReviewEmails(next));
+                    if (!outcome.ok || !outcome.value.ok) {
                       setOn(!next);
-                      toast.error("Could not save that. Try again.");
+                      toast.error(outcome.ok ? "Could not save that. Try again." : outcome.message);
                       return;
                     }
                     toast.success(next ? "Review emails on" : "Review emails off");
@@ -155,9 +157,9 @@ function DownloadData() {
 function DeleteConfirm({ email, onClose }: { email: string; onClose: () => void }) {
   const [sent, setSent] = useState(false);
   const { pending, error, start } = useAction(async (): Promise<ActionResult> => {
-    const check = await checkCanDeleteAccount();
-    if (!check.ok) return { ok: false, error: check.message };
     try {
+      const check = await checkCanDeleteAccount();
+      if (!check.ok) return { ok: false, error: check.message };
       const result = await authClient.deleteUser({ callbackURL: "/?account=deleted" });
       if (result.error) return { ok: false, error: "Could not start the deletion. Try again." };
       posthog.capture("account_deletion_requested");
@@ -193,7 +195,9 @@ function DeleteConfirm({ email, onClose }: { email: string; onClose: () => void 
         <DialogTitle>Delete your account?</DialogTitle>
         <DialogDescription>
           Your profile, contact details, passkeys and sign-ins are removed. Booking records stay for seven years, as Dutch
-          tax law requires, without your name or email. This can&apos;t be undone.
+          tax law requires, without your name or email. Your reviews stay up as &ldquo;{FORMER_GUEST_LABEL}&rdquo;,
+          without your name. Messages you sent to hotels stay in their inbox, with the text removed. This can&apos;t be
+          undone.
         </DialogDescription>
       </DialogHeader>
       <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">

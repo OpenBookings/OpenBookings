@@ -12,6 +12,7 @@ import {
   AVERAGE_WINDOW_MONTHS,
   displayedAverage,
   projectedCheckOutAt,
+  REVIEW_BODY_MAX,
   reviewEligibility,
   stayMonth,
   type BookingStatus,
@@ -33,7 +34,8 @@ import { loadReviewReplies, type ReplyRole, type ReviewReply } from "./replies";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const REVIEW_BODY_MAX = 2000;
+// The limit lives in @openbookings/pricing, where the browser's form reads it too.
+export { REVIEW_BODY_MAX };
 
 export type ReviewStatus = "pending" | "published" | "hidden" | "removed" | "deleted";
 

@@ -26,6 +26,9 @@ import {
   REPORT_EXPLANATION_MIN,
   NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
   RATE_MEALS,
+  REVIEW_OPENS_AFTER_LABEL,
+  REVIEW_OPENS_AFTER_MS,
+  REVIEW_WINDOW_DAYS,
   TOURIST_SERVICE_WORDS,
   checkNonRefundable,
   formatCancellationWindow,
@@ -38,7 +41,11 @@ import {
   SECURITY_LOG_RETENTION_YEARS,
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
-import { DEFAULT_COMMISSION_LABEL, DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
+import {
+  COMMISSION_CHANGE_NOTICE_DAYS,
+  DEFAULT_COMMISSION_LABEL,
+  DEFAULT_COMMISSION_RATE,
+} from "@openbookings/stripe/commission-rate";
 import { STRIPE_STANDARD_EEA_LABEL, stripeStandardFeeCents } from "@openbookings/stripe/stripe-pricing";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
 import { MIN_HOTEL_ROOMS, MIN_LISTING_PHOTOS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
@@ -98,6 +105,22 @@ describe("commission", () => {
     expect(page("business/getting-paid/how-commission-works.mdx")).toContain(
       `The commission is ${DEFAULT_COMMISSION_LABEL} of €300: €${fee}.`,
     );
+  });
+
+  test("the pages that state the rate lock give the notice the homepage states", () => {
+    expect(page("business/getting-paid/how-commission-works.mdx")).toContain(
+      `Any change to the commission rate requires ${COMMISSION_CHANGE_NOTICE_DAYS} days' notice before taking effect`,
+    );
+    expect(page("business/look-it-up/limits.mdx")).toContain(
+      `Any change to your commission rate requires ${COMMISSION_CHANGE_NOTICE_DAYS} days' notice.`,
+    );
+  });
+
+  test("no page gives a commission change another notice period", () => {
+    const stated = sweep(/commission[^.|\n]*?\b(\d+) days'? notice/gi);
+    expect(stated.length).toBeGreaterThan(1);
+    const wrong = stated.filter((s) => Number(s.groups[0]) !== COMMISSION_CHANGE_NOTICE_DAYS);
+    expect(wrong.map((s) => s.where)).toEqual([]);
   });
 
   test("no page names another commission rate", () => {
@@ -232,6 +255,24 @@ describe("early departure", () => {
   test("no page keeps another number of nights", () => {
     const stated = sweep(/(?:unused nights, the next|leaves? early[^.\n]*?the next) (\d+)\b/gi);
     const wrong = stated.filter((s) => Number(s.groups[0]) !== EARLY_DEPARTURE_KEPT_NIGHTS);
+    expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("the review window (reviewWindow, hostNoShowDeadline)", () => {
+  test("the cancellations page ends the host's no-show window when the review opens", () => {
+    expect(page("business/reservations/cancellations-and-no-shows.mdx")).toContain(
+      `until ${REVIEW_OPENS_AFTER_LABEL} after check-out.`,
+    );
+  });
+
+  test("no page gives reviews or no-shows another period after check-out", () => {
+    // "no-show … until 24 hours after check-out": the review's opening (the
+    // no-show deadline too) or its close, nothing else.
+    const stated = sweep(/(?:review|no-show)[^.\n]*?\b(\d+) (hours?|days?) after check-?out\b/gi);
+    expect(stated.length).toBeGreaterThan(0);
+    const allowed = [REVIEW_OPENS_AFTER_MS / 3_600_000, REVIEW_WINDOW_DAYS * 24];
+    const wrong = stated.filter((s) => !allowed.includes(hours(s.groups[0]!, s.groups[1]!)));
     expect(wrong.map((s) => s.where)).toEqual([]);
   });
 });

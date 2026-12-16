@@ -23,7 +23,7 @@ import { getServerSession } from '@/lib/auth';
 import { purgePropertyReviews } from '@/lib/property-reviews';
 import { checkRateLimit, getClientIP } from '@/lib/rateLimit';
 import { checkText } from '@openbookings/moderation';
-import { REPLY_BODY_MAX } from '@openbookings/pricing';
+import { REPLY_BODY_MAX, REVIEW_BODY_MAX_LABEL, REVIEW_CLOSED_MESSAGES } from '@openbookings/pricing';
 import { guestAnswerTurn } from '@/lib/reviews/answer-turn';
 
 /**
@@ -39,11 +39,8 @@ export type ReviewActionResult = { ok: true; status: 'published' | 'pending' } |
 
 const MESSAGES: Record<Exclude<SubmitReviewResult, { ok: true }>['error'] | 'wrong_account' | 'rate_limited', string> = {
   not_found: "We couldn't find this stay.",
-  invalid: 'Choose a score from 1 to 10, and keep your text under 2,000 characters.',
-  not_stayed: 'Only stays that took place can be reviewed.',
-  no_show: 'Only stays that took place can be reviewed.',
-  too_early: 'You can review this stay from 24 hours after check-out.',
-  window_closed: 'Reviews can be written up to 30 days after check-out. This one has closed.',
+  invalid: `Choose a score from 1 to 10, and keep your text under ${REVIEW_BODY_MAX_LABEL} characters.`,
+  ...REVIEW_CLOSED_MESSAGES,
   already_reviewed: 'This stay already has a review.',
   wrong_account: "You're signed in with a different account than the one that booked this stay. Sign out first.",
   rate_limited: 'Too many tries. Wait a few minutes and try again.',

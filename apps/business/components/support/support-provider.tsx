@@ -17,6 +17,7 @@ import { connectRealtime, eventConversationId, type RealtimeEvent, type Realtime
 import { ticketRef } from "@/lib/support/references";
 import type { TicketStatus } from "@/lib/support/status";
 import type { LinkOption, SupportBootstrap, TicketDetail, TicketSummary, TicketWithMessages } from "@/lib/support/types";
+import { runAction } from "@/lib/run-action";
 
 /**
  * Host support, client side: the panel's open state and view, one websocket
@@ -203,7 +204,8 @@ export function SupportProvider({
     clearTimeout(refreshTimer.current);
     // Give the support webhook a moment to land before re-reading the list.
     refreshTimer.current = setTimeout(async () => {
-      const result = await refreshPanelAction();
+      const outcome = await runAction(() => refreshPanelAction());
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) return;
       setOpenTickets(result.data.openTickets);
       setServerUnread(result.data.unreadCount);
@@ -286,7 +288,8 @@ export function SupportProvider({
       setChats((prev) =>
         prev[ticketId] ? { ...prev, [ticketId]: { ...prev[ticketId], loading: !prev[ticketId].messages.length } } : prev,
       );
-      const result = await loadTicketAction(ticketId);
+      const outcome = await runAction(() => loadTicketAction(ticketId));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (result.ok) {
         acceptTicket(result.data);
       } else {
@@ -422,7 +425,8 @@ export function SupportProvider({
 
   const resolveTicket = React.useCallback(
     async (ticketId: string) => {
-      const result = await resolveTicketAction(ticketId);
+      const outcome = await runAction(() => resolveTicketAction(ticketId));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         toast.error(result.error);
         return false;
@@ -437,7 +441,8 @@ export function SupportProvider({
 
   const requestPerson = React.useCallback(
     async (ticketId: string, reason: "asked" | "not_answered") => {
-      const result = await requestPersonAction(ticketId, reason);
+      const outcome = await runAction(() => requestPersonAction(ticketId, reason));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -458,12 +463,12 @@ export function SupportProvider({
     if (t.ticketId !== ticketId || now - t.sentAt > TYPING_REFRESH_MS) {
       t.ticketId = ticketId;
       t.sentAt = now;
-      void setTypingAction(ticketId, true);
+      void runAction(() => setTypingAction(ticketId, true));
     }
     clearTimeout(t.idle);
     t.idle = setTimeout(() => {
       t.sentAt = 0;
-      void setTypingAction(ticketId, false);
+      void runAction(() => setTypingAction(ticketId, false));
     }, TYPING_IDLE_MS);
   }, []);
 
@@ -483,7 +488,8 @@ export function SupportProvider({
       }
       clearTimeout(seenTimer.current);
       seenTimer.current = setTimeout(async () => {
-        await markSeenAction(ticketId);
+        // Best effort: a failed "seen" only leaves the dot until the next refresh.
+        await runAction(() => markSeenAction(ticketId));
         refreshPanel();
       }, 800);
     },

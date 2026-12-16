@@ -29,3 +29,13 @@ export function examplePayout(): ExamplePayout {
     youReceiveCents: guestPaysCents - commissionCents - stripeFeeCents,
   };
 }
+
+/**
+ * What hosts pay in all on the example booking, commission plus Stripe's
+ * standard fee, as a whole percent of what the guest pays: the FAQ's
+ * "typically around 6%". Read from the example so it moves with either fee.
+ */
+export function typicalTotalFeePercent(): number {
+  const p = examplePayout();
+  return Math.round(((p.commissionCents + p.stripeFeeCents) / p.guestPaysCents) * 100);
+}

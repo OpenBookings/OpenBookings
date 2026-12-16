@@ -59,7 +59,32 @@ export function buildConnectAccountParams(host: ConnectHost): Stripe.AccountCrea
   };
 }
 
-export async function createConnectAccount(host: ConnectHost): Promise<string> {
-  const account = await stripe.accounts.create(buildConnectAccountParams(host));
+/**
+ * One Connect account per user, even when two requests race or a retry follows
+ * a create whose answer was lost: Stripe returns the first account for a
+ * repeated key (kept for 24 hours) instead of opening a second one.
+ */
+export function connectAccountIdempotencyKey(userId: string): string {
+  return `connect-account:${userId}`;
+}
+
+/** The request options for creating `host`'s account: keyed on its user when known. */
+export function buildConnectAccountRequestOptions(
+  host: ConnectHost,
+  options: { idempotencyKey?: string } = {},
+): Stripe.RequestOptions {
+  const idempotencyKey =
+    options.idempotencyKey ?? (host.userId ? connectAccountIdempotencyKey(host.userId) : undefined);
+  return idempotencyKey ? { idempotencyKey } : {};
+}
+
+export async function createConnectAccount(
+  host: ConnectHost,
+  options: { idempotencyKey?: string } = {},
+): Promise<string> {
+  const account = await stripe.accounts.create(
+    buildConnectAccountParams(host),
+    buildConnectAccountRequestOptions(host, options),
+  );
   return account.id; // persist this immediately
 }

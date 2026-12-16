@@ -33,7 +33,7 @@ export function InfoTip({ label, children }: InfoTipProps) {
             event.preventDefault();
             setOpen((o) => !o);
           }}
-          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <InfoIcon className="size-3.5" />
         </span>

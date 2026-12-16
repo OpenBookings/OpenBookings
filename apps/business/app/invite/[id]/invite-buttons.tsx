@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
+import { runAction } from "@/lib/run-action";
 import { acceptInvite, declineInvite } from "./actions";
 
 export function InviteButtons({ invitationId }: { invitationId: string }) {
@@ -13,13 +14,10 @@ export function InviteButtons({ invitationId }: { invitationId: string }) {
   async function run(action: (id: string) => Promise<{ error: string } | undefined>) {
     setBusy(true);
     setError(null);
-    try {
-      // On success the action redirects, so a result here means it failed.
-      const result = await action(invitationId);
-      if (result?.error) setError(result.error);
-    } finally {
-      setBusy(false);
-    }
+    // On success the action redirects (rethrown by runAction), so a result here means it failed.
+    const outcome = await runAction(() => action(invitationId), { onSettled: () => setBusy(false) });
+    if (!outcome.ok) setError(outcome.message);
+    else if (outcome.value?.error) setError(outcome.value.error);
   }
 
   return (

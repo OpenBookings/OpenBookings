@@ -8,12 +8,16 @@ import { AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AttentionAlert } from "@/components/dashboard/attention-alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { completeStep, saveDraft } from "../actions";
+import { runAction } from "@/lib/run-action";
+import { completeStep } from "../actions";
+import { DraftSaveError, PhoneDraftSaveError } from "../_components/draft-save-status";
+import { useDraftSave } from "../_components/use-draft-save";
 import { OnboardingShell, StepHeading } from "../_components/shell";
 import { StepBar } from "../_components/step-bar";
 import { FIELD_INPUT, FormField } from "../_components/form-field";
 import { SmallHotelEnquiry } from "../_components/small-hotel-enquiry";
 import type { OnboardingProgress } from "../_lib/progress";
+import { DRAFT_LIMITS } from "../_lib/step-data";
 import { hotelFormErrors, meetsRoomMinimum, phonePlaceholder, type HotelFormValues } from "../_lib/hotel-form";
 import { STEP_HEADINGS, STEP_SUBTITLES, stepPath } from "../steps";
 import { HotelLocation, type HotelLocationValues } from "./location";
@@ -30,7 +34,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const lastSaved = useRef(JSON.stringify(initial));
+  const draft = useDraftSave("hotel", initial);
 
   const belowMinimum = !meetsRoomMinimum(values.rooms);
   const clientErrors = submitted ? hotelFormErrors(values) : {};
@@ -43,11 +47,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
 
   /** "Saved as you go": a draft on every blur that changed something. */
   function saveOnBlur(patch: Partial<HotelFormValues> = {}) {
-    const next = { ...valuesRef.current, ...patch, address: { ...valuesRef.current.address, ...patch.address } };
-    const json = JSON.stringify(next);
-    if (json === lastSaved.current) return;
-    lastSaved.current = json;
-    void saveDraft("hotel", next);
+    draft.save({ ...valuesRef.current, ...patch, address: { ...valuesRef.current.address, ...patch.address } });
   }
 
   function onLocationChange(patch: Partial<HotelLocationValues>) {
@@ -73,7 +73,12 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
     setFormError(null);
     if (belowMinimum || Object.keys(hotelFormErrors(values)).length > 0) return;
     startTransition(async () => {
-      const result = await completeStep("hotel", values);
+      const outcome = await runAction(() => completeStep("hotel", values));
+      if (!outcome.ok) {
+        setFormError(outcome.message);
+        return;
+      }
+      const result = outcome.value;
       if (result.ok) {
         router.push(stepPath("agreement"));
         return;
@@ -91,6 +96,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
   };
 
   return (
+    <DraftSaveError.Provider value={draft.saveError}>
     <OnboardingShell
       progress={progress}
       current="hotel"
@@ -114,6 +120,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
               id="name"
               className={FIELD_INPUT}
               value={values.name}
+              maxLength={DRAFT_LIMITS.hotel.name}
               onChange={(e) => update({ name: e.target.value })}
               onBlur={() => saveOnBlur()}
               aria-invalid={!!errorFor("name")}
@@ -156,6 +163,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
             className={FIELD_INPUT}
             placeholder={phonePlaceholder(values.address.country)}
             value={values.phone}
+            maxLength={DRAFT_LIMITS.hotel.phone}
             onChange={(e) => update({ phone: e.target.value })}
             onBlur={() => saveOnBlur()}
             aria-invalid={!!errorFor("phone")}
@@ -176,7 +184,9 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
             {formError}
           </p>
         )}
+        <PhoneDraftSaveError error={draft.saveError} />
       </div>
     </OnboardingShell>
+    </DraftSaveError.Provider>
   );
 }

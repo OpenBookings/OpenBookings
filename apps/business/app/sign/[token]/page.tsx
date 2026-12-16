@@ -14,7 +14,7 @@ import { SignerAccept } from "./client";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Accept the Host Agreement | OpenBookings",
+  title: "Accept the Host Agreement",
   robots: { index: false, follow: false, nocache: true },
   // The token in this URL accepts the agreement: no Referer carries it to the
   // links on the page, the /ingest proxy or anywhere else. next.config.ts

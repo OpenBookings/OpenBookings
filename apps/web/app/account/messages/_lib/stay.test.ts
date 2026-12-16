@@ -34,8 +34,10 @@ test("nightsBetween", () => {
 });
 
 test("stayRange", () => {
-  expect(stayRange("2026-11-13", "2026-11-15")).toBe("13–15 Nov");
-  expect(stayRange("2026-11-28", "2026-12-02")).toBe("28 Nov – 2 Dec");
+  expect(stayRange("2026-11-13", "2026-11-15", "2026-11-01")).toBe("13–15 Nov");
+  expect(stayRange("2026-11-28", "2026-12-02", "2026-11-01")).toBe("28 Nov – 2 Dec");
+  expect(stayRange("2026-12-30", "2027-01-02", "2026-11-01")).toBe("30 Dec 2026 – 2 Jan 2027");
+  expect(stayRange("2025-11-13", "2025-11-15", "2026-11-01")).toBe("13–15 Nov 2025");
   expect(stayRange(null, "2026-12-02")).toBeNull();
 });
 

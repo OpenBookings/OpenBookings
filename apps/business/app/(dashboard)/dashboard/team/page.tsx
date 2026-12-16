@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { PageHold } from "@/components/dashboard/page-loaders";
 import { redirect } from "next/navigation";
 import { roleLabel } from "@openbookings/authz/role-guide";
@@ -10,6 +11,8 @@ import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { loadTeam, stepUpFactors, teamScope } from "@/lib/team/server";
 import { RoleGuide } from "./_components/role-guide";
 import { TeamManager } from "./_components/team-manager";
+
+export const metadata: Metadata = { title: "Team" };
 
 /**
  * Who is on the team, and what each role means. Owners and general managers

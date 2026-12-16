@@ -94,7 +94,7 @@ Bookings (dates relative to the day you ran `testing:setup`):
 | `…0005` | completed | Emma | Canal Lantern | −40 → −37 | A 9/10 review with a host reply |
 | `…0006` | completed | Lukas | Dom Garden | −20 → −18 | A 7/10 review waiting for a reply |
 | `…0007` | completed | Emma | Dom Garden | −3 → −1 | A stay that just ended (review invitation) |
-| `…0008` | cancelled | Emma | Canal Lantern | +20 → +22 | A guest cancellation |
+| `…0008` | cancelled | Emma | Canal Lantern | +20 → +22 | A free guest cancellation, refunded in full |
 | `…0009` | no-show | Lukas | Dom Garden | −10 → −8 | A no-show |
 
 Full IDs follow one pattern per table, e.g. booking `5eed4001-0000-4000-8000-000000000001`:

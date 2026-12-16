@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { userOwnsProperty } from "@openbookings/authz";
 import { query } from "@openbookings/db";
@@ -22,6 +23,8 @@ import { pageAccess } from "@/lib/page-access";
 import { loadHostReservations, loadPropertyTimezone } from "@/lib/reservations/query";
 import { loadNonRefundableNights } from "../listings/rates-availability/_lib/non-refundable-query";
 import type { NonRefundableNightsSummary } from "../listings/rates-availability/_lib/non-refundable-nights";
+
+export const metadata: Metadata = { title: "Overview" };
 
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 

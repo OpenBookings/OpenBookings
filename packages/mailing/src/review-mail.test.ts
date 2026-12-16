@@ -60,6 +60,7 @@ describe("review mails", () => {
     expect(mail.subject).toBe("2 stays at Hotel not marked as arrived");
     expect(mail.html).toContain("Anna de Vries");
     expect(mail.html).toContain("Ben &lt;b&gt;");
+    expect(mail.html).toContain("Mon 10 Nov 2031 – Wed 12 Nov 2031");
     expect(mail.html).toContain("Thu 13 Nov, 11:00");
   });
 

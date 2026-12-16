@@ -18,12 +18,24 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { withConnectionFallback } from "@/lib/run-action";
 import { PendingButton } from "../../_components/pending-button";
 import { saveDetails, type SaveState } from "../_lib/actions";
 import { Field, INPUT, NativeSelect, PhoneField, Required, type DialCode } from "./fields";
 import type { Address } from "../_lib/validate";
 
 const IDLE: SaveState = { status: "idle" };
+
+/**
+ * The state after a save that never reached the server. The fields are
+ * uncontrolled and the form is never reset, so what the guest typed stays in
+ * them; the form stays dirty and the message says so.
+ */
+export function saveUnreached(_previous: SaveState, _form: FormData, message: string): SaveState {
+  return { status: "error", message };
+}
+
+const save = withConnectionFallback(saveDetails, saveUnreached);
 
 /** Every field, in page order: the first one with an error gets focus. */
 const FIELDS = ["firstName", "lastName", "phone", "phoneCountry", "line1", "line2", "postalCode", "city", "country"] as const;
@@ -144,7 +156,7 @@ export function PersonalDetailsForm({
   countries: { code: string; name: string }[];
   dialCodes: DialCode[];
 }) {
-  const [state, dispatch, pending] = useActionState(saveDetails, IDLE);
+  const [state, dispatch, pending] = useActionState(save, IDLE);
   const formRef = React.useRef<HTMLFormElement>(null);
   const saved = React.useRef<string>("");
   const submitted = React.useRef<string>("");

@@ -74,7 +74,7 @@ function Calendar({
           defaultClassNames.dropdowns
         ),
         dropdown_root: cn(
-          "relative has-focus:border-ring border border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-[3px] rounded-md",
+          "relative has-focus:border-ring border border-input shadow-xs has-focus:ring-ring/50 in-[.console]:has-focus:ring-ring has-focus:ring-[3px] rounded-md",
           defaultClassNames.dropdown_root
         ),
         dropdown: cn(
@@ -217,7 +217,7 @@ function CalendarDayButton({
         "dark:hover:text-accent-foreground",
         // focus ring
         "group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10",
-        "group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-ring/50 group-data-[focused=true]/day:ring-[3px]",
+        "group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-ring/50 in-[.console]:group-data-[focused=true]/day:ring-ring group-data-[focused=true]/day:ring-[3px]",
         // selected single
         "data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground",
         // range states

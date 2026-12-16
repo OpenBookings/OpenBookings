@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { companyRules } from "@/lib/onboarding/company-ids";
+import { withConnectionFallback } from "@/lib/run-action";
 import { recheckVatId, saveBillingDetails, type BillingFormState } from "../actions";
 
 export type BillingFormValues = {
@@ -35,6 +36,15 @@ export type VatStatus = {
 };
 
 const IDLE: BillingFormState = { ok: false, message: null, fieldErrors: {}, vat: null };
+
+// A request that never answered keeps the form as typed and says so.
+const connectionFailed = (previous: BillingFormState, _payload: FormData, message: string): BillingFormState => ({
+  ...previous,
+  ok: false,
+  message,
+});
+const recheckSafely = withConnectionFallback(recheckVatId, connectionFailed);
+const saveSafely = withConnectionFallback(saveBillingDetails, connectionFailed);
 
 const VAT_NOTES: Record<NonNullable<BillingFormState["vat"]>, string | null> = {
   not_needed: null,
@@ -67,7 +77,7 @@ function Field({
 }
 
 function VatLine({ status, result, canUpdate }: { status: VatStatus; result: BillingFormState | null; canUpdate: boolean }) {
-  const [state, recheck, pending] = useActionState(recheckVatId, IDLE);
+  const [state, recheck, pending] = useActionState(recheckSafely, IDLE);
   // The latest answer wins over what the page loaded with.
   const outcome = state.vat ?? result?.vat ?? null;
   const note = outcome ? VAT_NOTES[outcome] : null;
@@ -110,7 +120,7 @@ export function BillingDetailsForm({
   vatStatus: VatStatus;
   canUpdate: boolean;
 }) {
-  const [state, save, pending] = useActionState(saveBillingDetails, IDLE);
+  const [state, save, pending] = useActionState(saveSafely, IDLE);
   // The tax number's name and rule follow the country: a Dutch company's is its RSIN (P5).
   const [country, setCountry] = useState(values.countryCode);
   // DAC7 asks which country issued the tax number: the billing country, unless the host says otherwise.

@@ -18,7 +18,7 @@ async function requireBusinessSession(returnTo: string): Promise<void> {
 
 /** Never indexed or cached by anything but the host's own browser. */
 export const hostAgreementMetadata: Metadata = {
-  title: "Host Agreement | OpenBookings",
+  title: "Host Agreement",
   robots: { index: false, follow: false, nocache: true },
 };
 

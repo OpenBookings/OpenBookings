@@ -21,7 +21,7 @@ export function Mechanism() {
         <div className="grid gap-16 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-24">
           {/* Left — the argument */}
           <div>
-            <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+            <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
               The Concept
             </div>
             <h2 className="mb-8 font-(family-name:--font-cormorant) text-[44px] leading-[1.04] font-bold tracking-[-1px] text-white sm:text-[62px] sm:tracking-[-1.5px]">
@@ -54,10 +54,10 @@ export function Mechanism() {
           <div className="lg:pt-24">
             <div className="rounded-2xl border border-white/8 bg-mk-surface p-7 sm:p-9">
               <div className="mb-7 flex items-baseline justify-between">
-                <span className="text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+                <span className="text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
                   Anatomy of a booking
                 </span>
-                <span className="text-[11px] text-white/25">
+                <span className="text-[11px] text-white/50">
                   {EXAMPLE_NIGHTS} nights · {formatCents(EXAMPLE_NIGHTLY_CENTS)}/night
                 </span>
               </div>
@@ -68,16 +68,16 @@ export function Mechanism() {
                   <span className="font-medium tracking-[-0.01em] text-white">{money(guestPaysCents)}</span>
                 </div>
                 <div className="flex items-baseline justify-between">
-                  <span className="text-white/40">
-                    Stripe processing <span className="text-white/22">· {STRIPE_STANDARD_EEA_LABEL}, charged by Stripe</span>
+                  <span className="text-white/60">
+                    Stripe processing <span className="text-white/50">· {STRIPE_STANDARD_EEA_LABEL}, charged by Stripe</span>
                   </span>
-                  <span className="text-white/40">−{money(stripeFeeCents)}</span>
+                  <span className="shrink-0 whitespace-nowrap text-white/60">−{money(stripeFeeCents)}</span>
                 </div>
                 <div className="flex items-baseline justify-between">
-                  <span className="text-white/40">
-                    OpenBookings <span className="text-white/22">· {DEFAULT_COMMISSION_LABEL}</span>
+                  <span className="text-white/60">
+                    OpenBookings <span className="text-white/50">· {DEFAULT_COMMISSION_LABEL}</span>
                   </span>
-                  <span className="text-white/40">−{money(commissionCents)}</span>
+                  <span className="shrink-0 whitespace-nowrap text-white/60">−{money(commissionCents)}</span>
                 </div>
               </div>
 
@@ -90,28 +90,28 @@ export function Mechanism() {
 
               {/* The line items that don't exist */}
               <div className="mt-8 border-t border-dashed border-white/8 pt-6">
-                <div className="mb-4 text-[11px] font-medium tracking-[0.15em] text-white/22 uppercase">
+                <div className="mb-4 text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
                   Not on this receipt
                 </div>
                 <div className="space-y-3.5">
                   {absentFees.map((fee) => (
                     <div key={fee.label} className="flex items-baseline justify-between gap-4">
-                      <span className="text-[13px] text-white/30 line-through decoration-white/20">
+                      <span className="text-[13px] text-white/50 line-through decoration-white/30">
                         {fee.label}
                       </span>
-                      <span className="shrink-0 text-right text-[11px] text-white/22">{fee.note}</span>
+                      <span className="shrink-0 text-right text-[11px] text-white/50">{fee.note}</span>
                     </div>
                   ))}
                 </div>
               </div>
             </div>
 
-            <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/22">
+            <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/50">
               Stripe fee shown for standard EEA cards. Stripe charges it directly to your Stripe
               account and we add nothing to it. You see both fees on every payment in your Stripe
               Dashboard.
             </p>
-            <p className="mt-2 px-1 text-[11px] leading-[1.7] text-white/22">
+            <p className="mt-2 px-1 text-[11px] leading-[1.7] text-white/50">
               Tourist tax is added on top for the guest and passed on to you. It carries no commission,
               but Stripe&apos;s percentage applies to the whole payment. If a guest disputes a payment,
               Stripe may also charge you a dispute fee.

@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { reportGuestAnswer, reportReview } from "@/lib/reviews/actions";
+import { runAction } from "@/lib/run-action";
 import { RULES_PAGE } from "./labels";
 
 const NOTE_MAX = 1000;
@@ -64,7 +65,10 @@ export function ReportDialog({
     startTransition(async () => {
       setError(null);
       const input = { rule, note, goodFaith, name: shownName };
-      const result = target.kind === "review" ? await reportReview(target.id, input) : await reportGuestAnswer(target.id, input);
+      const outcome = await runAction(() =>
+        target.kind === "review" ? reportReview(target.id, input) : reportGuestAnswer(target.id, input),
+      );
+      const result = outcome.ok ? outcome.value : ({ ok: false, message: outcome.message } as const);
       if (!result.ok) return setError(result.message);
       toast.success("Reported. We've emailed you a confirmation, and we'll email you the outcome.");
       onOpenChange(false);

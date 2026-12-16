@@ -13,7 +13,6 @@ import { SearchBarOverlay } from "@/components/search/SearchBar";
 import { useRecentSearches } from "@/components/search/use-recent-searches";
 import type { RecentSearch } from "@/lib/search/recent-searches";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SlidersHorizontal } from "lucide-react";
 import { GlassBackdrop } from "@/components/GlassBackdrop";
 import type { Backdrop } from "@openbookings/images";
 import { useBackdrop } from "@openbookings/images/react";
@@ -300,10 +299,6 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
                   ))}
                 </div>
               )}
-              <button className="flex h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 font-sans text-sm text-white/80 backdrop-blur-sm transition-colors hover:bg-white/15">
-                <SlidersHorizontal className="h-4 w-4 text-white/50" />
-                Filters
-              </button>
               {dated && (
                 <Select value={sortBy} onValueChange={setSortBy}>
                   <SelectTrigger className="h-9 w-44 rounded-xl border border-white/20 bg-white/10 font-sans text-sm text-white/80 backdrop-blur-sm focus:ring-0 focus:ring-offset-0 [&>svg]:text-white/50">

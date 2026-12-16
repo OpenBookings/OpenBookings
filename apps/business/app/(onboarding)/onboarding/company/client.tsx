@@ -10,12 +10,15 @@ import { InfoTip } from "@/app/(dashboard)/dashboard/listings/property/_componen
 import { COUNTRIES, countryName } from "@/app/(dashboard)/dashboard/listings/property/_lib/countries";
 import { validVatDigits, type CompanyRules } from "@/lib/onboarding/company-ids";
 import { cn } from "@/lib/utils";
-import { completeStep, saveDraft, verifyCompanyVat } from "../actions";
+import { runAction } from "@/lib/run-action";
+import { completeStep, verifyCompanyVat } from "../actions";
+import { DraftSaveError, PhoneDraftSaveError } from "../_components/draft-save-status";
+import { useDraftSave } from "../_components/use-draft-save";
 import { OnboardingShell, StepHeading } from "../_components/shell";
 import { StepBar } from "../_components/step-bar";
 import { FIELD_INPUT, FormField } from "../_components/form-field";
 import type { OnboardingProgress } from "../_lib/progress";
-import { compactVat } from "../_lib/step-data";
+import { compactVat, DRAFT_LIMITS } from "../_lib/step-data";
 import {
   companyFormErrors,
   companyFormWarnings,
@@ -93,7 +96,9 @@ export function CompanyStep({
   const [revealed, setRevealed] = useState(() => showsRestOfForm(initial, initialVies !== null));
   const [otherTinCountry, setOtherTinCountry] = useState(initial.tinCountry !== "");
   const [pending, startTransition] = useTransition();
-  const lastSaved = useRef(JSON.stringify(initial));
+  const draft = useDraftSave("company", initial, (fieldErrors) =>
+    setServerErrors((e) => ({ ...e, ...fieldErrors })),
+  );
 
   function setValues(next: CompanyFormValues) {
     valuesRef.current = next;
@@ -136,12 +141,7 @@ export function CompanyStep({
 
   /** "Saved as you go": a draft on every blur that changed something. */
   function saveOnBlur(next: CompanyFormValues = valuesRef.current) {
-    const json = JSON.stringify(next);
-    if (json === lastSaved.current) return;
-    lastSaved.current = json;
-    void saveDraft("company", next).then((result) => {
-      if (!result.ok && result.fieldErrors) setServerErrors((e) => ({ ...e, ...result.fieldErrors }));
-    });
+    draft.save(next);
   }
 
   async function checkVat(next: CompanyFormValues = valuesRef.current) {
@@ -166,15 +166,14 @@ export function CompanyStep({
       return;
     }
     setChecking(true);
-    try {
-      const result = await verifyCompanyVat(vat);
-      if (!result.ok) return;
-      setVies({ vatNumber: vat, status: result.status, name: result.viesName, address: result.viesAddress });
-      setRevealed(true);
-      if (result.status === "verified") fillIn(result.viesName, result.viesAddress);
-    } finally {
-      setChecking(false);
-    }
+    // No answer is treated like a refused check: nothing fills in.
+    const outcome = await runAction(() => verifyCompanyVat(vat), { onSettled: () => setChecking(false) });
+    if (!outcome.ok) return;
+    const result = outcome.value;
+    if (!result.ok) return;
+    setVies({ vatNumber: vat, status: result.status, name: result.viesName, address: result.viesAddress });
+    setRevealed(true);
+    if (result.status === "verified") fillIn(result.viesName, result.viesAddress);
   }
 
   /** What VIES filled in for the number the form holds now, if it verified it. */
@@ -212,7 +211,12 @@ export function CompanyStep({
     setFormError(null);
     if (Object.keys(companyFormErrors(values)).length > 0 || badge?.kind === "invalid") return;
     startTransition(async () => {
-      const result = await completeStep("company", values);
+      const outcome = await runAction(() => completeStep("company", values));
+      if (!outcome.ok) {
+        setFormError(outcome.message);
+        return;
+      }
+      const result = outcome.value;
       if (result.ok) {
         router.push(stepPath("hotel"));
         return;
@@ -233,6 +237,7 @@ export function CompanyStep({
   );
 
   return (
+    <DraftSaveError.Provider value={draft.saveError}>
     <OnboardingShell
       progress={progress}
       current="company"
@@ -332,6 +337,7 @@ export function CompanyStep({
                 id="legalName"
                 className={FIELD_INPUT}
                 value={values.legalName}
+                maxLength={DRAFT_LIMITS.company.legalName}
                 readOnly={locked}
                 autoComplete="organization"
                 placeholder={rules.viesSharesNameAndAddress ? undefined : "As in the company register"}
@@ -352,6 +358,7 @@ export function CompanyStep({
                   placeholder="Street and number"
                   autoComplete="address-line1"
                   value={values.registeredAddress.line1}
+                  maxLength={DRAFT_LIMITS.company.line1}
                   onChange={(e) => setAddress("line1", e.target.value)}
                   onBlur={() => saveOnBlur()}
                   aria-invalid={!!errorFor("registeredAddress.line1")}
@@ -370,6 +377,7 @@ export function CompanyStep({
                     placeholder="Postal code"
                     autoComplete="postal-code"
                     value={values.registeredAddress.postalCode}
+                    maxLength={DRAFT_LIMITS.company.postalCode}
                     onChange={(e) => setAddress("postalCode", e.target.value)}
                     onBlur={() => saveOnBlur()}
                     aria-invalid={!!errorFor("registeredAddress.postalCode")}
@@ -387,6 +395,7 @@ export function CompanyStep({
                     placeholder="City"
                     autoComplete="address-level2"
                     value={values.registeredAddress.city}
+                    maxLength={DRAFT_LIMITS.company.city}
                     onChange={(e) => setAddress("city", e.target.value)}
                     onBlur={() => saveOnBlur()}
                     aria-invalid={!!errorFor("registeredAddress.city")}
@@ -439,6 +448,7 @@ export function CompanyStep({
                   className={FIELD_INPUT}
                   autoComplete="name"
                   value={values.fullName}
+                  maxLength={DRAFT_LIMITS.company.fullName}
                   readOnly={locked}
                   onChange={(e) => set("fullName", e.target.value)}
                   onBlur={() => saveOnBlur()}
@@ -452,6 +462,7 @@ export function CompanyStep({
                   autoComplete="organization-title"
                   placeholder="e.g. General manager"
                   value={values.roleTitle}
+                  maxLength={DRAFT_LIMITS.company.roleTitle}
                   readOnly={locked}
                   onChange={(e) => set("roleTitle", e.target.value)}
                   onBlur={() => saveOnBlur()}
@@ -467,8 +478,10 @@ export function CompanyStep({
             {formError}
           </p>
         )}
+        <PhoneDraftSaveError error={draft.saveError} />
       </div>
     </OnboardingShell>
+    </DraftSaveError.Provider>
   );
 }
 
@@ -525,6 +538,7 @@ function CompanyNumbers({
         <div className="grid grid-cols-[1.3fr_1fr] gap-2">
           <Input
             id="registrationCourt"
+            maxLength={DRAFT_LIMITS.company.registrationCourt}
             aria-label={registration.court.label}
             className={FIELD_INPUT}
             placeholder={registration.court.example}
@@ -535,6 +549,7 @@ function CompanyNumbers({
           />
           <Input
             id="registrationNumber"
+            maxLength={DRAFT_LIMITS.company.registrationNumber}
             aria-label={`${registration.label} number`}
             className={FIELD_INPUT}
             placeholder={registration.example}
@@ -556,6 +571,7 @@ function CompanyNumbers({
       <FormField id="registrationNumber" label={registration.label} error={errorFor("registrationNumber")}>
         <Input
           id="registrationNumber"
+          maxLength={DRAFT_LIMITS.company.registrationNumber}
           className={FIELD_INPUT}
           placeholder={registration.example}
           value={values.registrationNumber}
@@ -597,6 +613,7 @@ function CompanyNumbers({
       >
         <Input
           id="tin"
+          maxLength={DRAFT_LIMITS.company.tin}
           className={FIELD_INPUT}
           placeholder={tin.example}
           value={values.tin}

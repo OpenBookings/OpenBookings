@@ -443,7 +443,7 @@ function SearchResults({
               onClick={() => onPick(c)}
               className={cn(
                 "group flex w-full items-center gap-3 rounded-lg border bg-background px-3.5 py-3 text-left text-sm outline-none transition-colors",
-                "hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+                "hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
               )}
             >
               <BuildingIcon className="size-4 shrink-0 text-muted-foreground" />

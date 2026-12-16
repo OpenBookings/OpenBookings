@@ -24,6 +24,17 @@ describe("readSearch", () => {
     ).toEqual({ ...rome, adults: 3, children: 1, infants: 1, rooms: 2, lat: "41.9", lon: "12.5" }));
   test("an empty URL is two adults in one room, nowhere yet", () =>
     expect(readSearch(new URLSearchParams())).toEqual({ ...rome, destination: "", checkIn: "", checkOut: "" }));
+  test("a garbled count falls back to the default instead of NaN", () =>
+    expect(readSearch(new URLSearchParams("adults=abc&children=x&infants=1.5&rooms=two"))).toMatchObject({
+      adults: 2, children: 0, infants: 0, rooms: 1,
+    }));
+  test("counts are clamped to what the guest picker allows", () => {
+    expect(readSearch(new URLSearchParams("rooms=0")).rooms).toBe(1);
+    expect(readSearch(new URLSearchParams("children=-3")).children).toBe(0);
+    expect(readSearch(new URLSearchParams("adults=0")).adults).toBe(1);
+    // Never more rooms than adults.
+    expect(readSearch(new URLSearchParams("adults=2&rooms=5")).rooms).toBe(2);
+  });
 });
 
 describe("isSearchable", () => {

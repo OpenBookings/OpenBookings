@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
+import { COMMISSION_CHANGE_NOTICE_DAYS, DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
+import { HOST_TERMINATION_NOTICE_DAYS } from "@openbookings/authz/host-agreement";
+import { typicalTotalFeePercent } from "@/lib/payout-example";
 
 type AnswerPart = string | { text: string; href: string };
 
@@ -7,7 +9,7 @@ const faqs: { question: string; answer: AnswerPart[] }[] = [
   {
     question: `Is the ${DEFAULT_COMMISSION_LABEL} on top of Stripe's fees?`,
     answer: [
-      "Yes. ", { text: "Stripe's payment processing", href: "https://stripe.com/en-nl/pricing"}, ` fee is charged by Stripe directly to your Stripe account, and we add nothing to it. Your total platform cost is typically around 6% of booking revenue, and you see both fees on every payment in your Stripe Dashboard. Our ${DEFAULT_COMMISSION_LABEL} is counted on the room price including VAT, and already includes the VAT on our fee.`,
+      "Yes. ", { text: "Stripe's payment processing", href: "https://stripe.com/en-nl/pricing"}, ` fee is charged by Stripe directly to your Stripe account, and we add nothing to it. Your total platform cost is typically around ${typicalTotalFeePercent()}% of booking revenue, and you see both fees on every payment in your Stripe Dashboard. Our ${DEFAULT_COMMISSION_LABEL} is counted on the room price including VAT, and already includes the VAT on our fee.`,
     ],
   },
   {
@@ -19,7 +21,7 @@ const faqs: { question: string; answer: AnswerPart[] }[] = [
   {
     question: "What stops you from raising the rate later?",
     answer: [
-      "The rate lock: any change requires 30 days' notice by email, and never applies to bookings already made. And because the platform is open source and there's no fixed term, leaving is easy. Which is the strongest incentive we have to stay honest.",
+      `The rate lock: any change requires ${COMMISSION_CHANGE_NOTICE_DAYS} days' notice by email, and never applies to bookings already made. And because the platform is open source and there's no fixed term, leaving is easy. Which is the strongest incentive we have to stay honest.`,
     ],
   },
   {
@@ -43,7 +45,7 @@ const faqs: { question: string; answer: AnswerPart[] }[] = [
   {
     question: "Am I locked in?",
     answer: [
-      "No fixed term, we see this as an ongoing partnership rather than a set-term contract. Should your circumstances change, simply provide 30 days' notice so any existing bookings can be honoured smoothly. Your property and business data remain yours. You can download your analytics and invoices at any time.",
+      `No fixed term, we see this as an ongoing partnership rather than a set-term contract. Should your circumstances change, simply provide ${HOST_TERMINATION_NOTICE_DAYS} days' notice so any existing bookings can be honoured smoothly. Your property and business data remain yours. You can download your analytics and invoices at any time.`,
     ],
   },
 ];
@@ -70,7 +72,7 @@ export function FAQ() {
   return (
     <section id="faq" className="border-t border-white/5 bg-mk-bg px-6 py-24 sm:px-16 sm:py-[120px]">
       <div className="mx-auto max-w-[760px]">
-        <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+        <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
           Common Questions
         </div>
         <h2 className="mb-15 font-(family-name:--font-cormorant) text-[40px] leading-[1.04] font-bold tracking-[-1px] text-white sm:text-[62px] sm:tracking-[-1.5px]">

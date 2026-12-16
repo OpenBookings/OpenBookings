@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
@@ -8,6 +9,8 @@ import { BreadcrumbLabel } from "@/components/dashboard/breadcrumb-labels";
 import { PageHold, PageLoading } from "@/components/dashboard/page-loaders";
 import { RoomEditor } from "../_components/room-editor";
 import { loadRoomEditor } from "../_lib/query";
+
+export const metadata: Metadata = { title: "Room type" };
 
 interface PageProps {
   params: Promise<{ roomId: string }>;

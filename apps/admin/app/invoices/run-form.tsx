@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { runInvoiceJob, runInvoiceJobConfirmed, type JobRun } from "@/lib/invoice-job";
 import { isDryRun, JOB_STEPS, jobArgs, runSummary, runTarget } from "@/lib/invoice-job-args";
+import { withConnectionFallback } from "@/lib/run-action";
 
 const selectClass = "h-9 rounded-md border border-input bg-transparent px-3 text-sm";
 
@@ -19,6 +20,12 @@ const outcome = (run: Extract<JobRun, { kind: "done" }>) =>
         ? `Blocked (needs a human) after ${run.seconds}s`
         : `Failed (exit ${run.code}) after ${run.seconds}s`;
 
+// A run whose request never answered shows as refused, with the options as chosen.
+const runSafely = withConnectionFallback<JobRun | null, FormData>(runInvoiceJob, (_previous, _data, message) => ({
+  kind: "refused",
+  error: message,
+}));
+
 /** A run waiting for the confirm dialog: the form as submitted, what it will do, and what the step-up is bound to. */
 type Pending = { data: FormData; summary: string; target: string };
 
@@ -29,7 +36,7 @@ type Pending = { data: FormData; summary: string; target: string };
  */
 export function RunForm({ defaultMonth, production }: { defaultMonth: string; production: boolean }) {
   const router = useRouter();
-  const [run, action, pending] = useActionState<JobRun | null, FormData>(runInvoiceJob, null);
+  const [run, action, pending] = useActionState<JobRun | null, FormData>(runSafely, null);
   const [confirming, setConfirming] = useState<Pending | null>(null);
   const [confirmed, setConfirmed] = useState<JobRun | null>(null);
   const shown = confirmed ?? run;

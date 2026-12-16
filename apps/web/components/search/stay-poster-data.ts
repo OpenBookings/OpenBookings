@@ -1,4 +1,5 @@
 import { formatCents, roundHalfUp } from "@openbookings/pricing/money";
+import { formatStayRange } from "@openbookings/pricing/stay-dates";
 
 export type PriceMode = "total" | "night";
 
@@ -61,17 +62,12 @@ export function posterTags(s: Pick<StayPosterData, "refundable" | "highlights" |
   return [s.refundable ? "Free cancellation" : "Non-refundable", ...highlights];
 }
 
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "UTC" });
-const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-
-/** "4–7 Dec" within a month, "30 Nov – 2 Dec" across months. */
+/**
+ * "4–7 Dec" within a month, "30 Nov – 2 Dec" across months. Searched dates are
+ * always ahead, within the booking horizon, so the year is left out.
+ */
 export function formatDateRange(from: string, to: string): string {
-  const start = new Date(`${from}T00:00:00Z`);
-  const end = new Date(`${to}T00:00:00Z`);
-  if (start.getUTCMonth() === end.getUTCMonth() && start.getUTCFullYear() === end.getUTCFullYear()) {
-    return `${DAY.format(start)}–${DAY_MONTH.format(end)}`;
-  }
-  return `${DAY_MONTH.format(start)} – ${DAY_MONTH.format(end)}`;
+  return formatStayRange(from, to, { length: "short", withYear: "never" });
 }
 
 export function posterPrice(a: StayAvailability, mode: PriceMode): PosterPrice {

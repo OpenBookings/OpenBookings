@@ -269,7 +269,7 @@ function ImageManagerBody({
             aria-label={src ? `Replace ${label.toLowerCase()}` : `Upload ${label.toLowerCase()}`}
             className={cn(
               "absolute inset-0 flex items-center justify-center text-sm outline-none transition-colors",
-              "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               src
                 ? "items-end justify-end p-3 hover:bg-black/30"
                 : "flex-col gap-1.5 text-muted-foreground hover:bg-muted-foreground/5 hover:text-foreground",

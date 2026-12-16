@@ -8,6 +8,7 @@ import { useEditAccess, ViewOnlyHint } from "@/components/dashboard/edit-access"
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { runAction } from "@/lib/run-action";
 
 interface PublishToggleProps {
   published: boolean;
@@ -41,8 +42,8 @@ export function PublishToggle({
 
   async function toggle(next: boolean) {
     setPending(true);
-    const result = await setPublished(next);
-    setPending(false);
+    const outcome = await runAction(() => setPublished(next), { onSettled: () => setPending(false) });
+    const result = outcome.ok ? outcome.value : { ok: false, error: outcome.message };
 
     if (!result.ok) {
       toast.error(next ? "Not published" : "Not unpublished", { description: result.error });

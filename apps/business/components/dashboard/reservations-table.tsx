@@ -15,20 +15,24 @@ import {
 import { ReservationStatusBadge } from "@/components/dashboard/reservation-status";
 import type { ReservationSummary as MockReservation } from "@/components/dashboard/reservation-types";
 
+// A stay date is a calendar day, not an instant: read and written in UTC so a
+// browser west of UTC doesn't show the day before.
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
+  timeZone: "UTC",
 });
 const dateWithYearFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
+  timeZone: "UTC",
 });
 
 /** "7 Dec", or "2 Jun 2025" for a day outside this year (search reaches back years). */
-function formatStayDate(iso: string): string {
-  const date = new Date(iso);
-  return date.getFullYear() === new Date().getFullYear()
+export function formatStayDate(iso: string, now: Date = new Date()): string {
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  return date.getUTCFullYear() === now.getFullYear()
     ? dateFormatter.format(date)
     : dateWithYearFormatter.format(date);
 }
@@ -133,6 +137,18 @@ export function ReservationsTable({
                     >
                       {reservation.reference}
                     </Link>
+                  ) : onSelect ? (
+                    // The row opens on a click; this is its keyboard way in.
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSelect(reservation);
+                      }}
+                      className="rounded-xs underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+                    >
+                      {reservation.reference}
+                    </button>
                   ) : (
                     reservation.reference
                   )}

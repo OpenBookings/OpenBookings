@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { deleteMyReview, stopReviewEmailsWithToken } from '@/lib/reviews/actions';
+import { runAction } from '@/lib/run-action';
 
 /** Delete, with the booking page's inline confirm. The review can't be written again. */
 export function DeleteReviewButton({ bookingId }: { bookingId: string }) {
@@ -33,9 +34,10 @@ export function DeleteReviewButton({ bookingId }: { bookingId: string }) {
           disabled={pending}
           onClick={() =>
             startTransition(async () => {
-              const result = await deleteMyReview(bookingId);
-              if (result.ok) router.refresh();
-              else setMessage(result.message);
+              const outcome = await runAction(() => deleteMyReview(bookingId));
+              if (!outcome.ok) setMessage(outcome.message);
+              else if (outcome.value.ok) router.refresh();
+              else setMessage(outcome.value.message);
             })
           }
         >
@@ -57,21 +59,33 @@ export function DeleteReviewButton({ bookingId }: { bookingId: string }) {
  */
 export function StopReviewEmailsButton({ token }: { token: string }) {
   const [done, setDone] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   if (done) return <p className="text-[15px]">{done}</p>;
   return (
-    <Button
-      disabled={pending}
-      className="h-11 self-start bg-white text-black hover:bg-white/90"
-      onClick={() =>
-        startTransition(async () => {
-          const result = await stopReviewEmailsWithToken(token);
-          setDone(result.ok ? "Done. We won't ask you for reviews again. You can turn this back on in your account." : (result.message ?? 'Something went wrong.'));
-        })
-      }
-    >
-      {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
-      Stop review emails
-    </Button>
+    <>
+      <Button
+        disabled={pending}
+        className="h-11 self-start bg-white text-black hover:bg-white/90"
+        onClick={() =>
+          startTransition(async () => {
+            setFailed(null);
+            const outcome = await runAction(() => stopReviewEmailsWithToken(token));
+            // The request never arrived: keep the button so they can try again.
+            if (!outcome.ok) return setFailed(outcome.message);
+            const result = outcome.value;
+            setDone(result.ok ? "Done. We won't ask you for reviews again. You can turn this back on in your account." : (result.message ?? 'Something went wrong.'));
+          })
+        }
+      >
+        {pending ? <Loader2 aria-hidden className="animate-spin" /> : null}
+        Stop review emails
+      </Button>
+      {failed ? (
+        <p role="alert" className="text-[15px]">
+          {failed}
+        </p>
+      ) : null}
+    </>
   );
 }

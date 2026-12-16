@@ -80,7 +80,12 @@ function OverviewSkeleton() {
   );
 }
 
-export default function HotelPageLoading() {
+/**
+ * The property page's outline, shown while its prices and reviews load. The
+ * page checks the slug exists before anything streams (so an unknown one is
+ * a real 404), then renders the rest inside a Suspense with this as fallback.
+ */
+export function HotelPageSkeleton() {
   return (
     <div className="bg-[#0a0a0a] text-white">
       <HeroSkeleton />

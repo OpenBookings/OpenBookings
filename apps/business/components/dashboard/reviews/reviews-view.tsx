@@ -4,7 +4,7 @@ import { CountBadge } from "@/components/ui/status-badge";
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CircleCheck, Star, X } from "lucide-react";
-import { REVIEW_BANDS, type ReviewBand } from "@openbookings/pricing";
+import { REVIEW_BANDS, REVIEW_OPENS_AFTER_LABEL, type ReviewBand } from "@openbookings/pricing";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -101,7 +101,7 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
           </EmptyMedia>
           <EmptyTitle>No reviews yet</EmptyTitle>
           <EmptyDescription>
-            Guests get an invite a day after check-out. Their reviews land here for you to reply to.
+            Guests get an invite about {REVIEW_OPENS_AFTER_LABEL} after check-out. Their reviews land here for you to reply to.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
@@ -125,7 +125,7 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
       : tab === "reply"
         ? {
             title: "You're all caught up",
-            description: "New reviews arrive about a day after check-out. You'll get an email when one needs a reply.",
+            description: `New reviews arrive from about ${REVIEW_OPENS_AFTER_LABEL} after check-out. You'll get an email when one needs a reply.`,
             action: { label: `See all ${counts.all} reviews`, run: () => setTab("all") },
           }
         : tab === "checking"

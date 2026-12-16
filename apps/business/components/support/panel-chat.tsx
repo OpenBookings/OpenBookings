@@ -175,7 +175,7 @@ function Composer({
   return (
     <ComposerShell below={below}>
       <AttachmentChips files={files} onRemove={(id) => setFiles((prev) => prev.filter((f) => f.id !== id))} />
-      <div className="flex items-end gap-1 rounded-xl border bg-popover p-1.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+      <div className="flex items-end gap-1 rounded-xl border bg-popover p-1.5 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring">
         <AttachButton files={files} onChange={setFiles} className="size-9 rounded-lg" />
         <Textarea
           ref={autoFocusRef}

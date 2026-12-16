@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { SiteHeader } from "@/components/dashboard/site-header";
 import { SecurityPanel } from "./security-panel";
 import { CookieSettingsButton } from "@/components/CookieSettingsButton";
+
+export const metadata: Metadata = { title: "Security" };
 
 export default function SecurityPage() {
   return (

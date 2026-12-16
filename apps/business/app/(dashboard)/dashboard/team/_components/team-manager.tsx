@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
 import { isPropertyScoped, type HostRole } from "@openbookings/authz/permissions";
 import { ROLE_INFO, ROLE_ORDER, assignableRoles, roleLabel } from "@openbookings/authz/role-guide";
+import { INVITATION_EXPIRES_IN_DAYS } from "@openbookings/auth/invitation";
 import { useStepUp } from "@/components/security/step-up-dialog";
 import {
   AlertDialog,
@@ -355,7 +356,7 @@ function AccessDialog(props: {
             <DialogDescription>
               {member
                 ? "Changes apply straight away. Giving someone the owner or general manager role asks you to confirm it's you."
-                : "They get an email with a link. The invitation is open for 7 days; they sign in with this address to accept."}
+                : `They get an email with a link. The invitation is open for ${INVITATION_EXPIRES_IN_DAYS} days; they sign in with this address to accept.`}
             </DialogDescription>
           </DialogHeader>
 
