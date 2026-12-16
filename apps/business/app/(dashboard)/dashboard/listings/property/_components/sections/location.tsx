@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { runAction } from "@/lib/run-action";
 import { cn } from "@/lib/utils";
 import { saveHighlights, saveLocation } from "../../_lib/actions";
 import { hasPin } from "../../_lib/geo";
@@ -334,11 +335,18 @@ function LocationFields({
 
   async function persistHighlights() {
     setSavingHighlights(true);
-    await saveHighlights(
-      property.id,
-      rows.map(({ label, icon, distance }) => ({ label, icon, distance })),
+    const outcome = await runAction(
+      () =>
+        saveHighlights(
+          property.id,
+          rows.map(({ label, icon, distance }) => ({ label, icon, distance })),
+        ),
+      { onSettled: () => setSavingHighlights(false) },
     );
-    setSavingHighlights(false);
+    if (!outcome.ok) {
+      toast.error("Not saved", { description: outcome.message });
+      return;
+    }
     toast.success("Saved", { description: "Nearby highlights are up to date." });
   }
 

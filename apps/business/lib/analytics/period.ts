@@ -1,3 +1,4 @@
+import { isIsoDate } from "../iso-date";
 import type { Granularity, IsoDate } from "./types";
 
 /**
@@ -8,7 +9,6 @@ import type { Granularity, IsoDate } from "./types";
  * year and is nearly impossible to reproduce on purpose.
  */
 const DAY_MS = 86_400_000;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function toUtc(date: IsoDate): number {
   const [y, m, d] = date.split("-").map(Number);
@@ -17,12 +17,6 @@ function toUtc(date: IsoDate): number {
 
 function fromUtc(ms: number): IsoDate {
   return new Date(ms).toISOString().slice(0, 10);
-}
-
-/** True only for a well-formed date that survives a round trip, so "2026-13-45" fails. */
-function isIsoDate(value: unknown): value is IsoDate {
-  if (typeof value !== "string" || !ISO_DATE.test(value)) return false;
-  return fromUtc(toUtc(value)) === value;
 }
 
 export function addDays(date: IsoDate, days: number): IsoDate {

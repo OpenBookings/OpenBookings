@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { adminEscalateItem, adminKeepItem, adminRemoveItem, adminRestoreItem } from "@/lib/moderation-actions";
 import { KEEP_REASON_MAX, RULE_OPTIONS, type ItemView, type Rule, type Segment, type Tone } from "@/lib/moderation-view";
 import { cn } from "@/lib/utils";
+import { runAction } from "@/lib/run-action";
 
 const TONE: Record<Tone, string> = {
   amber: "bg-amber-100 text-amber-900",
@@ -96,7 +97,8 @@ export function ReviewItem({ view }: { view: ItemView }) {
   const keep = () =>
     startKeep(async () => {
       setError(null);
-      const result = await adminKeepItem(view.item, view.version, keepReason.trim() || null);
+      const outcome = await runAction(() => adminKeepItem(view.item, view.version, keepReason.trim() || null));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) setError(result.error);
     });
 
@@ -174,7 +176,8 @@ export function ReviewItem({ view }: { view: ItemView }) {
               onClick={() =>
                 startRecording(async () => {
                   setError(null);
-                  const result = await adminEscalateItem(view.item, escalationNote);
+                  const outcome = await runAction(() => adminEscalateItem(view.item, escalationNote));
+                  const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
                   if (!result.ok) setError(result.error);
                   else setEscalating(false);
                 })

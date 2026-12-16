@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { saveDraft } from "../actions";
 import { SmallHotelEnquiry } from "../_components/small-hotel-enquiry";
 import { stepPath } from "../steps";
+import { runAction } from "@/lib/run-action";
 
 /** The welcome card's foot: the room-minimum link (a contact form for smaller hotels) and Start. */
 export function WelcomeActions() {
@@ -19,7 +20,8 @@ export function WelcomeActions() {
     setError(null);
     startTransition(async () => {
       // Creates the wizard row; from here on the host resumes, not restarts.
-      const result = await saveDraft("company", {});
+      const outcome = await runAction(() => saveDraft("company", {}));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         setError(result.error);
         return;

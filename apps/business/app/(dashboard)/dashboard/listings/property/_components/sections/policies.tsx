@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ShieldCheckIcon } from "lucide-react";
+import { toast } from "sonner";
 import { AGE_RANGES, TIER_LABELS, TIER_SUMMARIES, type PropertyCancellationTier } from "@openbookings/pricing";
 import {
   Field,
@@ -19,6 +20,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useEditAccess } from "@/components/dashboard/edit-access";
+import { runAction } from "@/lib/run-action";
 import { keepCancellationTier, savePolicies } from "../../_lib/actions";
 import { PAYMENT_METHODS } from "../../_lib/schema";
 import type { FormState, PropertyEditorData } from "../../_lib/types";
@@ -380,7 +382,12 @@ function KeepTier({
         variant="outline"
         size="sm"
         disabled={disabled || pending || !canEdit}
-        onClick={() => startTransition(async () => void (await keepCancellationTier(propertyId)))}
+        onClick={() =>
+          startTransition(async () => {
+            const outcome = await runAction(() => keepCancellationTier(propertyId));
+            if (!outcome.ok) toast.error("Not saved", { description: outcome.message });
+          })
+        }
       >
         Keep {TIER_LABELS[tier]}
       </Button>

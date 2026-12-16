@@ -32,6 +32,7 @@ import {
   type TouristTaxChargeInput,
 } from "../../_lib/tourist-tax-schema";
 import { ExampleCalculator } from "./example-calculator";
+import { runAction } from "@/lib/run-action";
 
 /** A charge as typed: numbers stay strings until they are saved. */
 interface ChargeDraft {
@@ -172,7 +173,8 @@ export function RuleDialog({
     setError(null);
     startTransition(async () => {
       // The amounts go as typed; the server reads them into cents again.
-      const result = await addTouristTaxRule(propertyId, draft);
+      const outcome = await runAction(() => addTouristTaxRule(propertyId, draft));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         setError(result.error);
         return;

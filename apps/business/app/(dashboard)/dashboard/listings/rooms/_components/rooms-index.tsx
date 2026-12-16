@@ -46,6 +46,7 @@ import { archiveRoom, createRoom, reorderRooms, setRoomPublished } from "../_lib
 import { roomSummary } from "../_lib/derive";
 import type { RoomsIndexData } from "../_lib/query";
 import type { RoomListItem } from "../_lib/types";
+import { runAction } from "@/lib/run-action";
 
 const roomHref = (id: string) => `/dashboard/listings/rooms/${id}`;
 
@@ -71,7 +72,8 @@ export function RoomsIndex({ data }: { data: RoomsIndexData }) {
 
   async function addRoom() {
     setCreating(true);
-    const result = await createRoom(data.property.id);
+    const outcome = await runAction(() => createRoom(data.property.id));
+    const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
     if (!result.ok) {
       setCreating(false);
       toast.error("Could not add a room type", { description: result.error });
@@ -83,10 +85,13 @@ export function RoomsIndex({ data }: { data: RoomsIndexData }) {
 
   async function persistOrder(next: RoomListItem[], previous: RoomListItem[]) {
     setRooms(next);
-    const result = await reorderRooms(
-      data.property.id,
-      next.map((r) => r.id),
+    const outcome = await runAction(() =>
+      reorderRooms(
+        data.property.id,
+        next.map((r) => r.id),
+      ),
     );
+    const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
     if (!result.ok) {
       setRooms(previous);
       toast.error("Order not saved", { description: result.error });
@@ -291,8 +296,8 @@ function ArchiveRoomDialog({
   async function archive() {
     if (!room) return;
     setPending(true);
-    const result = await archiveRoom(room.id);
-    setPending(false);
+    const outcome = await runAction(() => archiveRoom(room.id), { onSettled: () => setPending(false) });
+    const result = outcome.ok ? outcome.value : ({ ok: false, code: undefined, error: outcome.message } as const);
     if (!result.ok) {
       if (result.code === "future_bookings") setBlocked(result.error);
       else toast.error("Not archived", { description: result.error });
@@ -308,8 +313,8 @@ function ArchiveRoomDialog({
   async function unpublish() {
     if (!room) return;
     setPending(true);
-    const result = await setRoomPublished(room.id, false);
-    setPending(false);
+    const outcome = await runAction(() => setRoomPublished(room.id, false), { onSettled: () => setPending(false) });
+    const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
     if (!result.ok) {
       toast.error("Not unpublished", { description: result.error });
       return;

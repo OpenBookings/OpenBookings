@@ -16,6 +16,7 @@ import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { goLive } from "@/lib/go-live/actions";
 import { stillNeeded, type ChecklistRow, type GoLiveBlocker, type StripeState } from "@/lib/go-live/checklist";
 import { cn } from "@/lib/utils";
+import { runAction } from "@/lib/run-action";
 
 const SUPPORT_MAILTO = "mailto:support@openbookings.co";
 
@@ -193,7 +194,8 @@ function GoLiveButton({ data, enabled }: { data: SetupPanelData; enabled: boolea
 
   function submit() {
     startTransition(async () => {
-      const result = await goLive(data.propertyId);
+      const outcome = await runAction(() => goLive(data.propertyId));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (result.ok) {
         posthog.capture("property_went_live");
         toast.success(`${data.hotelName} is live`, { description: "Guests can find and book it now." });

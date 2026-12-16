@@ -25,6 +25,7 @@ import {
 import type { OnboardingProgress } from "../_lib/progress";
 import type { OnboardingStatus } from "../_lib/status";
 import { STEP_HEADINGS, stepPath } from "../steps";
+import { runAction } from "@/lib/run-action";
 
 export type { AgreementAccepted, AgreementRequest } from "../_lib/agreement-view";
 
@@ -76,7 +77,8 @@ export function AgreementStep({
   function accept() {
     setError(null);
     startTransition(async () => {
-      const result = await signHostAgreement({ authorised: true });
+      const outcome = await runAction(() => signHostAgreement({ authorised: true }));
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -171,7 +173,8 @@ function WaitingPanel({
   function resend() {
     setNotice(null);
     startTransition(async () => {
-      const result = await resendSignature();
+      const outcome = await runAction(() => resendSignature());
+      const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (result.ok) {
         onResent(new Date(result.expiresAt).toISOString());
         setNotice({ error: false, text: "Sent again, with a new link." });
@@ -182,8 +185,13 @@ function WaitingPanel({
   }
 
   function cancel() {
+    setNotice(null);
     startTransition(async () => {
-      await cancelSignature();
+      const outcome = await runAction(() => cancelSignature());
+      if (!outcome.ok) {
+        setNotice({ error: true, text: outcome.message });
+        return;
+      }
       onCancelled();
     });
   }
@@ -239,7 +247,8 @@ function AskSomeoneElse({
     event.preventDefault();
     setError(null);
     startTransition(async () => {
-      const result = await requestSignature({ name, role, email });
+      const outcome = await runAction(() => requestSignature({ name, role, email }));
+      const result = outcome.ok ? outcome.value : ({ ok: false, fieldErrors: undefined, error: outcome.message } as const);
       if (result.ok) {
         setErrors({});
         onSent({ signerName: name.trim(), signerRole: role.trim(), signerEmail: email.trim(), expiresAt: new Date(result.expiresAt).toISOString() });

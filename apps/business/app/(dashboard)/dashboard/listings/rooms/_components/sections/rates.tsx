@@ -53,6 +53,7 @@ import { setBaseRate } from "../../../rates-availability/_lib/actions";
 import type { NonRefundableWarning } from "../../_lib/refundable-guard";
 import { centsToInput } from "@openbookings/pricing/money";
 import type { RoomSectionProps } from "./props";
+import { runAction } from "@/lib/run-action";
 
 /**
  * The rates sold on this room. Each rate saves from its own Sheet, so this
@@ -97,8 +98,12 @@ export function RatesSection({ data }: RoomSectionProps) {
   async function toggle(rate: RatePlanRecord, active: boolean, confirmed = false) {
     setTogglingId(rate.id);
     setNotice(null);
-    const result = await setRateActive(room.id, rate.id, active, confirmed);
-    setTogglingId(null);
+    const outcome = await runAction(() => setRateActive(room.id, rate.id, active, confirmed), {
+      onSettled: () => setTogglingId(null),
+    });
+    const result = outcome.ok
+      ? outcome.value
+      : ({ ok: false, code: undefined, warnings: undefined, error: outcome.message } as const);
     if (!result.ok && result.code === "non_refundable" && result.warnings) {
       setAsking({ rate, active, warnings: result.warnings });
       return;
@@ -113,7 +118,8 @@ export function RatesSection({ data }: RoomSectionProps) {
   }
 
   async function duplicate(rate: RatePlanRecord) {
-    const result = await duplicateRate(room.id, rate.id);
+    const outcome = await runAction(() => duplicateRate(room.id, rate.id));
+    const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
     if (!result.ok) {
       toast.error("Not duplicated", { description: result.error });
       return;
@@ -133,8 +139,10 @@ export function RatesSection({ data }: RoomSectionProps) {
     const twins = featuredTwinIds(rates, room.featuredRateId);
     setStarringId(rate?.id ?? previous?.id ?? null);
     setNotice(null);
-    const result = await setFeaturedRate(room.id, rate?.id ?? null);
-    setStarringId(null);
+    const outcome = await runAction(() => setFeaturedRate(room.id, rate?.id ?? null), {
+      onSettled: () => setStarringId(null),
+    });
+    const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
     if (!result.ok) {
       setNotice(result.error);
       return;
@@ -373,8 +381,10 @@ export function RatesSection({ data }: RoomSectionProps) {
         onUsePrice={async (cents) => {
           if (!asking) return;
           setAnswering(true);
-          const priced = await setBaseRate({ ratePlanId: asking.rate.id, bar: centsToInput(cents) });
-          setAnswering(false);
+          const outcome = await runAction(() => setBaseRate({ ratePlanId: asking.rate.id, bar: centsToInput(cents) }), {
+            onSettled: () => setAnswering(false),
+          });
+          const priced = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
           setAsking(null);
           if (priced.ok) await toggle(asking.rate, asking.active);
           else setNotice(priced.error);
@@ -419,8 +429,8 @@ function ArchiveRateDialog({
   async function archive() {
     if (!rate) return;
     setPending(true);
-    const result = await archiveRate(roomId, rate.id);
-    setPending(false);
+    const outcome = await runAction(() => archiveRate(roomId, rate.id), { onSettled: () => setPending(false) });
+    const result = outcome.ok ? outcome.value : ({ ok: false, code: undefined, error: outcome.message } as const);
     if (!result.ok) {
       setBlocked({
         message: result.error,
@@ -467,8 +477,11 @@ function ArchiveRateDialog({
               onClick={async (e) => {
                 e.preventDefault();
                 setPending(true);
-                await onDeactivate(rate);
-                setPending(false);
+                try {
+                  await onDeactivate(rate);
+                } finally {
+                  setPending(false);
+                }
                 onClose();
               }}
             >

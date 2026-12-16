@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { replyToReview, skipReviewReply, type ReplyActionResult } from "@/lib/reviews/actions";
 import { lastHandling, needsReply, type HostReview } from "@/lib/reviews/shape";
 import { ReportDialog } from "./report-dialog";
+import { runAction } from "@/lib/run-action";
 
 type Mode = "public" | "private";
 
@@ -141,7 +142,8 @@ export function ReplyDock({ review }: { review: HostReview }) {
 
   const markSkipped = (value: boolean) =>
     startTransition(async () => {
-      const result = await skipReviewReply(review.id, value);
+      const outcome = await runAction(() => skipReviewReply(review.id, value));
+      const result = outcome.ok ? outcome.value : ({ ok: false, message: outcome.message } as const);
       if (!result.ok) toast.error(result.message);
       else toast.success(value ? "Marked as no reply needed" : "Back in To reply");
     });
@@ -150,7 +152,8 @@ export function ReplyDock({ review }: { review: HostReview }) {
     if (!mode) return;
     setError(null);
     startTransition(async () => {
-      const result = await replyToReview(review.id, { mode, body: text });
+      const outcome = await runAction(() => replyToReview(review.id, { mode, body: text }));
+      const result = outcome.ok ? outcome.value : ({ ok: false, message: outcome.message } as const);
       if (!result.ok) {
         setError(result.message);
         return;
