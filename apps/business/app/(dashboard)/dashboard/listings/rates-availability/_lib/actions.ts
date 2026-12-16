@@ -22,6 +22,8 @@ import {
 import { VERSION_SQL } from "./ari-query";
 import { dateRange, isoDate, MAX_RANGE_DAYS } from "./date-range";
 import { groupConsecutiveDates } from "./runs";
+import { changeDates, MAX_PUBLISH_WINDOWS, uncoveredDate } from "./publish-windows";
+import { BASE_RATE_ABOVE_ZERO, NIGHT_PRICE_ABOVE_ZERO } from "./price-floor";
 import { getServerSession } from "@/lib/auth";
 import { clientIpOrNull } from "@/lib/client-ip";
 import { euroCents } from "@/lib/euro-input";
@@ -323,8 +325,8 @@ const ratePlanSchema = z
   .object({
     roomId: z.string().uuid(),
     name: z.string().min(1).max(100),
-    /** The base rate as typed ("89,50"), stored as cents. */
-    bar: euroCents.pipe(z.number().int().min(0)),
+    /** The base rate as typed ("89,50"), stored as cents. Above zero, like `setBaseRate`. */
+    bar: euroCents.pipe(z.number().int().min(1, BASE_RATE_ABOVE_ZERO)),
     // EUR only: prices, commission and refunds are all computed in euro cents,
     // and a plan in another currency would be charged and displayed as if it were.
     currency: z.literal("EUR"),
@@ -409,7 +411,7 @@ const baseRateSchema = z.object({
   // Above zero: a zero base rate is how a rate created in the Rooms editor
   // says "not priced yet", and the editor refuses to put one on sale.
   /** As typed ("89,50"), stored as cents. */
-  bar: euroCents.pipe(z.number().int().min(1, "Enter a base rate above 0")),
+  bar: euroCents.pipe(z.number().int().min(1, BASE_RATE_ABOVE_ZERO)),
   /** The host has seen the Non-refundable warning and chose to save anyway. */
   confirmed: z.boolean().optional(),
 });
@@ -635,9 +637,10 @@ const ariChangeSchema = z.discriminatedUnion("type", [
     dates,
     /**
      * The nightly price as text ("120.25"), stored as cents. Null clears the
-     * override and lets the plan's BAR show through again.
+     * override and lets the plan's BAR show through again. Above zero, like
+     * the base rate: a free night is never what a host meant.
      */
-    price: euroCents.pipe(z.number().int().min(0)).nullable(),
+    price: euroCents.pipe(z.number().int().min(1, NIGHT_PRICE_ABOVE_ZERO)).nullable(),
     label: z.string().max(100).nullable().default(null),
   }),
   z.object({
@@ -680,17 +683,31 @@ export type AriChange = z.infer<typeof ariChangeSchema>;
 /** What the client sends: prices still as the text the host typed. */
 export type AriChangeInput = z.input<typeof ariChangeSchema>;
 
+const publishWindow = z
+  .object({
+    /** A window the grid loaded while the host was drafting. */
+    from: isoDate,
+    to: isoDate,
+    /** `AriGridData.version` for exactly that window, as the grid loaded it. */
+    version: z.string().min(1).max(64),
+  })
+  .refine((w) => w.to >= w.from, { message: "End date must not be before the start date" });
+
 const publishSchema = z.object({
   propertyId: z.string().uuid(),
-  /** The window the host was looking at — what `version` was computed over. */
-  from: isoDate,
-  to: isoDate,
-  /** `AriGridData.version` from the grid the edits were made against. */
-  version: z.string().min(1).max(64),
+  /**
+   * Every window holding a staged date, each with the version the edits were
+   * made against. A draft can span weeks the host stepped through, so one
+   * visible window's version is not enough: see `publish-windows.ts`.
+   */
+  windows: z.array(publishWindow).min(1).max(MAX_PUBLISH_WINDOWS),
   changes: z.array(ariChangeSchema).min(1).max(500),
 });
 
 export type PublishInput = z.input<typeof publishSchema>;
+
+const STALE_MESSAGE =
+  "These dates changed while you were editing. Reload to see the current rates, then publish again.";
 
 export type PublishResult =
   | { ok: true; affected: number; version: string }
@@ -727,8 +744,14 @@ export async function publishAriChanges(
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   const data = parsed.data;
 
-  if (data.to < data.from) {
-    return { ok: false, error: "End date must not be before the start date" };
+  // Every staged date must sit in a window whose version travels with it.
+  // One that doesn't was never checked against anything the host saw.
+  if (uncoveredDate(data.windows, changeDates(data.changes)) !== null) {
+    return {
+      ok: false,
+      error: STALE_MESSAGE,
+      stale: true,
+    };
   }
 
   const session = await requireSession();
@@ -785,20 +808,20 @@ export async function publishAriChanges(
         }
       }
 
-      // Read the version inside the transaction, so nothing can slip in
-      // between the check and the writes it is guarding.
-      const current = await one<{ version: string }>(VERSION_SQL, [
-        userId,
-        data.propertyId,
-        data.from,
-        data.to,
-      ]);
-      const currentVersion = current?.version ?? "empty";
-      if (currentVersion !== data.version) {
-        throw new PublishError(
-          "These dates changed while you were editing. Reload to see the current rates, then publish again.",
-          { stale: true, version: currentVersion },
-        );
+      // Read the versions inside the transaction, so nothing can slip in
+      // between the check and the writes it is guarding. Every window the
+      // draft touches, not only the one on screen.
+      for (const window of data.windows) {
+        const current = await one<{ version: string }>(VERSION_SQL, [
+          userId,
+          data.propertyId,
+          window.from,
+          window.to,
+        ]);
+        const currentVersion = current?.version ?? "empty";
+        if (currentVersion !== window.version) {
+          throw new PublishError(STALE_MESSAGE, { stale: true, version: currentVersion });
+        }
       }
 
       let affected = 0;
@@ -811,12 +834,13 @@ export async function publishAriChanges(
     revalidatePath(ROUTE);
 
     // Re-read outside the transaction: the caller needs the version its next
-    // publish will be checked against.
+    // publish will be checked against (the last window: the one on screen).
+    const last = data.windows[data.windows.length - 1];
     const after = await query<{ version: string }>(VERSION_SQL, [
       userId,
       data.propertyId,
-      data.from,
-      data.to,
+      last.from,
+      last.to,
     ]);
 
     return { ok: true, affected: result, version: after[0]?.version ?? "empty" };

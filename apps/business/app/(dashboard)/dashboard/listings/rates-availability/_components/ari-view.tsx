@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { useEditAccess } from "@/components/dashboard/edit-access";
 import { Button } from "@/components/ui/button";
+import { runAction } from "@/lib/run-action";
+import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes";
 import { AriToolbar } from "./ari-toolbar";
 import { AriGrid } from "./ari-grid";
 import { AriDetailPanel } from "./ari-detail-panel";
@@ -15,6 +17,7 @@ import { RangeActionBar } from "./range-action-bar";
 import { roomHasIssues } from "../_lib/runs";
 import { useAriDraft } from "../_lib/use-ari-draft";
 import { publishAriChanges } from "../_lib/actions";
+import { changeDates, recordWindow, windowsForDates, type VersionedWindow } from "../_lib/publish-windows";
 import { RATES_CONFIRMATION_REQUIRED } from "../_lib/rates-confirmation";
 import { RatesConfirmationDialog } from "./rates-confirmation-dialog";
 import type {
@@ -42,7 +45,8 @@ import type {
  */
 
 interface AriViewProps {
-  data: AriGridData;
+  /** `today` is the property's own date; the demo grid has none, so the browser's stands in. */
+  data: AriGridData & { today?: string };
   startDate: string;
   windowDays: number;
   /**
@@ -81,6 +85,8 @@ export function AriView({ data, startDate, windowDays, rates }: AriViewProps) {
     !rates.confirmed && rates.canConfirm,
   );
   const draft = useAriDraft();
+  // A draft is lost by walking away: links out of the grid and tab closes ask first.
+  useUnsavedChangesGuard(draft.count > 0);
   // View-only roles browse the grid and its details but stage nothing.
   const { canEdit } = useEditAccess();
   const [publishing, setPublishing] = React.useState(false);
@@ -136,6 +142,20 @@ export function AriView({ data, startDate, windowDays, rates }: AriViewProps) {
   }
 
   /**
+   * The version of every window loaded while drafting. The draft survives
+   * stepping through weeks, so a publish must be checked against each week
+   * its edits were made on, not only the one on screen.
+   */
+  const visibleWindow: VersionedWindow = {
+    from: data.dates[0] ?? startDate,
+    to: data.dates[data.dates.length - 1] ?? startDate,
+    version: data.version,
+  };
+  const [loadedWindows, setLoadedWindows] = React.useState<VersionedWindow[]>(() => [visibleWindow]);
+  const nextWindows = recordWindow(loadedWindows, visibleWindow, draft.count > 0);
+  if (nextWindows !== loadedWindows) setLoadedWindows(nextWindows);
+
+  /**
    * Publish the draft.
    *
    * The window and version travel with it: the server refuses the write
@@ -145,35 +165,38 @@ export function AriView({ data, startDate, windowDays, rates }: AriViewProps) {
   const publish = async () => {
     if (draft.count === 0 || publishing) return;
     setPublishing(true);
-    try {
-      const result = await publishAriChanges({
-        propertyId: data.propertyId,
-        from: data.dates[0],
-        to: data.dates[data.dates.length - 1],
-        version: data.version,
-        changes: draft.changes,
-      });
-
-      if (!result.ok) {
-        // The draft is kept: once confirmed, the same publish goes through.
-        if (result.code === RATES_CONFIRMATION_REQUIRED) setConfirmOpen(true);
-        else toast.error(result.error);
-        return;
-      }
-
-      // Only now: a draft cleared before the write lands leaves the host with
-      // nothing to retry and no record of what they had queued.
-      draft.discard();
-      setSelection(null);
-      toast.success(
-        `Published ${draft.count} change${draft.count === 1 ? "" : "s"}.`,
-      );
-      startTransition(() => router.refresh());
-    } catch {
+    const outcome = await runAction(
+      () =>
+        publishAriChanges({
+          propertyId: data.propertyId,
+          // Every window holding a staged date, each with its own version.
+          // Should one be missing, the server refuses rather than guessing.
+          windows: windowsForDates(loadedWindows, changeDates(draft.changes)),
+          changes: draft.changes,
+        }),
+      { onSettled: () => setPublishing(false) },
+    );
+    if (!outcome.ok) {
       toast.error("Could not publish. Your changes are still here — try again.");
-    } finally {
-      setPublishing(false);
+      return;
     }
+    const result = outcome.value;
+
+    if (!result.ok) {
+      // The draft is kept: once confirmed, the same publish goes through.
+      if (result.code === RATES_CONFIRMATION_REQUIRED) setConfirmOpen(true);
+      else toast.error(result.error);
+      return;
+    }
+
+    // Only now: a draft cleared before the write lands leaves the host with
+    // nothing to retry and no record of what they had queued.
+    draft.discard();
+    setSelection(null);
+    toast.success(
+      `Published ${draft.count} change${draft.count === 1 ? "" : "s"}.`,
+    );
+    startTransition(() => router.refresh());
   };
 
   const updateParams = (next: Record<string, string>) => {
@@ -248,9 +271,7 @@ export function AriView({ data, startDate, windowDays, rates }: AriViewProps) {
           issuesOnly={issuesOnly}
           pending={pending}
           onShift={shiftDays}
-          onToday={() =>
-            updateParams({ start: new Date().toISOString().split("T")[0] })
-          }
+          onToday={() => updateParams({ start: data.today ?? browserToday() })}
           onWindowChange={(days) => updateParams({ days: String(days) })}
           onStayLengthChange={(nights) =>
             updateParams({ stay: String(nights) })
@@ -344,6 +365,12 @@ export function AriView({ data, startDate, windowDays, rates }: AriViewProps) {
       />
     </>
   );
+}
+
+/** The browser's local date: only for the demo grid, which has no property. */
+function browserToday(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().split("T")[0];
 }
 
 /**

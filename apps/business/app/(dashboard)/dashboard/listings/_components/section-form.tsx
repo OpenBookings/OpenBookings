@@ -9,7 +9,19 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { withConnectionFallback } from "@/lib/run-action";
 import type { FormState } from "../_lib/editor";
+import {
+  afterConnectionFailure,
+  afterDiscard,
+  afterSave,
+  initialSectionState,
+  toFormState,
+  type SectionFormState,
+} from "../_lib/section-form-state";
+
+/** Discard goes through the action queue too, so it can't race a save. */
+type SectionPayload = FormData | "discard";
 
 interface SectionFormProps<T> {
   /** Used for the heading, the toast, and the posthog event's `section` property. */
@@ -76,11 +88,16 @@ export function SectionForm<T>({
   onReset,
   children,
 }: SectionFormProps<T>) {
-  const [state, formAction, pending] = React.useActionState(action, {
-    values: initialValues,
-    errors: null,
-    success: false,
-  });
+  const sectionAction = React.useMemo(
+    () =>
+      withConnectionFallback<SectionFormState<T>, SectionPayload>(
+        async (prev, payload) =>
+          payload === "discard" ? afterDiscard(prev) : afterSave(prev, await action(toFormState(prev), payload)),
+        (prev, _payload, message) => afterConnectionFailure(prev, message),
+      ),
+    [action],
+  );
+  const [state, formAction, pending] = React.useActionState(sectionAction, initialSectionState(initialValues));
   const [dirty, setDirty] = React.useState(false);
   const { canEdit } = useEditAccess();
   const formRef = React.useRef<HTMLFormElement>(null);
@@ -89,6 +106,8 @@ export function SectionForm<T>({
     ([, messages]) => (messages?.length ?? 0) > 0,
   );
 
+  // Keyed on the state object, not `state.success`: two saves in a row both
+  // succeed, and the second must clear the dirty flag too.
   React.useEffect(() => {
     if (!state.success) return;
     // The server action's result is the only signal that the form is saved, and
@@ -99,7 +118,7 @@ export function SectionForm<T>({
     onDirtyChange?.(false);
     toast.success("Saved", { description: `${title} is up to date.` });
     posthog.capture(analyticsEvent, { section: sectionId });
-  }, [state.success, sectionId, title, onDirtyChange, analyticsEvent]);
+  }, [state, sectionId, title, onDirtyChange, analyticsEvent]);
 
   // Guide the host to the first problem rather than making them hunt for the
   // red outline. Focus, not just scroll: it also announces to a screen reader.
@@ -143,6 +162,14 @@ export function SectionForm<T>({
       >
         <input type="hidden" name={entityField} value={entityId} />
 
+        {state.formError && (
+          <Alert variant="destructive" role="alert" className="mb-6">
+            <AlertCircleIcon />
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{state.formError}</AlertDescription>
+          </Alert>
+        )}
+
         {errorEntries.length > 0 && (
           <Alert variant="destructive" role="alert" className="mb-6">
             <AlertCircleIcon />
@@ -170,8 +197,9 @@ export function SectionForm<T>({
           </Alert>
         )}
 
-        {/* View-only roles see the fields, disabled. */}
-        <EditFieldset>{children(state, pending, markDirty)}</EditFieldset>
+        {/* View-only roles see the fields, disabled. Keyed on Discard's generation
+            so every field remounts with the last saved values as its default. */}
+        <EditFieldset key={state.generation}>{children(state, pending, markDirty)}</EditFieldset>
       </form>
 
       <div className="flex items-center justify-between gap-3 border-t px-6 py-4">
@@ -180,15 +208,17 @@ export function SectionForm<T>({
         </p>
         <div className="flex items-center gap-2">
           <Button
-            type="reset"
+            type="button"
             variant="ghost"
             size="sm"
-            form={`section-${sectionId}`}
             disabled={pending || !dirty}
             onClick={() => {
+              // Not a form reset: that restores the DOM defaults, which after a
+              // rejected save are the rejected values. Back to the saved ones.
               setDirty(false);
               onDirtyChange?.(false);
               onReset?.();
+              React.startTransition(() => formAction("discard"));
             }}
           >
             Discard

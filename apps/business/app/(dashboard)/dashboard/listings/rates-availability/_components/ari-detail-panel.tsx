@@ -45,7 +45,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DraftEdit } from "../_lib/use-ari-draft";
 import type { PriceStep } from "@openbookings/pricing";
-import { centsToInput, formatCents, parseEuroInput, roundHalfUp } from "@openbookings/pricing/money";
+import { centsToInput, formatCents, roundHalfUp } from "@openbookings/pricing/money";
+import { parseNightPrice } from "../_lib/price-floor";
 
 /**
  * Explains a number, and stages the one-click changes to it.
@@ -878,8 +879,8 @@ function StagePriceForm({
       })),
     );
 
-  // "89,50" and "89.5" both mean 8950 cents.
-  const parsed = parseEuroInput(value);
+  // "89,50" and "89.5" both mean 8950 cents. Zero is refused, like the base rate.
+  const parsed = parseNightPrice(value);
   const typed = value.trim() !== "";
 
   return (

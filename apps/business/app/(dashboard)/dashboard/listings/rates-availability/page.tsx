@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -5,6 +6,7 @@ import { BedDoubleIcon, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getServerSession } from "@/lib/auth";
+import { isIsoDate } from "@/lib/iso-date";
 import { pageAccess } from "@/lib/page-access";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { EditAccessProvider } from "@/components/dashboard/edit-access";
@@ -15,9 +17,11 @@ import {
 } from "@openbookings/authz";
 import { PageHold, PageLoading } from "@/components/dashboard/page-loaders";
 import { AriView } from "./_components/ari-view";
-import { addDays, loadAriGrid, toIsoDate } from "./_lib/ari-query";
+import { addDays, loadAriGrid, propertyToday, toIsoDate } from "./_lib/ari-query";
 import { buildMockAriGrid } from "./_lib/mock-ari";
 import { STAY_LENGTHS } from "./_lib/types";
+
+export const metadata: Metadata = { title: "Rates & Availability" };
 
 const DEFAULT_WINDOW_DAYS = 14;
 const ALLOWED_WINDOWS = [7, 14, 30];
@@ -33,9 +37,9 @@ interface PageProps {
 
 /** Query params are user input — clamp them rather than trusting the URL. */
 function parseParams(params: Awaited<PageProps["searchParams"]>) {
-  const start = /^\d{4}-\d{2}-\d{2}$/.test(params.start ?? "")
-    ? params.start!
-    : toIsoDate(new Date());
+  // A real day only: "2026-02-30" passes a pattern check and then crashes the query.
+  // Missing or invalid: undefined, so the caller can default to the hotel's today.
+  const start = isIsoDate(params.start) ? params.start : undefined;
 
   const requestedDays = Number(params.days);
   const windowDays = ALLOWED_WINDOWS.includes(requestedDays)
@@ -79,12 +83,13 @@ async function AriContent({ searchParams }: PageProps) {
   if (access.level === "none") return <NoAccessPage navKey="rates" current={access.current} />;
 
   const params = await searchParams;
-  const { start, windowDays, stayLength } = parseParams(params);
+  const { start: requestedStart, windowDays, stayLength } = parseParams(params);
 
   // Opt-in, never a fallback: a property with real-but-thin data should look
   // thin. Quietly substituting invented numbers on an inventory screen is how
   // a host closes rooms they did not mean to close.
   if (params.demo === "1") {
+    const start = requestedStart ?? toIsoDate(new Date());
     const demo = buildMockAriGrid(start, windowDays, stayLength);
     return (
       <>
@@ -104,6 +109,8 @@ async function AriContent({ searchParams }: PageProps) {
   const { current } = access;
   if (!current) return <EmptyState />;
   const propertyId = current.propertyId;
+  // The hotel's own today, not the server's UTC date.
+  const start = requestedStart ?? (await propertyToday(session, propertyId)) ?? toIsoDate(new Date());
 
   const data = await loadAriGrid(
     session,

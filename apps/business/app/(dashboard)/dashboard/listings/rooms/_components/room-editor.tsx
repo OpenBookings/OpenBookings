@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useUnsavedChangesGuard } from "@/lib/use-unsaved-changes";
 import { PublishToggle } from "../../_components/publish-toggle";
 import { SectionRail } from "../../_components/section-rail";
 import { setRoomPublished } from "../_lib/actions";
@@ -53,14 +54,9 @@ export function RoomEditor({ data }: { data: RoomEditorData }) {
     (id) => ROOM_SECTION_LABELS[id],
   );
 
-  // Section switches ask first (below). Leaving the page altogether — a tab
-  // close, a reload, a typed URL — gets the browser's own prompt.
-  React.useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  // Section switches ask first (below). Leaving the page altogether — a link,
+  // a tab close, a reload, a typed URL — asks too.
+  useUnsavedChangesGuard(dirty);
 
   function requestSection(next: RoomSectionId) {
     if (next === active) return;

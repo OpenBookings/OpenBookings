@@ -262,9 +262,9 @@ export function AriToolbar({
               className="flex items-center gap-2 pr-1 text-sm"
               role="status"
             >
-              {/* An unsaved draft is the one state on this screen that is lost
-                  by walking away, so it gets a live dot rather than sitting
-                  quietly in a corner. */}
+              {/* An unsaved draft is the one state on this screen that walking
+                  away would lose (leaving asks first: useUnsavedChangesGuard),
+                  so it gets a live dot rather than sitting quietly in a corner. */}
               <span
                 className="size-2 shrink-0 rounded-full bg-(--ari-avail-low)"
                 aria-hidden

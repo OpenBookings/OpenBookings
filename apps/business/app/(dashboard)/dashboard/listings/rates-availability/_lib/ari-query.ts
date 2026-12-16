@@ -564,12 +564,32 @@ export interface AriQueryOptions {
   today?: string;
 }
 
+/**
+ * The grid's data plus the property's own today. The host's "today" is the
+ * hotel's date, not the server's (UTC) or the browser's: a host in Lisbon
+ * at 00:30 and a server in Frankfurt disagree, and the highlight, the Today
+ * button and the default week must all agree with the hotel.
+ */
+export type AriGridDataWithToday = AriGridData & { today: string };
+
+/**
+ * Today at the current property, for the page's default start date. Null
+ * when the host has no current property in scope.
+ */
+export async function propertyToday(session: SessionLike, propertyId: string): Promise<string | null> {
+  const host = getPropertyScopedDb(session, propertyId);
+  const row = await host.queryOne<Pick<PropertyRow, "timezone">>(
+    `SELECT p.timezone FROM properties p WHERE ${CURRENT_PROPERTY_SQL}`,
+  );
+  return row ? todayInZone(row.timezone) : null;
+}
+
 export async function loadAriGrid(
   session: SessionLike,
   propertyId: string,
   range: AriRange,
   options: AriQueryOptions = {},
-): Promise<AriGridData | null> {
+): Promise<AriGridDataWithToday | null> {
   const host = getPropertyScopedDb(session, propertyId);
   const stayLength = Math.max(1, Math.floor(options.stayLength ?? 1));
 
@@ -801,5 +821,6 @@ export async function loadAriGrid(
     rooms: roomList,
     stayLength,
     version: versionRow?.version ?? "empty",
+    today,
   };
 }
