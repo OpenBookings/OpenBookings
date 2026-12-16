@@ -162,7 +162,7 @@ export function TicketsView({
                       <button
                         type="button"
                         onClick={() => support.openPanel({ ticketId: ticket.id })}
-                        className="min-w-0 flex-1 truncate text-left font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                        className="min-w-0 flex-1 truncate text-left font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
                         title={ticket.title}
                       >
                         {ticket.title}

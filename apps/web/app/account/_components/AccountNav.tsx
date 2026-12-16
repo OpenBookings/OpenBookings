@@ -9,7 +9,7 @@ import { signOutGuest } from "@/lib/sign-out";
 import { cn } from "@/lib/utils";
 
 const ITEM =
-  "flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0";
 
 /**
  * The account tabs. A column beside the page from `lg` up; below that a single

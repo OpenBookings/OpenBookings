@@ -199,7 +199,7 @@ export function ReservationsView({
               aria-label="Search reservations by guest name or booking reference"
               autoComplete="off"
               spellCheck={false}
-              className="h-9 w-full rounded-md border border-input bg-transparent pr-16 pl-8 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
+              className="h-9 w-full rounded-md border border-input bg-transparent pr-16 pl-8 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
             />
             {text ? (
               <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">

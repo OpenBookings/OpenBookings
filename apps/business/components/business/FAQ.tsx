@@ -72,7 +72,7 @@ export function FAQ() {
   return (
     <section id="faq" className="border-t border-white/5 bg-mk-bg px-6 py-24 sm:px-16 sm:py-[120px]">
       <div className="mx-auto max-w-[760px]">
-        <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+        <div className="mb-[18px] text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
           Common Questions
         </div>
         <h2 className="mb-15 font-(family-name:--font-cormorant) text-[40px] leading-[1.04] font-bold tracking-[-1px] text-white sm:text-[62px] sm:tracking-[-1.5px]">

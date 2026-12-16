@@ -203,7 +203,7 @@ export function RoomsIndex({ data }: { data: RoomsIndexData }) {
                 <TableCell>
                   <Link
                     href={roomHref(room.id)}
-                    className="flex items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="flex items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
                       {room.coverUrl ? (

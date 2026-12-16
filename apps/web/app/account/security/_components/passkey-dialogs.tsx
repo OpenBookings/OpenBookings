@@ -136,7 +136,7 @@ function NameForm({
             <button
               key={suggestion}
               type="button"
-              className="h-8 rounded-full border border-input px-3 text-xs font-medium text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="h-8 rounded-full border border-input px-3 text-xs font-medium text-muted-foreground outline-none hover:bg-secondary hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
               onClick={() => {
                 setName(suggestion);
                 inputRef.current?.focus();

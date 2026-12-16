@@ -145,7 +145,7 @@ export function ReservationsTable({
                         event.stopPropagation();
                         onSelect(reservation);
                       }}
-                      className="rounded-xs underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      className="rounded-xs underline-offset-4 outline-none hover:underline focus-visible:underline focus-visible:ring-[3px] focus-visible:ring-ring"
                     >
                       {reservation.reference}
                     </button>

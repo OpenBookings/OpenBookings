@@ -116,7 +116,7 @@ export async function RateLock() {
                     Live from GitHub
                   </span>
                 </div>
-                <span className="text-[11px] text-white/25">{REPO.split("/")[1]}</span>
+                <span className="text-[11px] text-white/50">{REPO.split("/")[1]}</span>
               </div>
 
               {commits.length > 0 ? (
@@ -124,7 +124,7 @@ export async function RateLock() {
                   {commits.map((commit) => (
                     <div key={commit.sha} className="border-t border-white/6 py-4 first:border-t-0 first:pt-0 last:pb-0">
                       <p className="mb-1.5 truncate text-[13px] font-medium text-white/80">{commit.message}</p>
-                      <p className="text-[11px] text-white/30">
+                      <p className="text-[11px] text-white/50">
                         <span className="font-mono text-white/40">{commit.sha}</span>
                         <span className="mx-2">·</span>
                         {commit.author}
@@ -153,7 +153,7 @@ export async function RateLock() {
                 Read the source
               </a>
             </div>
-            <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/22">
+            <p className="mt-4 px-1 text-[11px] leading-[1.7] text-white/50">
               You don&apos;t have to trust the pledge — you can watch it being kept.
             </p>
           </div>
@@ -162,7 +162,7 @@ export async function RateLock() {
         {/* Where your data lives — booking data vs payment data */}
         <div className="mt-20 border-t border-white/6 pt-14 sm:mt-24">
           <div className="mb-10 max-w-[52ch]">
-            <div className="mb-3 text-[11px] font-medium tracking-[0.15em] text-white/28 uppercase">
+            <div className="mb-3 text-[11px] font-medium tracking-[0.15em] text-white/50 uppercase">
               Where your data lives
             </div>
             <p className="text-[14px] leading-[1.75] text-white/40">

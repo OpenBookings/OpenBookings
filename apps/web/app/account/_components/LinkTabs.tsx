@@ -21,7 +21,7 @@ export function LinkTabs({
           scroll={false}
           aria-current={tab.current ? "page" : undefined}
           className={cn(
-            "inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "inline-flex h-[calc(100%-1px)] items-center justify-center gap-1.5 rounded-md border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
             tab.current
               ? "border-input bg-input/30 text-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground",

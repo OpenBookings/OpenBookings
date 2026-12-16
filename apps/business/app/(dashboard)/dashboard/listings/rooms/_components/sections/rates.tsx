@@ -283,7 +283,7 @@ export function RatesSection({ data }: RoomSectionProps) {
                         <button
                           type="button"
                           onClick={() => setRateParam(rate.id)}
-                          className="block max-w-full truncate rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                          className="block max-w-full truncate rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {rate.name}
                         </button>
