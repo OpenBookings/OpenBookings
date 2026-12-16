@@ -93,6 +93,9 @@ describeWithDb("Tag a booking", () => {
     expect(await shown(ref)).toEqual([longAgo]);
     expect(await shown(ref.slice(0, 7))).toContain(longAgo);
     expect(await shown(ref.toLowerCase().replace("ob-", "#"))).toEqual([longAgo]);
+    // A whole booking id, pasted from a URL or an email.
+    expect(await shown(longAgo)).toEqual([longAgo]);
+    expect(await shown(longAgo.toUpperCase())).toEqual([longAgo]);
     const name = (await db.query(`SELECT name FROM "user" WHERE id = $1`, [guest])).rows[0].name as string;
     expect(await shown(name.slice(0, 4))).toContain(longAgo);
   });

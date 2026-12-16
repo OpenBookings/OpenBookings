@@ -237,12 +237,13 @@ export const USEFUL_BOOKINGS = {
 const SEARCH_LIMIT = 20;
 
 /**
- * The hex start of a booking reference as typed so far ("OB-9BF6-2", "9bf6"),
- * for a prefix match on the booking id; null when it can't be one.
+ * The hex start of a booking reference or id as typed so far ("OB-9BF6-2",
+ * "9bf6", or a whole pasted booking id), dashes taken out, for a prefix match
+ * on the booking id without its dashes; null when it can't be one.
  */
 export function bookingReferencePrefix(raw: string): string | null {
   const hex = raw.toLowerCase().replace(/^#/, "").replace(/[\s-]/g, "").replace(/^ob/, "");
-  return /^[0-9a-f]{1,8}$/.test(hex) ? hex : null;
+  return /^[0-9a-f]{1,32}$/.test(hex) ? hex : null;
 }
 
 /** Linkable items for the intake picker, limited to properties the user can read. */
@@ -292,7 +293,7 @@ export async function searchLinkables(
               OR b.created_at >= now() - interval '${USEFUL_BOOKINGS.changedWithinDays} days'
               OR b.cancelled_at >= now() - interval '${USEFUL_BOOKINGS.changedWithinDays} days'
             ELSE
-              ($4::text IS NOT NULL AND left(b.id::text, 8) LIKE $4 || '%')
+              ($4::text IS NOT NULL AND replace(b.id::text, '-', '') LIKE $4 || '%')
               OR lower(coalesce(u.name, '')) LIKE '%' || $3 || '%'
             END
       ORDER BY
