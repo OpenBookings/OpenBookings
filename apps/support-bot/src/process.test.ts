@@ -520,6 +520,40 @@ describe("amount check", () => {
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("150.00");
     expect(chatwootCalls.some((c) => c.kind === "reply" && c.content.includes("150"))).toBe(false);
   });
+
+  it("puts the answer it held back in the note, for the person who picks the ticket up", async () => {
+    await processConversation(payload({ content: "How much will I get back?" }), {
+      chat: scriptedChat([{ content: "You'll get €150.00 back within 10 days." }]),
+    });
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain(
+      "**The answer it held back:** You'll get €150.00 back within 10 days.",
+    );
+  });
+});
+
+describe("payment rule", () => {
+  // The model reads the payment in euros; the rule still reads it in cents.
+  it("hands a large refund to a person off the payment lookup, before the model answers", async () => {
+    reservations.set("OB-1", { bookingId: "OB-1", guestEmail: "guest@example.com" });
+    stripePayment.summary = {
+      paymentIntentId: "pi_test",
+      status: "succeeded",
+      amount: 250160,
+      currency: "eur",
+      amountRefunded: 100000,
+      fullyRefunded: false,
+      disputed: false,
+      refunds: [{ id: "re_1", status: "succeeded", amount: 100000, currency: "eur", reason: null, created: "2026-12-15T10:00:00.000Z" }],
+    };
+    const chat = scriptedChat([
+      { content: null, toolCalls: [toolCall("get_payment_status", { booking_reference: "OB-1" })] },
+      { content: "Your refund of €1,000.00 is on its way." },
+    ]);
+    await processConversation(payload({ content: "Where is my refund for OB-1?", guestEmailVerified: true }), { chat });
+    expect(handoffState()).toEqual(ESCALATED);
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("refund activity");
+    expect(chat.callCount()).toBe(1);
+  });
 });
 
 describe("payment rule", () => {
@@ -583,6 +617,7 @@ describe("partial answer before a hand-off", () => {
     });
     expect(handoffState()).toEqual(ESCALATED);
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("€150.00");
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("**The answer it held back:** You'll get €150.00 back.");
   });
 
   it("posts nothing extra when the model hands off without an answer", async () => {
