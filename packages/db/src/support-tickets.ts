@@ -447,3 +447,17 @@ export async function takeStaleSupportTicketDrafts(now: Date = new Date()): Prom
   );
   return rows.map((row) => row.conversation_id);
 }
+
+/**
+ * Replace a ticket's title (the support bot's, written from the first
+ * message). False when the ticket row isn't there (yet).
+ */
+export async function setSupportTicketTitle(conversationId: number, title: string): Promise<boolean> {
+  const rows = await query<{ id: string }>(
+    `UPDATE support_tickets SET title = $2, updated_at = now()
+      WHERE chatwoot_conversation_id = $1
+      RETURNING id`,
+    [conversationId, title],
+  );
+  return rows.length > 0;
+}

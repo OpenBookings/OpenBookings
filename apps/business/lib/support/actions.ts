@@ -120,9 +120,11 @@ export async function sendMessageAction(ticketId: string, content: string): Prom
   });
 }
 
-/** Your resolved tickets, newest first, for the panel's list. */
-export async function resolvedTicketsAction(): Promise<ActionResult<TicketSummary[]>> {
-  return run((scope) => resolvedTickets(scope), { key: "support-load", max: 120, windowMs: 60_000 });
+/** Your resolved tickets, newest first, for the panel's list: the newest `limit`, and whether there are more. */
+export async function resolvedTicketsAction(
+  limit?: number,
+): Promise<ActionResult<{ tickets: TicketSummary[]; more: boolean }>> {
+  return run((scope) => resolvedTickets(scope, limit), { key: "support-load", max: 120, windowMs: 60_000 });
 }
 
 export async function markSeenAction(ticketId: string): Promise<ActionResult<undefined>> {

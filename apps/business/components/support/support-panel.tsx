@@ -1,6 +1,6 @@
 "use client";
 
-import { SquarePen, X } from "lucide-react";
+import { ChevronDown, SquarePen, X } from "lucide-react";
 import * as React from "react";
 import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import {
   FloatingPanelTitle,
 } from "@/components/ui/floating-panel";
 import { findCategory } from "@/lib/support/categories";
+import { nextTicketPage, ticketPage, TICKETS_PER_PAGE } from "@/lib/support/paging";
 import type { TicketSummary } from "@/lib/support/types";
 import { cn } from "@/lib/utils";
 import { CategoryIcon, ComposeView, TopicsView } from "./new-ticket";
@@ -59,17 +60,59 @@ function TicketRow({ ticket, resolved }: { ticket: TicketSummary; resolved?: boo
   );
 }
 
-function TicketList({ id, title, tickets, resolved }: { id: string; title: string; tickets: TicketSummary[]; resolved?: boolean }) {
+function TicketList({
+  id,
+  title,
+  tickets,
+  resolved,
+  moreOnServer = false,
+  loadMore,
+}: {
+  id: string;
+  title: string;
+  tickets: TicketSummary[];
+  resolved?: boolean;
+  /** Older tickets exist beyond `tickets` (resolved list only). */
+  moreOnServer?: boolean;
+  /** Fetch at least `count` tickets. */
+  loadMore?: (count: number) => Promise<void>;
+}) {
+  const [shown, setShown] = React.useState(TICKETS_PER_PAGE);
+  const [loading, setLoading] = React.useState(false);
+  const { rows, hasMore } = ticketPage(tickets, shown, moreOnServer);
+
+  const showMore = async () => {
+    const next = nextTicketPage(tickets.length, shown, moreOnServer);
+    if (next.fetch !== null && loadMore) {
+      setLoading(true);
+      await loadMore(next.fetch).finally(() => setLoading(false));
+    }
+    setShown(next.shown);
+  };
+
   return (
     <section aria-labelledby={id} className="flex flex-col gap-1.5">
       <h3 id={id} className="px-1 text-xs font-medium text-muted-foreground">
         {title}
       </h3>
       <ul className="flex flex-col divide-y overflow-hidden rounded-xl border">
-        {tickets.map((ticket) => (
+        {rows.map((ticket) => (
           <TicketRow key={ticket.id} ticket={ticket} resolved={resolved} />
         ))}
       </ul>
+      {hasMore ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={showMore}
+          disabled={loading}
+          aria-busy={loading}
+          className="h-8 self-start rounded-lg px-2 text-xs text-muted-foreground"
+        >
+          <ChevronDown />
+          {loading ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
     </section>
   );
 }
@@ -100,7 +143,14 @@ function PanelHome() {
             <InlineLoader label="Loading tickets" size="sm" />
           </div>
         ) : resolvedTickets.length > 0 ? (
-          <TicketList id="support-resolved" title="Resolved" tickets={resolvedTickets} resolved />
+          <TicketList
+            id="support-resolved"
+            title="Resolved"
+            tickets={resolvedTickets}
+            resolved
+            moreOnServer={support.resolvedMore}
+            loadMore={loadResolved}
+          />
         ) : null}
         {empty ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-1 px-4 text-center">

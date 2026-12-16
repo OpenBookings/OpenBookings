@@ -308,7 +308,7 @@ describeWithDb("one hotel at a time, through the console's loaders", () => {
     const support = await supportScope(s);
     expect(support?.orgId).toBe(mine.orgId);
     const open = await panelTickets(support!);
-    const resolved = await resolvedTickets(support!);
+    const { tickets: resolved } = await resolvedTickets(support!);
     expect([...open.openTickets, ...resolved].map((t) => t.id)).toEqual([mine.ticketId]);
     expectNone("support tickets", [open, resolved], theirIds);
     const listings = await searchLinkables(support!, "listing", "");

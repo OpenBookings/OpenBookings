@@ -138,8 +138,10 @@ function toDetail(row: TicketRow, viewerId: string): TicketDetail {
 /** `($3::bool OR t.opened_by_user_id = $2)`: all tickets for owners/admins, else your own. */
 const VISIBLE = `t.organization_id = $1 AND ($3::bool OR t.opened_by_user_id = $2)`;
 
-/** How many tickets each of the panel's two lists shows. */
+/** How many tickets each of the panel's lists loads at once (it shows 5, then "Show more"). */
 export const PANEL_LIST_LIMIT = 20;
+/** The most resolved tickets one "Show more" can ask for. */
+export const RESOLVED_LIST_MAX = 200;
 
 /**
  * The panel's open list and your unread count. Open tickets are yours, or the
@@ -167,16 +169,23 @@ export async function panelTickets(scope: SupportScope): Promise<{ openTickets: 
   return { openTickets: rows.map((row) => toSummary(row, scope.userId)), unreadCount: unread?.n ?? 0 };
 }
 
-/** The panel's resolved list, newest first; same visibility as the open list. */
-export async function resolvedTickets(scope: SupportScope): Promise<TicketSummary[]> {
+/**
+ * The panel's resolved list, newest first; same visibility as the open list.
+ * `limit` grows with "Show more"; `more` says whether older ones remain.
+ */
+export async function resolvedTickets(
+  scope: SupportScope,
+  limit: number = PANEL_LIST_LIMIT,
+): Promise<{ tickets: TicketSummary[]; more: boolean }> {
+  const take = Math.min(Math.max(Math.trunc(limit) || PANEL_LIST_LIMIT, 1), RESOLVED_LIST_MAX);
   const rows = await scope.db.query<TicketRow>(
     `SELECT ${TICKET_COLUMNS} ${TICKET_FROM}
       WHERE ${VISIBLE} AND t.status = 'resolved'
       ORDER BY t.last_activity_at DESC
       LIMIT $4`,
-    [scope.userId, scope.canSeeAll, PANEL_LIST_LIMIT],
+    [scope.userId, scope.canSeeAll, take + 1],
   );
-  return rows.map((row) => toSummary(row, scope.userId));
+  return { tickets: rows.slice(0, take).map((row) => toSummary(row, scope.userId)), more: rows.length > take };
 }
 
 export type TicketAccess = {

@@ -95,6 +95,7 @@ export type FakeTicket = {
   last_message_preview?: string | null;
   handed_off_at?: Date | null;
   resolved_at?: Date | null;
+  title?: string;
 };
 export const supportTickets = new Map<number, FakeTicket>();
 /** Rows the backfill was asked to insert. */
@@ -193,6 +194,12 @@ mock.module("@openbookings/db", () => ({
   isSupportTicketStatus: (v: unknown) =>
     typeof v === "string" && ["pending", "open", "snoozed", "resolved"].includes(v),
   findSupportTicketByConversation: async (conversationId: number) => supportTickets.get(conversationId) ?? null,
+  setSupportTicketTitle: async (conversationId: number, title: string) => {
+    const ticket = supportTickets.get(conversationId);
+    if (!ticket) return false;
+    ticket.title = title;
+    return true;
+  },
   backfillSupportTicket: async (row: unknown) => {
     backfills.push(row);
     return true;

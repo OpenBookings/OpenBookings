@@ -775,9 +775,15 @@ the assistant never answers, and every host waits 30 seconds before the panel of
    With the assistant on, the dashboard creates the Chatwoot conversation as soon as the host
    picks a topic, so **Send** only has to post the message. The conversation is **pending**, so
    it doesn't reach your team's queue, and it carries the topic and any tagged booking or listing.
-   If the host never sends, the next new ticket reuses it; otherwise the nightly
-   `api/cron/host-retention` job resolves it once it has been unused for 30 minutes. In Chatwoot
-   you may see such empty, resolved conversations without messages.
+   Until **Send** it also carries the custom attribute `draft: true`, so the support bot makes no
+   ticket for it and the host's list stays as it was. If the host never sends, the next new ticket
+   reuses it; otherwise the nightly `api/cron/host-retention` job resolves it once it has been
+   unused for 30 minutes. In Chatwoot you may see such empty, resolved conversations without
+   messages, marked `draft`.
+
+   Roy also names each new ticket from its first message, in a few words ("Guest wants to arrive a
+   day later"), in place of the topic. If the model is unavailable, the ticket keeps the topic as
+   its name.
 
 4. **Test it.** Open a ticket with a simple question, such as "How do I change my check-in
    time?". Under the message box, the panel says the host starts with Roy, the AI assistant.
