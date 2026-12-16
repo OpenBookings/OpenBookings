@@ -778,8 +778,9 @@ the assistant never answers, and every host waits 30 seconds before the panel of
    Until **Send** it also carries the custom attribute `draft: true`, so the support bot makes no
    ticket for it and the host's list stays as it was. If the host never sends, the next new ticket
    reuses it; otherwise the nightly `api/cron/host-retention` job resolves it once it has been
-   unused for 30 minutes. In Chatwoot you may see such empty, resolved conversations without
-   messages, marked `draft`.
+   unused for 30 minutes. If Chatwoot won't close it, the job fails that night (HTTP 500) and
+   tries again the next, for up to a week. In Chatwoot you may see such empty, resolved
+   conversations without messages, marked `draft`.
 
    Roy also names each new ticket from its first message, in a few words ("Guest wants to arrive a
    day later"), in place of the topic. If the model is unavailable, the ticket keeps the topic as

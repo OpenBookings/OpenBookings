@@ -459,14 +459,32 @@ export async function dropSupportTicketDraft(userId: string): Promise<number | n
   return rows[0]?.conversation_id ?? null;
 }
 
-/** Remove drafts unused for longer than SUPPORT_DRAFT_MAX_AGE_MS, returning their conversation ids. */
-export async function takeStaleSupportTicketDrafts(now: Date = new Date()): Promise<number[]> {
-  const rows = await query<{ conversation_id: number }>(
-    `DELETE FROM support_ticket_drafts WHERE created_at <= $1::timestamptz
-      RETURNING chatwoot_conversation_id::int AS conversation_id`,
+/** Drafts unused for longer than SUPPORT_DRAFT_MAX_AGE_MS, oldest first. Nothing is removed. */
+export async function staleSupportTicketDrafts(
+  now: Date = new Date(),
+): Promise<{ conversationId: number; createdAt: Date }[]> {
+  const rows = await query<{ conversation_id: number; created_at: Date }>(
+    `SELECT chatwoot_conversation_id::int AS conversation_id, created_at
+       FROM support_ticket_drafts WHERE created_at <= $1::timestamptz
+      ORDER BY created_at`,
     [new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
   );
-  return rows.map((row) => row.conversation_id);
+  return rows.map((row) => ({ conversationId: row.conversation_id, createdAt: new Date(row.created_at) }));
+}
+
+/**
+ * Forget drafts whose conversation is closed. Only while still unused: one
+ * the host picked up again in the meantime (its clock restarted) stays.
+ */
+export async function forgetSupportTicketDrafts(conversationIds: number[], now: Date = new Date()): Promise<number> {
+  if (conversationIds.length === 0) return 0;
+  const rows = await query<{ conversation_id: number }>(
+    `DELETE FROM support_ticket_drafts
+      WHERE chatwoot_conversation_id = ANY($1::bigint[]) AND created_at <= $2::timestamptz
+      RETURNING chatwoot_conversation_id::int AS conversation_id`,
+    [conversationIds, new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
+  );
+  return rows.length;
 }
 
 /**
