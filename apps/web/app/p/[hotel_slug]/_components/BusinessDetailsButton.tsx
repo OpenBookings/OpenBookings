@@ -20,7 +20,7 @@ export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
         View business details →
       </button>
 
-      <FocusOverlay open={open} onClose={() => setOpen(false)}>
+      <FocusOverlay open={open} onClose={() => setOpen(false)} label="Business details">
         <div className="bg-[#111] border border-white/10 rounded-2xl p-8 max-h-[80vh] overflow-y-auto [&::-webkit-scrollbar]:w-px [&::-webkit-scrollbar-thumb]:bg-white/10]">
           <div className="flex items-start justify-between gap-4 mb-6">
             <div>

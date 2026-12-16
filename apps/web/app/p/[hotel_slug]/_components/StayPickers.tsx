@@ -74,7 +74,7 @@ export function StayPickers({ stay, party, childrenWelcome, roomCapacities, open
 
   return (
     <>
-      <FocusOverlay open={openPanel === "dates"} onClose={closeDates} doneButton>
+      <FocusOverlay open={openPanel === "dates"} onClose={closeDates} label="Choose dates" doneButton>
         <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
           <Calendar05
             checkIn={checkIn}
@@ -87,7 +87,7 @@ export function StayPickers({ stay, party, childrenWelcome, roomCapacities, open
         </div>
       </FocusOverlay>
 
-      <FocusOverlay open={openPanel === "guests"} onClose={closeGuests} doneButton>
+      <FocusOverlay open={openPanel === "guests"} onClose={closeGuests} label="Choose guests and rooms" doneButton>
         <div onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}>
           <GuestSelector initial={guests} childrenWelcome={childrenWelcome} roomCapacities={roomCapacities} onChange={pickGuests} />
         </div>

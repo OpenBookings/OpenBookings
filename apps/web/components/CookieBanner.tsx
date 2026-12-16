@@ -25,7 +25,7 @@ export function CookieBanner() {
   if (!reviewing && (!isEU || consent !== null)) return null
 
   return createPortal(
-    <div className="fixed bottom-4 left-4 z-2147483647 max-w-sm rounded-xl border border-white/10 bg-neutral-900 p-4 shadow-lg">
+    <div className="pointer-events-auto fixed bottom-4 left-4 z-2147483647 max-w-sm rounded-xl border border-white/10 bg-neutral-900 p-4 shadow-lg">
       <p className="text-sm text-neutral-300">
         {CONSENT_SITES.guest.acceptCovers}{' '}
         <Link href="/legal/en/privacy" className="underline underline-offset-2 hover:text-white">

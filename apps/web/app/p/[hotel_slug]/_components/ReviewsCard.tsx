@@ -1,10 +1,10 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Check, ChevronDown, ChevronLeft, Maximize2, X } from "lucide-react";
-import { reviewBand, type ReviewBand } from "@openbookings/pricing";
+import { REVIEW_OPENS_AFTER_LABEL, reviewBand, type ReviewBand } from "@openbookings/pricing";
 import type { PropertyReviews, PublicReview } from "@openbookings/db/reviews";
 import FocusOverlay from "@/components/plug-in/FocusOverlay";
 import { Card } from "@/components/ui/card";
@@ -55,7 +55,7 @@ export function ReviewsCard({ data, propertyName }: { data: PropertyReviews; pro
       <div className="rounded-2xl border border-white/8 bg-white/2 p-7 flex flex-col gap-4">
         <span className="font-serif text-2xl text-white">No reviews yet</span>
         <p className="text-sm leading-relaxed text-white/65">
-          Guests can review this property 24 hours after their stay. The first reviews show here.
+          Guests can review this property {REVIEW_OPENS_AFTER_LABEL} after their stay. The first reviews show here.
         </p>
         <p className="text-xs leading-relaxed text-white/50">{VERIFIED}</p>
       </div>
@@ -120,7 +120,7 @@ export function ReviewsCard({ data, propertyName }: { data: PropertyReviews; pro
         <p className="text-xs leading-relaxed text-white/50">{VERIFIED}</p>
       </div>
 
-      <FocusOverlay open={open} onClose={() => setOpen(false)} contentClassName="max-w-6xl px-3 sm:px-8">
+      <FocusOverlay open={open} onClose={() => setOpen(false)} label="Guest reviews" contentClassName="max-w-6xl px-3 sm:px-8">
         <ReviewsPanel data={data} propertyName={propertyName} onClose={() => setOpen(false)} />
       </FocusOverlay>
     </>
@@ -132,7 +132,6 @@ const reportHref = (slug: string, reviewId: string, replyId?: string) =>
   `/p/${encodeURIComponent(slug)}/reviews/${encodeURIComponent(reviewId)}/report${replyId ? `?reply=${encodeURIComponent(replyId)}` : ""}`;
 
 function ReviewsPanel({ data, propertyName, onClose }: { data: PropertyReviews; propertyName: string; onClose: () => void }) {
-  const titleId = useId();
   const slug = useParams<{ hotel_slug: string }>().hotel_slug;
   const [band, setBand] = useState<ReviewBand | "all">("all");
   const [sort, setSort] = useState<ReviewSort>("newest");
@@ -147,14 +146,11 @@ function ReviewsPanel({ data, propertyName, onClose }: { data: PropertyReviews; 
 
   return (
     <Card
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
       className="h-[min(760px,88dvh)] gap-0 overflow-hidden border-white/10 py-0 text-white shadow-2xl"
     >
       <header className="flex items-start gap-4 border-b border-white/8 px-5 pt-5 pb-4 sm:px-7 sm:pt-6">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h2 id={titleId} className="text-xl font-semibold sm:text-[22px]">
+          <h2 className="text-xl font-semibold sm:text-[22px]">
             Guest reviews
           </h2>
           <p className="text-xs text-white/55">{VERIFIED}</p>

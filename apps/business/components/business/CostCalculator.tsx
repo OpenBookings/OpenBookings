@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate } from "framer-motion";
+import { animate, useReducedMotion } from "framer-motion";
 import { formatCents } from "@openbookings/pricing/money";
 import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 import {
@@ -26,11 +26,19 @@ function parsePositive(raw: string, fallback: number, max: number): number {
   return Math.min(n, max);
 }
 
-/** Counts from the previous value to the new one whenever `value` changes. */
+/**
+ * Counts from the previous value to the new one whenever `value` changes; shows
+ * the new value straight away for visitors who ask for reduced motion.
+ */
 function CountUpEuro({ value, className }: { value: number; className?: string }) {
+  const reduceMotion = useReducedMotion();
   const [display, setDisplay] = useState(value);
   const prevRef = useRef(value);
   useEffect(() => {
+    if (reduceMotion) {
+      prevRef.current = value;
+      return;
+    }
     const controls = animate(prevRef.current, value, {
       duration: 1.1,
       ease: [0.16, 1, 0.3, 1],
@@ -38,8 +46,8 @@ function CountUpEuro({ value, className }: { value: number; className?: string }
     });
     prevRef.current = value;
     return () => controls.stop();
-  }, [value]);
-  return <span className={className}>{eur(display)}</span>;
+  }, [value, reduceMotion]);
+  return <span className={className}>{eur(reduceMotion ? value : display)}</span>;
 }
 
 export function CostCalculator() {

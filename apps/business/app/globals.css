@@ -1093,3 +1093,21 @@
 .support-composer-fade {
   background: linear-gradient(transparent, var(--background));
 }
+
+/*
+ * Visitors who ask for reduced motion: every CSS animation and transition
+ * (tw-animate-css, animate-pulse, our keyframes) finishes at once and runs a
+ * single time. 0.01ms rather than none, so animationend and transitionend still
+ * fire for anything that waits on them (Radix's exit animations, SearchLight).
+ * The per-class blocks above stay: they also pick the still frame.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
