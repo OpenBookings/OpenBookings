@@ -56,10 +56,11 @@ export default async function ConfirmSignInPage({
         <span className="text-left break-all">{email}</span>
       </p>
       {otherAccount ? (
-        <p className="mt-3.5 flex items-center justify-center gap-2 text-[13.5px] text-amber-100">
+        <p className="mt-3.5 flex items-start justify-center gap-2 text-left text-[13.5px] text-amber-100">
           <ArrowLeftRight aria-hidden className="size-4 shrink-0" />
           <span>
-            Switches you from <span className="font-medium break-all">{otherAccount}</span>
+            You&apos;re signed in as <span className="font-medium break-all">{otherAccount}</span>. Continuing signs you out
+            of that account.
           </span>
         </p>
       ) : null}
