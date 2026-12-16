@@ -45,7 +45,7 @@ I = invoice job, R = root scripts.
 
 | Variable | Apps | Required | Description |
 | --- | --- | --- | --- |
-| `STRIPE_SECRET_KEY` | W, B, A, S, I | yes | The platform's secret key. `sk_test_` for testing, `sk_live_` in production. |
+| `STRIPE_SECRET_KEY` | W, B, A, S, I | yes | The platform's secret key. `sk_test_` for testing, `sk_live_` in production. The same key in every app: the support bot reads payments on the hotels' connected accounts with it, and Stripe refuses any other key. |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | W | yes | The publishable key. Build-time. |
 | `STRIPE_WEBHOOK_SECRET` | W, B | yes | Signing secret of the app's Connect webhook endpoint (`/api/stripe/webhook`). |
 | `STRIPE_PLATFORM_WEBHOOK_SECRET` | B | yes | Signing secret of the platform webhook (`/api/stripe/platform-webhook`). |
