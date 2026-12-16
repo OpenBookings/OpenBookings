@@ -40,6 +40,7 @@ import {
 } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { LOCKED_MESSAGE, lockedChanges, mergeStep, writeCompanyStep } from "@/lib/onboarding/wizard-writes";
+import { INVALID_DRAFT } from "./_lib/draft-save";
 
 export type { CoreInfoLocationData, CoreInfoTextData, LegalNBoringData, OnboardingStepData };
 
@@ -88,7 +89,7 @@ const ALREADY_COMPLETE = "Your onboarding is already complete.";
 export async function saveDraft(step: ClientStep, data: unknown): Promise<StepActionResult> {
   const session = await getSession();
   const clean = parseDraft(step, data);
-  if (clean === null || !isClientStep(step)) return { ok: false, error: "Invalid onboarding data" };
+  if (clean === null || !isClientStep(step)) return { ok: false, error: INVALID_DRAFT };
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   if (step === "company") {
@@ -361,46 +362,59 @@ export async function loadSignatureRequest(): Promise<OpenSignRequest | null> {
   return openSignRequest(signRequestDeps(), session.user.id);
 }
 
-/** Create a Stripe Connect account for the host (idempotent — skips if already provisioned). */
+/**
+ * Create a Stripe Connect account for the host (idempotent — skips if already provisioned).
+ *
+ * Two clicks, two tabs or a retry must never open two accounts. The check, the
+ * create and the write happen under one per-user advisory lock, so a second
+ * request waits and then finds the first one's account; and the create is
+ * keyed on the user (`connect-account:<userId>`), so a retry after a create
+ * whose answer was lost gets the same account back from Stripe.
+ */
 export async function provisionStripeAccount(): Promise<string> {
   const session = await getSession();
   const userId = session.user.id;
 
-  const existingRow = await queryOne<{ stripe_account_id: string | null }>(
-    `SELECT step_data->>'stripe_account_id' AS stripe_account_id FROM host_onboarding WHERE user_id = $1`,
-    [userId]
-  );
-  if (existingRow?.stripe_account_id) return existingRow.stripe_account_id;
+  return withTransaction(async (client) => {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`connect-account:${userId}`]);
 
-  // The new steps, or what the old wizard saved (a host who started there).
-  const stepData = await loadStepData();
-  const legalName = companyData(stepData).legalName?.trim();
-  const hotelCountry = hotelData(stepData).address?.country;
+    const existing = await client.query<{ stripe_account_id: string | null }>(
+      `SELECT step_data->>'stripe_account_id' AS stripe_account_id FROM host_onboarding WHERE user_id = $1`,
+      [userId]
+    );
+    const existingId = existing.rows[0]?.stripe_account_id;
+    if (existingId) return existingId;
 
-  if (!legalName) throw new Error("Company step data is missing");
+    // The new steps, or what the old wizard saved (a host who started there).
+    const stepData = await loadStepData();
+    const legalName = companyData(stepData).legalName?.trim();
+    const hotelCountry = hotelData(stepData).address?.country;
 
-  // The country decides which regulator the account sits under and cannot be
-  // changed afterwards, so it is never defaulted.
-  if (!hotelCountry) throw new Error("Hotel country is missing");
-  const country = euPropertyCountry(hotelCountry);
-  if (!country) throw new Error("OpenBookings is only for properties in the EU");
+    if (!legalName) throw new Error("Company step data is missing");
 
-  const accountId = await createConnectAccount({
-    email: session.user.email,
-    legalCompanyName: legalName,
-    country,
-    userId,
+    // The country decides which regulator the account sits under and cannot be
+    // changed afterwards, so it is never defaulted.
+    if (!hotelCountry) throw new Error("Hotel country is missing");
+    const country = euPropertyCountry(hotelCountry);
+    if (!country) throw new Error("OpenBookings is only for properties in the EU");
+
+    const accountId = await createConnectAccount({
+      email: session.user.email,
+      legalCompanyName: legalName,
+      country,
+      userId,
+    });
+
+    await client.query(
+      `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
+       VALUES ($1, ARRAY[]::text[], jsonb_build_object('stripe_account_id', $2::text))
+       ON CONFLICT (user_id) DO UPDATE SET
+         step_data = host_onboarding.step_data || jsonb_build_object('stripe_account_id', $2::text)`,
+      [userId, accountId]
+    );
+
+    return accountId;
   });
-
-  await query(
-    `INSERT INTO host_onboarding (user_id, completed_steps, step_data)
-     VALUES ($1, ARRAY[]::text[], jsonb_build_object('stripe_account_id', $2::text))
-     ON CONFLICT (user_id) DO UPDATE SET
-       step_data = host_onboarding.step_data || jsonb_build_object('stripe_account_id', $2::text)`,
-    [userId, accountId]
-  );
-
-  return accountId;
 }
 
 /**

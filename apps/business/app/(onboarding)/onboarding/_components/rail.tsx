@@ -5,6 +5,7 @@ import type { OnboardingStep } from "../steps";
 import type { OnboardingProgress } from "../_lib/progress";
 import { phoneStepLine, railSteps, type RailStep } from "../_lib/rail";
 import { OnboardingBrand } from "./brand";
+import { DraftSaveStatus } from "./draft-save-status";
 
 function StepDot({ step, index }: { step: RailStep; index: number }) {
   return (
@@ -60,7 +61,7 @@ function RailItem({ step, index }: { step: RailStep; index: number }) {
 
 /**
  * The desktop rail: the logo, the four named steps (done / now / to do) and
- * "Saved as you go". Hidden on phones, where PhoneSteps takes its place.
+ * "Saved as you go" (or, when a draft save failed, why). Hidden on phones, where PhoneSteps takes its place.
  */
 export function OnboardingRail({ progress, current }: { progress: OnboardingProgress; current: OnboardingStep }) {
   const steps = railSteps(progress, current);
@@ -74,7 +75,7 @@ export function OnboardingRail({ progress, current }: { progress: OnboardingProg
           ))}
         </ol>
       </nav>
-      <p className="mt-auto text-xs text-muted-foreground">Saved as you go</p>
+      <DraftSaveStatus />
     </aside>
   );
 }

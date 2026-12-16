@@ -238,6 +238,38 @@ const MULTILINE = /[\p{Cc}\u2028\u2029]/u;
 
 const draftText = (max: number) => z.string().max(max);
 
+/**
+ * The longest text a draft keeps, per field. A draft over any one of these is
+ * refused whole, so the forms put the same numbers on their inputs as
+ * `maxLength`: a host can't type past what "Saved as you go" can save.
+ */
+export const DRAFT_LIMITS = {
+  company: {
+    legalName: 200,
+    vatNumber: 50,
+    registrationNumber: 50,
+    tin: 50,
+    tinCountry: 2,
+    registrationCourt: 120,
+    line1: 200,
+    postalCode: 20,
+    city: 120,
+    countryCode: 2,
+    fullName: 200,
+    roleTitle: 200,
+  },
+  hotel: {
+    name: 200,
+    phone: 50,
+    streetAddress: 200,
+    city: 120,
+    postalCode: 20,
+    country: 2,
+  },
+} as const;
+const C = DRAFT_LIMITS.company;
+const H = DRAFT_LIMITS.hotel;
+
 const line = (label: string, max = 200) =>
   z
     .string({ error: `${label} is required` })
@@ -262,34 +294,34 @@ const coordinates = z
 export { compactVat, vatPrefix };
 
 const companyDraftSchema = z.object({
-  legalName: draftText(200),
-  vatNumber: draftText(50),
-  registrationNumber: draftText(50),
-  tin: draftText(50),
-  tinCountry: draftText(2),
-  registrationCourt: draftText(120),
+  legalName: draftText(C.legalName),
+  vatNumber: draftText(C.vatNumber),
+  registrationNumber: draftText(C.registrationNumber),
+  tin: draftText(C.tin),
+  tinCountry: draftText(C.tinCountry),
+  registrationCourt: draftText(C.registrationCourt),
   registeredAddress: z
     .object({
-      line1: draftText(200),
-      postalCode: draftText(20),
-      city: draftText(120),
-      countryCode: draftText(2),
+      line1: draftText(C.line1),
+      postalCode: draftText(C.postalCode),
+      city: draftText(C.city),
+      countryCode: draftText(C.countryCode),
     })
     .partial(),
-  fullName: draftText(200),
-  roleTitle: draftText(200),
+  fullName: draftText(C.fullName),
+  roleTitle: draftText(C.roleTitle),
 }).partial();
 
 const hotelDraftSchema = z.object({
-  name: draftText(200),
+  name: draftText(H.name),
   rooms: z.number().int().min(0).max(100_000).nullable(),
-  phone: draftText(50),
+  phone: draftText(H.phone),
   address: z
     .object({
-      streetAddress: draftText(200),
-      city: draftText(120),
-      postalCode: draftText(20),
-      country: draftText(2),
+      streetAddress: draftText(H.streetAddress),
+      city: draftText(H.city),
+      postalCode: draftText(H.postalCode),
+      country: draftText(H.country),
     })
     .partial(),
   coordinates,
