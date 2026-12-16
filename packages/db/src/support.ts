@@ -48,8 +48,8 @@ export type SupportReservation = {
   check_in_date: string;
   check_out_date: string;
   /**
-   * Money in cents, as stored: the support bot is told every amount is in
-   * cents. `rooms_total_cents` and `tourist_tax_cents` are null on a booking
+   * Money in cents, as stored. The support bot shows them to its model in
+   * euros (apps/support-bot/src/amounts.ts). `rooms_total_cents` and `tourist_tax_cents` are null on a booking
    * with no total (one from before the split was stored, 0035).
    */
   total_cents: number;

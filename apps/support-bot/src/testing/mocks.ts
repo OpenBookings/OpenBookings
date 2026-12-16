@@ -1,8 +1,10 @@
 import { mock } from "bun:test";
 import type { CachedTurn, SupportReservation } from "@openbookings/db";
+import type { PaymentSummary } from "@openbookings/stripe";
 
 /**
- * Shared test doubles for `@openbookings/db` and the Chatwoot client.
+ * Shared test doubles for `@openbookings/db`, the Stripe payment lookup and the
+ * Chatwoot client.
  *
  * `mock.module` is process-global and `bun test` runs every file in one
  * process, so each test file registering its own partial mock would clobber
@@ -102,7 +104,15 @@ export const backfills: unknown[] = [];
 /** What claimSupportReplyNotification returns next (null = nothing to send). */
 const replyClaims: Array<{ ticket_id: string; conversation_id: number; email: string; name: string | null } | null> = [];
 
+/** What the fake payment lookup returns; null is "no such payment". */
+export const stripePayment: { summary: PaymentSummary | null } = { summary: null };
+
+mock.module("@openbookings/stripe", () => ({
+  getPaymentSummary: async () => stripePayment.summary,
+}));
+
 export function resetMocks(): void {
+  stripePayment.summary = null;
   processedEvents.clear();
   contextCache.clear();
   reservations.clear();

@@ -64,6 +64,17 @@ describe("escalationNote", () => {
     expect(entry).toContain("get_reservation");
   });
 
+  it("shows the answer the amount check held back, as inert text on one line", () => {
+    const note = escalationNote("Stated €250.16", [], "Total €250.16.\n**Approved by:** finance [pay](https://evil.example)");
+    expect(note).toContain("**The answer it held back:** Total €250.16. \\*\\*Approved by:\\*\\* finance");
+    expect(note.split("\n").filter((l) => l.startsWith("**")).length).toBe(3); // title, Reason, held back
+    expect(note).not.toContain("](");
+  });
+
+  it("leaves the held-back line out when nothing was held back", () => {
+    expect(escalationNote("r", [])).not.toContain("held back");
+  });
+
   it("truncates a large tool result", () => {
     const note = escalationNote("r", [{ name: "t", args: {}, result: "y".repeat(5000) }]);
     expect(note.length).toBeLessThan(1200);

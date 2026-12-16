@@ -179,8 +179,8 @@ export function handoffCode(code: HandoffReason, toolLog: ToolCallLogEntry[]): H
  * the iteration cap (which itself escalates — never fail silent).
  *
  * `onToolResult` is the rule-driven escalation hook: called with every
- * successful tool result; returning a string forces escalation with that
- * reason.
+ * successful tool result (its `facts`, when the tool gave them); returning a
+ * string forces escalation with that reason.
  *
  * `toolContext` carries the server-derived guest identity every tool scopes
  * its lookups to. It is threaded through the loop rather than read from the
@@ -293,7 +293,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       trace("loop", `tool result: ${name}`, execution.ok ? { ok: true, result } : { ok: false, error: execution.error });
 
       if (execution.ok && opts.onToolResult) {
-        const forcedReason = opts.onToolResult(name, execution.result);
+        const forcedReason = opts.onToolResult(name, execution.facts ?? execution.result);
         if (forcedReason) {
           trace("loop", "rule-driven escalation forced", { name, reason: forcedReason });
           return { kind: "escalate", reason: forcedReason, code: "dispute", toolLog, usage };

@@ -2,7 +2,16 @@ import { z } from "zod";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { getPaymentSummary } from "@openbookings/stripe";
 import type { AgentProfile } from "../agent/loop";
-import { buildToolSchemas, cardArgs, escalateArgs, runTool, searchHelpArgs, type ToolDefinition } from "../agent/tools";
+import {
+  buildToolSchemas,
+  cardArgs,
+  escalateArgs,
+  ResultWithFacts,
+  runTool,
+  searchHelpArgs,
+  type ToolDefinition,
+} from "../agent/tools";
+import { euros, paymentView } from "../amounts";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
 import { findHostBooking, listHostBookings, type HostBooking } from "./queries";
@@ -51,10 +60,10 @@ function bookingView(b: HostBooking) {
     check_out_date: b.check_out_date,
     property: b.property_name,
     guest_name: b.guest_name,
-    total_cents: b.total_cents,
-    rooms_total_cents: b.rooms_total_cents,
-    tourist_tax_cents: b.tourist_tax_cents,
-    commission_cents: b.commission_cents,
+    total: euros(b.total_cents),
+    rooms_total: euros(b.rooms_total_cents),
+    tourist_tax: euros(b.tourist_tax_cents),
+    commission: euros(b.commission_cents),
     currency: b.currency,
     created_at: b.created_at,
     cancelled_at: b.cancelled_at,
@@ -67,8 +76,8 @@ function bookingView(b: HostBooking) {
       adults: room.adults,
       children: room.children,
       nights: room.total_nights,
-      stay_total_cents: room.stay_total_cents,
-      pay_at_property_cents: room.pay_at_property_cents,
+      stay_total: euros(room.stay_total_cents),
+      pay_at_property: euros(room.pay_at_property_cents),
     })),
   };
 }
@@ -116,7 +125,8 @@ export const HOST_TOOLS = {
         return { found: false, note: "This booking has no payment on record yet." };
       }
       const summary = await getPaymentSummary(b.stripe_payment_intent_id, b.stripe_account_id);
-      return summary ?? { found: false, note: "No payment found for that booking." };
+      if (!summary) return { found: false, note: "No payment found for that booking." };
+      return new ResultWithFacts(paymentView(summary), summary);
     },
   },
   search_help: {

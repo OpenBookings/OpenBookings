@@ -191,9 +191,15 @@ export async function processConversation(
    * A host gets the hand-off line with its reason `code` instead (the support
    * panel draws it as "Roy passed this on"); `reason` stays in the note.
    */
-  const escalate = async (reason: string, code: HandoffReason, toolLog: ToolCallLogEntry[], guestTexts: string[]) => {
+  const escalate = async (
+    reason: string,
+    code: HandoffReason,
+    toolLog: ToolCallLogEntry[],
+    guestTexts: string[],
+    heldBack?: string,
+  ) => {
     trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote(reason, toolLog), isHost ? code : undefined);
+    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);
@@ -354,11 +360,14 @@ export async function processConversation(
   // partial answer that may come before a hand-off or a card.
   const amountNobodyGave = (text: string) =>
     unsupportedAmount(text, outcome.toolLog, turns.map((t) => t.content));
+  // What the check stopped, for the hand-off note only: never posted.
+  let heldBack: string | undefined;
   if (outcome.kind === "reply" || (outcome.kind === "card" && outcome.reply)) {
     const text = outcome.kind === "reply" ? outcome.text : outcome.reply!;
     const amount = amountNobodyGave(text);
     if (amount) {
       trace("process", "reply held back: unsupported amount", { amount });
+      heldBack = text;
       outcome = {
         kind: "escalate",
         reason: `The assistant's answer stated ${amount}, which none of its lookups returned, so it was not sent.`,
@@ -372,6 +381,7 @@ export async function processConversation(
     const amount = amountNobodyGave(outcome.reply);
     if (amount) {
       trace("process", "partial answer held back: unsupported amount", { amount });
+      heldBack = outcome.reply;
       const { reply: _heldBack, ...rest } = outcome;
       outcome = {
         ...rest,
@@ -402,7 +412,7 @@ export async function processConversation(
   }
 
   if (outcome.kind === "escalate") {
-    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts);
+    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts, heldBack);
     await setConversationCache(conversationId, [
       ...turns,
       ...posted,

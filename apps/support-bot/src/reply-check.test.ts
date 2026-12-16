@@ -50,7 +50,7 @@ describe("unsupportedAmount", () => {
     {
       name: "get_reservation",
       args: {},
-      result: { total_cents: 20700, tourist_tax_cents: 1650, rooms: [{ stay_total_cents: 19050, pay_at_property_cents: 2000 }] },
+      result: { total: "€207.00", tourist_tax: "€16.50", rooms: [{ stay_total: "€190.50", pay_at_property: "€20.00" }] },
     },
   ];
 
@@ -58,9 +58,24 @@ describe("unsupportedAmount", () => {
     expect(unsupportedAmount("You paid €207.00: €190.50 for the room and €16.50 tourist tax.", lookup, [])).toBeNull();
   });
 
+  it("passes amounts given in cents", () => {
+    const cents = [{ name: "t", args: {}, result: { total_cents: 20700, amount: 5000, amountRefunded: 5000 } }];
+    expect(unsupportedAmount("€50.00 of your €207.00 was refunded.", cents, [])).toBeNull();
+  });
+
   it("passes Stripe amounts and refunds", () => {
-    const payment = [{ name: "get_payment_status", args: {}, result: { amount: 20700, amountRefunded: 5000, refunds: [{ amount: 5000 }] } }];
+    const payment = [
+      { name: "get_payment_status", args: {}, result: { amount: "€207.00", amount_refunded: "€50.00", refunds: [{ amount: "€50.00" }] } },
+    ];
     expect(unsupportedAmount("€50.00 of your €207.00 was refunded.", payment, [])).toBeNull();
+  });
+
+  it("passes a thousands amount however the reply writes it, and stops it with a digit lost", () => {
+    const booking = [{ name: "get_booking", args: {}, result: { booking: { total: "€2,501.60" } } }];
+    for (const reply of ["Total €2,501.60", "Totaal € 2.501,60", "2 501,60 €", "EUR 2501.60"]) {
+      expect(unsupportedAmount(reply, booking, [])).toBeNull();
+    }
+    expect(unsupportedAmount("Total €250.16", booking, [])).toBe("€250.16");
   });
 
   it("passes an amount the guest wrote themselves", () => {
