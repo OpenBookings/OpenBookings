@@ -81,20 +81,40 @@ export type NewSupportTicket = {
   lastMessage?: { at: Date; preview: string | null; sender: SupportSenderType } | null;
 };
 
+/** The title the support webhook gives a ticket row it writes before the app's own lands. */
+export const SUPPORT_BACKFILL_TITLE = "Support request";
+
 /**
  * Insert a ticket for a conversation. Idempotent on the conversation id, so
  * the server action and the webhook backfill can both call it. Returns the
  * ticket id either way.
  */
-export async function insertSupportTicket(ticket: NewSupportTicket): Promise<string> {
+export async function insertSupportTicket(
+  ticket: NewSupportTicket,
+  deps: { query?: RetentionQuery } = {},
+): Promise<string> {
+  const run = deps.query ?? query;
   const last = ticket.lastMessage ?? null;
-  const rows = await query<{ id: string }>(
+  // The support webhook may have written a stand-in row first (it hears of
+  // the conversation before the app's insert lands). The app knows more: its
+  // topic, tagged item, follow-up and title fill that row in. A title other
+  // than the stand-in's (Roy's, written from the first message) stays.
+  const rows = await run<{ id: string }>(
     `INSERT INTO support_tickets (
        organization_id, property_id, opened_by_user_id, chatwoot_conversation_id,
        category, linked_type, linked_id, follow_up_of, title, status,
        last_message_at, last_message_preview, last_message_sender, last_activity_at
      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12, $13, COALESCE($11::timestamptz, now()))
-     ON CONFLICT (chatwoot_conversation_id) DO NOTHING
+     ON CONFLICT (chatwoot_conversation_id) DO UPDATE SET
+       category = EXCLUDED.category,
+       linked_type = EXCLUDED.linked_type,
+       linked_id = EXCLUDED.linked_id,
+       follow_up_of = EXCLUDED.follow_up_of,
+       property_id = COALESCE(EXCLUDED.property_id, support_tickets.property_id),
+       title = CASE WHEN support_tickets.title = $14 THEN EXCLUDED.title ELSE support_tickets.title END,
+       updated_at = now()
+     WHERE support_tickets.organization_id = EXCLUDED.organization_id
+       AND support_tickets.opened_by_user_id IS NOT DISTINCT FROM EXCLUDED.opened_by_user_id
      RETURNING id`,
     [
       ticket.organizationId,
@@ -110,10 +130,11 @@ export async function insertSupportTicket(ticket: NewSupportTicket): Promise<str
       last?.at ?? null,
       last?.preview ?? null,
       last?.sender ?? null,
+      SUPPORT_BACKFILL_TITLE,
     ],
   );
   if (rows[0]) return rows[0].id;
-  const existing = await query<{ id: string }>(
+  const existing = await run<{ id: string }>(
     `SELECT id FROM support_tickets WHERE chatwoot_conversation_id = $1`,
     [ticket.conversationId],
   );

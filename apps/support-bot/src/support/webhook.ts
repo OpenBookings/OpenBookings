@@ -1,5 +1,6 @@
 import { isDraftConversation } from "@openbookings/support/draft";
 import {
+  SUPPORT_BACKFILL_TITLE,
   applySupportTicketStatus,
   backfillSupportTicket,
   findSupportTicketByConversation,
@@ -99,7 +100,7 @@ async function backfill(conversation: Conversation, fallbackSender?: string | nu
     openedByUserId: openerId,
     propertyId: text(attrs.property_id),
     category,
-    title: "Support request",
+    title: SUPPORT_BACKFILL_TITLE,
     status,
     createdAt: parseChatwootTime(conversation.created_at) ?? new Date(),
   });

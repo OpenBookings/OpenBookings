@@ -194,6 +194,7 @@ mock.module("@openbookings/db", () => ({
   isSupportTicketStatus: (v: unknown) =>
     typeof v === "string" && ["pending", "open", "snoozed", "resolved"].includes(v),
   findSupportTicketByConversation: async (conversationId: number) => supportTickets.get(conversationId) ?? null,
+  SUPPORT_BACKFILL_TITLE: "Support request",
   setSupportTicketTitle: async (conversationId: number, title: string) => {
     const ticket = supportTickets.get(conversationId);
     if (!ticket) return false;
