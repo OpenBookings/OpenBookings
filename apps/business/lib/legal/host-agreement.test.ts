@@ -8,10 +8,12 @@ import {
   MODERATION_DEADLINE_HOURS,
   NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
   RATE_MEALS,
+  REVIEW_OPENS_AFTER_MS,
+  REVIEW_WINDOW_DAYS,
   formatCancellationWindow,
 } from "@openbookings/pricing";
-import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
-import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { COMMISSION_CHANGE_NOTICE_DAYS, DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
+import { HOST_AGREEMENT_VERSION, HOST_TERMINATION_NOTICE_DAYS } from "@openbookings/authz/host-agreement";
 import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-privacy";
 import { HOST_AGREEMENT_VERSIONS, currentHostAgreement, getHostAgreementVersion } from "./host-agreement";
 
@@ -158,6 +160,23 @@ describe("Host Agreement 1.9 states what the code does", () => {
 
   test("keeps the same early-departure nights as the refund code", () => {
     expect(body).toContain(`the next ${EARLY_DEPARTURE_KEPT_NIGHTS} Unused Nights are not refunded`);
+  });
+
+  test("4.2 and 11.2 give the commission change notice the homepage states (COMMISSION_CHANGE_NOTICE_DAYS)", () => {
+    expect(body).toContain(
+      `OpenBookings may change the Commission rate by giving at least thirty (${COMMISSION_CHANGE_NOTICE_DAYS}) days' written notice in accordance with Section 11.2.`,
+    );
+    expect(body).toContain(`A change to the Commission rate requires at least thirty (${COMMISSION_CHANGE_NOTICE_DAYS}) days' notice (Section 4.2).`);
+  });
+
+  test("8.2 gives the termination notice the homepage FAQ states (HOST_TERMINATION_NOTICE_DAYS)", () => {
+    expect(body).toContain(`Either Party may terminate this Agreement by providing thirty (${HOST_TERMINATION_NOTICE_DAYS}) days' written notice`);
+  });
+
+  test("6.5 opens and closes reviews when the review code does (reviewWindow)", () => {
+    expect(reviews).toContain(
+      `A review opens twenty-four (${REVIEW_OPENS_AFTER_MS / 3_600_000}) hours after the booked check-out time and stays open for thirty (${REVIEW_WINDOW_DAYS}) days.`,
+    );
   });
 
   test("6.5 links the review rules and describes the check, the deadline and the masking", () => {

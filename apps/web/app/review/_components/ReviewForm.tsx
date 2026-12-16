@@ -3,13 +3,13 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
-import { MASKED_TEXT, MODERATION_DEADLINE_HOURS } from '@openbookings/pricing';
+import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, REVIEW_BODY_MAX } from '@openbookings/pricing';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { runAction } from '@/lib/run-action';
 import { submitReviewAsGuest, submitReviewWithToken, type ReviewActionResult } from '@/lib/reviews/actions';
 
-const MAX = 2000;
 const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 export type ReviewFormProof = { kind: 'session'; bookingId: string } | { kind: 'token'; token: string; bookingId: string };
@@ -48,9 +48,11 @@ export function ReviewForm({ proof, propertyName }: { proof: ReviewFormProof; pr
     }
     startTransition(async () => {
       const input = { score, body };
-      setResult(
-        proof.kind === 'session' ? await submitReviewAsGuest(proof.bookingId, input) : await submitReviewWithToken(proof.token, input),
+      // A dropped connection says so in the form and keeps the score and text typed.
+      const outcome = await runAction(() =>
+        proof.kind === 'session' ? submitReviewAsGuest(proof.bookingId, input) : submitReviewWithToken(proof.token, input),
       );
+      setResult(outcome.ok ? outcome.value : { ok: false, message: outcome.message });
     });
   }
 
@@ -87,13 +89,13 @@ export function ReviewForm({ proof, propertyName }: { proof: ReviewFormProof; pr
         <Textarea
           id="review-body"
           value={body}
-          maxLength={MAX}
+          maxLength={REVIEW_BODY_MAX}
           onChange={(e) => setBody(e.target.value)}
           placeholder="What stood out? What could be better?"
           className="mt-2 min-h-32 border-white/15 bg-white/5 text-white placeholder:text-white/40 dark:bg-white/5"
         />
         <p className="mt-1 text-right text-xs text-white/45 tabular-nums">
-          {body.length} / {MAX}
+          {body.length} / {REVIEW_BODY_MAX}
         </p>
       </div>
 

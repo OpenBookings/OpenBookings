@@ -1,4 +1,4 @@
-import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
+import { COMMISSION_CHANGE_NOTICE_DAYS, DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
 
 const REPO = "OpenBookings/OpenBookings";
 const REPO_URL = `https://github.com/${REPO}`;
@@ -45,8 +45,8 @@ function relativeTime(iso: string): string {
 
 const clauses = [
   {
-    term: "30 days' notice",
-    detail: "Any change to the rate is announced a full month before it takes effect.",
+    term: `${COMMISSION_CHANGE_NOTICE_DAYS} days' notice`,
+    detail: `Any change to the rate is announced at least ${COMMISSION_CHANGE_NOTICE_DAYS} days before it takes effect.`,
   },
   {
     term: "Staying up-to-date",
@@ -85,7 +85,7 @@ export async function RateLock() {
               plan around.
             </h2>
             <p className="mb-12 max-w-[48ch] font-(family-name:--font-cormorant) text-[24px] leading-[1.45] font-normal text-white/75 sm:text-[27px]">
-              Our commission is set at <span className="text-white">{DEFAULT_COMMISSION_LABEL}</span>. Any change requires 30
+              Our commission is set at <span className="text-white">{DEFAULT_COMMISSION_LABEL}</span>. Any change requires {COMMISSION_CHANGE_NOTICE_DAYS}{" "}
               days&apos; notice by email and never applies to bookings already made.
             </p>
             <div>

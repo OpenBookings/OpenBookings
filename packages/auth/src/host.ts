@@ -24,6 +24,7 @@ import { refuseLastPasskeyRemoval } from "./last-passkey";
 import { reassignPropertiesFromFormerOwner } from "./owner-sync";
 import { namesFromGoogle } from "./names";
 import { HOST_MAGIC_LINK_CONFIRM_PATH, magicLinkConfirmTarget } from "./magic-link-confirm";
+import { INVITATION_EXPIRES_IN_SECONDS } from "./invitation";
 
 export type { SignInLocation } from "./location";
 
@@ -87,8 +88,8 @@ export type HostInvitationEmail = {
  */
 export const HOST_SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24;
 
-/** How long an invitation stays open. */
-export const INVITATION_EXPIRES_IN_SECONDS = 7 * 24 * 60 * 60;
+/** How long an invitation stays open: invitation.ts, so client components can state it too. */
+export { INVITATION_EXPIRES_IN_SECONDS };
 
 /**
  * Auth instance for apps/business (host portal). Mounts the organization

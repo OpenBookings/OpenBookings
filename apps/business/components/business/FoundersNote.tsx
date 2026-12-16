@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { COMMISSION_CHANGE_NOTICE_DAYS } from "@openbookings/stripe/commission-rate";
 
 // One colour each, spread across the spectrum, so the list reads as a set.
 const numberColors = ["text-spectrum-coral/70", "text-spectrum-mint/70", "text-spectrum-lilac/75"];
@@ -41,7 +42,7 @@ export function FoundersNote() {
               </p>
               <p>
                 OpenBookings is built and run by one person today, that&apos;s a current stage, not a promise.
-                What isn&apos;t dependent on any one person is the commission itself: it&apos;s set out in the Host Agreement, applied by our public code, and changeable only with 30 days&apos; notice by email.
+                What isn&apos;t dependent on any one person is the commission itself: it&apos;s set out in the Host Agreement, applied by our public code, and changeable only with {COMMISSION_CHANGE_NOTICE_DAYS} days&apos; notice by email.
               </p>
               <p>
               You&apos;re not trusting a founder. You&apos;re trusting a business model you can read.
