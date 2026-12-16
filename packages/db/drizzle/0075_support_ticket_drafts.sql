@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS support_ticket_drafts (
 CREATE INDEX IF NOT EXISTS support_ticket_drafts_created_idx
   ON support_ticket_drafts (created_at);
 
+-- Set while a change of topic or tag is on its way to Chatwoot: Send doesn't
+-- take a draft that's being changed (it starts its own conversation), so a
+-- late change can never land on a ticket that's already sent. Short-lived;
+-- an expired one counts as free.
+ALTER TABLE support_ticket_drafts ADD COLUMN IF NOT EXISTS updating_until timestamptz;
+
 -- App roles (0049): the business app (ob_app) and the cleanup cron (ob_system).
 -- No row-level security, as for support_tickets: every query is keyed on the
 -- signed-in user's id.

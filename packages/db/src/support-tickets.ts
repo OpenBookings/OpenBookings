@@ -388,8 +388,9 @@ export type SupportTicketDraft = {
 /** How long an unused draft conversation is kept before it's resolved. */
 export const SUPPORT_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
 
-export async function getSupportTicketDraft(userId: string): Promise<SupportTicketDraft | null> {
-  const rows = await query<SupportTicketDraft>(
+export async function getSupportTicketDraft(userId: string, deps: { query?: RetentionQuery } = {}): Promise<SupportTicketDraft | null> {
+  const run = deps.query ?? query;
+  const rows = await run<SupportTicketDraft>(
     `SELECT organization_id, chatwoot_conversation_id::int AS conversation_id, attributes, created_at
        FROM support_ticket_drafts WHERE user_id = $1`,
     [userId],
@@ -401,48 +402,81 @@ export async function getSupportTicketDraft(userId: string): Promise<SupportTick
 export async function saveSupportTicketDraft(
   userId: string,
   draft: { organizationId: string; conversationId: number; attributes: SupportDraftAttributes },
+  deps: { query?: RetentionQuery } = {},
 ): Promise<void> {
-  await query(
+  const run = deps.query ?? query;
+  await run(
     `INSERT INTO support_ticket_drafts (user_id, organization_id, chatwoot_conversation_id, attributes)
      VALUES ($1, $2, $3, $4::jsonb)
      ON CONFLICT (user_id) DO UPDATE
        SET organization_id = EXCLUDED.organization_id,
            chatwoot_conversation_id = EXCLUDED.chatwoot_conversation_id,
            attributes = EXCLUDED.attributes,
-           created_at = now()`,
+           created_at = now(),
+           updating_until = NULL`,
     [userId, draft.organizationId, draft.conversationId, JSON.stringify(draft.attributes)],
   );
 }
 
 /**
- * Record the attributes now on the draft's conversation. Also restarts its
- * 30 minutes: the host is still busy with it.
+ * Claim the draft for a change of its Chatwoot attributes, for `leaseMs` at
+ * most, returning the attributes on it now; null when it's gone (Send took
+ * it) or another change holds it. Send leaves a claimed draft alone;
+ * updateSupportTicketDraftAttributes or dropSupportTicketDraft ends the claim.
+ */
+export async function claimSupportTicketDraft(
+  userId: string,
+  conversationId: number,
+  leaseMs: number,
+  deps: { query?: RetentionQuery } = {},
+): Promise<SupportDraftAttributes | null> {
+  const run = deps.query ?? query;
+  const rows = await run<{ attributes: SupportDraftAttributes }>(
+    `UPDATE support_ticket_drafts
+        SET updating_until = now() + $3::int * interval '1 millisecond'
+      WHERE user_id = $1 AND chatwoot_conversation_id = $2
+        AND (updating_until IS NULL OR updating_until < now())
+      RETURNING attributes`,
+    [userId, conversationId, leaseMs],
+  );
+  return rows[0]?.attributes ?? null;
+}
+
+/**
+ * Record the attributes now on the draft's conversation and end the claim.
+ * Also restarts its 30 minutes: the host is still busy with it.
  */
 export async function updateSupportTicketDraftAttributes(
   userId: string,
   conversationId: number,
   attributes: SupportDraftAttributes,
+  deps: { query?: RetentionQuery } = {},
 ): Promise<void> {
-  await query(
-    `UPDATE support_ticket_drafts SET attributes = $3::jsonb, created_at = now()
+  const run = deps.query ?? query;
+  await run(
+    `UPDATE support_ticket_drafts SET attributes = $3::jsonb, created_at = now(), updating_until = NULL
       WHERE user_id = $1 AND chatwoot_conversation_id = $2`,
     [userId, conversationId, JSON.stringify(attributes)],
   );
 }
 
 /**
- * Take the user's draft for this org, if it's still fresh: deleted in the
- * same statement, so two sends can never share one conversation.
+ * Take the user's draft for this org, if it's still fresh and no change of
+ * its attributes is under way: deleted in the same statement, so two sends
+ * can never share one conversation.
  */
 export async function takeSupportTicketDraft(
   userId: string,
   organizationId: string,
   now: Date = new Date(),
+  deps: { query?: RetentionQuery } = {},
 ): Promise<SupportTicketDraft | null> {
-  const rows = await query<SupportTicketDraft>(
+  const run = deps.query ?? query;
+  const rows = await run<SupportTicketDraft>(
     `DELETE FROM support_ticket_drafts
       WHERE user_id = $1 AND organization_id = $2
         AND created_at > $3::timestamptz
+        AND (updating_until IS NULL OR updating_until < now())
       RETURNING organization_id, chatwoot_conversation_id::int AS conversation_id, attributes, created_at`,
     [userId, organizationId, new Date(now.getTime() - SUPPORT_DRAFT_MAX_AGE_MS)],
   );
@@ -450,8 +484,9 @@ export async function takeSupportTicketDraft(
 }
 
 /** Remove a draft that's no longer wanted, returning its conversation id. */
-export async function dropSupportTicketDraft(userId: string): Promise<number | null> {
-  const rows = await query<{ conversation_id: number }>(
+export async function dropSupportTicketDraft(userId: string, deps: { query?: RetentionQuery } = {}): Promise<number | null> {
+  const run = deps.query ?? query;
+  const rows = await run<{ conversation_id: number }>(
     `DELETE FROM support_ticket_drafts WHERE user_id = $1
       RETURNING chatwoot_conversation_id::int AS conversation_id`,
     [userId],
@@ -462,8 +497,10 @@ export async function dropSupportTicketDraft(userId: string): Promise<number | n
 /** Drafts unused for longer than SUPPORT_DRAFT_MAX_AGE_MS, oldest first. Nothing is removed. */
 export async function staleSupportTicketDrafts(
   now: Date = new Date(),
+  deps: { query?: RetentionQuery } = {},
 ): Promise<{ conversationId: number; createdAt: Date }[]> {
-  const rows = await query<{ conversation_id: number; created_at: Date }>(
+  const run = deps.query ?? query;
+  const rows = await run<{ conversation_id: number; created_at: Date }>(
     `SELECT chatwoot_conversation_id::int AS conversation_id, created_at
        FROM support_ticket_drafts WHERE created_at <= $1::timestamptz
       ORDER BY created_at`,
@@ -476,9 +513,10 @@ export async function staleSupportTicketDrafts(
  * Forget drafts whose conversation is closed. Only while still unused: one
  * the host picked up again in the meantime (its clock restarted) stays.
  */
-export async function forgetSupportTicketDrafts(conversationIds: number[], now: Date = new Date()): Promise<number> {
+export async function forgetSupportTicketDrafts(conversationIds: number[], now: Date = new Date(), deps: { query?: RetentionQuery } = {}): Promise<number> {
+  const run = deps.query ?? query;
   if (conversationIds.length === 0) return 0;
-  const rows = await query<{ conversation_id: number }>(
+  const rows = await run<{ conversation_id: number }>(
     `DELETE FROM support_ticket_drafts
       WHERE chatwoot_conversation_id = ANY($1::bigint[]) AND created_at <= $2::timestamptz
       RETURNING chatwoot_conversation_id::int AS conversation_id`,

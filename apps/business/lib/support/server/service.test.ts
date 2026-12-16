@@ -7,7 +7,14 @@ import { mockModules } from "@/lib/mock-modules";
  * are fakes; every call is recorded.
  */
 
-type Draft = { organization_id: string; conversation_id: number; attributes: Record<string, string>; created_at: Date };
+type Draft = {
+  organization_id: string;
+  conversation_id: number;
+  attributes: Record<string, string>;
+  created_at: Date;
+  /** Set while a change holds the draft (claimSupportTicketDraft). */
+  updating_until?: number;
+};
 
 let calls: string[];
 let drafts: Map<string, Draft>;
@@ -16,6 +23,8 @@ let createdStatus: string;
 let failAttributes: boolean;
 let nextConversation: number;
 let draftTableMissing: boolean;
+/** Runs right after the draft is read: another tab acting in between. */
+let afterDraftRead: (() => Promise<void>) | null;
 
 await mockModules(
   import.meta.dir,
@@ -33,18 +42,30 @@ await mockModules(
       isSupportTicketStatus: (v: unknown) => ["pending", "open", "snoozed", "resolved"].includes(String(v)),
       markSupportTicketSeen: async () => {},
       recordSupportTicketMessage: async () => true,
-      getSupportTicketDraft: async (userId: string) => drafts.get(userId) ?? null,
+      getSupportTicketDraft: async (userId: string) => {
+        const d = drafts.get(userId) ?? null;
+        const between = afterDraftRead;
+        afterDraftRead = null;
+        await between?.();
+        return d;
+      },
+      claimSupportTicketDraft: async (userId: string, id: number, leaseMs: number) => {
+        const d = drafts.get(userId);
+        if (!d || d.conversation_id !== id || (d.updating_until ?? 0) > Date.now()) return null;
+        d.updating_until = Date.now() + leaseMs;
+        return d.attributes;
+      },
       saveSupportTicketDraft: async (userId: string, d: { organizationId: string; conversationId: number; attributes: Record<string, string> }) => {
         drafts.set(userId, { organization_id: d.organizationId, conversation_id: d.conversationId, attributes: d.attributes, created_at: new Date() });
       },
       updateSupportTicketDraftAttributes: async (userId: string, id: number, attributes: Record<string, string>) => {
         const d = drafts.get(userId);
-        if (d && d.conversation_id === id) drafts.set(userId, { ...d, attributes, created_at: new Date() });
+        if (d && d.conversation_id === id) drafts.set(userId, { ...d, attributes, created_at: new Date(), updating_until: undefined });
       },
       takeSupportTicketDraft: async (userId: string, orgId: string) => {
         if (draftTableMissing) throw new Error('relation "support_ticket_drafts" does not exist');
         const d = drafts.get(userId);
-        if (!d || d.organization_id !== orgId) return null;
+        if (!d || d.organization_id !== orgId || (d.updating_until ?? 0) > Date.now()) return null;
         drafts.delete(userId);
         return d;
       },
@@ -123,6 +144,7 @@ beforeEach(() => {
   failAttributes = false;
   nextConversation = 70;
   draftTableMissing = false;
+  afterDraftRead = null;
 });
 
 describe("draft, then send", () => {
@@ -180,6 +202,40 @@ describe("draft, then send", () => {
     await draftTicket(scope, input());
     await draftTicket(scope, input({ category: "payments" }));
     expect(calls).toEqual(["cw:create 70 bookings (draft)", 'cw:attrs 70 {"category":"payments"}']);
+  });
+
+  test("a change from another tab after Send took the draft leaves the sent ticket alone", async () => {
+    await draftTicket(scope, input());
+    // Read in one tab; Send in another tab takes the draft before the change goes out.
+    afterDraftRead = async () => {
+      await createTicket(scope, { ...input(), message: "hi" });
+    };
+    calls = [];
+    expect(await draftTicket(scope, input({ linkedType: "booking", linkedId: "b-1" }))).toEqual({ drafted: false });
+    expect(calls).toEqual(['cw:attrs 70 {"draft":null}', "cw:message 70", "db:insert 70"]);
+  });
+
+  test("Send leaves a draft that's being changed alone and starts its own conversation", async () => {
+    await draftTicket(scope, input());
+    drafts.get("u1")!.updating_until = Date.now() + 60_000;
+    calls = [];
+    await createTicket(scope, { ...input(), message: "hi" });
+    expect(calls).toEqual(["cw:create 71 bookings", "cw:message 71", "db:insert 71"]);
+    expect(drafts.get("u1")?.conversation_id).toBe(70);
+  });
+
+  test("a change patches from what's on the conversation now, not from an older read", async () => {
+    await draftTicket(scope, input());
+    // Another tab tags a booking between this request's read and its claim.
+    afterDraftRead = async () => {
+      await draftTicket(scope, input({ linkedType: "booking", linkedId: "b-1" }));
+    };
+    calls = [];
+    expect(await draftTicket(scope, input())).toEqual({ drafted: true });
+    expect(calls).toEqual([
+      'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1"}',
+      'cw:attrs 70 {"linked_type":null,"linked_id":null}',
+    ]);
   });
 
   test("a draft from another hotel group is closed, not reused", async () => {

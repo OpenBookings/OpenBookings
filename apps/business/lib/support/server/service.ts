@@ -1,6 +1,7 @@
 import { DRAFT_ATTRIBUTE, DRAFT_MARK } from "@openbookings/support/draft";
 import {
   applySupportTicketStatus,
+  claimSupportTicketDraft,
   dropSupportTicketDraft,
   getSupportContact,
   getSupportTicketDraft,
@@ -141,6 +142,13 @@ async function ticketContext(scope: SupportScope, input: TicketDraftInput): Prom
   return { category, linked, followUpOf, propertyId, attributes };
 }
 
+/**
+ * How long a change of a draft's topic or tag may take on its way to
+ * Chatwoot (DRAFT_CLAIM_MS holds the draft for it, well past that).
+ */
+const DRAFT_CHANGE_TIMEOUT_MS = 10_000;
+const DRAFT_CLAIM_MS = 60_000;
+
 /** Close a conversation nobody will use, without failing the caller. */
 async function discardConversation(sourceId: string, conversationId: number) {
   await clientApi.resolveConversation(sourceId, conversationId).catch((err) => logChatwootFailure("closing a draft", err));
@@ -179,9 +187,20 @@ export async function draftTicket(scope: SupportScope, input: TicketDraftInput):
     existing.organization_id === scope.orgId &&
     Date.now() - new Date(existing.created_at).getTime() < SUPPORT_DRAFT_MAX_AGE_MS;
   if (existing && fresh) {
-    const patch = attributePatch(existing.attributes, draftAttributes);
+    // Claimed first: Send (from any tab) leaves a draft alone while it's being
+    // changed, so this change can't land on a ticket that's just been sent.
+    // Not claimed: Send took it, or another tab is changing it; Send sets the
+    // attributes it needs either way. The claim returns what's on the
+    // conversation now, as another tab may have changed it since the read.
+    const current = await claimSupportTicketDraft(scope.userId, existing.conversation_id, DRAFT_CLAIM_MS);
+    if (!current) return { drafted: false };
+    const patch = attributePatch(current, draftAttributes);
     try {
-      if (patch) await setConversationCustomAttributes(existing.conversation_id, patch);
+      if (patch) {
+        await setConversationCustomAttributes(existing.conversation_id, patch, {
+          signal: AbortSignal.timeout(DRAFT_CHANGE_TIMEOUT_MS),
+        });
+      }
       await updateSupportTicketDraftAttributes(scope.userId, existing.conversation_id, draftAttributes);
       return { drafted: true };
     } catch (err) {

@@ -142,9 +142,11 @@ export async function setTypingStatus(conversationId: number, on: boolean): Prom
 export async function setConversationCustomAttributes(
   conversationId: number,
   customAttributes: Record<string, string | number | boolean | null>,
+  options: { signal?: AbortSignal } = {},
 ): Promise<void> {
   await applicationFetch(`/conversations/${conversationId}/custom_attributes`, {
     method: "POST",
     body: JSON.stringify({ custom_attributes: customAttributes, merge: true }),
+    signal: options.signal,
   });
 }
