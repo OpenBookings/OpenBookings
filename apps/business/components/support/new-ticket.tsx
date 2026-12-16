@@ -107,7 +107,7 @@ export function TopicsView({
     <>
       <TopBar onBack={() => support.setView({ name: "home" })} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
-        <div className="-mt-8 flex flex-col items-center gap-1">
+        <div className="pointer-events-none -mt-8 flex flex-col items-center gap-1">
           <RoyBell mood="rest" size={120} />
           <FloatingPanelTitle className="text-lg">What&apos;s it about?</FloatingPanelTitle>
         </div>
@@ -194,6 +194,8 @@ function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption
     };
   }, [open, query, kind]);
 
+  // Before typing, bookings are only the recent and upcoming ones (USEFUL_BOOKINGS).
+  const browsing = kind === "booking" && results.key === `${kind}:`;
   const label = kind === "booking" ? "Tag a booking" : "Tag a listing";
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -214,8 +216,14 @@ function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption
             placeholder={kind === "booking" ? "Reference or guest name" : "Listing name"}
           />
           <CommandList>
-            <CommandEmpty>{loading ? "Searching…" : "Nothing found."}</CommandEmpty>
-            <CommandGroup>
+            <CommandEmpty>
+              {loading
+                ? "Searching…"
+                : browsing
+                  ? "No recent or upcoming bookings. Search by reference or guest name."
+                  : "Nothing found."}
+            </CommandEmpty>
+            <CommandGroup heading={browsing ? "Recent and upcoming" : undefined}>
               {results.options.map((option) => (
                 <CommandItem
                   key={option.id}
@@ -232,6 +240,9 @@ function AddTag({ kind, onPick }: { kind: LinkedKind; onPick: (value: LinkOption
                 </CommandItem>
               ))}
             </CommandGroup>
+            {browsing && results.options.length > 0 ? (
+              <p className="border-t px-3 py-2 text-xs text-muted-foreground">Type a reference or guest name to find older bookings.</p>
+            ) : null}
           </CommandList>
         </Command>
       </PopoverContent>
@@ -277,7 +288,7 @@ export function ComposeView({ draft, error }: { draft: IntakeDraft; error?: stri
     <>
       <TopBar onBack={changeTopic} />
       <FloatingPanelTitle className="sr-only">New ticket: {definition.label}</FloatingPanelTitle>
-      <div className="-mt-8 flex justify-center">
+      <div className="pointer-events-none -mt-8 flex justify-center">
         <RoyBell mood="rest" size={120} />
       </div>
       <div className="flex-1" />

@@ -221,6 +221,30 @@ export async function getTicketAccess(scope: SupportScope, ticketId: string): Pr
   };
 }
 
+/**
+ * The bookings "Tag a booking" offers before the host types anything: the
+ * ones a question is likely about. Typing searches every booking.
+ */
+export const USEFUL_BOOKINGS = {
+  /** Arriving within this many days, or staying now. */
+  arrivingWithinDays: 30,
+  /** Left within this many days. */
+  departedWithinDays: 14,
+  /** Booked or cancelled within this many days, whenever the stay. */
+  changedWithinDays: 7,
+  limit: 8,
+} as const;
+const SEARCH_LIMIT = 20;
+
+/**
+ * The hex start of a booking reference as typed so far ("OB-9BF6-2", "9bf6"),
+ * for a prefix match on the booking id; null when it can't be one.
+ */
+export function bookingReferencePrefix(raw: string): string | null {
+  const hex = raw.toLowerCase().replace(/^#/, "").replace(/[\s-]/g, "").replace(/^ob/, "");
+  return /^[0-9a-f]{1,8}$/.test(hex) ? hex : null;
+}
+
 /** Linkable items for the intake picker, limited to properties the user can read. */
 export async function searchLinkables(
   scope: SupportScope,
@@ -241,7 +265,9 @@ export async function searchLinkables(
     return rows.map((r) => ({ type: "listing", id: r.id, label: r.name, detail: r.city ?? "" }));
   }
 
-  // Recent and upcoming bookings first: nearest check-in to today.
+  // Before the host types: only the bookings a question is likely about
+  // (USEFUL_BOOKINGS). Typing searches all of them, by reference or guest name.
+  const ref = q ? bookingReferencePrefix(q) : null;
   const rows = await scope.db.query<{
     id: string;
     guest_name: string | null;
@@ -249,16 +275,39 @@ export async function searchLinkables(
     check_out_date: string;
     property_name: string;
   }>(
-    `SELECT b.id::text AS id, ${guestNameSql("u")} AS guest_name, b.check_in_date::text AS check_in_date,
-            b.check_out_date::text AS check_out_date, p.name AS property_name
-       FROM bookings b
-       JOIN properties p ON p.id = b.hotel_id
+    `WITH b AS (
+       SELECT b.*, p.name AS property_name, (now() AT TIME ZONE p.timezone)::date AS today
+         FROM bookings b
+         JOIN properties p ON p.id = b.hotel_id
+        WHERE p.organization_id = $1 AND ${propertyReadAccessSql("$2")}
+          AND b.status <> 'pending'
+     )
+     SELECT b.id::text AS id, ${guestNameSql("u")} AS guest_name, b.check_in_date::text AS check_in_date,
+            b.check_out_date::text AS check_out_date, b.property_name
+       FROM b
        LEFT JOIN "user" u ON u.id = b.user_id
-      WHERE p.organization_id = $1 AND ${propertyReadAccessSql("$2")}
-        AND ($3 = '' OR b.id::text LIKE $3 || '%' OR lower(coalesce(u.name, '')) LIKE '%' || $3 || '%')
-      ORDER BY abs(b.check_in_date - current_date), b.created_at DESC
-      LIMIT 20`,
-    [scope.userId, q],
+      WHERE CASE WHEN $3 = '' THEN
+              (b.check_in_date <= b.today + ${USEFUL_BOOKINGS.arrivingWithinDays}
+                 AND b.check_out_date >= b.today - ${USEFUL_BOOKINGS.departedWithinDays})
+              OR b.created_at >= now() - interval '${USEFUL_BOOKINGS.changedWithinDays} days'
+              OR b.cancelled_at >= now() - interval '${USEFUL_BOOKINGS.changedWithinDays} days'
+            ELSE
+              ($4::text IS NOT NULL AND left(b.id::text, 8) LIKE $4 || '%')
+              OR lower(coalesce(u.name, '')) LIKE '%' || $3 || '%'
+            END
+      ORDER BY
+        -- Staying now, then arriving soonest, then just left, then the rest
+        -- (booked or cancelled lately, for a stay further off).
+        CASE
+          WHEN b.check_in_date <= b.today AND b.check_out_date > b.today THEN 0
+          WHEN b.check_in_date > b.today AND b.check_in_date <= b.today + ${USEFUL_BOOKINGS.arrivingWithinDays} THEN 1
+          WHEN b.check_out_date <= b.today AND b.check_out_date >= b.today - ${USEFUL_BOOKINGS.departedWithinDays} THEN 2
+          ELSE 3
+        END,
+        CASE WHEN b.check_in_date > b.today THEN b.check_in_date - b.today ELSE b.today - b.check_out_date END,
+        b.created_at DESC
+      LIMIT $5`,
+    [scope.userId, q, ref, q ? SEARCH_LIMIT : USEFUL_BOOKINGS.limit],
   );
   const dates = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
   return rows.map((r) => ({
