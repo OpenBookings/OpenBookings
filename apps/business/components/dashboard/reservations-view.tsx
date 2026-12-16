@@ -307,6 +307,8 @@ export function ReservationsView({
               {detail ? (
                 <GetHelpButton
                   category="bookings"
+                  // The panel can't be used over this modal sheet: close it first.
+                  onBeforeOpen={handleClose}
                   iconOnly
                   variant="ghost"
                   size="icon-sm"

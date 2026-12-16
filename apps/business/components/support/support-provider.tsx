@@ -17,6 +17,7 @@ import {
   setTypingAction,
   type TicketDraftFields,
 } from "@/lib/support/actions";
+import { afterModalCloses } from "@/lib/support/after-modal";
 import { findCategory } from "@/lib/support/categories";
 import { assigneeName, mapChatwootMessage, mergeMessages, type ChatMessage, type RawChatwootMessage } from "@/lib/support/chat";
 import { connectRealtime, eventConversationId, type RealtimeEvent, type RealtimeStatus } from "@/lib/support/realtime";
@@ -305,12 +306,17 @@ export function SupportProvider({
           followUpOf,
           locked: preset.locked ?? false,
         };
-        setView({ name: "compose", draft });
         draftTicket(draft);
+        afterModalCloses(() => {
+          setView({ name: "compose", draft });
+          setOpen(true);
+        });
       } else {
-        setView({ name: "topics", followUpOf });
+        afterModalCloses(() => {
+          setView({ name: "topics", followUpOf });
+          setOpen(true);
+        });
       }
-      setOpen(true);
     },
     [draftTicket, prepare],
   );
@@ -324,12 +330,14 @@ export function SupportProvider({
       if (document.activeElement instanceof HTMLElement && !state.current.open) {
         returnFocusRef.current = document.activeElement;
       }
-      if (target && "ticketId" in target) setView({ name: "chat", ticketId: target.ticketId });
-      else if (!state.current.open) {
-        // Support opens on your tickets; only a ticket still being sent stays.
-        if (state.current.view.name !== "creating") setView({ name: "home" });
-      }
-      setOpen(true);
+      afterModalCloses(() => {
+        if (target && "ticketId" in target) setView({ name: "chat", ticketId: target.ticketId });
+        else if (!state.current.open) {
+          // Support opens on your tickets; only a ticket still being sent stays.
+          if (state.current.view.name !== "creating") setView({ name: "home" });
+        }
+        setOpen(true);
+      });
     },
     [openIntake],
   );
