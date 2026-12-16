@@ -492,6 +492,21 @@ describe("POST /webhooks/business-support", () => {
       }),
     ]);
   });
+
+  it("makes no ticket for a conversation drafted before the host pressed Send", async () => {
+    supportTickets.clear();
+    const draft = {
+      id: 91,
+      inbox_id: 9,
+      created_at: 1792400000,
+      custom_attributes: { org_id: "org-1", category: "bookings", draft: "true" },
+      meta: { sender: { identifier: "user_host_1" } },
+    };
+    await postSupport({ ...draft, event: "conversation_created", status: "pending" });
+    // Unused, so closed later: still no ticket.
+    await postSupport({ ...draft, event: "conversation_status_changed", status: "resolved" });
+    expect(backfills).toEqual([]);
+  });
 });
 
 describe("POST /cron/support-retention", () => {

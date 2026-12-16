@@ -1,3 +1,4 @@
+import { isDraftConversation } from "@openbookings/support/draft";
 import {
   applySupportTicketStatus,
   backfillSupportTicket,
@@ -79,6 +80,11 @@ function text(value: unknown): string | null {
 async function backfill(conversation: Conversation, fallbackSender?: string | null): Promise<void> {
   const id = conversation.id;
   const attrs = conversation.custom_attributes ?? {};
+  // Made when the host picked a topic; until they press Send there is no ticket.
+  if (isDraftConversation(attrs)) {
+    trace("support", "backfill skipped: an unsent draft", { conversationId: id });
+    return;
+  }
   const orgId = text(attrs.org_id);
   const category = text(attrs.category);
   const openerId = text(conversation.meta?.sender?.identifier) ?? text(fallbackSender);

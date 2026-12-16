@@ -1,3 +1,4 @@
+import { DRAFT_ATTRIBUTE, DRAFT_MARK } from "@openbookings/support/draft";
 import {
   applySupportTicketStatus,
   dropSupportTicketDraft,
@@ -171,15 +172,17 @@ export async function draftTicket(scope: SupportScope, input: TicketDraftInput):
     getSupportTicketDraft(scope.userId),
   ]);
 
+  // Marked as a draft until Send, so no ticket row appears for it before then.
+  const draftAttributes = { ...context.attributes, ...DRAFT_MARK };
   const fresh =
     existing &&
     existing.organization_id === scope.orgId &&
     Date.now() - new Date(existing.created_at).getTime() < SUPPORT_DRAFT_MAX_AGE_MS;
   if (existing && fresh) {
-    const patch = attributePatch(existing.attributes, context.attributes);
+    const patch = attributePatch(existing.attributes, draftAttributes);
     try {
       if (patch) await setConversationCustomAttributes(existing.conversation_id, patch);
-      await updateSupportTicketDraftAttributes(scope.userId, existing.conversation_id, context.attributes);
+      await updateSupportTicketDraftAttributes(scope.userId, existing.conversation_id, draftAttributes);
       return { drafted: true };
     } catch (err) {
       logChatwootFailure("updating a draft", err);
@@ -194,7 +197,7 @@ export async function draftTicket(scope: SupportScope, input: TicketDraftInput):
   }
 
   try {
-    const conversation = await clientApi.createConversation(contact.source_id, context.attributes);
+    const conversation = await clientApi.createConversation(contact.source_id, draftAttributes);
     if (conversation.status !== "pending") {
       // No assistant on the inbox after all: an empty open conversation would
       // sit in the team's queue. Close it; Send creates its own.
@@ -204,7 +207,7 @@ export async function draftTicket(scope: SupportScope, input: TicketDraftInput):
     await saveSupportTicketDraft(scope.userId, {
       organizationId: scope.orgId,
       conversationId: conversation.id,
-      attributes: context.attributes,
+      attributes: draftAttributes,
     });
     return { drafted: true };
   } catch (err) {
@@ -240,13 +243,22 @@ export async function createTicket(
     : null;
   const { category, linked, followUpOf, propertyId, attributes } = context;
 
-  // The draft's attributes only need a call when the host changed something
-  // since the last one went out (the assistant reads them with the message).
+  // A draft's attributes need a call before the message only when the host
+  // changed something since the last one went out (the assistant reads them
+  // with the message). Taking off the draft mark alone can go alongside it.
   let conversation: { id: number; status: string } | null = null;
+  let unmark: Promise<void> = Promise.resolve();
   if (draft) {
     const patch = attributePatch(draft.attributes, attributes);
+    const changed = Object.keys(patch ?? {}).filter((key) => key !== DRAFT_ATTRIBUTE);
     try {
-      if (patch) await setConversationCustomAttributes(draft.conversation_id, patch);
+      if (changed.length > 0) {
+        await setConversationCustomAttributes(draft.conversation_id, patch!);
+      } else if (patch) {
+        unmark = setConversationCustomAttributes(draft.conversation_id, patch).catch((err) =>
+          logChatwootFailure("removing the draft mark", err),
+        );
+      }
       conversation = { id: draft.conversation_id, status: "pending" };
     } catch (err) {
       logChatwootFailure("updating a draft before sending", err);
@@ -275,6 +287,7 @@ export async function createTicket(
       content: message || structuredOpener({ category: category.id, linkedLabel: linked?.label }),
     });
     first = mapChatwootMessage(raw);
+    await unmark;
   } catch (err) {
     // An empty conversation helps nobody: close it, and leave no local row.
     logChatwootFailure("posting the first message", err);

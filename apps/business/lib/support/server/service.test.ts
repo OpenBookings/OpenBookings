@@ -63,7 +63,7 @@ await mockModules(
         },
         createConversation: async (_src: string, attrs: Record<string, string>) => {
           const id = nextConversation++;
-          calls.push(`cw:create ${id} ${attrs.category}${attrs.linked_id ? ` ${attrs.linked_id}` : ""}`);
+          calls.push(`cw:create ${id} ${attrs.category}${attrs.linked_id ? ` ${attrs.linked_id}` : ""}${attrs.draft ? " (draft)" : ""}`);
           return { id, status: createdStatus };
         },
         createMessage: async (_src: string, id: number, message: { content: string; files?: unknown }) => {
@@ -128,29 +128,30 @@ beforeEach(() => {
 describe("draft, then send", () => {
   test("a topic makes the conversation; Send then only posts the message", async () => {
     expect(await draftTicket(scope, input())).toEqual({ drafted: true });
-    expect(calls).toEqual(["cw:create 70 bookings"]);
+    expect(calls).toEqual(["cw:create 70 bookings (draft)"]);
 
     calls = [];
     await createTicket(scope, { ...input(), message: "Can she arrive a day later?" });
-    expect(calls).toEqual(["cw:message 70", "db:insert 70"]);
+    // The draft mark comes off alongside the message, not before it.
+    expect(calls).toEqual(['cw:attrs 70 {"draft":null}', "cw:message 70", "db:insert 70"]);
     expect(drafts.size).toBe(0);
   });
 
   test("a tag picked while typing updates the same conversation, so Send still only posts", async () => {
     await draftTicket(scope, input());
     await draftTicket(scope, input({ linkedType: "booking", linkedId: "b-1" }));
-    expect(calls).toEqual(["cw:create 70 bookings", 'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1"}']);
+    expect(calls).toEqual(["cw:create 70 bookings (draft)", 'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1"}']);
 
     calls = [];
     await createTicket(scope, { ...input({ linkedType: "booking", linkedId: "b-1" }), message: "" });
-    expect(calls).toEqual(["cw:message 70", "db:insert 70"]);
+    expect(calls).toEqual(['cw:attrs 70 {"draft":null}', "cw:message 70", "db:insert 70"]);
   });
 
   test("a change Send hasn't drafted yet goes out first, before the message the assistant reads", async () => {
     await draftTicket(scope, input());
     calls = [];
     await createTicket(scope, { ...input({ category: "other" }), message: "hi" });
-    expect(calls).toEqual(['cw:attrs 70 {"category":"other"}', "cw:message 70", "db:insert 70"]);
+    expect(calls).toEqual(['cw:attrs 70 {"category":"other","draft":null}', "cw:message 70", "db:insert 70"]);
   });
 
   test("when the draft can't be updated, Send closes it and starts a new conversation", async () => {
@@ -158,7 +159,7 @@ describe("draft, then send", () => {
     failAttributes = true;
     calls = [];
     await createTicket(scope, { ...input({ category: "other" }), message: "hi" });
-    expect(calls).toEqual(['cw:attrs 70 {"category":"other"}', "cw:resolve 70", "cw:create 71 other", "cw:message 71", "db:insert 71"]);
+    expect(calls).toEqual(['cw:attrs 70 {"category":"other","draft":null}', "cw:resolve 70", "cw:create 71 other", "cw:message 71", "db:insert 71"]);
   });
 
   test("a refused send keeps the draft", async () => {
@@ -167,16 +168,24 @@ describe("draft, then send", () => {
     expect(drafts.get("u1")?.conversation_id).toBe(70);
   });
 
+  test("a failed unmark doesn't cost the host their ticket", async () => {
+    await draftTicket(scope, input());
+    failAttributes = true;
+    calls = [];
+    await createTicket(scope, { ...input(), message: "hi" });
+    expect(calls).toEqual(['cw:attrs 70 {"draft":null}', "cw:message 70", "db:insert 70"]);
+  });
+
   test("the next New ticket reuses an unsent draft", async () => {
     await draftTicket(scope, input());
     await draftTicket(scope, input({ category: "payments" }));
-    expect(calls).toEqual(["cw:create 70 bookings", 'cw:attrs 70 {"category":"payments"}']);
+    expect(calls).toEqual(["cw:create 70 bookings (draft)", 'cw:attrs 70 {"category":"payments"}']);
   });
 
   test("a draft from another hotel group is closed, not reused", async () => {
     drafts.set("u1", { organization_id: "org-2", conversation_id: 9, attributes: {}, created_at: new Date() });
     await draftTicket(scope, input());
-    expect(calls).toEqual(["cw:resolve 9", "cw:create 70 bookings"]);
+    expect(calls).toEqual(["cw:resolve 9", "cw:create 70 bookings (draft)"]);
   });
 
   test("without the assistant nothing is drafted: an empty open conversation would reach the team", async () => {
@@ -188,7 +197,7 @@ describe("draft, then send", () => {
   test("an inbox that opens new conversations straight away gets no draft", async () => {
     createdStatus = "open";
     expect(await draftTicket(scope, input())).toEqual({ drafted: false });
-    expect(calls).toEqual(["cw:create 70 bookings", "cw:resolve 70"]);
+    expect(calls).toEqual(["cw:create 70 bookings (draft)", "cw:resolve 70"]);
     expect(drafts.size).toBe(0);
   });
 

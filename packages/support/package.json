@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./handoff-reason": "./src/handoff-reason.ts",
-    "./assistant-card": "./src/assistant-card.ts"
+    "./assistant-card": "./src/assistant-card.ts",
+    "./draft": "./src/draft.ts"
   },
   "scripts": {
     "test": "bun test",
