@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { REPLY_BODY_MAX } from '@openbookings/pricing';
 import { Button } from '@/components/ui/button';
 import { answerHostReply } from '@/lib/reviews/actions';
+import { runAction } from '@/lib/run-action';
 
 /** The guest's one answer to the property's public reply. */
 export function ReplyAnswerForm({ bookingId, propertyName }: { bookingId: string; propertyName: string }) {
@@ -17,7 +18,9 @@ export function ReplyAnswerForm({ bookingId, propertyName }: { bookingId: string
   const submit = () =>
     startTransition(async () => {
       setMessage(null);
-      const result = await answerHostReply(bookingId, text);
+      const outcome = await runAction(() => answerHostReply(bookingId, text));
+      if (!outcome.ok) return setMessage(outcome.message);
+      const result = outcome.value;
       if (!result.ok) return setMessage(result.message);
       setText('');
       router.refresh();

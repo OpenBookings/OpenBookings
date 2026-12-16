@@ -138,18 +138,25 @@ export function SecurityPanel({ email }: { email: string }) {
   const sessionsHeading = React.useRef<HTMLHeadingElement>(null);
 
   const refresh = useCallback(async () => {
-    const [passkeyResult, sessionsResult, current] = await Promise.all([
-      authClient.passkey.listUserPasskeys(),
-      authClient.listSessions(),
-      authClient.getSession(),
-    ]);
-    if (passkeyResult.data) setPasskeys(passkeyResult.data as Passkey[]);
-    if (sessionsResult.data) setSessions(sessionsResult.data as Session[]);
-    if (current.data) setCurrentToken(current.data.session.token);
-    setPasskeysFailed(!passkeyResult.data);
-    // Without the current session there is no telling which row is this device.
-    setSessionsFailed(!sessionsResult.data || !current.data);
-    setLoading(false);
+    try {
+      const [passkeyResult, sessionsResult, current] = await Promise.all([
+        authClient.passkey.listUserPasskeys(),
+        authClient.listSessions(),
+        authClient.getSession(),
+      ]);
+      if (passkeyResult.data) setPasskeys(passkeyResult.data as Passkey[]);
+      if (sessionsResult.data) setSessions(sessionsResult.data as Session[]);
+      if (current.data) setCurrentToken(current.data.session.token);
+      setPasskeysFailed(!passkeyResult.data);
+      // Without the current session there is no telling which row is this device.
+      setSessionsFailed(!sessionsResult.data || !current.data);
+    } catch {
+      // The request never answered: both lists show their retry card.
+      setPasskeysFailed(true);
+      setSessionsFailed(true);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {

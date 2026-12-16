@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { reportReviewPublic } from '@/lib/reviews/report-actions';
+import { runAction } from '@/lib/run-action';
 import { TURNSTILE_ACTIONS } from '@/lib/turnstile-actions';
 import { useTurnstileToken } from '@/lib/use-turnstile-token';
 
@@ -87,15 +88,18 @@ export function ReportForm({
     if (!goodFaith) return setError('Confirm that your report is accurate and complete.');
     startTransition(async () => {
       setError(null);
-      const result = await reportReviewPublic({
-        item,
-        rule,
-        note,
-        goodFaith,
-        email: email ? null : typedEmail,
-        name,
-        turnstileToken: token,
-      });
+      const outcome = await runAction(() =>
+        reportReviewPublic({
+          item,
+          rule,
+          note,
+          goodFaith,
+          email: email ? null : typedEmail,
+          name,
+          turnstileToken: token,
+        }),
+      );
+      const result = outcome.ok ? outcome.value : { ok: false as const, message: outcome.message };
       if (result.ok) setDone({ emailedTo: result.emailStored ? (email ?? typedEmail.trim()) : null });
       else {
         setError(result.message);

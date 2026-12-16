@@ -4,6 +4,7 @@ import { useTransition } from "react";
 import { Heart } from "lucide-react";
 import { toast } from "sonner";
 import { setRoomLike } from "@/lib/room-likes";
+import { runAction } from "@/lib/run-action";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +17,12 @@ export function UnlikeButton({ roomId, roomName }: { roomId: string; roomName: s
 
   function unlike() {
     startTransition(async () => {
-      const result = await setRoomLike(roomId, false);
+      const outcome = await runAction(() => setRoomLike(roomId, false));
+      if (!outcome.ok) {
+        toast.error(outcome.message);
+        return;
+      }
+      const result = outcome.value;
       if (!result.ok) {
         toast.error(result.reason === "signed-out" ? "Your session ended. Sign in again." : "Could not remove it. Try again.");
         return;
@@ -25,8 +31,8 @@ export function UnlikeButton({ roomId, roomName }: { roomId: string; roomName: s
         action: {
           label: "Undo",
           onClick: () => {
-            void setRoomLike(roomId, true).then((undo) => {
-              if (!undo.ok) toast.error("Could not put it back. Like it again from the hotel's page.");
+            void runAction(() => setRoomLike(roomId, true)).then((undo) => {
+              if (!undo.ok || !undo.value.ok) toast.error("Could not put it back. Like it again from the hotel's page.");
             });
           },
         },
