@@ -215,7 +215,7 @@ export function SecurityPanel() {
       if (!result.ok) {
         // Another tab replaced this set: the page should show the new one's state.
         if (result.error.code === STALE_CODES_CODE) void refresh();
-        return { ok: false, error: result.error.message };
+        return { ok: false, error: result.error.message, code: result.error.code };
       }
       toast.success("Backup codes saved");
       await refresh();

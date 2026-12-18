@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BackupCodesReveal } from "@/components/security/backup-codes-reveal";
 import { runAction } from "@/lib/run-action";
+import { STALE_CODES_CODE } from "@/lib/security/passkey-flow";
 import { DANGER_OUTLINE, PendingButton } from "./pending-button";
 
 /** Longest label a passkey can be given on this page. */
@@ -26,7 +27,7 @@ const SUGGESTIONS = ["iPhone", "Security key", "Work laptop"];
  * What a dialog's action came to. Not ok without an error means nothing
  * happened and nothing needs saying: the host dismissed a prompt.
  */
-export type ActionResult = { ok: true } | { ok: false; error?: string };
+export type ActionResult = { ok: true } | { ok: false; error?: string; code?: string };
 
 function Shell({
   open,
@@ -330,7 +331,9 @@ function NewCodesBody({
  * A set of codes, shown once, with the same codes card as the setup page. It
  * closes through Done, which needs "I've saved these codes" ticked: the codes
  * count as saved from then on. If recording the tick fails, a Close appears
- * that closes without it (the "Backup codes saved" step stays open).
+ * that closes without it (the "Backup codes saved" step stays open). If
+ * another tab replaced this set meanwhile (STALE_CODES), the codes no longer
+ * work: they are hidden, with no copy or download, and only Close is left.
  */
 export function BackupCodesDialog({
   codes,
@@ -370,9 +373,13 @@ function CodesBody({
 }) {
   const [saved, setSaved] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
+  const [stale, setStale] = React.useState(false);
   const { pending, error, start } = useAction(async () => {
     const result = await onDone();
-    if (!result.ok) setFailed(true);
+    if (!result.ok) {
+      setFailed(true);
+      if (result.code === STALE_CODES_CODE) setStale(true);
+    }
     return result;
   }, onClose);
   return (
@@ -385,7 +392,9 @@ function CodesBody({
             : "Each code signs you in once. We only show them now."}
         </DialogDescription>
       </DialogHeader>
-      <BackupCodesReveal codes={codes} email={email ?? ""} saved={saved} onSavedChange={setSaved} />
+      {stale ? null : (
+        <BackupCodesReveal codes={codes} email={email ?? ""} saved={saved} onSavedChange={setSaved} />
+      )}
       <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">
         {error}
       </p>
@@ -395,7 +404,7 @@ function CodesBody({
             Close
           </PendingButton>
         ) : null}
-        <PendingButton disabled={!saved} pending={pending} onClick={() => void start()}>
+        <PendingButton disabled={!saved || stale} pending={pending} onClick={() => void start()}>
           Done
         </PendingButton>
       </DialogFooter>

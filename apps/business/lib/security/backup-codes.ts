@@ -11,13 +11,17 @@ async function markCodesUnsaved(userId: string, db: Queryable): Promise<void> {
 
 /**
  * Take the per-user lock that every change to a user's set of codes holds
- * until its transaction ends: a first issue, a replacement, a reset. Without
- * it two overlapping replacements leave twenty valid codes (the second DELETE
- * cannot see the first's uncommitted INSERT), and a reset racing a
- * replacement leaves the new set behind. Only meaningful inside a transaction.
+ * until its transaction ends: a first issue, a replacement, a reset (the
+ * actions take it before their checks, so a writer queued behind a reset
+ * reads the reset). Without it two overlapping replacements leave twenty
+ * valid codes (the second DELETE cannot see the first's uncommitted INSERT),
+ * and a reset racing a replacement leaves the new set behind. FOR NO KEY
+ * UPDATE: it queues code writers without blocking the KEY SHARE locks that
+ * inserting a session (a foreign key to the user) takes. Taking it again in
+ * the same transaction is free. Only meaningful inside a transaction.
  */
 export async function lockBackupCodes(userId: string, db: Queryable): Promise<void> {
-  await db.query(`SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE`, [userId]);
+  await db.query(`SELECT 1 FROM "user" WHERE id = $1 FOR NO KEY UPDATE`, [userId]);
 }
 
 /**

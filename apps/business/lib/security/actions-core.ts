@@ -69,13 +69,16 @@ async function hasPasskey(db: Queryable, userId: string): Promise<boolean> {
  * The first set, for a passkey holder who has never had codes. The session
  * must have verified a factor (enrolling a passkey stamps it): a session
  * that is only gated at "confirm" must not be able to mint the codes that
- * would confirm it. Impersonation never takes a host's first set.
+ * would confirm it. Impersonation never takes a host's first set. The
+ * codes' lock comes before the checks, so a reset that commits meanwhile is
+ * seen (no passkey, no session) rather than followed by a new set.
  */
 export async function issueFirstBackupCodesFor(
   db: Queryable,
   actor: Actor,
 ): Promise<{ ok: true; codes: string[] } | Failure> {
   if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be created while impersonating.");
+  await lockBackupCodes(actor.userId, db);
   if (!(await hasPasskey(db, actor.userId))) return fail("PASSKEY_FIRST", STEP_UP_ERRORS.PASSKEY_FIRST);
   const refused = await freshFactor(db, actor.sessionId);
   if (refused) return refused;
@@ -87,13 +90,15 @@ export async function issueFirstBackupCodesFor(
 /**
  * A new set, replacing the old. Backup codes stand in for a passkey, so a
  * user without one gets none (an authenticator app alone is not enough), and
- * an impersonator never takes a host's codes.
+ * an impersonator never takes a host's codes. Locks first, as above, so a
+ * replacement queued behind a reset sees the reset and is refused.
  */
 export async function regenerateBackupCodesFor(
   db: Queryable,
   actor: Actor,
 ): Promise<{ ok: true; codes: string[] } | Failure> {
   if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be created while impersonating.");
+  await lockBackupCodes(actor.userId, db);
   if (!(await hasPasskey(db, actor.userId))) return fail("PASSKEY_FIRST", STEP_UP_ERRORS.PASSKEY_FIRST);
   const refused = await freshFactor(db, actor.sessionId);
   if (refused) return refused;
@@ -288,9 +293,10 @@ export async function resetMemberPasskeysFor(
   const refused = await freshFactor(db, actor.sessionId);
   if (refused) return refused;
 
-  await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [target.userId]);
-  // Behind the codes' lock, so a replacement running now can't leave its set behind.
+  // Behind the codes' lock, so a first issue or replacement running now can't
+  // leave its set behind, and one queued behind this sees the reset.
   await lockBackupCodes(target.userId, db);
+  await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [target.userId]);
   await db.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [target.userId]);
   await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [target.userId]);
   // Back to square one: without a passkey they must set one up, not coast on an old "Not now".

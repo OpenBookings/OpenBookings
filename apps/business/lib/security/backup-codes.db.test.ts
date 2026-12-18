@@ -12,11 +12,13 @@ import {
   backupCodeStatus,
   consumeBackupCode,
   insertFirstBackupCodes,
+  lockBackupCodes,
   replaceBackupCodes,
   type Transact,
   unusedBackupCodeCount,
   verifyBackupCodeForSession,
 } from "./backup-codes";
+import { regenerateBackupCodesFor } from "./actions-core";
 
 describeWithDb("host backup codes against Postgres", () => {
   let db: Client;
@@ -238,6 +240,9 @@ describeCommitting("host backup codes replaced from two connections", () => {
     );
   });
   afterAll(async () => {
+    await clients[0]?.query(`DELETE FROM audit_log WHERE actor_user_id = $1`, [userId]);
+    await clients[0]?.query(`DELETE FROM "session" WHERE "userId" = $1`, [userId]);
+    await clients[0]?.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [userId]);
     await clients[0]?.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [userId]);
     await clients[0]?.query(`DELETE FROM "user" WHERE id = $1`, [userId]);
     await Promise.all(clients.map((c) => c.end()));
@@ -268,6 +273,50 @@ describeCommitting("host backup codes replaced from two connections", () => {
       expect(await consumeBackupCode(userId, first[9]!, setup)).toBe(false);
       expect(await consumeBackupCode(userId, second[0]!, setup)).toBe(true);
       expect(await unusedBackupCodeCount(userId, setup)).toBe(9);
+    } finally {
+      await a.query("ROLLBACK").catch(() => {});
+      await b.query("ROLLBACK").catch(() => {});
+    }
+  });
+
+  /** Wait until `pid` is waiting on a lock. */
+  const waitForLock = async (setup: Client, pid: number) => {
+    for (let i = 0; i < 100; i++) {
+      const { rows } = await setup.query(`SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1`, [pid]);
+      if ((rows[0] as { wait_event_type: string | null } | undefined)?.wait_event_type === "Lock") return;
+      await Bun.sleep(20);
+    }
+  };
+
+  test("new codes queued behind a passkey reset see the reset and are refused: no codes without a passkey", async () => {
+    const [setup, a, b] = clients as [Client, Client, Client];
+    await setup.query(
+      `INSERT INTO "passkey" (id, "userId", "publicKey", "credentialID", counter, "deviceType", "backedUp", "createdAt")
+       VALUES (gen_random_uuid()::text, $1, 'pk', $2, 0, 'singleDevice', false, NOW())`,
+      [userId, crypto.randomUUID()],
+    );
+    const sessionId = crypto.randomUUID();
+    await setup.query(
+      `INSERT INTO "session" (id, "userId", token, "expiresAt", "createdAt", "updatedAt", "lastFactorVerifiedAt")
+       VALUES ($1, $2, $1, NOW() + interval '1 day', NOW(), NOW(), NOW())`,
+      [sessionId, userId],
+    );
+    const bPid = ((await b.query(`SELECT pg_backend_pid() AS pid`)).rows[0] as { pid: number }).pid;
+    await a.query("BEGIN");
+    await b.query("BEGIN");
+    try {
+      // The reset's writes, behind the codes' lock as resetMemberPasskeysFor does them.
+      await lockBackupCodes(userId, a);
+      await a.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [userId]);
+      await a.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [userId]);
+      await a.query(`DELETE FROM "session" WHERE "userId" = $1`, [userId]);
+
+      const regenerated = regenerateBackupCodesFor(b, { userId, sessionId });
+      await waitForLock(setup, bPid);
+      await a.query("COMMIT");
+      expect(await regenerated).toMatchObject({ code: "PASSKEY_FIRST" });
+      await b.query("COMMIT");
+      expect(await unusedBackupCodeCount(userId, setup)).toBe(0);
     } finally {
       await a.query("ROLLBACK").catch(() => {});
       await b.query("ROLLBACK").catch(() => {});
