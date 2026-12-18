@@ -5,6 +5,8 @@ import {
   perBookingTouristTaxCents,
   ruleInForce,
   touristTaxByNight,
+  unstayedTouristTaxByNight,
+  touristTaxOnUnstayedNights,
   type TouristTaxCharge,
   type TouristTaxRule,
   type TouristTaxStay,
@@ -360,6 +362,46 @@ describe("infants", () => {
       expect(infantsPayTouristTax([old], "2026-07-01")).toBe(true);
       expect(infantsPayTouristTax([old, now], "2026-07-01")).toBe(false);
       expect(infantsPayTouristTax([old, now, next], "2026-07-01")).toBe(true);
+    });
+  });
+});
+
+describe("nights paid for but not stayed", () => {
+  const perPerson = [fixed(200, { perPerson: true, perNight: true })];
+
+  test("no part of the tax is owed on them unless the rule says the town taxes them", () => {
+    expect(unstayedTouristTaxByNight([rule(perPerson)], stay())).toEqual([0, 0, 0]);
+    expect(unstayedTouristTaxByNight([rule(perPerson, { taxesUnstayedNights: true })], stay())).toEqual([400, 400, 400]);
+  });
+
+  test("only the nights under a rule that says so", () => {
+    const rules = [
+      rule(perPerson, { taxesUnstayedNights: true }),
+      rule([percent(5)], { effectiveFrom: "2026-07-02" }),
+    ];
+    expect(touristTaxByNight(rules, stay())).toEqual([400, 500, 500]);
+    expect(unstayedTouristTaxByNight(rules, stay())).toEqual([400, 0, 0]);
+  });
+
+  test("a charge owed once lands on the first night, as in touristTaxByNight", () => {
+    const rules = [rule([fixed(500), percent(5)], { taxesUnstayedNights: true })];
+    expect(unstayedTouristTaxByNight(rules, stay())).toEqual(touristTaxByNight(rules, stay()));
+    expect(unstayedTouristTaxByNight(rules, stay({ perBookingCharges: false }))).toEqual([500, 500, 500]);
+  });
+
+  describe("touristTaxOnUnstayedNights", () => {
+    test("true for the rule in force or one still to start, not an old one", () => {
+      const old = rule(perPerson, { taxesUnstayedNights: true });
+      const now = rule(perPerson, { effectiveFrom: "2026-06-01" });
+      const next = rule(perPerson, { effectiveFrom: "2027-01-01", taxesUnstayedNights: true });
+      expect(touristTaxOnUnstayedNights([], "2026-07-01")).toBe(false);
+      expect(touristTaxOnUnstayedNights([old], "2026-07-01")).toBe(true);
+      expect(touristTaxOnUnstayedNights([old, now], "2026-07-01")).toBe(false);
+      expect(touristTaxOnUnstayedNights([old, now, next], "2026-07-01")).toBe(true);
+    });
+
+    test("false for a rule without charges", () => {
+      expect(touristTaxOnUnstayedNights([rule([], { taxesUnstayedNights: true })], "2026-07-01")).toBe(false);
     });
   });
 });
