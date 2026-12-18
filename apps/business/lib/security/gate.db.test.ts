@@ -77,6 +77,26 @@ describeWithDb("the passkey gate against Postgres", () => {
     expect(await readGateDecision(magicLink, db)).toBe("confirm");
   });
 
+  test("the session that adds a passkey stays let through: registration stamps it", async () => {
+    const userId = `gate-new-${crypto.randomUUID()}`;
+    await db.query(
+      `INSERT INTO "user" (id, name, email, "emailVerified", account_type) VALUES ($1, 'N', $2, true, 'business')`,
+      [userId, `${userId}@example.test`],
+    );
+    const s = await signIn(userId);
+    expect(await readGateDecision(s, db)).toBe("allow");
+    await db.query(
+      `INSERT INTO "passkey" (id, "userId", "publicKey", "credentialID", counter, "deviceType", "backedUp", "createdAt")
+       VALUES (gen_random_uuid()::text, $1, 'pk', $2, 0, 'singleDevice', false, NOW())`,
+      [userId, crypto.randomUUID()],
+    );
+    // A passkey and no stamp: what the gate would say without the stamp.
+    expect(await readGateDecision(s, db)).toBe("confirm");
+    // stepUp.after stamps the request's session on /passkey/verify-registration.
+    await stampFactor(s.session.id);
+    expect(await readGateDecision(s, db)).toBe("allow");
+  });
+
   test("an impersonation session is never stopped", async () => {
     const userId = await host();
     expect(await gateFor(await signIn(userId, "staff-user"), db)).toBe("allow");

@@ -172,6 +172,54 @@ function world() {
     });
   }
 
+  /**
+   * A real registration ceremony with a software authenticator ("none"
+   * attestation): options from the server, then the signed-up credential.
+   */
+  async function passkeyRegister(jar: Jar) {
+    const opts = await call(jar, "GET", "/passkey/generate-register-options");
+    if (opts.status !== 200) return opts;
+    const { publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const jwk = publicKey.export({ format: "jwk" });
+    const cose = Buffer.concat([
+      Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]),
+      Buffer.from(jwk.x!, "base64url"),
+      Buffer.from([0x22, 0x58, 0x20]),
+      Buffer.from(jwk.y!, "base64url"),
+    ]);
+    const credentialId = crypto.randomBytes(16);
+    const authData = Buffer.concat([
+      crypto.createHash("sha256").update("localhost").digest(),
+      Buffer.from([0x45]), // user present, user verified, attested credential data
+      Buffer.from([0, 0, 0, 0]),
+      Buffer.alloc(16), // aaguid
+      Buffer.from([0, credentialId.length]),
+      credentialId,
+      cose,
+    ]);
+    // CBOR {fmt: "none", attStmt: {}, authData}
+    const attestationObject = Buffer.concat([
+      Buffer.from([0xa3, 0x63]), Buffer.from("fmt"), Buffer.from([0x64]), Buffer.from("none"),
+      Buffer.from([0x67]), Buffer.from("attStmt"), Buffer.from([0xa0]),
+      Buffer.from([0x68]), Buffer.from("authData"), Buffer.from([0x58, authData.length]), authData,
+    ]);
+    const clientDataJSON = Buffer.from(
+      JSON.stringify({ type: "webauthn.create", challenge: opts.json!.challenge, origin: BASE, crossOrigin: false }),
+    );
+    const id = credentialId.toString("base64url");
+    return call(jar, "POST", "/passkey/verify-registration", {
+      response: {
+        id, rawId: id, type: "public-key",
+        response: {
+          clientDataJSON: clientDataJSON.toString("base64url"),
+          attestationObject: attestationObject.toString("base64url"),
+          transports: ["internal"],
+        },
+        clientExtensionResults: {},
+      },
+    });
+  }
+
   async function totpCode(userId: string) {
     const tf = db.twoFactor.find((t) => t.userId === userId)!;
     const raw = await symmetricDecrypt({ key: SECRET, data: tf.secret });
@@ -187,7 +235,7 @@ function world() {
     return { jar, userId: s.userId as string };
   }
 
-  return { db, call, signIn, sessionOf, row, age, makePasskey, passkeyVerify, totpCode, totpHost };
+  return { db, call, signIn, sessionOf, row, age, makePasskey, passkeyVerify, passkeyRegister, totpCode, totpHost };
 }
 
 describe("step-up hooks", () => {
@@ -298,6 +346,37 @@ describe("step-up hooks", () => {
     const res = await w.call(jar, "GET", "/passkey/generate-register-options");
     expect(res.status).toBe(403);
     expect(res.json?.code).toBe("STEP_UP_REQUIRED");
+  });
+
+  test("adding a passkey stamps the session that added it, and only that one", async () => {
+    const w = world();
+    const jar = await w.signIn("host@example.com");
+    const s = await w.sessionOf(jar);
+    const other = await w.signIn("host@example.com");
+    const o = await w.sessionOf(other);
+    expect(w.row(s.id)!.lastFactorVerifiedAt ?? null).toBeNull();
+
+    const res = await w.passkeyRegister(jar);
+    expect(res.status).toBe(200);
+    expect(w.db.passkey.filter((p) => p.userId === s.userId)).toHaveLength(1);
+    // Same session (registration creates none), now stamped.
+    expect((await w.sessionOf(jar)).id).toBe(s.id);
+    expect(w.row(s.id)!.lastFactorVerifiedAt).toBeInstanceOf(Date);
+    // The user's other session is not vouched for.
+    expect(w.row(o.id)!.lastFactorVerifiedAt ?? null).toBeNull();
+    // And the session can do what a fresh factor check allows.
+    expect((await w.call(jar, "POST", "/two-factor/enable", {})).status).toBe(200);
+  });
+
+  test("a FAILED registration stamps nothing", async () => {
+    const w = world();
+    const jar = await w.signIn("host@example.com");
+    const s = await w.sessionOf(jar);
+    await w.call(jar, "GET", "/passkey/generate-register-options");
+    const res = await w.call(jar, "POST", "/passkey/verify-registration", { response: { id: "x", response: {} } });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(w.db.passkey).toHaveLength(0);
+    expect(w.row(s.id)!.lastFactorVerifiedAt ?? null).toBeNull();
   });
 
   test("wrong codes from a signed-in session lock further attempts, even a right one", async () => {

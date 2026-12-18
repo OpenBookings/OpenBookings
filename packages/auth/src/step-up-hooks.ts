@@ -42,6 +42,7 @@ const STEP_UP_MESSAGE =
   "This action requires recent verification. Confirm with your passkey or authenticator code and try again.";
 
 const PASSKEY_VERIFY = "/passkey/verify-authentication";
+const PASSKEY_REGISTER = "/passkey/verify-registration";
 const CODE_VERIFY = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
 
 /**
@@ -101,6 +102,20 @@ export function createStepUpHooks(store: StepUpStore) {
     },
 
     async after(ctx: HookContext): Promise<void> {
+      // Adding a passkey is a factor check on the session that added it: the
+      // device ceremony just proved the authenticator. Without the stamp the
+      // passkey gate would send that session to "confirm" at once (it now
+      // holds a passkey and no stamp). It adds no power: a factor holder
+      // needed a fresh stamp to register (before() gates the options), and a
+      // host without one could sign in with the new passkey straight away.
+      // Only on success, and only the request's own session.
+      if (ctx.path === PASSKEY_REGISTER) {
+        if (failed(ctx.context.returned)) return;
+        const requestSession = await getSessionFromCtx(ctx).catch(() => null);
+        if (requestSession) await store.stampFactor(requestSession.session.id);
+        return;
+      }
+
       if (!(STEP_UP_REFRESH_PATHS as readonly string[]).includes(ctx.path)) return;
 
       // The session the request arrived with (its cookie), and the one the

@@ -4,7 +4,7 @@ import { admin, magicLink, organization } from "better-auth/plugins";
 import { createAuthMiddleware } from "better-auth/api";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { passkey } from "@better-auth/passkey";
-import { refuseWhileGated } from "./passkey-gate-hook";
+import { allowedWhileGated, refuseWhileGated } from "./passkey-gate-hook";
 import type { PasskeyGateFacts } from "./passkey-gate";
 
 /**
@@ -124,6 +124,34 @@ describe("a gated session at Better Auth", () => {
     const { call } = await world({ passkey: true });
     expect(await call("GET", "/organization/list-members")).toEqual({ status: 403, code: "PASSKEY_REQUIRED" });
     expect(await call("POST", "/organization/set-active")).toEqual({ status: 403, code: "PASSKEY_REQUIRED" });
+  });
+
+  test("it cannot rename or delete passkeys", async () => {
+    const { call } = await world({ passkey: true });
+    expect(await call("POST", "/passkey/delete-passkey")).toEqual({ status: 403, code: "PASSKEY_REQUIRED" });
+    expect(await call("POST", "/passkey/update-passkey")).toEqual({ status: 403, code: "PASSKEY_REQUIRED" });
+  });
+
+  test("the allowlist is exact for passkeys, a prefix only for sign-in", () => {
+    for (const path of [
+      "/get-session",
+      "/sign-out",
+      "/passkey/generate-register-options",
+      "/passkey/verify-registration",
+      "/passkey/generate-authenticate-options",
+      "/passkey/verify-authentication",
+      "/passkey/list-user-passkeys",
+      "/two-factor/verify-totp",
+      "/two-factor/verify-backup-code",
+      "/magic-link/verify",
+      "/sign-in/passkey",
+      "/sign-in/social",
+    ]) {
+      expect(allowedWhileGated(path)).toBe(true);
+    }
+    for (const path of ["/passkey/delete-passkey", "/passkey/update-passkey", "/passkey/", "/two-factor/enable", "/list-sessions", "/organization/list-members"]) {
+      expect(allowedWhileGated(path)).toBe(false);
+    }
   });
 
   test("it can still read its session, list and use passkeys, and sign out", async () => {

@@ -11,19 +11,26 @@ export type ReadPasskeyGateFacts = (input: {
 }) => Promise<PasskeyGateFacts>;
 
 /**
- * What a gated session may still call: read its own session, sign out, add or
- * use a passkey, confirm with an authenticator code (a host who set one up
- * earlier), and sign in again. Our own backup codes never pass through Better
+ * What a gated session may still call: read its own session, sign out, add a
+ * passkey or sign in with one (and list its passkeys), confirm with an
+ * authenticator code (a host who set one up earlier; Better Auth's two-factor
+ * plugin endpoints), and sign in again. Exact paths, so a gated session cannot
+ * rename or delete passkeys. Our own backup codes never pass through Better
  * Auth: they go through the confirmWithBackupCode server action.
  */
 const EXACT_PATHS = new Set([
   "/get-session",
   "/sign-out",
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-authentication",
+  "/passkey/list-user-passkeys",
   "/two-factor/verify-totp",
   "/two-factor/verify-backup-code",
   "/magic-link/verify",
 ]);
-const PREFIX_PATHS = ["/passkey/", "/sign-in/"];
+const PREFIX_PATHS = ["/sign-in/"];
 
 export function allowedWhileGated(path: string): boolean {
   return EXACT_PATHS.has(path) || PREFIX_PATHS.some((prefix) => path.startsWith(prefix));
@@ -40,11 +47,12 @@ export function allowedWhileGated(path: string): boolean {
  *
  * The ids come from the verified session (signed cookie cache or the session
  * row), never from the request; readPasskeyGateFacts trusts them. A failed
- * read throws, so the request fails closed.
+ * session or facts read throws, so the request fails closed.
  */
 export async function refuseWhileGated(ctx: HookContext, readFacts: ReadPasskeyGateFacts): Promise<void> {
   if (allowedWhileGated(ctx.path)) return;
-  const session = await getSessionFromCtx(ctx).catch(() => null);
+  // A read that throws fails the request (closed), as in stepUp.before.
+  const session = await getSessionFromCtx(ctx);
   if (!session) return;
   const impersonatedBy = (session.session as { impersonatedBy?: string | null }).impersonatedBy;
   const decision = passkeyGateDecision(
