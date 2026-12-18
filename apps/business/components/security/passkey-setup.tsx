@@ -11,7 +11,7 @@ import { StepHeading } from "@/components/onboarding/step-heading";
 import { authClient } from "@/lib/auth-client";
 import { describeDevice } from "@/lib/device";
 import { rememberPasskey } from "@/lib/passkey-hint";
-import { addPasskeyOutcome, firstCodesFailure } from "@/lib/security/passkey-flow";
+import { addPasskeyOutcome, codesSavedOutcome, firstCodesFailure } from "@/lib/security/passkey-flow";
 import { confirmBackupCodesSaved, issueFirstBackupCodes, skipPasskeySetup } from "@/lib/security/actions";
 import type { PasskeySetupMode } from "@/lib/security/setup-page";
 
@@ -113,9 +113,13 @@ export function PasskeySetup({
   const finish = async (codes: Extract<Step, { kind: "codes" }>) => {
     setStep({ ...codes, finishing: true });
     try {
-      // Records the tick. If it fails, the Security page offers new codes
-      // later; that is no reason to hold the host here.
-      await confirmBackupCodesSaved();
+      // Records the tick, for the set on screen. If it fails, the Security
+      // page offers new codes later; that is no reason to hold the host here.
+      // But if another tab replaced this set, these codes no longer work: say so.
+      const outcome = codesSavedOutcome(await confirmBackupCodesSaved(codes.codes[0] ?? ""));
+      if (outcome.kind === "stale") {
+        return setStep({ kind: "codes-failed", passkeyName: codes.passkeyName, error: outcome.message, retry: false });
+      }
     } catch {
       // As above.
     }

@@ -14,6 +14,7 @@ import {
   verifyBackupCodeForSession,
 } from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
+import { STALE_CODES_CODE } from "./passkey-flow";
 import { readGateDecision } from "./gate";
 
 /**
@@ -102,15 +103,23 @@ export async function regenerateBackupCodesFor(
 
 /**
  * The host ticked "I've saved these codes" (setup page, or new codes on the
- * Security page). Only a session past the gate, for its own unused codes:
+ * Security page). `shownCode` is one of the codes on their screen: only that
+ * set is marked saved, and only while it is the current one (another tab may
+ * have replaced it). Only a session past the gate, for its own unused codes:
  * a session waiting at "confirm" has not proved it is the host, and an
  * impersonator never saw the codes.
  */
-export async function confirmBackupCodesSavedFor(db: Queryable, actor: Actor): Promise<{ ok: true } | Failure> {
+export async function confirmBackupCodesSavedFor(
+  db: Queryable,
+  actor: Actor,
+  shownCode: string,
+): Promise<{ ok: true } | Failure> {
   if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be marked as saved while impersonating.");
   const decision = await readGateDecision({ user: { id: actor.userId }, session: { id: actor.sessionId } }, db);
   if (decision !== "allow") return fail("CONFIRM_FIRST", "Confirm it's you first.");
-  if (!(await markBackupCodesSaved(actor.userId, db))) return fail("NO_CODES", "You have no backup codes to save.");
+  const marked = await markBackupCodesSaved(actor.userId, shownCode, db);
+  if (marked === "stale") return fail(STALE_CODES_CODE, "These codes were replaced. Get new codes.");
+  if (marked === "no-codes") return fail("NO_CODES", "You have no backup codes to save.");
   return { ok: true };
 }
 

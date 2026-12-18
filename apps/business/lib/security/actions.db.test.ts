@@ -3,7 +3,7 @@ import { Client } from "pg";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { applyPendingMigrations, connectionString, describeWithDb } from "@openbookings/db/testing";
 import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
-import { replaceBackupCodes, unusedBackupCodeCount } from "./backup-codes";
+import { consumeBackupCode, replaceBackupCodes, unusedBackupCodeCount } from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
 import {
   confirmBackupCodesSavedFor,
@@ -258,38 +258,61 @@ describeWithDb("host security actions against Postgres", () => {
     const a = await ownerSetup();
     const issued = await issueFirstBackupCodesFor(db, { userId: a.userId, sessionId: a.sessionId });
     expect(issued.ok).toBe(true);
+    if (!issued.ok) return;
     expect(await savedAt(a.userId)).toBeNull();
-    expect(await confirmBackupCodesSavedFor(db, { userId: a.userId, sessionId: a.sessionId })).toEqual({ ok: true });
+    expect(await confirmBackupCodesSavedFor(db, { userId: a.userId, sessionId: a.sessionId }, issued.codes[0]!)).toEqual({
+      ok: true,
+    });
     expect(await savedAt(a.userId)).toBeInstanceOf(Date);
   });
 
   test("confirmBackupCodesSaved: refused without unused codes, while impersonating, and for a session gated at confirm", async () => {
     const none = await ownerSetup();
-    expect(await confirmBackupCodesSavedFor(db, { userId: none.userId, sessionId: none.sessionId })).toMatchObject({
+    expect(await confirmBackupCodesSavedFor(db, { userId: none.userId, sessionId: none.sessionId }, "aaaa-aaaa-aaaa-aaaa")).toMatchObject({
       code: "NO_CODES",
     });
 
     const used = await ownerSetup();
-    await replaceBackupCodes(used.userId, db);
+    const [usedCode] = await replaceBackupCodes(used.userId, db);
     await db.query(`UPDATE host_backup_codes SET used_at = now() WHERE user_id = $1`, [used.userId]);
-    expect(await confirmBackupCodesSavedFor(db, { userId: used.userId, sessionId: used.sessionId })).toMatchObject({
+    expect(await confirmBackupCodesSavedFor(db, { userId: used.userId, sessionId: used.sessionId }, usedCode!)).toMatchObject({
       code: "NO_CODES",
     });
 
     const imp = await ownerSetup();
-    await replaceBackupCodes(imp.userId, db);
+    const [impCode] = await replaceBackupCodes(imp.userId, db);
     expect(
-      await confirmBackupCodesSavedFor(db, { userId: imp.userId, sessionId: imp.sessionId, impersonating: true }),
+      await confirmBackupCodesSavedFor(db, { userId: imp.userId, sessionId: imp.sessionId, impersonating: true }, impCode!),
     ).toMatchObject({ code: "IMPERSONATING" });
     expect(await savedAt(imp.userId)).toBeNull();
 
     // A passkey holder signed in with only an email link: not past the gate.
     const gated = await ownerSetup({ factorAgoMinutes: null });
-    await replaceBackupCodes(gated.userId, db);
-    expect(await confirmBackupCodesSavedFor(db, { userId: gated.userId, sessionId: gated.sessionId })).toMatchObject({
+    const [gatedCode] = await replaceBackupCodes(gated.userId, db);
+    expect(await confirmBackupCodesSavedFor(db, { userId: gated.userId, sessionId: gated.sessionId }, gatedCode!)).toMatchObject({
       code: "CONFIRM_FIRST",
     });
     expect(await savedAt(gated.userId)).toBeNull();
+  });
+
+  test("confirmBackupCodesSaved: only the current set is marked saved; a replaced one is STALE_CODES", async () => {
+    const a = await ownerSetup();
+    const actor = { userId: a.userId, sessionId: a.sessionId };
+    // Tab A shows set 1; tab B replaces it with set 2.
+    const set1 = await replaceBackupCodes(a.userId, db);
+    const set2 = await replaceBackupCodes(a.userId, db);
+
+    // Tab A ticks "I've saved these codes": set 2 must not count as saved.
+    expect(await confirmBackupCodesSavedFor(db, actor, set1[0]!)).toMatchObject({
+      code: "STALE_CODES",
+      error: "These codes were replaced. Get new codes.",
+    });
+    expect(await savedAt(a.userId)).toBeNull();
+
+    // Tab B ticks with its own set, typed any way; a used code of the set still names it.
+    expect(await consumeBackupCode(a.userId, set2[3]!, db)).toBe(true);
+    expect(await confirmBackupCodesSavedFor(db, actor, set2[3]!.toUpperCase())).toEqual({ ok: true });
+    expect(await savedAt(a.userId)).toBeInstanceOf(Date);
   });
 
   test("skipPasskeySetup: sets the stamp; refused when an org requires passkeys", async () => {

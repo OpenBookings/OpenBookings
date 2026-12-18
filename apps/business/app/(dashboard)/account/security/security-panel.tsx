@@ -13,6 +13,7 @@ import { rememberPasskey } from "@/lib/passkey-hint";
 import { isPasskeyPromptCancelled, passkeyErrorMessage } from "@/lib/passkey-errors";
 import { deriveProtection, type ProtectionTaskId } from "@/lib/security-tasks";
 import { toStepUpResult } from "@/lib/security/action-result";
+import { STALE_CODES_CODE } from "@/lib/security/passkey-flow";
 import {
   confirmBackupCodesSaved,
   issueFirstBackupCodes,
@@ -207,10 +208,15 @@ export function SecurityPanel() {
     }
   };
 
-  const codesSaved = async (): Promise<ActionResult> => {
+  /** "I've saved these codes" for the set on screen, named by one of its codes. */
+  const codesSaved = async (shownCode: string): Promise<ActionResult> => {
     try {
-      const result = toStepUpResult(await confirmBackupCodesSaved());
-      if (!result.ok) return { ok: false, error: result.error.message };
+      const result = toStepUpResult(await confirmBackupCodesSaved(shownCode));
+      if (!result.ok) {
+        // Another tab replaced this set: the page should show the new one's state.
+        if (result.error.code === STALE_CODES_CODE) void refresh();
+        return { ok: false, error: result.error.message };
+      }
       toast.success("Backup codes saved");
       await refresh();
       return { ok: true };
@@ -441,7 +447,7 @@ export function SecurityPanel() {
         codes={dialog?.kind === "codes" ? dialog.codes : null}
         first={dialog?.kind === "codes" && dialog.first === true}
         email={email}
-        onDone={codesSaved}
+        onDone={() => (dialog?.kind === "codes" ? codesSaved(dialog.codes[0] ?? "") : Promise.resolve({ ok: false }))}
         onClose={close}
       />
       <LastPasskeyDialog

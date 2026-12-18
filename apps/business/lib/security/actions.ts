@@ -15,6 +15,7 @@ import {
   type Failure,
 } from "./actions-core";
 import { backupCodeStatus, type BackupCodeStatus } from "./backup-codes";
+import { STALE_CODES_CODE } from "./passkey-flow";
 
 /**
  * The security server actions. Results are `{ ok: true, ... }` or
@@ -83,11 +84,14 @@ export async function issueFirstBackupCodes() {
   return withTransaction((db) => issueFirstBackupCodesFor(db, actor));
 }
 
-/** "I've saved these codes" was ticked. */
-export async function confirmBackupCodesSaved() {
+/** "I've saved these codes" was ticked; `shownCode` is one of the codes shown, naming the set. */
+export async function confirmBackupCodesSaved(shownCode: string) {
   const actor = await gateActor();
   if (!actor) return SIGNED_OUT;
-  return confirmBackupCodesSavedFor(getPool(), actor);
+  if (typeof shownCode !== "string" || shownCode.length === 0 || shownCode.length > 64) {
+    return { code: STALE_CODES_CODE, error: "These codes were replaced. Get new codes." } satisfies Failure;
+  }
+  return confirmBackupCodesSavedFor(getPool(), actor, shownCode);
 }
 
 export async function regenerateBackupCodes() {

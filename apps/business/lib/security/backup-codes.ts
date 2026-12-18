@@ -64,17 +64,36 @@ export async function insertFirstBackupCodes(userId: string, db: Queryable): Pro
 }
 
 /**
- * The host ticked "I've saved these codes": record it, if they have unused
- * codes to have saved. Returns whether it was recorded.
+ * The host ticked "I've saved these codes" for the set that held `shownCode`
+ * (one of the codes on their screen): record it, if that set is still the
+ * current one (the code is in host_backup_codes, used or not) and has unused
+ * codes. A tab still showing a set that another tab replaced gets "stale", so
+ * the new set is never marked saved by someone who never saw it. "no-codes":
+ * the host has no codes, or none of the current set unused.
  */
-export async function markBackupCodesSaved(userId: string, db: Queryable = defaultDb()): Promise<boolean> {
+export async function markBackupCodesSaved(
+  userId: string,
+  shownCode: string,
+  db: Queryable = defaultDb(),
+): Promise<"saved" | "stale" | "no-codes"> {
+  const hash = hashBackupCode(shownCode);
   const { rows } = await db.query(
     `UPDATE "user" SET backup_codes_saved_at = now()
-     WHERE id = $1 AND EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1 AND used_at IS NULL)
+     WHERE id = $1
+       AND EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1 AND code_hash = $2)
+       AND EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1 AND used_at IS NULL)
      RETURNING id`,
-    [userId],
+    [userId, hash],
   );
-  return rows.length > 0;
+  if (rows.length > 0) return "saved";
+  // Why not: the set on screen was replaced, or there is nothing unused to have saved.
+  const { rows: why } = await db.query(
+    `SELECT EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1) AS any,
+            EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1 AND code_hash = $2) AS current`,
+    [userId, hash],
+  );
+  const { any, current } = why[0] as { any: boolean; current: boolean };
+  return any && !current ? "stale" : "no-codes";
 }
 
 export async function unusedBackupCodeCount(userId: string, db: Queryable = defaultDb()): Promise<number> {

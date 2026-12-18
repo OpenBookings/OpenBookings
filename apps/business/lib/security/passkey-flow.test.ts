@@ -4,7 +4,9 @@ import {
   BACKUP_CODES_FILE_NAME,
   backupCodeOutcome,
   backupCodesFileText,
+  codesSavedOutcome,
   firstCodesFailure,
+  STALE_CODES_CODE,
 } from "./passkey-flow";
 
 const CODES = [
@@ -115,5 +117,19 @@ describe("firstCodesFailure: when the first backup codes can't be made", () => {
   test("anything else: the server's message, and Try again", () => {
     expect(firstCodesFailure({ code: "X", error: "Something broke." })).toEqual({ message: "Something broke.", retry: true });
     expect(firstCodesFailure(null)).toEqual({ message: "We couldn't make your backup codes. Try again.", retry: true });
+  });
+});
+
+describe("codesSavedOutcome: what the setup page does after \"I've saved these codes\"", () => {
+  test("saved, or any failure but a replaced set: go on", () => {
+    expect(codesSavedOutcome({ ok: true })).toEqual({ kind: "done" });
+    expect(codesSavedOutcome({ code: "NO_CODES" })).toEqual({ kind: "done" });
+    expect(codesSavedOutcome(null)).toEqual({ kind: "done" });
+  });
+  test("STALE_CODES: the codes on screen were replaced; say where to get new ones", () => {
+    expect(codesSavedOutcome({ code: STALE_CODES_CODE })).toEqual({
+      kind: "stale",
+      message: "These codes were replaced. Get new codes on the Security page.",
+    });
   });
 });

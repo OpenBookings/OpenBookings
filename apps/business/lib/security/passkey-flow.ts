@@ -72,3 +72,18 @@ export function firstCodesFailure(result: { code?: string; error?: string } | nu
   }
   return { message: result?.error || "We couldn't make your backup codes. Try again.", retry: true };
 }
+
+/** The refusal of "I've saved these codes" when the codes on screen are no longer the current set. */
+export const STALE_CODES_CODE = "STALE_CODES";
+
+/**
+ * What the setup page does once "I've saved these codes" was sent: go on, or
+ * (another tab replaced the set on screen) say so first. Any other failure
+ * still goes on: the Security page offers new codes later.
+ */
+export function codesSavedOutcome(result: { ok?: boolean; code?: string } | null): { kind: "done" } | { kind: "stale"; message: string } {
+  if (result && !result.ok && result.code === STALE_CODES_CODE) {
+    return { kind: "stale", message: "These codes were replaced. Get new codes on the Security page." };
+  }
+  return { kind: "done" };
+}
