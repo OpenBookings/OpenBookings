@@ -113,22 +113,40 @@ export async function allowedFor(
 }
 
 /**
- * What cancelling these rooms (null = all) as the guest or the host, or an
- * early departure after `lastNightStayed`, would refund now. For the confirm
- * dialog's summary; changes nothing.
+ * The room price staff typed for an early departure ("12,50"), in cents:
+ * undefined for blank (the least the booking's rules allow), null when it
+ * can't be read.
+ */
+function roomRefundCents(roomRefund: unknown): number | undefined | null {
+  if (roomRefund === undefined || (typeof roomRefund === "string" && roomRefund.trim() === "")) return undefined;
+  if (typeof roomRefund !== "string") return null;
+  const typed = parseEuroInput(roomRefund);
+  return typed.ok && typed.cents >= 0 ? typed.cents : null;
+}
+
+/**
+ * What cancelling these rooms (null = all) as the guest or the host, an
+ * early departure after `lastNightStayed` (with `roomRefund` of room price),
+ * or a no-show (`lastNightStayed: "no_show"`) would refund now. For the
+ * confirm dialog's summary; changes nothing.
  */
 export async function adminPreviewRefund(
   bookingId: string,
   reservationIds: string[] | null,
   as: ActAs = "guest",
   lastNightStayed?: string,
+  roomRefund?: string,
 ) {
   await requireStaff();
   if (!stripeKeyAllowed().ok || badIds(bookingId, reservationIds)) return null;
-  if (lastNightStayed !== undefined && (typeof lastNightStayed !== "string" || !DATE_RE.test(lastNightStayed))) return null;
-  const event: RefundEvent =
-    lastNightStayed !== undefined
-      ? { kind: "early_departure", lastNightStayed }
+  const noShow = lastNightStayed === "no_show";
+  if (!noShow && lastNightStayed !== undefined && (typeof lastNightStayed !== "string" || !DATE_RE.test(lastNightStayed))) return null;
+  const cents = roomRefundCents(roomRefund);
+  if (cents === null) return null;
+  const event: RefundEvent = noShow
+    ? { kind: "no_show" }
+    : lastNightStayed !== undefined
+      ? { kind: "early_departure", lastNightStayed, roomRefundCents: cents }
       : as === "host"
         ? { kind: "host_cancellation" }
         : { kind: "guest_cancellation", at: new Date() };
@@ -163,28 +181,40 @@ export async function adminMarkNoShow(bookingId: string, as: ActAs, confirm: Con
   await requireStaff();
   if (badIds(bookingId, null)) return { ok: true, value: invalid } as const;
   return runConfirmed("booking.mark_no_show", bookingId, confirm, { as }, () =>
-    run(bookingId, as, (actor) => markNoShow(deps(), { bookingId, actor })),
+    run(bookingId, as, async (actor) => {
+      const result = await markNoShow(deps(), { bookingId, actor });
+      if (result.ok && result.refunds.length > 0) {
+        await sendRefundIssued(bookingId, { reason: "no_show", refunds: result.refunds }, undefined, mailDeps());
+      }
+      return result;
+    }),
   );
 }
 
+/** `roomRefund`: the unused nights' room price the host refunds, as typed; blank = the least the rules allow. */
 export async function adminRecordEarlyDeparture(
   bookingId: string,
   as: ActAs,
   lastNightStayed: string,
+  roomRefund: string,
   confirm: Confirmation,
 ) {
   await requireStaff();
   if (badIds(bookingId, null) || typeof lastNightStayed !== "string" || !DATE_RE.test(lastNightStayed)) {
     return { ok: true, value: invalid } as const;
   }
+  const cents = roomRefundCents(roomRefund);
+  if (cents === null) {
+    return { ok: true, value: { ok: false, error: "invalid_amount" } satisfies LifecycleResult } as const;
+  }
   return runConfirmed(
     "booking.early_departure",
     bookingId,
     confirm,
-    { as, last_night_stayed: lastNightStayed },
+    { as, last_night_stayed: lastNightStayed, room_refund_cents: cents ?? null },
     () =>
       run(bookingId, as, async (actor) => {
-        const result = await recordEarlyDeparture(deps(), { bookingId, actor, lastNightStayed });
+        const result = await recordEarlyDeparture(deps(), { bookingId, actor, lastNightStayed, roomRefundCents: cents });
         if (result.ok) await sendRefundIssued(bookingId, { reason: "early_departure", refunds: result.refunds }, undefined, mailDeps());
         return result;
       }),
