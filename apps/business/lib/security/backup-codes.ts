@@ -4,10 +4,16 @@ import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
 
 const defaultDb = (): Queryable => getPool();
 
+/** A new set has not been saved yet: "I've saved these codes" applies to one set. */
+async function markCodesUnsaved(userId: string, db: Queryable): Promise<void> {
+  await db.query(`UPDATE "user" SET backup_codes_saved_at = NULL WHERE id = $1`, [userId]);
+}
+
 /**
  * Replace the host's codes with a fresh set and return the plain codes, the
  * only time they exist. Delete and insert are one statement, so there is
- * never a moment with no codes or with two sets.
+ * never a moment with no codes or with two sets. The new set counts as saved
+ * only once the host says so (markBackupCodesSaved).
  */
 export async function replaceBackupCodes(userId: string, db: Queryable = defaultDb()): Promise<string[]> {
   const codes = generateBackupCodes();
@@ -17,6 +23,7 @@ export async function replaceBackupCodes(userId: string, db: Queryable = default
      SELECT $1, unnest($2::text[])`,
     [userId, codes.map(hashBackupCode)],
   );
+  await markCodesUnsaved(userId, db);
   return codes;
 }
 
@@ -36,7 +43,23 @@ export async function insertFirstBackupCodes(userId: string, db: Queryable = def
      RETURNING id`,
     [userId, codes.map(hashBackupCode)],
   );
-  return rows.length > 0 ? codes : null;
+  if (rows.length === 0) return null;
+  await markCodesUnsaved(userId, db);
+  return codes;
+}
+
+/**
+ * The host ticked "I've saved these codes": record it, if they have unused
+ * codes to have saved. Returns whether it was recorded.
+ */
+export async function markBackupCodesSaved(userId: string, db: Queryable = defaultDb()): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE "user" SET backup_codes_saved_at = now()
+     WHERE id = $1 AND EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1 AND used_at IS NULL)
+     RETURNING id`,
+    [userId],
+  );
+  return rows.length > 0;
 }
 
 export async function unusedBackupCodeCount(userId: string, db: Queryable = defaultDb()): Promise<number> {

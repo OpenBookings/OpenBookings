@@ -4,6 +4,7 @@ import { getPool, withTransaction } from "@openbookings/db";
 import { activeOrgId } from "@/lib/active-org";
 import { getServerSession, getSessionForGate } from "@/lib/auth";
 import {
+  confirmBackupCodesSavedFor,
   confirmWithBackupCodeFor,
   issueFirstBackupCodesFor,
   regenerateBackupCodesFor,
@@ -20,10 +21,11 @@ import {
  *
  * Which session each one reads is deliberate; do not "tidy" it:
  *
- * - `issueFirstBackupCodes`, `confirmWithBackupCode`, `skipPasskeySetup` run
- *   while the passkey gate is still closed (right after enrolling, or to get
+ * - `issueFirstBackupCodes`, `confirmBackupCodesSaved`, `confirmWithBackupCode`,
+ *   `skipPasskeySetup` serve the gate pages (right after enrolling, or to get
  *   past "confirm"), so they use `getSessionForGate()`. Each checks for itself
- *   what it needs: a passkey, a valid code, a non-required setup.
+ *   what it needs: a passkey, a session past the gate, a valid code, a
+ *   non-required setup.
  * - The rest need an open gate and use `getServerSession()`.
  *
  * Confirming with a backup code never passes through a Better Auth endpoint,
@@ -56,6 +58,13 @@ export async function issueFirstBackupCodes() {
   const actor = await gateActor();
   if (!actor) return SIGNED_OUT;
   return withTransaction((db) => issueFirstBackupCodesFor(db, actor));
+}
+
+/** "I've saved these codes" was ticked. */
+export async function confirmBackupCodesSaved() {
+  const actor = await gateActor();
+  if (!actor) return SIGNED_OUT;
+  return confirmBackupCodesSavedFor(getPool(), actor);
 }
 
 export async function regenerateBackupCodes() {

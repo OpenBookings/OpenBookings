@@ -76,7 +76,7 @@ describeWithDb("0076 host passkeys migration against Postgres", () => {
     expect(await providers(host)).toEqual(["credential"]);
   });
 
-  test("backup codes: one row per hash, duplicates refused; skip column starts empty", async () => {
+  test("backup codes: one row per hash, duplicates refused; skip and saved columns start empty", async () => {
     await db.query(pendingMigrationSql(FILE));
     const host = await seedHost();
     const row = (
@@ -96,8 +96,11 @@ describeWithDb("0076 host passkeys migration against Postgres", () => {
     await db.query("ROLLBACK TO SAVEPOINT dup");
     await db.query(`INSERT INTO host_backup_codes (user_id, code_hash) VALUES ($1, 'h2')`, [host]);
 
-    const skipped = (await db.query(`SELECT passkey_setup_skipped_at FROM "user" WHERE id = $1`, [host])).rows[0];
-    expect(skipped.passkey_setup_skipped_at).toBeNull();
+    const flags = (
+      await db.query(`SELECT passkey_setup_skipped_at, backup_codes_saved_at FROM "user" WHERE id = $1`, [host])
+    ).rows[0];
+    expect(flags.passkey_setup_skipped_at).toBeNull();
+    expect(flags.backup_codes_saved_at).toBeNull();
 
     // Codes go with the user.
     await db.query(`DELETE FROM "user" WHERE id = $1`, [host]);
@@ -109,10 +112,10 @@ describeWithDb("0076 host passkeys migration against Postgres", () => {
     const role = await db.query(`SELECT 1 FROM pg_roles WHERE rolname = 'ob_app'`);
     if (role.rowCount === 0) return;
     const priv = async (sql: string) => (await db.query(sql)).rows[0].p as boolean;
-    for (const p of ["SELECT", "UPDATE"]) {
-      expect(
-        await priv(`SELECT has_column_privilege('ob_app', '"user"', 'passkey_setup_skipped_at', '${p}') AS p`),
-      ).toBe(true);
+    for (const column of ["passkey_setup_skipped_at", "backup_codes_saved_at"]) {
+      for (const p of ["SELECT", "UPDATE"]) {
+        expect(await priv(`SELECT has_column_privilege('ob_app', '"user"', '${column}', '${p}') AS p`)).toBe(true);
+      }
     }
     expect(
       await priv(`SELECT has_table_privilege('ob_app', 'host_backup_codes', 'SELECT,INSERT,UPDATE,DELETE') AS p`),

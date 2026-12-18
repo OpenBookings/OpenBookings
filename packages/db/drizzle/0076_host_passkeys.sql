@@ -14,6 +14,11 @@
 -- optional passkey step. Deliberately NOT a Better Auth additionalField:
 -- nothing in Better Auth reads or writes it, so /update-user cannot touch it.
 --
+-- "user".backup_codes_saved_at: when the host ticked "I've saved these codes"
+-- for their current set. Codes are issued as they are shown, so issuing alone
+-- doesn't mean they were kept; until this is set, the Security page offers
+-- new ones. A new set clears it. Not a Better Auth field either.
+--
 -- Google accounts of hosts: deletes the `account` rows with "providerId" =
 -- 'google' whose user has account_type = 'business', and clears "user".image
 -- for those users when it points at googleusercontent.com (the Google profile
@@ -23,7 +28,7 @@
 -- Idempotent: safe to replay (see packages/db/src/testing/pending-migrations.ts).
 -- NOT reversible for the Google part: only the OAuth link and the Google
 -- picture go. An affected host signs in with a login link (their email is
--- kept) and can add a passkey from there. The table and column can be dropped.
+-- kept) and can add a passkey from there. The table and columns can be dropped.
 
 SET lock_timeout = '5s';
 
@@ -37,6 +42,7 @@ CREATE TABLE IF NOT EXISTS host_backup_codes (
 );
 
 ALTER TABLE "user" ADD COLUMN IF NOT EXISTS passkey_setup_skipped_at timestamptz;
+ALTER TABLE "user" ADD COLUMN IF NOT EXISTS backup_codes_saved_at timestamptz;
 
 DELETE FROM account
  WHERE "providerId" = 'google'
@@ -58,6 +64,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ob_app') THEN
     GRANT SELECT, INSERT, UPDATE, DELETE ON host_backup_codes TO ob_app;
     GRANT SELECT (passkey_setup_skipped_at), UPDATE (passkey_setup_skipped_at) ON "user" TO ob_app;
+    GRANT SELECT (backup_codes_saved_at), UPDATE (backup_codes_saved_at) ON "user" TO ob_app;
   END IF;
 END
 $$;

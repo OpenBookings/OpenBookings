@@ -6,7 +6,12 @@ import {
   LAST_PASSKEY_HOLDER_MESSAGE,
 } from "@openbookings/auth/last-passkey-holder";
 import { canManageTeamIn } from "@/lib/team/rules";
-import { insertFirstBackupCodes, replaceBackupCodes, verifyBackupCodeForSession } from "./backup-codes";
+import {
+  insertFirstBackupCodes,
+  markBackupCodesSaved,
+  replaceBackupCodes,
+  verifyBackupCodeForSession,
+} from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
 import { readGateDecision } from "./gate";
 
@@ -85,6 +90,20 @@ export async function regenerateBackupCodesFor(
   const codes = await replaceBackupCodes(actor.userId, db);
   await audit(db, "security.backup-codes-regenerated", actor.userId);
   return { ok: true, codes };
+}
+
+/**
+ * The host ticked "I've saved these codes" (setup page, or new codes on the
+ * Security page). Only a session past the gate, for its own unused codes:
+ * a session waiting at "confirm" has not proved it is the host, and an
+ * impersonator never saw the codes.
+ */
+export async function confirmBackupCodesSavedFor(db: Queryable, actor: Actor): Promise<{ ok: true } | Failure> {
+  if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be marked as saved while impersonating.");
+  const decision = await readGateDecision({ user: { id: actor.userId }, session: { id: actor.sessionId } }, db);
+  if (decision !== "allow") return fail("CONFIRM_FIRST", "Confirm it's you first.");
+  if (!(await markBackupCodesSaved(actor.userId, db))) return fail("NO_CODES", "You have no backup codes to save.");
+  return { ok: true };
 }
 
 export async function confirmWithBackupCodeFor(
@@ -205,7 +224,9 @@ export async function resetMemberPasskeysFor(
   await db.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [target.userId]);
   await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [target.userId]);
   // Back to square one: without a passkey they must set one up, not coast on an old "Not now".
-  await db.query(`UPDATE "user" SET passkey_setup_skipped_at = NULL WHERE id = $1`, [target.userId]);
+  await db.query(`UPDATE "user" SET passkey_setup_skipped_at = NULL, backup_codes_saved_at = NULL WHERE id = $1`, [
+    target.userId,
+  ]);
   await audit(db, "security.passkeys-reset", actor.userId, {
     targetUserId: target.userId,
     organizationId: actor.orgId,

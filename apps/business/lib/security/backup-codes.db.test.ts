@@ -4,6 +4,7 @@ import { applyPendingMigrations, connectionString, describeWithDb, seedGuest } f
 import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
 import {
   consumeBackupCode,
+  insertFirstBackupCodes,
   replaceBackupCodes,
   unusedBackupCodeCount,
   verifyBackupCodeForSession,
@@ -50,6 +51,26 @@ describeWithDb("host backup codes against Postgres", () => {
     expect(await consumeBackupCode(user, first[0]!, db)).toBe(false);
     expect(await consumeBackupCode(user, second[0]!, db)).toBe(true);
     expect(await unusedBackupCodeCount(user, db)).toBe(9);
+  });
+
+  const savedAt = async (userId: string) =>
+    ((await db.query(`SELECT backup_codes_saved_at FROM "user" WHERE id = $1`, [userId])).rows[0] as {
+      backup_codes_saved_at: Date | null;
+    }).backup_codes_saved_at;
+
+  test("a new set is not saved yet: replacing or a first issue clears backup_codes_saved_at", async () => {
+    const user = await seedGuest(db);
+    await db.query(`UPDATE "user" SET backup_codes_saved_at = now() WHERE id = $1`, [user]);
+    expect(await insertFirstBackupCodes(user, db)).toHaveLength(10);
+    expect(await savedAt(user)).toBeNull();
+
+    await db.query(`UPDATE "user" SET backup_codes_saved_at = now() WHERE id = $1`, [user]);
+    // A refused first issue (codes exist) leaves the mark of the set they have.
+    expect(await insertFirstBackupCodes(user, db)).toBeNull();
+    expect(await savedAt(user)).toBeInstanceOf(Date);
+
+    await replaceBackupCodes(user, db);
+    expect(await savedAt(user)).toBeNull();
   });
 
   test("a code is consumed once, however it is typed", async () => {

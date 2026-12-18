@@ -1761,8 +1761,9 @@ export const analyticsMonthGeneration = pgTable(
 /**
  * A host's backup codes: 10 per set, single-use. Only a plain SHA-256 hash of
  * the code is stored. `user_id` is a Better Auth user id (text, FK to
- * `"user"` with ON DELETE CASCADE). `"user".passkey_setup_skipped_at` is not
- * mirrored: `"user"` is a Better Auth table, read and written with raw SQL.
+ * `"user"` with ON DELETE CASCADE). `"user".passkey_setup_skipped_at` and
+ * `"user".backup_codes_saved_at` are not mirrored: `"user"` is a Better Auth
+ * table, read and written with raw SQL.
  *
  * Mirrors packages/db/drizzle/0076_host_passkeys.sql; keep the two in sync.
  */

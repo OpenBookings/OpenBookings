@@ -6,6 +6,7 @@ import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
 import { replaceBackupCodes, unusedBackupCodeCount } from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
 import {
+  confirmBackupCodesSavedFor,
   confirmWithBackupCodeFor,
   issueFirstBackupCodesFor,
   regenerateBackupCodesFor,
@@ -214,6 +215,49 @@ describeWithDb("host security actions against Postgres", () => {
     });
   });
 
+  const savedAt = async (userId: string) =>
+    ((await db.query(`SELECT backup_codes_saved_at FROM "user" WHERE id = $1`, [userId])).rows[0] as {
+      backup_codes_saved_at: Date | null;
+    }).backup_codes_saved_at;
+
+  test("confirmBackupCodesSaved: right after the first set, the tick is recorded", async () => {
+    const a = await ownerSetup();
+    const issued = await issueFirstBackupCodesFor(db, { userId: a.userId, sessionId: a.sessionId });
+    expect(issued.ok).toBe(true);
+    expect(await savedAt(a.userId)).toBeNull();
+    expect(await confirmBackupCodesSavedFor(db, { userId: a.userId, sessionId: a.sessionId })).toEqual({ ok: true });
+    expect(await savedAt(a.userId)).toBeInstanceOf(Date);
+  });
+
+  test("confirmBackupCodesSaved: refused without unused codes, while impersonating, and for a session gated at confirm", async () => {
+    const none = await ownerSetup();
+    expect(await confirmBackupCodesSavedFor(db, { userId: none.userId, sessionId: none.sessionId })).toMatchObject({
+      code: "NO_CODES",
+    });
+
+    const used = await ownerSetup();
+    await replaceBackupCodes(used.userId, db);
+    await db.query(`UPDATE host_backup_codes SET used_at = now() WHERE user_id = $1`, [used.userId]);
+    expect(await confirmBackupCodesSavedFor(db, { userId: used.userId, sessionId: used.sessionId })).toMatchObject({
+      code: "NO_CODES",
+    });
+
+    const imp = await ownerSetup();
+    await replaceBackupCodes(imp.userId, db);
+    expect(
+      await confirmBackupCodesSavedFor(db, { userId: imp.userId, sessionId: imp.sessionId, impersonating: true }),
+    ).toMatchObject({ code: "IMPERSONATING" });
+    expect(await savedAt(imp.userId)).toBeNull();
+
+    // A passkey holder signed in with only an email link: not past the gate.
+    const gated = await ownerSetup({ factorAgoMinutes: null });
+    await replaceBackupCodes(gated.userId, db);
+    expect(await confirmBackupCodesSavedFor(db, { userId: gated.userId, sessionId: gated.sessionId })).toMatchObject({
+      code: "CONFIRM_FIRST",
+    });
+    expect(await savedAt(gated.userId)).toBeNull();
+  });
+
   test("skipPasskeySetup: sets the stamp; refused when an org requires passkeys", async () => {
     const u = await user();
     const s = await session(u, null);
@@ -322,11 +366,14 @@ describeWithDb("host security actions against Postgres", () => {
 
   test("resetMemberPasskeys: deletes passkeys, codes and sessions of the target and audits", async () => {
     const { a, b, bMember } = await teamWithGm();
-    await db.query(`UPDATE "user" SET passkey_setup_skipped_at = now() WHERE id = $1`, [b]);
+    await db.query(`UPDATE "user" SET passkey_setup_skipped_at = now(), backup_codes_saved_at = now() WHERE id = $1`, [b]);
     const ctx = { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId };
     expect(await resetMemberPasskeysFor(db, ctx, bMember)).toEqual({ ok: true });
     expect(
-      await n(`SELECT count(*)::text AS n FROM "user" WHERE id = $1 AND passkey_setup_skipped_at IS NULL`, [b]),
+      await n(
+        `SELECT count(*)::text AS n FROM "user" WHERE id = $1 AND passkey_setup_skipped_at IS NULL AND backup_codes_saved_at IS NULL`,
+        [b],
+      ),
     ).toBe(1);
     expect(await n(`SELECT count(*)::text AS n FROM "passkey" WHERE "userId" = $1`, [b])).toBe(0);
     expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [b])).toBe(0);
