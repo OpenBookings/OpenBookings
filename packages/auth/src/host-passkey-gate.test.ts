@@ -13,6 +13,7 @@ import type { PasskeyGateFacts } from "./passkey-gate";
  */
 
 const facts = (over: Partial<PasskeyGateFacts> = {}) => ({
+  sessionExists: true,
   userHasPasskey: false,
   sessionFactorVerified: false,
   skippedSetup: false,
@@ -63,6 +64,15 @@ describe("createHostAuth's passkey gate", () => {
     const sent = stubPool(facts({ userHasPasskey: true }));
     expect(await runBeforeHook("/organization/list-members")).toEqual({ status: 403, code: "PASSKEY_REQUIRED" });
     expect(sent.some((sql) => sql.includes("passkey_setup_skipped_at"))).toBe(true);
+  });
+
+  test("a session whose row is gone gets 401 SESSION_ENDED, even while impersonating", async () => {
+    stubPool(facts({ sessionExists: false, userHasPasskey: true, sessionFactorVerified: true }));
+    expect(await runBeforeHook("/organization/list-members")).toEqual({ status: 401, code: "SESSION_ENDED" });
+    expect(await runBeforeHook("/organization/list-members", { impersonatedBy: "staff-1" })).toEqual({
+      status: 401,
+      code: "SESSION_ENDED",
+    });
   });
 
   test("a confirmed session passes", async () => {
