@@ -557,14 +557,6 @@ jobs:
           context: .
           file: ./apps/web/Dockerfile
           push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # Layer cache in the registry, one `buildcache` tag per image (never
-          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
-          # write that to its own temporary branch, where no later run finds
-          # it, and the queue is now the only place images are built. The
-          # dependency install is reused whenever bun.lock and the package
-          # manifests did not change.
-          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web:buildcache
-          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-web:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # A mounted secret, not a build arg: build args are recorded in build
           # metadata and provenance attestations, and this token can write to
           # every project in the org. It is only needed to upload source maps --
@@ -634,14 +626,6 @@ jobs:
           context: .
           file: ./apps/business/Dockerfile
           push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # Layer cache in the registry, one `buildcache` tag per image (never
-          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
-          # write that to its own temporary branch, where no later run finds
-          # it, and the queue is now the only place images are built. The
-          # dependency install is reused whenever bun.lock and the package
-          # manifests did not change.
-          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business:buildcache
-          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-business:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # A mounted secret, not a build arg: build args are recorded in build
           # metadata and provenance attestations, and this token can write to
           # every project in the org. It is only needed to upload source maps --
@@ -710,14 +694,6 @@ jobs:
           context: .
           file: ./apps/docs/Dockerfile
           push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # Layer cache in the registry, one `buildcache` tag per image (never
-          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
-          # write that to its own temporary branch, where no later run finds
-          # it, and the queue is now the only place images are built. The
-          # dependency install is reused whenever bun.lock and the package
-          # manifests did not change.
-          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs:buildcache
-          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-docs:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
@@ -756,14 +732,6 @@ jobs:
           context: .
           file: ./apps/admin/Dockerfile
           push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # Layer cache in the registry, one `buildcache` tag per image (never
-          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
-          # write that to its own temporary branch, where no later run finds
-          # it, and the queue is now the only place images are built. The
-          # dependency install is reused whenever bun.lock and the package
-          # manifests did not change.
-          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin:buildcache
-          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-admin:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
@@ -822,14 +790,6 @@ jobs:
             RELEASE_VERSION=${{ steps.commit.outputs.version }}
             GIT_SHA=${{ github.sha }}
             GIT_COMMIT_DATE=${{ steps.commit.outputs.date }}
-          # Layer cache in the registry, one `buildcache` tag per image (never
-          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
-          # write that to its own temporary branch, where no later run finds
-          # it, and the queue is now the only place images are built. The
-          # dependency install is reused whenever bun.lock and the package
-          # manifests did not change.
-          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:buildcache
-          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-support:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a
@@ -872,14 +832,6 @@ jobs:
           context: .
           file: ./apps/invoice-job/Dockerfile
           push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # Layer cache in the registry, one `buildcache` tag per image (never
-          # pruned: not a SHA). Not GitHub's cache: a merge-queue run can only
-          # write that to its own temporary branch, where no later run finds
-          # it, and the queue is now the only place images are built. The
-          # dependency install is reused whenever bun.lock and the package
-          # manifests did not change.
-          cache-from: type=registry,ref=${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job:buildcache
-          cache-to: ${{ needs.detect.outputs.push_images == 'true' && format('type=registry,ref={0}/{1}/openbookings-invoice-job:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
           # The SHA tag is immutable and is what `release` and `rollback`
           # point at. `main` moves, and exists only so a human can say
           # "the current release" -- never `latest`, which invites a

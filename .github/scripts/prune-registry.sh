@@ -14,7 +14,7 @@
 # younger, it may belong to a pull request still in the queue.
 #
 # What is never deleted:
-#   - any tag that is not a 40-character SHA (`main`, `buildcache`), since CI
+#   - any tag that is not a 40-character SHA (`main`), since CI
 #     did not mint it as a release and something may be pointed at it
 #   - the newest $KEEP SHA tags (of commits in MAIN_SHAS, when it is set)
 #   - with MAIN_SHAS set, a SHA tag not on main that is younger than
