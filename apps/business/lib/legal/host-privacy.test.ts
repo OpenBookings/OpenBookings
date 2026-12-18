@@ -261,11 +261,12 @@ describe("Privacy notice for hosts 2026-12-18 states passkeys, backup codes and 
   test("backup codes are kept scrambled and never readable", () => {
     expect(body).toContain("backup codes");
     expect(body).toContain("stored scrambled, never readable");
+    expect(body).toContain("and when you confirmed you saved them");
   });
 
   test("the sign-in sentence", () => {
     expect(body).toContain(
-      "You sign in with a passkey, or with an email link if you don't have one yet. Owners and general managers always have a passkey. Risky actions ask you to confirm with your passkey.",
+      "You sign in with a passkey, or with an email link if you don't have one yet. Every hotel always has at least one owner or general manager with a passkey. Risky actions ask you to confirm with your passkey.",
     );
   });
 
