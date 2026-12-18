@@ -57,3 +57,12 @@ export function gatePageRedirect(
   if (wanted === page) return null;
   return `${PASSKEY_GATE_PATHS[wanted]}?${new URLSearchParams({ next: gateReturnPath(next) })}`;
 }
+
+/**
+ * Where "Sign out" (and "Sign in again") on a gate page goes: the login page,
+ * with the member's destination as its `?redirect=`, made safe the same way
+ * as `next` (gateReturnPath), so signing in again picks up where they were.
+ */
+export function loginPathAfterSignOut(destination: unknown): string {
+  return `/login?${new URLSearchParams({ redirect: gateReturnPath(destination) })}`;
+}

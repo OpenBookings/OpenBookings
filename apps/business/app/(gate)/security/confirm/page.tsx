@@ -4,7 +4,7 @@ import { DoorShell } from "@/components/door/DoorShell";
 import { getSessionForGate } from "@/lib/auth";
 import { readGateDecision } from "@/lib/security/gate";
 import { gateReturnPath } from "@/lib/security/gate-redirect";
-import { gatePageRedirect } from "@/lib/security/setup-page";
+import { gatePageRedirect, loginPathAfterSignOut } from "@/lib/security/setup-page";
 import { ConfirmCard } from "./confirm-card";
 
 export const metadata: Metadata = { title: "Confirm it's you", robots: { index: false, follow: false } };
@@ -32,9 +32,10 @@ export default async function ConfirmItsYouPage({
   const elsewhere = gatePageRedirect("confirm", decision, next);
   if (elsewhere) redirect(elsewhere);
 
+  const doneHref = gateReturnPath(next);
   return (
     <DoorShell art={null}>
-      <ConfirmCard email={session.user.email} doneHref={gateReturnPath(next)} />
+      <ConfirmCard email={session.user.email} doneHref={doneHref} signOutHref={loginPathAfterSignOut(doneHref)} />
     </DoorShell>
   );
 }

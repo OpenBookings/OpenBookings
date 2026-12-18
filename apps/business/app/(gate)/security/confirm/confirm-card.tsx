@@ -28,7 +28,7 @@ type View = "passkey" | "code";
  * buttons. After a passkey or a code, a full navigation to `doneHref`: the
  * server reads the gate afresh for the confirmed session.
  */
-export function ConfirmCard({ email, doneHref }: { email: string; doneHref: string }) {
+export function ConfirmCard({ email, doneHref, signOutHref }: { email: string; doneHref: string; signOutHref: string }) {
   const [view, setView] = useState<View>("passkey");
   const [locked, setLocked] = useState(false);
   const [code, setCode] = useState("");
@@ -116,6 +116,21 @@ export function ConfirmCard({ email, doneHref }: { email: string; doneHref: stri
           <p className="mt-3 text-[15px] text-white/70">Wait a few minutes, then try a code again.</p>
           {passkeyButton}
           {alert}
+          <p className="mt-3.5 text-sm text-white/75">
+            {/* Back to the field in place: a reload would open the passkey prompt again. */}
+            <button
+              type="button"
+              className={QUIET_LINK}
+              onClick={() => {
+                setError(null);
+                setCode("");
+                setLocked(false);
+                setView("code");
+              }}
+            >
+              Try a code again
+            </button>
+          </p>
         </>
       ) : (
         <>
@@ -192,7 +207,7 @@ export function ConfirmCard({ email, doneHref }: { email: string; doneHref: stri
         .
       </p>
       <p className="mt-2.5 text-[13.5px] text-white/55">
-        <GateSignOut className={QUIET_LINK} />
+        <GateSignOut loginHref={signOutHref} className={QUIET_LINK} />
       </p>
     </>
   );

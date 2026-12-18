@@ -103,6 +103,7 @@ function download(text: string) {
   document.body.append(link);
   link.click();
   link.remove();
-  // After the click has handed the file to the browser.
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  // Later than the click: some browsers (Safari, Firefox) still read the blob
+  // after click() returns, and a revoked URL saves an empty or failed file.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

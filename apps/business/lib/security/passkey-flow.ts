@@ -58,3 +58,17 @@ export function backupCodeOutcome(result: { ok?: boolean; code?: string; error?:
   if (result.code === "LOCKED") return { kind: "locked" };
   return { kind: "error", message: result.error || "That code didn't work. Check it and try again." };
 }
+
+/**
+ * What the setup page says when the first backup codes couldn't be made
+ * (`issueFirstBackupCodes` refused, or `null` when the call itself failed),
+ * and whether "Try again" can help. The passkey is in either way.
+ */
+export function firstCodesFailure(result: { code?: string; error?: string } | null): { message: string; retry: boolean } {
+  // The passkey just added stamped the session; if that still isn't fresh
+  // enough, another try here won't be either. The Security page can make them.
+  if (result?.code === "STEP_UP_REQUIRED") {
+    return { message: "You can make backup codes later on the Security page.", retry: false };
+  }
+  return { message: result?.error || "We couldn't make your backup codes. Try again.", retry: true };
+}

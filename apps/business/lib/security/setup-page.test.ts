@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { gatePageRedirect, pathAfterSetup, setupModeFor, setupSubtitle } from "./setup-page";
+import { gatePageRedirect, loginPathAfterSignOut, pathAfterSetup, setupModeFor, setupSubtitle } from "./setup-page";
 
 const why = (over: Partial<{ anyOrgRequiresPasskey: boolean; ownerOrGmOfOrgWithoutHolder: boolean }> = {}) => ({
   anyOrgRequiresPasskey: false,
@@ -74,5 +74,17 @@ describe("gatePageRedirect: a gate page that isn't the one the gate wants", () =
     expect(gatePageRedirect("setup", "allow", "/dashboard/team")).toBe("/dashboard/team");
     expect(gatePageRedirect("confirm", "allow", "//evil.example")).toBe("/dashboard");
     expect(gatePageRedirect("confirm", "allow", undefined)).toBe("/dashboard");
+  });
+});
+
+describe("loginPathAfterSignOut: signing out of a gate page keeps where the member was going", () => {
+  test("the login page's ?redirect=, for a path made safe", () => {
+    expect(loginPathAfterSignOut("/dashboard/team?tab=roles")).toBe("/login?redirect=%2Fdashboard%2Fteam%3Ftab%3Droles");
+    expect(loginPathAfterSignOut("/onboarding")).toBe("/login?redirect=%2Fonboarding");
+  });
+  test("never somewhere else or back to a gate page", () => {
+    expect(loginPathAfterSignOut("https://evil.example/")).toBe("/login?redirect=%2Fdashboard");
+    expect(loginPathAfterSignOut("//evil.example")).toBe("/login?redirect=%2Fdashboard");
+    expect(loginPathAfterSignOut("/security/setup")).toBe("/login?redirect=%2Fdashboard");
   });
 });

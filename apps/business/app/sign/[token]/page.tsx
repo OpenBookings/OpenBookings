@@ -4,7 +4,7 @@ import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-onboarding";
 import { currentHostAgreement } from "@/lib/legal/host-agreement";
 import { loadSignRequestByToken } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
-import { OnboardingBrand } from "@/app/(onboarding)/onboarding/_components/brand";
+import { OnboardingBrand } from "@/components/onboarding/brand";
 import { AgreementDocument } from "@/app/(onboarding)/onboarding/_components/agreement-document";
 import { agreementMdxComponents } from "@/app/(onboarding)/onboarding/_components/agreement-mdx";
 import { AgreementColumns, InShort } from "@/app/(onboarding)/onboarding/_components/agreement-parts";

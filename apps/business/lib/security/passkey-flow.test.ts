@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { addPasskeyOutcome, BACKUP_CODES_FILE_NAME, backupCodeOutcome, backupCodesFileText } from "./passkey-flow";
+import {
+  addPasskeyOutcome,
+  BACKUP_CODES_FILE_NAME,
+  backupCodeOutcome,
+  backupCodesFileText,
+  firstCodesFailure,
+} from "./passkey-flow";
 
 const CODES = [
   "k7mp-x2qd-9fha-tn4w",
@@ -96,5 +102,18 @@ describe("backupCodeOutcome: what the confirm page does with confirmWithBackupCo
       kind: "error",
       message: "Sign in again to continue.",
     });
+  });
+});
+
+describe("firstCodesFailure: when the first backup codes can't be made", () => {
+  test("STEP_UP_REQUIRED: trying again can't help; they can make codes later", () => {
+    expect(firstCodesFailure({ code: "STEP_UP_REQUIRED", error: "Verify with your passkey to continue." })).toEqual({
+      message: "You can make backup codes later on the Security page.",
+      retry: false,
+    });
+  });
+  test("anything else: the server's message, and Try again", () => {
+    expect(firstCodesFailure({ code: "X", error: "Something broke." })).toEqual({ message: "Something broke.", retry: true });
+    expect(firstCodesFailure(null)).toEqual({ message: "We couldn't make your backup codes. Try again.", retry: true });
   });
 });

@@ -16,6 +16,7 @@ export function SetupScreen({
   subtitle: string;
   email: string;
   hasAuthenticator: boolean;
+  signOutHref: string;
   doneHref: string;
 }) {
   return <PasskeySetup {...props} onDone={() => window.location.replace(doneHref)} />;

@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { OnboardingStep } from "../steps";
 import type { OnboardingProgress } from "../_lib/progress";
 import { phoneStepLine, railSteps, type RailStep } from "../_lib/rail";
-import { OnboardingBrand } from "./brand";
+import { OnboardingBrand } from "@/components/onboarding/brand";
 import { DraftSaveStatus } from "./draft-save-status";
 
 function StepDot({ step, index }: { step: RailStep; index: number }) {

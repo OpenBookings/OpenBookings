@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSessionForGate } from "@/lib/auth";
 import { orgNameRequiringPasskey, readGateState } from "@/lib/security/gate";
-import { gatePageRedirect, pathAfterSetup, setupModeFor, setupSubtitle } from "@/lib/security/setup-page";
-import { OnboardingBrand } from "@/app/(onboarding)/onboarding/_components/brand";
+import {
+  gatePageRedirect,
+  loginPathAfterSignOut,
+  pathAfterSetup,
+  setupModeFor,
+  setupSubtitle,
+} from "@/lib/security/setup-page";
+import { OnboardingBrand } from "@/components/onboarding/brand";
 import { GateSignOut } from "@/components/security/gate-sign-out";
 import { SetupScreen } from "./setup-screen";
 
@@ -38,12 +44,14 @@ export default async function PasskeySetupPage({
       ? await orgNameRequiringPasskey(session.user.id)
       : null;
   const user = session.user as { email: string; twoFactorEnabled?: boolean | null };
+  const doneHref = pathAfterSetup(mode, next);
+  const signOutHref = loginPathAfterSignOut(doneHref);
 
   return (
     <main className="flex min-h-dvh flex-col bg-background text-foreground">
       <header className="flex items-center justify-between p-4 md:px-8 md:py-7">
         <OnboardingBrand />
-        <GateSignOut className="text-sm text-muted-foreground hover:text-foreground" />
+        <GateSignOut loginHref={signOutHref} className="text-sm text-muted-foreground hover:text-foreground" />
       </header>
       <div className="mx-auto grid w-full max-w-[640px] content-start px-4 pt-7 pb-12 md:px-6 md:pt-18">
         <SetupScreen
@@ -51,7 +59,8 @@ export default async function PasskeySetupPage({
           subtitle={setupSubtitle(mode, facts, orgName)}
           email={user.email}
           hasAuthenticator={!!user.twoFactorEnabled}
-          doneHref={pathAfterSetup(mode, next)}
+          signOutHref={signOutHref}
+          doneHref={doneHref}
         />
       </div>
     </main>

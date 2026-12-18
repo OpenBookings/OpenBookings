@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { cancelSignature, requestSignature, resendSignature, signHostAgreement } from "../actions";
 import { AcceptedReceipt, AgreementColumns, InShort } from "../_components/agreement-parts";
 import { FIELD_INPUT, FormField } from "../_components/form-field";
-import { OnboardingShell, StepHeading } from "../_components/shell";
+import { StepHeading } from "@/components/onboarding/step-heading";
+import { OnboardingShell } from "../_components/shell";
 import { SignPanel } from "../_components/sign-panel";
 import { StepBar } from "../_components/step-bar";
 import {

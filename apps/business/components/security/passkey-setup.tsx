@@ -7,11 +7,11 @@ import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { useStepUp } from "@/components/security/step-up-dialog";
 import { BackupCodesReveal } from "@/components/security/backup-codes-reveal";
 import { signOutToLogin } from "@/components/security/gate-sign-out";
-import { StepHeading } from "@/app/(onboarding)/onboarding/_components/shell";
+import { StepHeading } from "@/components/onboarding/step-heading";
 import { authClient } from "@/lib/auth-client";
 import { describeDevice } from "@/lib/device";
 import { rememberPasskey } from "@/lib/passkey-hint";
-import { addPasskeyOutcome } from "@/lib/security/passkey-flow";
+import { addPasskeyOutcome, firstCodesFailure } from "@/lib/security/passkey-flow";
 import { confirmBackupCodesSaved, issueFirstBackupCodes, skipPasskeySetup } from "@/lib/security/actions";
 import type { PasskeySetupMode } from "@/lib/security/setup-page";
 
@@ -19,7 +19,7 @@ type Step =
   | { kind: "add"; busy: "add" | "skip" | null; error: string | null }
   | { kind: "sign-in-again" }
   | { kind: "codes-loading"; passkeyName: string }
-  | { kind: "codes-failed"; passkeyName: string; error: string }
+  | { kind: "codes-failed"; passkeyName: string; error: string; retry: boolean }
   | { kind: "codes"; passkeyName: string; codes: string[]; saved: boolean; finishing: boolean };
 
 const ALERT = "text-sm text-destructive";
@@ -39,6 +39,7 @@ export function PasskeySetup({
   subtitle = "A passkey keeps your hotel safe.",
   email,
   hasAuthenticator = false,
+  signOutHref = "/login",
   onDone,
 }: {
   mode: PasskeySetupMode;
@@ -47,6 +48,8 @@ export function PasskeySetup({
   email: string;
   /** An authenticator app set up earlier: a too-old sign-in can be refreshed with it instead of signing in again. */
   hasAuthenticator?: boolean;
+  /** "Sign in again": the login page, keeping where the member was going. */
+  signOutHref?: string;
   onDone: () => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: "add", busy: null, error: null });
@@ -62,10 +65,12 @@ export function PasskeySetup({
         // They already have a set (from before a reset of their passkeys only): nothing to show.
         onDone();
       } else {
-        setStep({ kind: "codes-failed", passkeyName, error: result.error });
+        const failure = firstCodesFailure(result);
+        setStep({ kind: "codes-failed", passkeyName, error: failure.message, retry: failure.retry });
       }
     } catch {
-      setStep({ kind: "codes-failed", passkeyName, error: "We couldn't make your backup codes. Try again." });
+      const failure = firstCodesFailure(null);
+      setStep({ kind: "codes-failed", passkeyName, error: failure.message, retry: failure.retry });
     }
   };
 
@@ -154,7 +159,7 @@ export function PasskeySetup({
           <p role="alert" className={ALERT}>
             Your sign-in is too old to add a passkey. Sign in again to continue.
           </p>
-          <Button size="lg" onClick={signOutToLogin}>
+          <Button size="lg" onClick={() => signOutToLogin(signOutHref)}>
             Sign in again
           </Button>
         </div>
@@ -186,13 +191,19 @@ export function PasskeySetup({
             ) : null}
             {step.kind === "codes-failed" ? (
               <>
-                <p role="alert" className={ALERT}>
+                {/* Nothing to fix when trying again can't help: a plain line, not an error. */}
+                <p
+                  role={step.retry ? "alert" : "status"}
+                  className={step.retry ? ALERT : "text-sm text-muted-foreground"}
+                >
                   {step.error}
                 </p>
                 <div className="flex flex-wrap gap-3">
-                  <Button size="lg" variant="outline" onClick={() => getCodes(step.passkeyName)}>
-                    Try again
-                  </Button>
+                  {step.retry ? (
+                    <Button size="lg" variant="outline" onClick={() => getCodes(step.passkeyName)}>
+                      Try again
+                    </Button>
+                  ) : null}
                   {/* The passkey is in; codes can also be made later on the Security page. */}
                   <Button size="lg" onClick={onDone}>
                     Continue
