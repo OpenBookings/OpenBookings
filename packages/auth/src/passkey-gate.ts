@@ -27,9 +27,10 @@ export function passkeyGateDecision(f: PasskeyGateFacts): PasskeyGateDecision {
   return "allow";
 }
 
-// One statement, keyed on the session id and user id from the verified
-// session row, never the cookie. The demo organisation ($3) is ignored by
-// every org-based fact.
+// One statement. It trusts the ids it is given: the caller must pass ids from
+// a verified session row, never from the cookie. An unknown user or session
+// yields all-false facts (which decide "allow"). The demo organisation ($3) is
+// ignored by every org-based fact.
 const FACTS_SQL = `
 SELECT
   EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = $1) AS "userHasPasskey",

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import { DEMO_ORG_ID } from "@openbookings/mode";
-import { applyPendingMigrations } from "../../db/src/testing/db-harness";
+import { applyPendingMigrations } from "@openbookings/db/testing";
 import { readPasskeyGateFacts } from "./passkey-gate";
 
 const connectionString = process.env.DATABASE_URL;
@@ -109,6 +109,29 @@ describeWithDb("readPasskeyGateFacts", () => {
     // once an owner/admin has a passkey, the org has a holder
     await passkey(owner);
     expect((await read(owner, s)).ownerOrGmOfOrgWithoutHolder).toBe(false);
+  });
+
+  test("demo org requiring passkeys plus a real completed org that doesn't → anyOrgRequiresPasskey false, memberOfCompletedOrg true", async () => {
+    const u = await user("demo-real");
+    const s = await session(u);
+    await org({ requires: true, id: DEMO_ORG_ID });
+    const real = await org();
+    await join(DEMO_ORG_ID, u, "owner");
+    await join(real, u, "frontdesk");
+    const f = await read(u, s);
+    expect(f.anyOrgRequiresPasskey).toBe(false);
+    expect(f.memberOfCompletedOrg).toBe(true);
+  });
+
+  test("owner of the demo org (no holders) and of a real org with a holder → ownerOrGmOfOrgWithoutHolder false", async () => {
+    const u = await user("demo-holder");
+    const s = await session(u);
+    await org({ id: DEMO_ORG_ID });
+    const real = await org();
+    await join(DEMO_ORG_ID, u, "owner");
+    await join(real, u, "owner");
+    await passkey(u);
+    expect((await read(u, s)).ownerOrGmOfOrgWithoutHolder).toBe(false);
   });
 
   test("a non-owner member is never ownerOrGmOfOrgWithoutHolder", async () => {
