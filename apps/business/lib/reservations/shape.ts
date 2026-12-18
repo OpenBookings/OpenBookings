@@ -3,7 +3,9 @@ import {
   checkInClosesAt,
   hostNoShowDeadline,
   describePolicy,
+  keepsUnstayedTax,
   localTimeToUtc,
+  policyRuleLines,
   POLICY_VERSION,
   TIER_LABELS,
   type BookingAction,
@@ -104,10 +106,16 @@ export type HostReservationRow = {
     cancellation_tier: CancellationTier | null;
     check_in_at: string | null;
     full_refund_until: string | null;
+    /** The Annex B version the room was booked under. Left out = the current one. */
+    policy_version?: string | null;
     nights: NightValue[];
     cancelled_at: string | null;
   }[];
 };
+
+/** The version a room was booked under: a snapshot without one predates versions. */
+const policyVersionOf = (r: HostReservationRow["rooms"][number]) =>
+  r.policy_version === undefined ? POLICY_VERSION : (r.policy_version ?? "");
 
 type HostReservationRoom = {
   reservationId: string;
@@ -156,6 +164,8 @@ export type HostReservation = ReservationSummary & {
   actions: BookingAction[];
   /** Whether the viewer may retry a refund that didn't go through. */
   canRetryRefunds: boolean;
+  /** What a no-show means for this booking's money, in the words of the rules it was booked under. */
+  noShowLine: string;
 };
 
 const DISPLAY_STATUS: Record<BookingStatus, ReservationStatus> = {
@@ -203,10 +213,11 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
               confirmedAt: date(row.confirmed_at) ?? checkInAt,
               checkInAt,
               fullRefundUntil: date(r.full_refund_until),
-              policyVersion: POLICY_VERSION,
+              policyVersion: policyVersionOf(r),
             },
             row.timezone,
             now,
+            { taxesUnstayedNights: keepsUnstayedTax(r.nights) },
           )
         : [],
       cancelledAt: r.cancelled_at,
@@ -271,7 +282,21 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     actions,
     // Narrowed to the viewer's role by loadHostReservations.
     canRetryRefunds: false,
+    noShowLine: noShowLine(row),
   };
+}
+
+/**
+ * The no-show rule for the rooms still booked. Rooms booked under different
+ * rules (a version, or a town rule, that changed between them) get the general
+ * line: the confirm dialog's refund amount says the rest.
+ */
+function noShowLine(row: HostReservationRow): string {
+  const active = row.rooms.filter((r) => !r.cancelled_at);
+  const lines = new Set(
+    active.map((r) => policyRuleLines(policyVersionOf(r), { taxesUnstayedNights: keepsUnstayedTax(r.nights) }).noShowHost),
+  );
+  return lines.size === 1 ? [...lines][0] : "The room price isn't refunded. Tourist tax goes back as each room's rules say.";
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

@@ -116,6 +116,7 @@ export function RuleDialog({
   const [charges, setCharges] = React.useState<ChargeDraft[]>(() => [newCharge()]);
   const [childrenExempt, setChildrenExempt] = React.useState(false);
   const [infantsTaxed, setInfantsTaxed] = React.useState(false);
+  const [taxesUnstayedNights, setTaxesUnstayedNights] = React.useState(false);
   const [maxNights, setMaxNights] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
@@ -125,6 +126,7 @@ export function RuleDialog({
     setCharges([newCharge()]);
     setChildrenExempt(false);
     setInfantsTaxed(false);
+    setTaxesUnstayedNights(false);
     setMaxNights("");
     setError(null);
   }
@@ -138,6 +140,7 @@ export function RuleDialog({
     childrenExempt,
     // Children exempt means infants are too.
     infantsTaxed: infantsTaxed && !childrenExempt,
+    taxesUnstayedNights,
     maxNights: num(maxNights),
   };
   const parsed = touristTaxRuleSchema.safeParse(draft);
@@ -152,6 +155,7 @@ export function RuleDialog({
     }),
     childrenExempt,
     infantsTaxed: draft.infantsTaxed,
+    taxesUnstayedNights,
     maxNights: draft.maxNights && draft.maxNights >= 1 ? Math.floor(draft.maxNights) : null,
   };
 
@@ -184,6 +188,7 @@ export function RuleDialog({
         charges: parsed.data.charges.map((c) => c.kind),
         children_exempt: parsed.data.childrenExempt,
         infants_taxed: parsed.data.infantsTaxed,
+        taxes_unstayed_nights: parsed.data.taxesUnstayedNights,
       });
       onOpenChange(false);
       reset();
@@ -285,6 +290,23 @@ export function RuleDialog({
                   {childrenExempt
                     ? "Children don't pay, so infants don't either."
                     : "Off: per-person charges leave infants out. Turn on if your town taxes them too."}
+                </FieldDescription>
+              </div>
+            </Field>
+
+            <Field orientation="horizontal">
+              <Switch
+                id="tt-unstayed"
+                checked={taxesUnstayedNights}
+                onCheckedChange={setTaxesUnstayedNights}
+                disabled={pending}
+              />
+              <div className="flex flex-col gap-1">
+                <FieldLabel htmlFor="tt-unstayed">My town also taxes nights paid for but not stayed</FieldLabel>
+                <FieldDescription>
+                  Off: guests get the tourist tax back for every night they don&apos;t stay, also on a no-show. Turn
+                  on only if your town&apos;s rules charge it on those nights too (Berlin does). You keep it on a
+                  no-show and for unused nights you don&apos;t refund, and you pay it to the town.
                 </FieldDescription>
               </div>
             </Field>

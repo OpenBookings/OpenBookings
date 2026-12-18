@@ -5,6 +5,7 @@ const captured: unknown[][] = [];
 const refundMails: unknown[][] = [];
 let lifecycle: unknown = { ok: true, refunds: [] };
 const goodwillCalls: unknown[] = [];
+const earlyCalls: unknown[] = [];
 
 await mockModules(import.meta.dir, {
   "next/server": () => ({ after: (task: () => unknown) => void task() }),
@@ -30,7 +31,10 @@ await mockModules(import.meta.dir, {
     markCheckedIn: async () => lifecycle,
     markNoShow: async () => lifecycle,
     previewRefund: async () => lifecycle,
-    recordEarlyDeparture: async () => lifecycle,
+    recordEarlyDeparture: async (_deps: unknown, i: unknown) => {
+      earlyCalls.push(i);
+      return lifecycle;
+    },
     retryRefunds: async () => lifecycle,
   }),
   "@openbookings/stripe": () => ({
@@ -52,12 +56,13 @@ await mockModules(import.meta.dir, {
   }),
 }, ["@/lib/auth"]);
 
-const { hostGoodwillRefund, hostMarkCheckedIn, hostRecordEarlyDeparture, hostRetryRefunds } = await import("./actions");
+const { hostGoodwillRefund, hostMarkCheckedIn, hostMarkNoShow, hostRecordEarlyDeparture, hostRetryRefunds } = await import("./actions");
 
 beforeEach(() => {
   captured.length = 0;
   refundMails.length = 0;
   goodwillCalls.length = 0;
+  earlyCalls.length = 0;
   lifecycle = { ok: true, refunds: [] };
 });
 
@@ -79,14 +84,21 @@ describe("refund mails outside a cancellation", () => {
 
   it("mails the guest after an early departure, a goodwill refund and a retry, with what Stripe did", async () => {
     lifecycle = { ok: true, refunds };
-    await hostRecordEarlyDeparture("b1", "2031-11-10");
+    await hostRecordEarlyDeparture("b1", "2031-11-10", "");
     await hostGoodwillRefund("b1", "20");
     await hostRetryRefunds("b1");
+    await hostMarkNoShow("b1");
     expect(refundMails).toEqual([
       ["b1", "early_departure", refunds],
       ["b1", "goodwill", refunds],
       ["b1", "retry", refunds],
+      ["b1", "no_show", refunds],
     ]);
+  });
+
+  it("mails nothing after a no-show that refunds nothing", async () => {
+    await hostMarkNoShow("b1");
+    expect(refundMails).toEqual([]);
   });
 
   it("mails nothing when the lifecycle refuses", async () => {
@@ -107,5 +119,27 @@ describe("hostGoodwillRefund amount", () => {
       expect(await hostGoodwillRefund("b1", bad)).toEqual({ ok: false, error: "invalid_amount" });
     }
     expect(goodwillCalls).toEqual([]);
+  });
+});
+
+describe("hostRecordEarlyDeparture room refund", () => {
+  const actor = { kind: "host", userId: "host-1" };
+
+  it('refunds what the host typed, "250,50" as 25050 cents; empty leaves it to the rules', async () => {
+    await hostRecordEarlyDeparture("b1", "2031-11-10", "250,50");
+    await hostRecordEarlyDeparture("b1", "2031-11-10", "");
+    await hostRecordEarlyDeparture("b1", "2031-11-10", "0");
+    expect(earlyCalls).toEqual([
+      { bookingId: "b1", actor, lastNightStayed: "2031-11-10", roomRefundCents: 25050 },
+      { bookingId: "b1", actor, lastNightStayed: "2031-11-10", roomRefundCents: undefined },
+      { bookingId: "b1", actor, lastNightStayed: "2031-11-10", roomRefundCents: 0 },
+    ]);
+  });
+
+  it("refuses an amount it can't read, before the lifecycle is asked", async () => {
+    for (const bad of ["abc", "-5", "12.505", 12.5 as unknown as string]) {
+      expect(await hostRecordEarlyDeparture("b1", "2031-11-10", bad)).toEqual({ ok: false, error: "invalid_amount" });
+    }
+    expect(earlyCalls).toEqual([]);
   });
 });

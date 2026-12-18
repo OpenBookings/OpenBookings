@@ -130,13 +130,20 @@ export function guestBookingConfirmed(i: {
   /** The short booking reference the guest's booking page shows. */
   reference: string;
   bookingUrl: string;
+  /**
+   * What leaving early and not showing up cost, and what happens to the
+   * tourist tax, in the words of the rules the booking was made under
+   * (`policyRuleLines`). The guest keeps them with the confirmation.
+   */
+  stayRules?: string[];
 }): ActionMail {
+  const rules = i.stayRules?.length ? `<br /><br />${i.stayRules.map(escapeHtml).join(" ")}` : "";
   return composeActionMail({
     subject: `Booking confirmed: ${i.propertyName}`,
     preheader: `Your stay at ${i.propertyName} is confirmed.`,
     eyebrow: "Booking",
     headline: "Your booking<br />is confirmed.",
-    body: `${STRONG(i.propertyName)}, ${stay(i.checkIn, i.checkOut)}.<br />Booking reference ${STRONG(i.reference)}${sellerLine(i.seller)}`,
+    body: `${STRONG(i.propertyName)}, ${stay(i.checkIn, i.checkOut)}.<br />Booking reference ${STRONG(i.reference)}${sellerLine(i.seller)}${rules}`,
     details: table([...roomRows(i.rooms), ...totalRows(i.money)]),
     ctaUrl: i.bookingUrl,
     ctaLabel: "View your booking",
@@ -231,16 +238,19 @@ export function guestBookingCancelled(i: {
 }
 
 /** Why a refund was made outside a cancellation. */
-export type RefundIssuedReason = "early_departure" | "goodwill" | "retry";
+export type RefundIssuedReason = "no_show" | "early_departure" | "goodwill" | "retry";
 
 const REFUND_INTRO: Record<RefundIssuedReason, (property: string) => string> = {
-  early_departure: (p) => `${p} recorded that you left early, so you get back what your booking's terms allow for the nights you didn't stay.`,
+  no_show: (p) =>
+    `${p} recorded that you didn't arrive. The room price isn't refunded, but the tourist tax for the nights you didn't stay is.`,
+  early_departure: (p) =>
+    `${p} recorded that you left early. You get back the tourist tax your booking's terms allow for the nights you didn't stay, and any room price the hotel chose to refund.`,
   goodwill: (p) => `${p} gave you a goodwill refund on your booking.`,
   retry: (p) => `We've sent the refund we owed you for your booking at ${p}.`,
 };
 
 /**
- * A refund made outside a cancellation: an early departure, a goodwill
+ * A refund made outside a cancellation: a no-show's tourist tax, an early departure, a goodwill
  * refund from the hotel, or a refund that failed before and went through now.
  * `refund` is what went (or is on its way), `refundFailed` what Stripe refused.
  */

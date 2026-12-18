@@ -86,6 +86,7 @@ const hostBookingsSql = (testing: boolean, counted = false) => `
         'cancellation_tier', r.cancellation_tier,
         'check_in_at', r.check_in_at,
         'full_refund_until', r.full_refund_until,
+        'policy_version', r.policy_version,
         'nights', r.nights,
         'cancelled_at', r.cancelled_at
       ) ORDER BY r.created_at, r.id)
