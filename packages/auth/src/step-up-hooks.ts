@@ -26,7 +26,11 @@ type StepUpState = {
 export type StepUpStore = {
   /** Read from the database, never the cookie cache. Null when the row is gone. */
   getState: (sessionId: string) => Promise<StepUpState | null>;
-  /** Start both clocks on this session. */
+  /**
+   * Start both clocks on this session. Never on an impersonation session:
+   * staff acting as a host must not get past step-up with the host's factor
+   * (see stampSessionFactor).
+   */
   stampFactor: (sessionId: string) => Promise<void>;
   /** Delete a session that a re-verification has replaced. */
   retireSession: (sessionId: string) => Promise<void>;
@@ -34,6 +38,27 @@ export type StepUpStore = {
   recentFactorFailures: (userId: string) => Promise<number>;
   recordFactorFailure: (userId: string) => Promise<void>;
 };
+
+/**
+ * The stamp, as the database store runs it. An impersonation session
+ * (`impersonatedBy` set) is skipped: the hooks would otherwise stamp it after
+ * /two-factor/verify-totp or /two-factor/verify-backup-code with the host's
+ * code, and it could then add its own passkey, invite or change the email.
+ * Returns whether a session was stamped.
+ */
+export async function stampSessionFactor(
+  db: { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> },
+  sessionId: string,
+): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE "session"
+        SET "lastVerifiedAt" = NOW(), "lastFactorVerifiedAt" = NOW()
+      WHERE id = $1 AND "impersonatedBy" IS NULL
+      RETURNING id`,
+    [sessionId],
+  );
+  return rows.length > 0;
+}
 
 /** Wrong codes allowed from a signed-in session before further tries are refused. */
 export const MAX_FACTOR_FAILURES = 5;

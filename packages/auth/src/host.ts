@@ -18,7 +18,7 @@ import {
   type BaseAuthConfig,
 } from "./shared";
 import { locationFromHeaders, type SignInLocation } from "./location";
-import { createStepUpHooks } from "./step-up-hooks";
+import { createStepUpHooks, stampSessionFactor } from "./step-up-hooks";
 import { passkeyAccountName } from "./passkey-account-name";
 import { refuseLastPasskeyRemoval } from "./last-passkey";
 import { refuseRemovingLastPasskeyHolder } from "./last-passkey-holder";
@@ -158,12 +158,7 @@ export function createHostAuth(config: HostAuthConfig) {
       return result.rows[0] ?? null;
     },
     stampFactor: async (sessionId) => {
-      await pool.query(
-        `UPDATE "session"
-           SET "lastVerifiedAt" = NOW(), "lastFactorVerifiedAt" = NOW()
-         WHERE id = $1`,
-        [sessionId],
-      );
+      await stampSessionFactor(pool, sessionId);
     },
     retireSession: async (sessionId) => {
       await pool.query(`DELETE FROM "session" WHERE id = $1`, [sessionId]);

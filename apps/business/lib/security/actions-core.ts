@@ -113,11 +113,19 @@ export async function confirmBackupCodesSavedFor(db: Queryable, actor: Actor): P
   return { ok: true };
 }
 
+/**
+ * Get past "confirm" with a backup code. Impersonation is refused before
+ * anything is read or written: a staff session must never be stamped with
+ * the host's factor (it could then pass step-up and add its own passkey,
+ * invite or change the email), and its guesses must not count towards the
+ * host's lockout.
+ */
 export async function confirmWithBackupCodeFor(
   db: Queryable,
   actor: Actor,
   code: string,
 ): Promise<{ ok: true } | Failure> {
+  if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be used while impersonating.");
   const result = await verifyBackupCodeForSession(actor, code, db);
   if (result.ok) return { ok: true };
   return result.reason === "locked"

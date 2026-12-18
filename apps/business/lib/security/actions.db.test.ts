@@ -232,6 +232,23 @@ describeWithDb("host security actions against Postgres", () => {
     });
   });
 
+  test("confirmWithBackupCode: refused while impersonating; the code stays unused, nothing stamped or counted", async () => {
+    const u = await user("imp");
+    await passkey(u);
+    const s = await session(u, null);
+    const [code] = await replaceBackupCodes(u, db);
+
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s, impersonating: true }, code!)).toMatchObject({
+      code: "IMPERSONATING",
+    });
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s, impersonating: true }, "aaaa-aaaa-aaaa-aaaa")).toMatchObject({
+      code: "IMPERSONATING",
+    });
+    expect(await unusedBackupCodeCount(u, db)).toBe(10);
+    expect(await requireFreshFactor(s, db)).toMatchObject({ ok: false });
+    expect(await n(`SELECT count(*)::text AS n FROM audit_log WHERE actor_user_id = $1`, [u])).toBe(0);
+  });
+
   const savedAt = async (userId: string) =>
     ((await db.query(`SELECT backup_codes_saved_at FROM "user" WHERE id = $1`, [userId])).rows[0] as {
       backup_codes_saved_at: Date | null;
