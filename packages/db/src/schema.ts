@@ -1757,3 +1757,23 @@ export const analyticsMonthGeneration = pgTable(
   },
   (table) => [primaryKey({ columns: [table.hotelId, table.month] })],
 );
+
+/**
+ * A host's backup codes: 10 per set, single-use. Only a plain SHA-256 hash of
+ * the code is stored. `user_id` is a Better Auth user id (text, FK to
+ * `"user"` with ON DELETE CASCADE). `"user".passkey_setup_skipped_at` is not
+ * mirrored: `"user"` is a Better Auth table, read and written with raw SQL.
+ *
+ * Mirrors packages/db/drizzle/0076_host_passkeys.sql; keep the two in sync.
+ */
+export const hostBackupCodes = pgTable(
+  "host_backup_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique("host_backup_codes_user_id_code_hash_key").on(table.userId, table.codeHash)],
+);
