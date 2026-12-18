@@ -9,7 +9,7 @@ import {
 } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-12";
+const CURRENT = "2026-12-18";
 const REVIEW_RULES_PATH = "/legal/review-rules";
 const DIR = join(import.meta.dir, "../../content/legal/terms");
 const readVersion = (version: string, locale: string) =>
@@ -29,6 +29,8 @@ describe("terms of service registry", () => {
   });
 
   test("the superseded versions stay registered for their archive URLs", () => {
+    expect(getVersion(doc, "2026-12-12")).toBeDefined();
+    expect(readVersion("2026-12-12", "en")).toContain("you pay the full price and get nothing back, tourist tax included");
     expect(getVersion(doc, "2026-11-27")).toBeDefined();
     expect(readVersion("2026-11-27", "en")).toContain("If you're signed in, you can ask for updates by email");
     expect(getVersion(doc, "2026-11-20")).toBeDefined();
@@ -204,11 +206,20 @@ describe("current terms of service content", () => {
       expect(clause(source, "8.2")).toMatch(/when we process it|wij die verwerken|nous la traitons/);
     });
 
-    test(`${locale}: a no-show pays the full price on every rate, tourist tax included`, () => {
-      const noShow = clause(source, "8.4");
+    test(`${locale}: a no-show pays the room price on every rate and gets the tourist tax back (calculateRefund, no_show)`, () => {
+      const noShow = clause(source, "8.4 ");
       expect(noShow).not.toMatch(/most rates|meeste tarieven|plupart des tarifs/);
       expect(noShow).toMatch(/every rate|elk tarief|tous les tarifs/);
-      expect(noShow).toMatch(/tourist tax|toeristenbelasting|taxe de séjour/);
+      expect(noShow).toMatch(/tourist tax is refunded|toeristenbelasting krijgt u terug|taxe de séjour vous est remboursée/);
+      expect(noShow).toMatch(/nights paid for but not stayed|betaald zijn maar niet gebruikt|payées mais non passées/);
+      expect(noShow).not.toMatch(/tourist tax included|ook de toeristenbelasting niet|taxe de séjour comprise/);
+    });
+
+    test(`${locale}: on leaving early the property decides; old bookings keep their rules (earlyDepartureRange, isLegacyPolicy)`, () => {
+      const early = clause(source, "8.4A");
+      expect(early).toMatch(/the property decides|beslist de accommodatie|l'établissement décide/);
+      expect(early).toMatch(/18 December 2026|18 december 2026|18 décembre 2026/);
+      expect(early).not.toMatch(/7/);
     });
 
     test(`${locale}: does not promise a refund-issued email`, () => {
