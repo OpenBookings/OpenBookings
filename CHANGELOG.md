@@ -51,9 +51,24 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   the passkey or a backup code. Every hotel keeps at least one owner or general manager with a
   passkey; owners and general managers can require passkeys for the whole team (optional "Team
   passkeys" checklist row, Security page) and reset a member's passkeys from the Team page.
+- Tourist tax rules: **My town also taxes nights paid for but not stayed** (off by default). When
+  on, the tourist tax of nights a guest paid for but didn't stay is kept after a no-show, and
+  after an early departure for nights the hotel doesn't refund. Needs migration `0078`
+  (`tourist_tax_rules.taxes_unstayed_nights`, `refund_reason` value `no_show`).
 
 ### Changed
 
+- Leaving early (Annex B B.5.2): the hotel decides how much of the unused nights' room price to
+  refund, from nothing to all of it, in **Guest left early**; the next 7 nights are no longer kept
+  automatically. Guests read it on the property page, at checkout (the leave-early step is back)
+  and in the booking confirmation email.
+- No-shows refund the tourist tax (Annex B B.5.1, B.5.3), as a `no_show` refund with its own
+  email, unless the town option above is on. The room price is still kept.
+- Bookings keep the rules they were made under: `POLICY_VERSION` is now
+  `annex-b-2026-12-18-rev4`, and on bookings made under rev. 3 or earlier the hotel still keeps 7
+  unused nights on leaving early and everything on a no-show, tourist tax included.
+- Host Agreement 1.10 (hosts accept it again) and Terms of Service of 18 December 2026 state these
+  rules; the help docs, support assistant and test data follow.
 - CI builds each image once. The merge queue builds and pushes the affected apps for the exact
   commit main moves to, and the push to main reuses those images instead of building them again
   (it still builds any the queue did not). Which apps a change affects comes from Turborepo's
