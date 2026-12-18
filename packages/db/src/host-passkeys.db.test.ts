@@ -103,4 +103,19 @@ describeWithDb("0076 host passkeys migration against Postgres", () => {
     await db.query(`DELETE FROM "user" WHERE id = $1`, [host]);
     expect((await db.query(`SELECT 1 FROM host_backup_codes WHERE user_id = $1`, [host])).rowCount).toBe(0);
   });
+
+  test("grants ob_app what the gate and the app need", async () => {
+    await db.query(pendingMigrationSql(FILE));
+    const role = await db.query(`SELECT 1 FROM pg_roles WHERE rolname = 'ob_app'`);
+    if (role.rowCount === 0) return;
+    const priv = async (sql: string) => (await db.query(sql)).rows[0].p as boolean;
+    for (const p of ["SELECT", "UPDATE"]) {
+      expect(
+        await priv(`SELECT has_column_privilege('ob_app', '"user"', 'passkey_setup_skipped_at', '${p}') AS p`),
+      ).toBe(true);
+    }
+    expect(
+      await priv(`SELECT has_table_privilege('ob_app', 'host_backup_codes', 'SELECT,INSERT,UPDATE,DELETE') AS p`),
+    ).toBe(true);
+  });
 });

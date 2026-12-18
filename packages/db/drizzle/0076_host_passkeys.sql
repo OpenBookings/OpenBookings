@@ -57,7 +57,7 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ob_app') THEN
     GRANT SELECT, INSERT, UPDATE, DELETE ON host_backup_codes TO ob_app;
-    GRANT UPDATE (passkey_setup_skipped_at) ON "user" TO ob_app;
+    GRANT SELECT (passkey_setup_skipped_at), UPDATE (passkey_setup_skipped_at) ON "user" TO ob_app;
   END IF;
 END
 $$;
