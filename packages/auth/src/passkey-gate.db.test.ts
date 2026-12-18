@@ -123,14 +123,16 @@ describeWithDb("readPasskeyGateFacts", () => {
     expect(f.memberOfCompletedOrg).toBe(true);
   });
 
-  test("owner of the demo org (no holders) and of a real org with a holder → ownerOrGmOfOrgWithoutHolder false", async () => {
+  test("owner of the demo org and of a real org with a holder (another owner) → ownerOrGmOfOrgWithoutHolder false", async () => {
     const u = await user("demo-holder");
+    const other = await user("other-owner");
     const s = await session(u);
     await org({ id: DEMO_ORG_ID });
     const real = await org();
     await join(DEMO_ORG_ID, u, "owner");
     await join(real, u, "owner");
-    await passkey(u);
+    await join(real, other, "owner");
+    await passkey(other);
     expect((await read(u, s)).ownerOrGmOfOrgWithoutHolder).toBe(false);
   });
 
