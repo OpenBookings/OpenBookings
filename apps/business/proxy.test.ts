@@ -30,8 +30,10 @@ await mockModules(
         },
       },
       // Same export shape as the other tests' mocks of this module: bun keeps
-      // the first shape, so a missing export would stay missing for them.
+      // the first shape, so a missing export would stay missing for them
+      // (app/api/consent/route.ts imports getSessionForGate).
       getServerSession: async () => null,
+      getSessionForGate: async () => null,
     }),
     "@/lib/onboarding-facts": () => ({
       getOnboardingFacts: async () => {

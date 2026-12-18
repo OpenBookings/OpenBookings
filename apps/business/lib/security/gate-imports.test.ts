@@ -9,7 +9,10 @@ import { join, relative, sep } from "node:path";
  *
  * - `lib/auth.ts`, which defines it;
  * - `lib/security/actions.ts`, the gate's server actions;
- * - `app/(gate)/`, the setup and confirm pages.
+ * - `app/(gate)/`, the setup and confirm pages;
+ * - `app/api/consent/route.ts`, which only stamps the visitor's own consent
+ *   record with their user id (no hotel data). A gated session must still be
+ *   able to link its cookie consent: a 401 there is permanent for the client.
  *
  * Every other source file must use `getServerSession()`. Test files are left
  * out: a mock of `@/lib/auth` that lists the export opens nothing.
@@ -17,7 +20,12 @@ import { join, relative, sep } from "node:path";
 
 const APP_ROOT = join(import.meta.dir, "..", "..");
 const SCANNED = ["app", "lib", "components"];
-const ALLOWED_FILES = [join("lib", "auth.ts"), join("lib", "security", "actions.ts")];
+const ALLOWED_FILES = [
+  join("lib", "auth.ts"),
+  join("lib", "security", "actions.ts"),
+  // Only the visitor's own consent record, no hotel data (see above).
+  join("app", "api", "consent", "route.ts"),
+];
 const ALLOWED_DIRS = [join("app", "(gate)") + sep];
 
 function gateBypassOffenders(files: { path: string; source: string }[]): string[] {
@@ -54,7 +62,7 @@ describe("getSessionForGate stays inside the gate", () => {
     expect(source).toMatch(/export const getServerSession\b/);
   });
 
-  test("no source file outside lib/auth.ts, lib/security/actions.ts and app/(gate)/ names it", () => {
+  test("no source file outside lib/auth.ts, lib/security/actions.ts, app/(gate)/ and the consent route names it", () => {
     expect(gateBypassOffenders(sourceFiles())).toEqual([]);
   });
 

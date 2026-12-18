@@ -1,6 +1,6 @@
 import { createConsentHandler } from "@openbookings/analytics/consent-route";
 import { insertConsentEvent } from "@openbookings/db";
-import { getServerSession } from "@/lib/auth";
+import { getSessionForGate } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,5 +14,9 @@ export const dynamic = "force-dynamic";
 export const POST = createConsentHandler({
   app: "business",
   insert: insertConsentEvent,
-  getUserId: async () => (await getServerSession())?.user.id ?? null,
+  // The session whatever the passkey gate decides: this route only stamps the
+  // visitor's own consent record with their user id, no hotel data. With
+  // getServerSession() a gated session (confirm, setup) got a 401, which the
+  // client outbox treats as permanent, so the consent link was lost for good.
+  getUserId: async () => (await getSessionForGate())?.user.id ?? null,
 });
