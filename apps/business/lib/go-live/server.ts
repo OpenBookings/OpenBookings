@@ -1,5 +1,6 @@
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { propertyReadiness, readinessEnforced, type ReadinessItem } from "@openbookings/billing/readiness";
+import { isHolderRole } from "@openbookings/auth/last-passkey-holder";
 import { query as dbQuery, type Queryable } from "@openbookings/db";
 import { retrieveConnectAccount } from "@openbookings/stripe";
 import { allSectionStatuses } from "@/app/(dashboard)/dashboard/listings/property/_lib/completion";
@@ -158,6 +159,20 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
   };
 }
 
+/** Owner or general manager (member role owner/admin, possibly comma-joined) of the organisation. */
+export async function loadCanDecideTeamPasskeys(
+  db: Queryable,
+  userId: string | undefined,
+  organizationId: string | null,
+): Promise<boolean> {
+  if (!userId || !organizationId) return false;
+  const { rows } = await db.query(`SELECT role FROM "member" WHERE "userId" = $1 AND "organizationId" = $2`, [
+    userId,
+    organizationId,
+  ]);
+  return rows.some((row) => isHolderRole((row as { role: unknown }).role));
+}
+
 /**
  * The publish gate's readiness items (`propertyReadiness`), without Stripe:
  * the Stripe block asks Stripe itself. Empty with the gate switched off.
@@ -245,6 +260,11 @@ export async function loadGoLiveState(
     loadReadiness(deps.db, propertyId, deps.env),
   ]);
   if (!property) return null;
+  const canDecideTeamPasskeys = await loadCanDecideTeamPasskeys(
+    deps.db,
+    (session as { user?: { id?: string } }).user?.id,
+    property.organizationId,
+  );
   const stripe = await loadStripeState(property.stripeAccountId, deps.retrieveAccount, opts.stripeTimeoutMs);
 
   const facts: ChecklistFacts = {
@@ -256,6 +276,7 @@ export async function loadGoLiveState(
     cancellationChosen: property.cancellationChosen,
     teamStarted: property.teamStarted,
     teamPasskeysDecided: property.teamPasskeysDecided,
+    canDecideTeamPasskeys,
     companyDetailsMissing: property.companyDetailsMissing,
     companyDetailsInvalid: property.companyDetailsInvalid,
     readiness,

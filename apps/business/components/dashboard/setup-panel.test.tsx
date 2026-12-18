@@ -34,6 +34,7 @@ function facts(done: boolean): ChecklistFacts {
     cancellationChosen: done,
     teamStarted: false,
     teamPasskeysDecided: false,
+    canDecideTeamPasskeys: true,
     companyDetailsMissing: false,
     companyDetailsInvalid: false,
     readiness: [],

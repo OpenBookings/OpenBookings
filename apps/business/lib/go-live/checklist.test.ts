@@ -33,6 +33,7 @@ function fresh(): ChecklistFacts {
     cancellationChosen: false,
     teamStarted: false,
     teamPasskeysDecided: false,
+    canDecideTeamPasskeys: true,
     companyDetailsMissing: false,
     companyDetailsInvalid: false,
     readiness: ["rates_confirmed"],
@@ -50,6 +51,7 @@ function ready(): ChecklistFacts {
     cancellationChosen: true,
     teamStarted: false,
     teamPasskeysDecided: false,
+    canDecideTeamPasskeys: true,
     companyDetailsMissing: false,
     companyDetailsInvalid: false,
     readiness: [],
@@ -118,6 +120,19 @@ describe("checklistRows", () => {
   test("only the team rows are optional", () => {
     const rows = checklistRows(fresh());
     expect(rows.filter((r) => !r.required).map((r) => r.id)).toEqual(["team", "team-passkeys"]);
+  });
+
+  test("the team passkeys row shows only to owners and general managers; progress and blockers don't change", () => {
+    const facts = fresh();
+    const withRow = checklistRows(facts);
+    facts.canDecideTeamPasskeys = false;
+    const without = checklistRows(facts);
+    expect(ids(without)).not.toContain("team-passkeys");
+    expect(ids(without)).toContain("team");
+    expect(checklistProgress(without)).toEqual(checklistProgress(withRow));
+    expect(goLiveBlockers(facts, "connected", { enforced: true })).toEqual(
+      goLiveBlockers({ ...facts, canDecideTeamPasskeys: true }, "connected", { enforced: true }),
+    );
   });
 
   test("team passkeys sits right after the team row, is done once decided (either way), and never counts", () => {

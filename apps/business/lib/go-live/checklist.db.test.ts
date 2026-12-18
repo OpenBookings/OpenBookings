@@ -7,7 +7,7 @@ import { Client } from "pg";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { applyPendingMigrations, connectionString, describeWithDb, seedGuest, seedProperty } from "@openbookings/db/testing";
 import { ACTIVATE_SQL } from "./go-live";
-import { loadPropertyFacts, loadReadiness } from "./server";
+import { loadCanDecideTeamPasskeys, loadPropertyFacts, loadReadiness } from "./server";
 
 describeWithDb("Go live facts against Postgres", () => {
   let db: Client;
@@ -117,6 +117,23 @@ describeWithDb("Go live facts against Postgres", () => {
       [orgId, ownerId],
     );
     expect((await loadPropertyFacts(db, propertyId))?.teamStarted).toBe(true);
+  });
+
+  test("only an owner or admin member (also comma-joined) may decide team passkeys", async () => {
+    const as = async (role: string) => {
+      const u = await seedGuest(db);
+      await db.query(
+        `INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES (gen_random_uuid()::text, $1, $2, $3, NOW())`,
+        [orgId, u, role],
+      );
+      return loadCanDecideTeamPasskeys(db, u, orgId);
+    };
+    expect(await as("owner")).toBe(true);
+    expect(await as("admin")).toBe(true);
+    expect(await as("admin,member")).toBe(true);
+    expect(await as("manager")).toBe(false);
+    expect(await as("frontdesk")).toBe(false);
+    expect(await loadCanDecideTeamPasskeys(db, await seedGuest(db), orgId)).toBe(false);
   });
 
   test("team passkeys are decided once auth_policy has requirePasskey, true or false", async () => {

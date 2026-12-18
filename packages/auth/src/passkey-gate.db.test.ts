@@ -184,6 +184,17 @@ describeWithDb("readPasskeyGateFacts", () => {
   });
 
   describe("newAccount and hasPendingInvitation", () => {
+    test("an invitation to the demo organisation never counts", async () => {
+      const u = await user("inv-demo");
+      await org({ id: DEMO_ORG_ID });
+      await db.query(
+        `INSERT INTO "invitation" (id, "organizationId", email, role, status, "expiresAt", "inviterId")
+         VALUES (gen_random_uuid()::text, $1, $2, 'frontdesk', 'pending', NOW() + interval '1 day', $3)`,
+        [DEMO_ORG_ID, `${u}@example.test`, u],
+      );
+      expect((await read(u, await session(u))).hasPendingInvitation).toBe(false);
+    });
+
     const invite = (orgId: string, email: string, status: string, expiresInMs: number) =>
       db.query(
         `INSERT INTO "invitation" (id, "organizationId", email, role, status, "expiresAt", "inviterId")

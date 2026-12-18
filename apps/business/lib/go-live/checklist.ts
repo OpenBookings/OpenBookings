@@ -60,6 +60,8 @@ export type ChecklistFacts = {
   teamStarted: boolean;
   /** The organisation chose whether everyone needs a passkey (`auth_policy` has `requirePasskey`, true or false). */
   teamPasskeysDecided: boolean;
+  /** The signed-in member is an owner or general manager (role owner/admin): only they decide it. */
+  canDecideTeamPasskeys: boolean;
   /**
    * No TIN/RSIN or registration number, or the registered address isn't
    * complete (Q5: hosts from the old flow).
@@ -257,7 +259,10 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
     },
   ];
 
-  return rows.filter((row) => !(row.id === "guest-phone" || row.id === "company") || !row.done);
+  return rows.filter((row) => {
+    if (row.id === "team-passkeys") return facts.canDecideTeamPasskeys;
+    return !(row.id === "guest-phone" || row.id === "company") || !row.done;
+  });
 }
 
 /** "4 of 11": the onboarding steps plus the required rows. */

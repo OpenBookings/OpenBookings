@@ -28,7 +28,10 @@ export function passkeyGateDecision(f: PasskeyGateFacts): PasskeyGateDecision {
   if (f.userHasPasskey) return f.sessionFactorVerified ? "allow" : "confirm";
   if (f.anyOrgRequiresPasskey || f.ownerOrGmOfOrgWithoutHolder) return "setup-required";
   // A new account adds its passkey before onboarding, unless it arrived by
-  // invitation: the invitation link has to work first.
+  // invitation: the invitation link has to work first. A pending invitation
+  // exempts the account everywhere (also /onboarding); if they create their
+  // own hotel instead, ownerOrGmOfOrgWithoutHolder sends them to setup when
+  // onboarding completes.
   if (f.newAccount && !f.hasPendingInvitation) return "setup-required";
   if (f.memberOfCompletedOrg && !f.skippedSetup) return "setup-optional";
   return "allow";
@@ -71,7 +74,7 @@ SELECT
   EXISTS (
     SELECT 1 FROM "invitation" i
     JOIN "user" iu ON iu.id = $1
-    WHERE lower(i.email) = lower(iu.email) AND i.status = 'pending' AND i."expiresAt" > now()
+    WHERE lower(i.email) = lower(iu.email) AND i."organizationId" <> $3 AND i.status = 'pending' AND i."expiresAt" > now()
   ) AS "hasPendingInvitation"
 `;
 
