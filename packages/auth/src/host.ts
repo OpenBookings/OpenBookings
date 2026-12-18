@@ -21,6 +21,8 @@ import { locationFromHeaders, type SignInLocation } from "./location";
 import { createStepUpHooks } from "./step-up-hooks";
 import { passkeyAccountName } from "./passkey-account-name";
 import { refuseLastPasskeyRemoval } from "./last-passkey";
+import { refuseWhileGated } from "./passkey-gate-hook";
+import { readPasskeyGateFacts } from "./passkey-gate";
 import { reassignPropertiesFromFormerOwner } from "./owner-sync";
 import { namesFromGoogle } from "./names";
 import { HOST_MAGIC_LINK_CONFIRM_PATH, magicLinkConfirmTarget } from "./magic-link-confirm";
@@ -320,7 +322,16 @@ export function createHostAuth(config: HostAuthConfig) {
           ctx.context.baseURL,
         );
         if (confirm) throw ctx.redirect(confirm);
-        // First: the demo organisation's member list is not for hosts to read.
+        // First: the passkey gate (passkey-gate-hook.ts). A session that must
+        // confirm with its passkey, or add one, reaches only the endpoints that
+        // get it there.
+        await refuseWhileGated(ctx, (input) =>
+          readPasskeyGateFacts(
+            async <T>(text: string, values: unknown[]) => (await pool.query(text, values)).rows as T[],
+            input,
+          ),
+        );
+        // Then: the demo organisation's member list is not for hosts to read.
         // The session is looked up only when the request names no organisation
         // (Better Auth then falls back to the active one).
         const activeOrganizationId =
