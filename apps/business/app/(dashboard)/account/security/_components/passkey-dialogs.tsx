@@ -327,26 +327,30 @@ function NewCodesBody({
 }
 
 /**
- * The new set, shown once, with the same codes card as the setup page. It
- * closes only through Done, which needs "I've saved these codes" ticked:
- * the codes count as saved from then on.
+ * A set of codes, shown once, with the same codes card as the setup page. It
+ * closes through Done, which needs "I've saved these codes" ticked: the codes
+ * count as saved from then on. If recording the tick fails, a Close appears
+ * that closes without it (the "Backup codes saved" step stays open).
  */
 export function BackupCodesDialog({
   codes,
   email,
+  first = false,
   onDone,
   onClose,
 }: {
-  /** The new codes; null keeps the dialog closed. */
+  /** The codes; null keeps the dialog closed. */
   codes: string[] | null;
   email: string | null;
+  /** The first set, right after the first passkey: not "new" codes. */
+  first?: boolean;
   /** Records the tick. */
   onDone: () => Promise<ActionResult>;
   onClose: () => void;
 }) {
   return (
     <Shell open={codes !== null} wide>
-      {codes ? <CodesBody codes={codes} email={email} onDone={onDone} onClose={onClose} /> : null}
+      {codes ? <CodesBody codes={codes} email={email} first={first} onDone={onDone} onClose={onClose} /> : null}
     </Shell>
   );
 }
@@ -354,27 +358,43 @@ export function BackupCodesDialog({
 function CodesBody({
   codes,
   email,
+  first,
   onDone,
   onClose,
 }: {
   codes: string[];
   email: string | null;
+  first: boolean;
   onDone: () => Promise<ActionResult>;
   onClose: () => void;
 }) {
   const [saved, setSaved] = React.useState(false);
-  const { pending, error, start } = useAction(onDone, onClose);
+  const [failed, setFailed] = React.useState(false);
+  const { pending, error, start } = useAction(async () => {
+    const result = await onDone();
+    if (!result.ok) setFailed(true);
+    return result;
+  }, onClose);
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Your new backup codes</DialogTitle>
-        <DialogDescription>Each code signs you in once. We only show them now.</DialogDescription>
+        <DialogTitle>{first ? "Save your backup codes" : "Your new backup codes"}</DialogTitle>
+        <DialogDescription>
+          {first
+            ? "If you lose your passkey, each code signs you in once. We only show them now."
+            : "Each code signs you in once. We only show them now."}
+        </DialogDescription>
       </DialogHeader>
       <BackupCodesReveal codes={codes} email={email ?? ""} saved={saved} onSavedChange={setSaved} />
       <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">
         {error}
       </p>
       <DialogFooter>
+        {failed ? (
+          <PendingButton variant="outline" disabled={pending} onClick={onClose}>
+            Close
+          </PendingButton>
+        ) : null}
         <PendingButton disabled={!saved} pending={pending} onClick={() => void start()}>
           Done
         </PendingButton>

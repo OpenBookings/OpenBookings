@@ -15,6 +15,7 @@ import { deriveProtection, type ProtectionTaskId } from "@/lib/security-tasks";
 import { toStepUpResult } from "@/lib/security/action-result";
 import {
   confirmBackupCodesSaved,
+  issueFirstBackupCodes,
   regenerateBackupCodes,
   securityStatus,
   setTeamPasskeyRequirement,
@@ -47,7 +48,8 @@ type OpenDialog =
   | { kind: "remove"; passkey: Passkey }
   | { kind: "last"; passkey: Passkey }
   | { kind: "new-codes" }
-  | { kind: "codes"; codes: string[] }
+  /** `first`: the set that comes with the first passkey. */
+  | { kind: "codes"; codes: string[]; first?: boolean }
   | null;
 
 /** What a guarded security action comes back as: its own result, or a refusal, or a dismissed prompt. */
@@ -254,10 +256,24 @@ export function SecurityPanel() {
       // The login page may now open the passkey prompt on this browser.
       rememberPasskey();
       toast.success("Passkey added");
+      // Whoever adds their first passkey also gets backup codes, as on the
+      // setup page. The server refuses if a set exists (CODES_EXIST).
+      if (passkeys.length === 0 && (codes?.total ?? 0) === 0) await showFirstCodes();
       await refresh();
       return { ok: true };
     } catch {
       return { ok: false, error: "Passkeys are not supported on this device or browser." };
+    }
+  };
+
+  /** The first set, right after the first passkey; shown in the same dialog as new codes. */
+  const showFirstCodes = async () => {
+    try {
+      const result = toStepUpResult(await issueFirstBackupCodes());
+      if (result.ok) setDialog({ kind: "codes", codes: result.codes, first: true });
+      else if (result.error.code !== "CODES_EXIST") toast.error(result.error.message);
+    } catch {
+      toast.error("Could not make your backup codes. Get them from Backup codes below.");
     }
   };
 
@@ -404,7 +420,8 @@ export function SecurityPanel() {
         onSubmit={(name) =>
           dialog?.kind === "rename" ? renamePasskey(dialog.passkey, name) : addPasskey(name)
         }
-        onClose={close}
+        // Adding the first passkey may have moved on to its backup codes: keep those open.
+        onClose={() => setDialog((open) => (open?.kind === "codes" ? open : null))}
       />
       <RemovePasskeyDialog
         open={dialog?.kind === "remove"}
@@ -422,6 +439,7 @@ export function SecurityPanel() {
       />
       <BackupCodesDialog
         codes={dialog?.kind === "codes" ? dialog.codes : null}
+        first={dialog?.kind === "codes" && dialog.first === true}
         email={email}
         onDone={codesSaved}
         onClose={close}

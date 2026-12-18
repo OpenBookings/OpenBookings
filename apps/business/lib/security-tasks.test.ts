@@ -11,14 +11,24 @@ const unsaved = { unused: 10, total: 10, saved: false };
 const none = { unused: 0, total: 0, saved: false };
 
 describe("deriveProtection", () => {
-  test("no passkey: the passkey is what is asked for, out of three steps", () => {
+  test("no passkey: the passkey is what is asked for, out of two steps (backup codes need a passkey)", () => {
     const p = deriveProtection({ passkeys: [], backupCodes: none, otherSessionCount: 0 });
     expect(p.done).toBe(1);
-    expect(p.total).toBe(3);
+    expect(p.total).toBe(2);
     expect(p.headline).toBe("Secure your account");
     expect(p.openTask?.id).toBe("passkey");
     expect(p.openTask?.action).toBe("Add passkey");
     expect(p.completed.map((t) => t.id)).toEqual(["sessions"]);
+  });
+
+  test("without a passkey there is no backup-codes step at all, whatever the codes say", () => {
+    for (const backupCodes of [none, unsaved, saved(3)]) {
+      const p = deriveProtection({ passkeys: [], backupCodes, otherSessionCount: 2 });
+      expect(p.total).toBe(2);
+      expect(p.done).toBe(0);
+      expect(p.openTask?.id).toBe("passkey");
+      expect(p.completed).toEqual([]);
+    }
   });
 
   test("passkey, saved codes and no other sessions is full protection, three of three", () => {

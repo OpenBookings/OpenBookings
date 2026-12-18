@@ -42,8 +42,6 @@ const LABELS: Record<ProtectionTaskId, string> = {
   sessions: "Signed-in devices checked",
 };
 
-const STEPS = 3;
-
 /**
  * The security page's checklist. Nothing here is stored: it is worked out
  * from the passkey, backup-code and session facts every time, so a new device
@@ -51,7 +49,9 @@ const STEPS = 3;
  *
  * One passkey is the goal. A second one is welcome but is not asked for.
  * Backup codes count only once the host ticked "I've saved these codes" for
- * the current set and at least one of them is still unused.
+ * the current set and at least one of them is still unused. They stand in
+ * for a passkey, so their step only appears once there is one: two steps
+ * without a passkey, three with.
  */
 export function deriveProtection(input: {
   passkeys: { createdAt?: string | Date | null }[];
@@ -78,7 +78,9 @@ export function deriveProtection(input: {
       action: "Add passkey",
     });
 
-  if (codesSaved)
+  if (!hasPasskey) {
+    // No backup-codes step yet: the server refuses codes without a passkey.
+  } else if (codesSaved)
     completed.push({
       id: "backup-codes",
       label: LABELS["backup-codes"],
@@ -125,7 +127,7 @@ export function deriveProtection(input: {
 
   return {
     done: completed.length,
-    total: STEPS,
+    total: hasPasskey ? 3 : 2,
     headline,
     subline,
     openTask: open[0] ?? null,
