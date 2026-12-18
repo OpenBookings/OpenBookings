@@ -42,7 +42,8 @@ export function allowedWhileGated(path: string): boolean {
  * call Better Auth directly: list the team, switch hotels, invite someone.
  *
  * Gated means "confirm" (a passkey holder whose session no factor has
- * stamped) or "setup-required". "setup-optional" is not refused: a member who
+ * stamped) or "setup-required"; "signed-out" (the session row is gone) is
+ * refused as having no session. "setup-optional" is not refused: a member who
  * chose "Not now" works normally, and only pages ask again.
  *
  * The ids come from the verified session (signed cookie cache or the session
@@ -62,6 +63,11 @@ export async function refuseWhileGated(ctx: HookContext, readFacts: ReadPasskeyG
       impersonating: impersonatedBy != null && impersonatedBy !== "",
     }),
   );
+  // The session row is gone (a passkey reset, "sign out everywhere") though
+  // the cookie cache still carries it: no session at all.
+  if (decision === "signed-out") {
+    throw new APIError("UNAUTHORIZED", { message: "Sign in again to continue.", code: "SESSION_ENDED" });
+  }
   if (decision === "confirm" || decision === "setup-required") {
     throw new APIError("FORBIDDEN", {
       message:

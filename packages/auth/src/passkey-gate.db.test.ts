@@ -168,9 +168,10 @@ describeWithDb("readPasskeyGateFacts", () => {
     expect(f.impersonating).toBe(true);
   });
 
-  test("unknown user/session → all false", async () => {
+  test("unknown user/session → all false, so the session reads as signed out", async () => {
     const f = await read("nope", "nope");
     expect(f).toEqual({
+      sessionExists: false,
       impersonating: false,
       userHasPasskey: false,
       sessionFactorVerified: false,
@@ -181,6 +182,48 @@ describeWithDb("readPasskeyGateFacts", () => {
       newAccount: false,
       hasPendingInvitation: false,
     });
+  });
+
+  test("sessionExists: the user's own live session row; not deleted, expired or another user's", async () => {
+    const u = await user("exists");
+    const other = await user("exists-other");
+    const s = await session(u);
+    expect((await read(u, s)).sessionExists).toBe(true);
+    expect((await read(other, s)).sessionExists).toBe(false);
+
+    const expired = await session(u);
+    await db.query(`UPDATE "session" SET "expiresAt" = NOW() - interval '1 minute' WHERE id = $1`, [expired]);
+    expect((await read(u, expired)).sessionExists).toBe(false);
+
+    // A passkey reset or "sign out everywhere" deletes the row; the cookie cache may still carry it.
+    await passkey(u);
+    await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [u]);
+    const f = await read(u, s);
+    expect(f.sessionExists).toBe(false);
+    expect(f.userHasPasskey).toBe(true);
+  });
+
+  test("an impersonation session is a row like any other: it exists", async () => {
+    const u = await user("imp");
+    const s = await session(u);
+    await db.query(`UPDATE "session" SET "impersonatedBy" = 'staff-1' WHERE id = $1`, [s]);
+    expect((await read(u, s, true)).sessionExists).toBe(true);
+  });
+
+  test("comma-joined roles: an 'admin,finance' member counts as owner/GM, for themself and as a holder", async () => {
+    const gm = await user("gm-csv");
+    const s = await session(gm);
+    const o = await org();
+    await join(o, gm, "admin,finance");
+    expect((await read(gm, s)).ownerOrGmOfOrgWithoutHolder).toBe(true);
+
+    // Another owner, without a passkey, sees the 'admin,finance' GM with a passkey as the holder.
+    const owner = await user("owner-csv");
+    const os = await session(owner);
+    await join(o, owner, "owner");
+    expect((await read(owner, os)).ownerOrGmOfOrgWithoutHolder).toBe(true);
+    await passkey(gm);
+    expect((await read(owner, os)).ownerOrGmOfOrgWithoutHolder).toBe(false);
   });
 
   describe("newAccount and hasPendingInvitation", () => {

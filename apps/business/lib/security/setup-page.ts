@@ -53,6 +53,7 @@ export function gatePageRedirect(
   next: unknown,
 ): string | null {
   if (decision === "allow") return gateReturnPath(next);
+  if (decision === "signed-out") return loginPathAfterSignOut(next);
   const wanted = decision === "confirm" ? "confirm" : "setup";
   if (wanted === page) return null;
   return `${PASSKEY_GATE_PATHS[wanted]}?${new URLSearchParams({ next: gateReturnPath(next) })}`;

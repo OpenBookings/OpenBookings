@@ -72,7 +72,11 @@ export async function proxy(request: NextRequest) {
   // a path this proxy skips, a client could send that header itself.
   const path = request.nextUrl.pathname;
   if (!gateNeverRedirects(path)) {
-    const gate = passkeyGateRedirect(await readGateDecision(session), request.nextUrl);
+    const decision = await readGateDecision(session);
+    // The session row is gone (a passkey reset, "sign out everywhere") while
+    // the cookie cache still carries it: signed out, cookies cleared.
+    if (decision === "signed-out") return redirectToLogin(request, true);
+    const gate = passkeyGateRedirect(decision, request.nextUrl);
     if (gate) return NextResponse.redirect(new URL(gate, request.url));
   }
 

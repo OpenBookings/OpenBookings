@@ -25,7 +25,8 @@ const impersonating = (session: GateSession) => {
  * session counts on the very next request.
  *
  * Pass only a session Better Auth has verified (getSession, sessionForApp):
- * readPasskeyGateFacts trusts the ids, and unknown ids read as "allow".
+ * readPasskeyGateFacts trusts the ids. A session whose row is gone (or
+ * expired, or another user's) reads as "signed-out".
  */
 export async function readGateDecision(session: GateSession, db: Queryable = getPool()): Promise<PasskeyGateDecision> {
   return (await readGateState(session, db)).decision;

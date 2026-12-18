@@ -153,6 +153,19 @@ describe("business proxy: the passkey gate", () => {
     expect(location(await proxy(get("/dashboard/settings")))).toEqual({ path: "/security/setup", next: "/dashboard/settings" });
   });
 
+  test("signed-out (the session row is gone, the cookie cache still has it) goes to login and clears the cookies", async () => {
+    gateDecision = "signed-out";
+    for (const path of ["/dashboard/reservations", "/onboarding", "/invite/inv-1", "/account"]) {
+      calls.length = 0;
+      const res = await proxy(get(path));
+      const to = new URL(res.headers.get("location")!);
+      expect(to.pathname).toBe("/login");
+      expect(to.searchParams.get("redirect")).toBe(path);
+      expect(res.headers.getSetCookie().some((c) => /session_token=;/.test(c) && /Max-Age=0/i.test(c))).toBe(true);
+      expect(calls).not.toContain("getOnboardingFacts");
+    }
+  });
+
   test("allow passes through to the onboarding wall and the page", async () => {
     const res = await proxy(get("/dashboard"));
     expect(res.headers.get("x-middleware-next")).toBe("1");
@@ -199,6 +212,7 @@ describe("business proxy: the passkey gate", () => {
   describe("a new account (member of no organisation)", () => {
     const newAccount = (hasPendingInvitation: boolean) =>
       passkeyGateDecision({
+        sessionExists: true,
         impersonating: false,
         userHasPasskey: false,
         sessionFactorVerified: false,
@@ -271,5 +285,7 @@ describe("a signed-in host on the login page", () => {
     expect(gatePageForStoppedSession("setup-required", "/dashboard")).toBe("/security/setup?next=%2Fdashboard");
     expect(gatePageForStoppedSession("setup-optional", "/dashboard")).toBeNull();
     expect(gatePageForStoppedSession("allow", "/dashboard")).toBeNull();
+    // The login page shows the form for this one itself.
+    expect(gatePageForStoppedSession("signed-out", "/dashboard")).toBeNull();
   });
 });

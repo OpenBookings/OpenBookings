@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { PASSKEY_GATE_PATHS, passkeyGateDecision, type PasskeyGateFacts } from "./passkey-gate";
 
 const clean: PasskeyGateFacts = {
+  sessionExists: true,
   impersonating: false,
   userHasPasskey: false,
   sessionFactorVerified: false,
@@ -15,6 +16,15 @@ const clean: PasskeyGateFacts = {
 const facts = (over: Partial<PasskeyGateFacts>): PasskeyGateFacts => ({ ...clean, ...over });
 
 describe("passkeyGateDecision", () => {
+  test("a session whose row is gone (reset, sign out everywhere) → signed-out, whatever else holds", () => {
+    expect(passkeyGateDecision(facts({ sessionExists: false }))).toBe("signed-out");
+    expect(passkeyGateDecision(facts({ sessionExists: false, userHasPasskey: true, sessionFactorVerified: true }))).toBe(
+      "signed-out",
+    );
+    expect(passkeyGateDecision(facts({ sessionExists: false, impersonating: true }))).toBe("signed-out");
+    expect(passkeyGateDecision(facts({ sessionExists: false, newAccount: true }))).toBe("signed-out");
+  });
+
   test("new account without a passkey and no invitation → setup-required", () => {
     expect(passkeyGateDecision(facts({ newAccount: true }))).toBe("setup-required");
   });

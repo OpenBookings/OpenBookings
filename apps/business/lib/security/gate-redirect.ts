@@ -28,12 +28,15 @@ export function gateNeverRedirects(path: string): boolean {
 export function passkeyGateRedirect(decision: PasskeyGateDecision, url: { pathname: string; search: string }): string | null {
   if (decision === "allow") return null;
   const path = url.pathname;
+  // The proxy handles a session whose row is gone first (it also clears the
+  // cookies); signing in again is never "let through".
+  if (decision === "signed-out") return `/login?${new URLSearchParams({ redirect: path })}`;
   if (gateNeverRedirects(path)) return null;
   if (decision === "setup-optional" && under(path, "/invite")) return null;
   return gatePage(decision, `${path}${url.search}`);
 }
 
-function gatePage(decision: Exclude<PasskeyGateDecision, "allow">, next: string): string {
+function gatePage(decision: Exclude<PasskeyGateDecision, "allow" | "signed-out">, next: string): string {
   const page = decision === "confirm" ? PASSKEY_GATE_PATHS.confirm : PASSKEY_GATE_PATHS.setup;
   return `${page}?${new URLSearchParams({ next })}`;
 }

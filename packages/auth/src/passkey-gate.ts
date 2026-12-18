@@ -1,6 +1,12 @@
 import { DEMO_ORG_ID } from "@openbookings/mode";
 
 export type PasskeyGateFacts = {
+  /**
+   * The session row still exists for this user and has not expired. A reset
+   * or "sign out everywhere" deletes the row, while Better Auth's 60-second
+   * cookie cache can still hand the session over: that reads as signed out.
+   */
+  sessionExists: boolean;
   impersonating: boolean;
   userHasPasskey: boolean;
   /** session."lastFactorVerifiedAt" IS NOT NULL */
@@ -19,11 +25,17 @@ export type PasskeyGateFacts = {
   hasPendingInvitation: boolean;
 };
 
-export type PasskeyGateDecision = "allow" | "confirm" | "setup-required" | "setup-optional";
+/**
+ * "signed-out": the session row is gone (see `sessionExists`); every caller
+ * treats the request as having no session at all.
+ */
+export type PasskeyGateDecision = "allow" | "confirm" | "setup-required" | "setup-optional" | "signed-out";
 
 export const PASSKEY_GATE_PATHS = { setup: "/security/setup", confirm: "/security/confirm" } as const;
 
 export function passkeyGateDecision(f: PasskeyGateFacts): PasskeyGateDecision {
+  // First, even before impersonation: an impersonation session is a row too.
+  if (!f.sessionExists) return "signed-out";
   if (f.impersonating) return "allow";
   if (f.userHasPasskey) return f.sessionFactorVerified ? "allow" : "confirm";
   if (f.anyOrgRequiresPasskey || f.ownerOrGmOfOrgWithoutHolder) return "setup-required";
@@ -38,11 +50,13 @@ export function passkeyGateDecision(f: PasskeyGateFacts): PasskeyGateDecision {
 }
 
 // One statement. It trusts the ids it is given: the caller must pass ids from
-// a verified session row, never from the cookie. An unknown user or session
-// yields all-false facts (which decide "allow"). The demo organisation ($3) is
-// ignored by every org-based fact.
+// a verified session (the signed cookie cache or the session row). An unknown
+// or expired session, or one of another user, reads sessionExists = false,
+// which decides "signed-out". The demo organisation ($3) is ignored by every
+// org-based fact.
 const FACTS_SQL = `
 SELECT
+  EXISTS (SELECT 1 FROM "session" s WHERE s.id = $2 AND s."userId" = $1 AND s."expiresAt" > now()) AS "sessionExists",
   EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = $1) AS "userHasPasskey",
   EXISTS (SELECT 1 FROM "session" s WHERE s.id = $2 AND s."userId" = $1 AND s."lastFactorVerifiedAt" IS NOT NULL) AS "sessionFactorVerified",
   EXISTS (SELECT 1 FROM "user" u WHERE u.id = $1 AND u.passkey_setup_skipped_at IS NOT NULL) AS "skippedSetup",
@@ -59,12 +73,12 @@ SELECT
   EXISTS (
     SELECT 1 FROM "member" m
     JOIN org_profile op ON op.organization_id = m."organizationId"
-    WHERE m."userId" = $1 AND m."organizationId" <> $3 AND m.role IN ('owner', 'admin')
+    WHERE m."userId" = $1 AND m."organizationId" <> $3 AND m.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
       AND op.onboarding_completed_at IS NOT NULL
       AND NOT EXISTS (
         SELECT 1 FROM "member" h
         JOIN "passkey" hp ON hp."userId" = h."userId"
-        WHERE h."organizationId" = m."organizationId" AND h.role IN ('owner', 'admin')
+        WHERE h."organizationId" = m."organizationId" AND h.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
       )
   ) AS "ownerOrGmOfOrgWithoutHolder",
   (
@@ -86,6 +100,7 @@ export async function readPasskeyGateFacts(
 ): Promise<PasskeyGateFacts> {
   const [row] = await query<FactsRow>(FACTS_SQL, [input.userId, input.sessionId, DEMO_ORG_ID]);
   return {
+    sessionExists: row?.sessionExists ?? false,
     impersonating: input.impersonating,
     userHasPasskey: row?.userHasPasskey ?? false,
     sessionFactorVerified: row?.sessionFactorVerified ?? false,

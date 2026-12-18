@@ -75,6 +75,10 @@ describe("gatePageRedirect: a gate page that isn't the one the gate wants", () =
     expect(gatePageRedirect("confirm", "allow", "//evil.example")).toBe("/dashboard");
     expect(gatePageRedirect("confirm", "allow", undefined)).toBe("/dashboard");
   });
+  test("a session whose row is gone goes to login, keeping where it was going", () => {
+    expect(gatePageRedirect("setup", "signed-out", "/dashboard/team")).toBe("/login?redirect=%2Fdashboard%2Fteam");
+    expect(gatePageRedirect("confirm", "signed-out", "//evil.example")).toBe("/login?redirect=%2Fdashboard");
+  });
 });
 
 describe("loginPathAfterSignOut: signing out of a gate page keeps where the member was going", () => {

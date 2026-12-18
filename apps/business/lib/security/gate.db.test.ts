@@ -99,17 +99,28 @@ describeWithDb("the passkey gate against Postgres", () => {
     expect(await readGateDecision(s, db)).toBe("allow");
   });
 
+  test("a session whose row was deleted (reset, sign out everywhere) reads as signed out, not allow", async () => {
+    const userId = await host();
+    const s = await signIn(userId);
+    await stampFactor(s.session.id);
+    expect(await readGateDecision(s, db)).toBe("allow");
+    await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [userId]);
+    // The cookie cache would still hand `s` over; the row says otherwise.
+    expect(await readGateDecision(s, db)).toBe("signed-out");
+    expect(await gateFor(s, db)).toBe("signed-out");
+  });
+
   test("an impersonation session is never stopped", async () => {
     const userId = await host();
     expect(await gateFor(await signIn(userId, "staff-user"), db)).toBe("allow");
   });
 
-  test("a session id that belongs to another user does not carry that user's stamp", async () => {
+  test("a session id that belongs to another user does not carry that user's stamp: it is no session at all", async () => {
     const holder = await host();
     const other = await host();
     const stamped = await signIn(other);
     await stampFactor(stamped.session.id);
-    expect(await readGateDecision({ user: { id: holder }, session: { id: stamped.session.id } }, db)).toBe("confirm");
+    expect(await readGateDecision({ user: { id: holder }, session: { id: stamped.session.id } }, db)).toBe("signed-out");
   });
 
   const orgWith = async (name: string, policy: object | null, id: string = crypto.randomUUID()) => {

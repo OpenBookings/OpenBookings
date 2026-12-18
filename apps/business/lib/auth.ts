@@ -9,6 +9,7 @@ import { hostTrustedOrigins } from "@/lib/trusted-origins";
 import { cache } from "react";
 import { headers } from "next/headers";
 import { gateFor } from "@/lib/security/gate";
+import { serverSessionKept, sessionForGateKept } from "@/lib/security/session-gate";
 
 const env = readAuthEnv();
 
@@ -25,7 +26,8 @@ export const auth = createHostAuth({
 });
 
 /**
- * The current request's session, whatever the passkey gate decides. Only the
+ * The current request's session, whatever the passkey gate decides (unless
+ * the session row is gone: then null, as signed out). Only the
  * gate itself may use it (lib/security/actions.ts and app/(gate)/): that is how
  * a gated member confirms with a backup code or adds a passkey. Anywhere else
  * it silently opens the gate; lib/security/gate-imports.test.ts holds the line.
@@ -38,14 +40,20 @@ export const auth = createHostAuth({
  * injected across apps.
  */
 export const getSessionForGate = cache(async () => {
-  const session = await auth.api.getSession({ headers: await headers() });
-  return sessionForApp(session, "business");
+  const session = sessionForApp(await auth.api.getSession({ headers: await headers() }), "business");
+  if (!session) return null;
+  // Better Auth's cookie cache can hand over a session for up to 60 s after
+  // its row was deleted (a passkey reset, "sign out everywhere"): the gate
+  // reads the row, and a missing one is signed out. Cached per request, so
+  // getServerSession reuses this read.
+  return sessionForGateKept(await gateFor(session)) ? session : null;
 });
 
 /**
  * Single source of truth for the current request's session on the server.
- * Null when signed out, and null while the passkey gate stops the session
- * ("confirm" or "setup-required"; see lib/security/gate.ts). The proxy sends
+ * Null when signed out (also when the session row is gone: "signed-out"),
+ * and null while the passkey gate stops the session ("confirm" or
+ * "setup-required"; see lib/security/gate.ts). The proxy sends
  * such a session's page requests to the gate pages; this keeps it out of
  * everything else (server actions, API routes, pages the proxy skips).
  *
@@ -56,6 +64,5 @@ export const getSessionForGate = cache(async () => {
 export const getServerSession = cache(async () => {
   const session = await getSessionForGate();
   if (!session) return null;
-  const decision = await gateFor(session);
-  return decision === "allow" || decision === "setup-optional" ? session : null;
+  return serverSessionKept(await gateFor(session)) ? session : null;
 });

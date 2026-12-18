@@ -19,7 +19,7 @@ type Row = Record<string, unknown>;
 
 type OrgFacts = Pick<PasskeyGateFacts, "anyOrgRequiresPasskey" | "memberOfCompletedOrg" | "ownerOrGmOfOrgWithoutHolder">;
 
-async function world(opts: { passkey?: boolean; org?: Partial<OrgFacts> } = {}) {
+async function world(opts: { passkey?: boolean; org?: Partial<OrgFacts>; sessionGone?: boolean } = {}) {
   const db: Record<string, Row[]> = {
     user: [],
     session: [],
@@ -39,6 +39,7 @@ async function world(opts: { passkey?: boolean; org?: Partial<OrgFacts> } = {}) 
     reads.push(input);
     const session = db.session.find((s) => s.id === input.sessionId && s.userId === input.userId);
     return {
+      sessionExists: session !== undefined && !opts.sessionGone,
       impersonating: input.impersonating,
       userHasPasskey: db.passkey.some((p) => p.userId === input.userId),
       sessionFactorVerified: session?.lastFactorVerifiedAt != null,
@@ -201,6 +202,14 @@ describe("a gated session at Better Auth", () => {
     const res = await call("GET", "/organization/list-members", false);
     expect(res.code).not.toBe("PASSKEY_REQUIRED");
     expect(reads).toEqual([]);
+  });
+
+  test("a session whose row is gone is refused as signed out, not let through", async () => {
+    // Better Auth's cookie cache still hands the session over for up to 60 s;
+    // the facts read (the session row) says it was deleted.
+    const { call } = await world({ passkey: true, sessionGone: true });
+    expect(await call("GET", "/organization/list-members")).toEqual({ status: 401, code: "SESSION_ENDED" });
+    expect(await call("POST", "/organization/set-active")).toEqual({ status: 401, code: "SESSION_ENDED" });
   });
 
   test("allowlisted paths are not read at all", async () => {
