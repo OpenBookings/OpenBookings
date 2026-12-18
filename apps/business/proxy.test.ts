@@ -9,6 +9,10 @@ const pathToRegexp = compileMatcher as (source: string) => RegExp;
 import { mockModules } from "@/lib/mock-modules";
 
 const calls: string[] = [];
+// Per test: the signed-in session, the onboarding facts and the gate's answer.
+let currentSession: unknown = null;
+let onboardingFacts: Record<string, unknown> = {};
+let gateDecision = "allow";
 
 await mockModules(
   import.meta.dir,
@@ -21,7 +25,7 @@ await mockModules(
         api: {
           getSession: async () => {
             calls.push("getSession");
-            return null;
+            return currentSession;
           },
         },
       },
@@ -32,9 +36,16 @@ await mockModules(
     "@/lib/onboarding-facts": () => ({
       getOnboardingFacts: async () => {
         calls.push("getOnboardingFacts");
-        return {};
+        return onboardingFacts;
       },
       wizardInProgress: () => false,
+    }),
+    "@/lib/security/gate": () => ({
+      readGateDecision: async (session: { user: { id: string }; session: { id: string } }) => {
+        calls.push(`gate:${session.user.id}:${session.session.id}`);
+        return gateDecision;
+      },
+      gateFor: async () => gateDecision,
     }),
     "@openbookings/demo": () => ({
       ensureDemoMembership: async () => calls.push("ensureDemoMembership"),
@@ -45,6 +56,7 @@ await mockModules(
 );
 
 const { proxy, config } = await import("./proxy");
+const { gateReturnPath, passkeyGateRedirect } = await import("./lib/security/gate-redirect");
 
 const HOST = "business.openbookings.co";
 
@@ -97,5 +109,134 @@ describe("business proxy: CSRF on /api", () => {
     for (const path of ["/sign/x", "/sign/abc-DEF_123"]) {
       expect(matches(path)).toBe(false);
     }
+  });
+});
+
+describe("business proxy: the passkey gate", () => {
+  const SESSION = {
+    user: { id: "u-1", account_type: "business" },
+    session: { id: "s-1", portal: "host" },
+  };
+
+  beforeEach(() => {
+    calls.length = 0;
+    currentSession = SESSION;
+    onboardingFacts = { hasCompletedOrg: true, hasDemoMembership: true };
+    gateDecision = "allow";
+  });
+
+  const get = (path: string) => new NextRequest(`https://${HOST}${path}`, { headers: { host: HOST } });
+  const location = (res: Response) => {
+    const to = res.headers.get("location");
+    if (!to) return null;
+    const url = new URL(to);
+    return { path: url.pathname, next: url.searchParams.get("next") };
+  };
+
+  test("confirm on /dashboard goes to the confirm page, carrying the page asked for", async () => {
+    gateDecision = "confirm";
+    const res = await proxy(get("/dashboard/reservations?tab=arriving"));
+    expect(location(res)).toEqual({ path: "/security/confirm", next: "/dashboard/reservations?tab=arriving" });
+    expect(calls).toContain("gate:u-1:s-1");
+  });
+
+  test("setup-required goes to the setup page", async () => {
+    gateDecision = "setup-required";
+    expect(location(await proxy(get("/dashboard")))).toEqual({ path: "/security/setup", next: "/dashboard" });
+  });
+
+  test("setup-optional on a page goes to the setup page too (the decision turns to allow once skipped)", async () => {
+    gateDecision = "setup-optional";
+    expect(location(await proxy(get("/dashboard/settings")))).toEqual({ path: "/security/setup", next: "/dashboard/settings" });
+  });
+
+  test("allow passes through to the onboarding wall and the page", async () => {
+    const res = await proxy(get("/dashboard"));
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+    expect(calls).toContain("getOnboardingFacts");
+  });
+
+  test("the gate runs before the onboarding wall: a passkey holder in onboarding is sent to confirm first", async () => {
+    gateDecision = "confirm";
+    onboardingFacts = {};
+    const res = await proxy(get("/onboarding"));
+    expect(location(res)).toEqual({ path: "/security/confirm", next: "/onboarding" });
+    expect(calls).not.toContain("getOnboardingFacts");
+    expect(calls).not.toContain("ensureDemoMembership");
+  });
+
+  test("the gate pages and /legal are never redirected, whatever the decision", async () => {
+    for (const decision of ["confirm", "setup-required", "setup-optional"]) {
+      gateDecision = decision;
+      for (const path of ["/security/confirm", "/security/setup", "/security/confirm?next=/dashboard", "/legal/host-agreement"]) {
+        const res = await proxy(get(path));
+        expect(res.headers.get("location")).toBeNull();
+        expect(res.headers.get("x-middleware-next")).toBe("1");
+      }
+    }
+    // Nothing there for the gate to decide, so it is not read.
+    expect(calls.filter((c) => c.startsWith("gate:"))).toEqual([]);
+  });
+
+  test("the gate pages still need a sign-in", async () => {
+    currentSession = null;
+    const res = await proxy(get("/security/confirm"));
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
+  });
+
+  test("an invitation link: confirm and setup-required apply, the optional setup does not", async () => {
+    gateDecision = "confirm";
+    expect(location(await proxy(get("/invite/inv-1")))).toEqual({ path: "/security/confirm", next: "/invite/inv-1" });
+    gateDecision = "setup-required";
+    expect(location(await proxy(get("/invite/inv-1")))).toEqual({ path: "/security/setup", next: "/invite/inv-1" });
+    gateDecision = "setup-optional";
+    expect((await proxy(get("/invite/inv-1"))).headers.get("location")).toBeNull();
+  });
+
+  test("account and support pages are gated like the dashboard", async () => {
+    gateDecision = "confirm";
+    for (const path of ["/account", "/support/tickets"]) {
+      expect(location(await proxy(get(path)))?.path).toBe("/security/confirm");
+    }
+  });
+
+  test("the matcher covers the gate pages", () => {
+    const matches = (path: string) => config.matcher.some((source) => pathToRegexp(source).test(path));
+    for (const path of ["/security/setup", "/security/confirm"]) {
+      expect(matches(path)).toBe(true);
+    }
+  });
+});
+
+describe("returning from a gate page", () => {
+  test("?next= is followed only as a same-origin relative path, like the login page's ?redirect=", () => {
+    expect(gateReturnPath("/dashboard/reservations?tab=arriving")).toBe("/dashboard/reservations?tab=arriving");
+    expect(gateReturnPath("/invite/inv-1")).toBe("/invite/inv-1");
+    for (const bad of ["https://evil.example/x", "//evil.example", "/\\evil.example", "/.//evil.example", "javascript:alert(1)", "", null, undefined, 42]) {
+      expect(gateReturnPath(bad)).toBe("/dashboard");
+    }
+  });
+
+  test("a gate page is never the destination", () => {
+    expect(gateReturnPath("/security/confirm")).toBe("/dashboard");
+    expect(gateReturnPath("/security/setup?next=/x")).toBe("/dashboard");
+    expect(gateReturnPath("/security")).toBe("/dashboard");
+    expect(gateReturnPath("/securityx")).toBe("/securityx");
+  });
+
+  test("what the proxy sends as ?next= comes back unchanged", () => {
+    const to = passkeyGateRedirect("confirm", { pathname: "/dashboard/rates", search: "?property=p-1&x=a%20b" });
+    const next = new URL(to!, "https://x.invalid").searchParams.get("next");
+    expect(gateReturnPath(next)).toBe("/dashboard/rates?property=p-1&x=a%20b");
+  });
+});
+
+describe("a signed-in host on the login page", () => {
+  test("a stopped session goes to the gate page with the login's target as ?next=, whatever it is", async () => {
+    const { gatePageForStoppedSession } = await import("./lib/security/gate-redirect");
+    expect(gatePageForStoppedSession("confirm", "/legal/host-agreement")).toBe("/security/confirm?next=%2Flegal%2Fhost-agreement");
+    expect(gatePageForStoppedSession("setup-required", "/dashboard")).toBe("/security/setup?next=%2Fdashboard");
+    expect(gatePageForStoppedSession("setup-optional", "/dashboard")).toBeNull();
+    expect(gatePageForStoppedSession("allow", "/dashboard")).toBeNull();
   });
 });

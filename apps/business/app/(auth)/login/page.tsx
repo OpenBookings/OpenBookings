@@ -1,4 +1,7 @@
 import { auth } from "@/lib/auth";
+import { sessionForApp } from "@openbookings/auth/server";
+import { gateFor } from "@/lib/security/gate";
+import { gatePageForStoppedSession } from "@/lib/security/gate-redirect";
 import { BACKDROP_COOKIE } from "@openbookings/images";
 import { getBackdrop } from "@openbookings/images/server";
 import { RememberBackdrop } from "@openbookings/images/react";
@@ -33,7 +36,12 @@ export default async function LoginPage({
     if (session.user.account_type === "business") {
       // Already signed in — never show the login form. Only allow local paths
       // as redirect targets.
-      redirect(resolveCallbackPath(params.redirect, "/onboarding"));
+      const target = resolveCallbackPath(params.redirect, "/onboarding");
+      // A session the passkey gate stops goes to the gate page first, or a
+      // page that reads it as signed out would bounce it back here forever.
+      const host = sessionForApp(session, "business");
+      const gatePage = host ? gatePageForStoppedSession(await gateFor(host), target) : null;
+      redirect(gatePage ?? target);
     }
     // Signed in with a non-business account: show the login form with an
     // explanation; the client signs the session out so they can retry.
