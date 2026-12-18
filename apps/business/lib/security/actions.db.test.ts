@@ -3,7 +3,7 @@ import { Client } from "pg";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { applyPendingMigrations, connectionString, describeWithDb } from "@openbookings/db/testing";
 import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
-import { consumeBackupCode, replaceBackupCodes, unusedBackupCodeCount } from "./backup-codes";
+import { consumeBackupCode, replaceBackupCodes, type Transact, unusedBackupCodeCount } from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
 import {
   confirmBackupCodesSavedFor,
@@ -32,6 +32,18 @@ describeWithDb("host security actions against Postgres", () => {
   afterEach(async () => {
     await db.query("ROLLBACK");
   });
+  /** The transaction of the success path, as a savepoint inside the test's own transaction. */
+  const savepoint: Transact = async (fn) => {
+    await db.query("SAVEPOINT tx");
+    try {
+      const result = await fn(db);
+      await db.query("RELEASE SAVEPOINT tx");
+      return result;
+    } catch (error) {
+      await db.query("ROLLBACK TO SAVEPOINT tx");
+      throw error;
+    }
+  };
 
   const user = async (tag = "u") => {
     const id = `sec-${tag}-${crypto.randomUUID()}`;
@@ -163,7 +175,7 @@ describeWithDb("host security actions against Postgres", () => {
     const won = wins[0]!;
     if (won.ok) {
       for (const code of won.codes) {
-        expect(await confirmWithBackupCodeFor(db, { userId: a.userId, sessionId: a.sessionId }, code)).toEqual({ ok: true });
+        expect(await confirmWithBackupCodeFor(db, { userId: a.userId, sessionId: a.sessionId }, code, savepoint)).toEqual({ ok: true });
       }
     }
   });
@@ -212,12 +224,12 @@ describeWithDb("host security actions against Postgres", () => {
     const s = await session(u, null);
     const [code] = await replaceBackupCodes(u, db);
 
-    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s }, "aaaa-aaaa-aaaa-aaaa")).toMatchObject({
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s }, "aaaa-aaaa-aaaa-aaaa", savepoint)).toMatchObject({
       code: "WRONG_CODE",
     });
-    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s }, code!)).toEqual({ ok: true });
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s }, code!, savepoint)).toEqual({ ok: true });
     expect(await requireFreshFactor(s, db)).toEqual({ ok: true });
-    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s }, code!)).toMatchObject({
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s }, code!, savepoint)).toMatchObject({
       code: "WRONG_CODE",
     });
 
@@ -227,7 +239,7 @@ describeWithDb("host security actions against Postgres", () => {
     for (let i = 0; i < MAX_FACTOR_FAILURES; i++) {
       await db.query(`INSERT INTO audit_log (action, actor_user_id) VALUES ('auth.factor-failed', $1)`, [l]);
     }
-    expect(await confirmWithBackupCodeFor(db, { userId: l, sessionId: ls }, good!)).toMatchObject({
+    expect(await confirmWithBackupCodeFor(db, { userId: l, sessionId: ls }, good!, savepoint)).toMatchObject({
       code: "LOCKED",
     });
   });
@@ -238,10 +250,10 @@ describeWithDb("host security actions against Postgres", () => {
     const s = await session(u, null);
     const [code] = await replaceBackupCodes(u, db);
 
-    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s, impersonating: true }, code!)).toMatchObject({
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s, impersonating: true }, code!, savepoint)).toMatchObject({
       code: "IMPERSONATING",
     });
-    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s, impersonating: true }, "aaaa-aaaa-aaaa-aaaa")).toMatchObject({
+    expect(await confirmWithBackupCodeFor(db, { userId: u, sessionId: s, impersonating: true }, "aaaa-aaaa-aaaa-aaaa", savepoint)).toMatchObject({
       code: "IMPERSONATING",
     });
     expect(await unusedBackupCodeCount(u, db)).toBe(10);

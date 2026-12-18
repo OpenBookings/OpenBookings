@@ -146,17 +146,30 @@ export async function consumeBackupCode(userId: string, code: string, db: Querya
   return rows.length > 0;
 }
 
+/** Runs `fn` in one transaction (withTransaction in the app, a savepoint in tests). */
+export type Transact = <T>(fn: (db: Queryable) => Promise<T>) => Promise<T>;
+
+/** Thrown inside the success transaction to roll the consume back. */
+class SessionNotStamped extends Error {}
+
 /**
  * Confirm a signed-in session with a backup code. Shares the lockout of the
  * other factors (`auth.factor-failed` rows, 15 minutes). The count is read
  * before the write, so parallel wrong tries can land a few rows past the
  * limit: it bounds online guessing, it isn't exact.
+ *
+ * A right code is consumed, the session stamped and `auth.backup-code-used`
+ * written in ONE transaction (`transact`): if the stamp finds no session to
+ * stamp (signed out meanwhile, or an impersonation session) nothing is kept
+ * and the code still works. A wrong try's `auth.factor-failed` row is written
+ * on `db`, outside it, so it survives for the lockout.
  */
 export async function verifyBackupCodeForSession(
   session: { userId: string; sessionId: string },
   code: string,
-  db: Queryable = defaultDb(),
-): Promise<{ ok: true } | { ok: false; reason: "wrong" | "locked" }> {
+  db: Queryable,
+  transact: Transact,
+): Promise<{ ok: true } | { ok: false; reason: "wrong" | "locked" | "signed-out" }> {
   const { rows } = await db.query(
     `SELECT count(*)::text AS n FROM audit_log
      WHERE action = 'auth.factor-failed' AND actor_user_id = $1
@@ -167,14 +180,30 @@ export async function verifyBackupCodeForSession(
     return { ok: false, reason: "locked" };
   }
 
-  if (!(await consumeBackupCode(session.userId, code, db))) {
+  let outcome: "ok" | "wrong";
+  try {
+    outcome = await transact(async (tx) => {
+      if (!(await consumeBackupCode(session.userId, code, tx))) return "wrong";
+      const { rows: stamped } = await tx.query(
+        `UPDATE session SET "lastVerifiedAt" = now(), "lastFactorVerifiedAt" = now()
+          WHERE id = $1 AND "userId" = $2 AND "impersonatedBy" IS NULL
+          RETURNING id`,
+        [session.sessionId, session.userId],
+      );
+      if (stamped.length === 0) throw new SessionNotStamped();
+      await tx.query(`INSERT INTO audit_log (action, actor_user_id) VALUES ('auth.backup-code-used', $1)`, [
+        session.userId,
+      ]);
+      return "ok";
+    });
+  } catch (error) {
+    if (error instanceof SessionNotStamped) return { ok: false, reason: "signed-out" };
+    throw error;
+  }
+
+  if (outcome === "wrong") {
     await db.query(`INSERT INTO audit_log (action, actor_user_id) VALUES ('auth.factor-failed', $1)`, [session.userId]);
     return { ok: false, reason: "wrong" };
   }
-
-  await db.query(`UPDATE session SET "lastVerifiedAt" = now(), "lastFactorVerifiedAt" = now() WHERE id = $1`, [
-    session.sessionId,
-  ]);
-  await db.query(`INSERT INTO audit_log (action, actor_user_id) VALUES ('auth.backup-code-used', $1)`, [session.userId]);
   return { ok: true };
 }

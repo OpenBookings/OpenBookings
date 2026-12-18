@@ -112,8 +112,9 @@ export async function confirmWithBackupCode(code: string) {
   if (typeof code !== "string" || code.length > 64) {
     return { code: "WRONG_CODE", error: "That code didn't work. Check it and try again." };
   }
-  // Not in a transaction: a wrong try's audit row must survive for the lockout.
-  return confirmWithBackupCodeFor(getPool(), actor, code);
+  // Not one transaction: a wrong try's audit row must survive for the
+  // lockout. A right code's consume, stamp and audit row share one.
+  return confirmWithBackupCodeFor(getPool(), actor, code, withTransaction);
 }
 
 export async function skipPasskeySetup() {

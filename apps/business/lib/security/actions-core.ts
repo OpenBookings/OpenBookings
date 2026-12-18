@@ -11,6 +11,7 @@ import {
   lockBackupCodes,
   markBackupCodesSaved,
   replaceBackupCodes,
+  type Transact,
   verifyBackupCodeForSession,
 } from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
@@ -134,13 +135,14 @@ export async function confirmWithBackupCodeFor(
   db: Queryable,
   actor: Actor,
   code: string,
+  transact: Transact,
 ): Promise<{ ok: true } | Failure> {
   if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be used while impersonating.");
-  const result = await verifyBackupCodeForSession(actor, code, db);
+  const result = await verifyBackupCodeForSession(actor, code, db, transact);
   if (result.ok) return { ok: true };
-  return result.reason === "locked"
-    ? fail("LOCKED", "Too many wrong tries. Try again in 15 minutes.")
-    : fail("WRONG_CODE", "That code didn't work. Check it and try again.");
+  if (result.reason === "locked") return fail("LOCKED", "Too many wrong tries. Try again in 15 minutes.");
+  if (result.reason === "signed-out") return fail("UNAUTHORIZED", "Sign in again to continue.");
+  return fail("WRONG_CODE", "That code didn't work. Check it and try again.");
 }
 
 export async function skipPasskeySetupFor(db: Queryable, actor: Actor): Promise<{ ok: true } | Failure> {

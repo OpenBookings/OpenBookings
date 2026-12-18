@@ -13,6 +13,7 @@ import {
   consumeBackupCode,
   insertFirstBackupCodes,
   replaceBackupCodes,
+  type Transact,
   unusedBackupCodeCount,
   verifyBackupCodeForSession,
 } from "./backup-codes";
@@ -34,6 +35,18 @@ describeWithDb("host backup codes against Postgres", () => {
   afterEach(async () => {
     await db.query("ROLLBACK");
   });
+  /** The transaction of the success path, as a savepoint inside the test's own transaction. */
+  const savepoint: Transact = async (fn) => {
+    await db.query("SAVEPOINT tx");
+    try {
+      const result = await fn(db);
+      await db.query("RELEASE SAVEPOINT tx");
+      return result;
+    } catch (error) {
+      await db.query("ROLLBACK TO SAVEPOINT tx");
+      throw error;
+    }
+  };
 
   const seedSession = async (userId: string): Promise<string> => {
     const id = `test-session-${crypto.randomUUID()}`;
@@ -114,7 +127,7 @@ describeWithDb("host backup codes against Postgres", () => {
     const user = await seedGuest(db);
     const sessionId = await seedSession(user);
     const [code] = await replaceBackupCodes(user, db);
-    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, code!, db)).toEqual({ ok: true });
+    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, code!, db, savepoint)).toEqual({ ok: true });
     const row = (await db.query(`SELECT "lastVerifiedAt", "lastFactorVerifiedAt" FROM session WHERE id = $1`, [sessionId]))
       .rows[0] as { lastVerifiedAt: Date | null; lastFactorVerifiedAt: Date | null };
     expect(row.lastVerifiedAt).not.toBeNull();
@@ -128,7 +141,7 @@ describeWithDb("host backup codes against Postgres", () => {
     const user = await seedGuest(db);
     const sessionId = await seedSession(user);
     await replaceBackupCodes(user, db);
-    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, "aaaa-bbbb-cccc-dddd", db)).toEqual({
+    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, "aaaa-bbbb-cccc-dddd", db, savepoint)).toEqual({
       ok: false,
       reason: "wrong",
     });
@@ -141,17 +154,51 @@ describeWithDb("host backup codes against Postgres", () => {
     ).toBe(1);
   });
 
+  test("a right code whose session can't be stamped keeps nothing: the code still works", async () => {
+    const user = await seedGuest(db);
+    const [code] = await replaceBackupCodes(user, db);
+    const used = () =>
+      count(`SELECT count(*)::text AS n FROM audit_log WHERE action = 'auth.backup-code-used' AND actor_user_id = $1`, [user]);
+    const failed = () =>
+      count(`SELECT count(*)::text AS n FROM audit_log WHERE action = 'auth.factor-failed' AND actor_user_id = $1`, [user]);
+
+    // The session row is gone (signed out meanwhile): the stamp updates nothing.
+    expect(await verifyBackupCodeForSession({ userId: user, sessionId: crypto.randomUUID() }, code!, db, savepoint)).toEqual({
+      ok: false,
+      reason: "signed-out",
+    });
+    expect(await unusedBackupCodeCount(user, db)).toBe(10);
+    expect(await used()).toBe(0);
+    // A right code is not a wrong try.
+    expect(await failed()).toBe(0);
+
+    // An impersonation session is never stamped either.
+    const imp = await seedSession(user);
+    await db.query(`UPDATE session SET "impersonatedBy" = 'staff' WHERE id = $1`, [imp]);
+    expect(await verifyBackupCodeForSession({ userId: user, sessionId: imp }, code!, db, savepoint)).toEqual({
+      ok: false,
+      reason: "signed-out",
+    });
+    expect(await unusedBackupCodeCount(user, db)).toBe(10);
+
+    // The same code then works on a real session.
+    const sessionId = await seedSession(user);
+    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, code!, db, savepoint)).toEqual({ ok: true });
+    expect(await unusedBackupCodeCount(user, db)).toBe(9);
+    expect(await used()).toBe(1);
+  });
+
   test("after five wrong codes even the right one is refused", async () => {
     const user = await seedGuest(db);
     const sessionId = await seedSession(user);
     const [code] = await replaceBackupCodes(user, db);
     for (let i = 0; i < MAX_FACTOR_FAILURES; i++) {
-      expect(await verifyBackupCodeForSession({ userId: user, sessionId }, "aaaa-bbbb-cccc-dddd", db)).toEqual({
+      expect(await verifyBackupCodeForSession({ userId: user, sessionId }, "aaaa-bbbb-cccc-dddd", db, savepoint)).toEqual({
         ok: false,
         reason: "wrong",
       });
     }
-    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, code!, db)).toEqual({ ok: false, reason: "locked" });
+    expect(await verifyBackupCodeForSession({ userId: user, sessionId }, code!, db, savepoint)).toEqual({ ok: false, reason: "locked" });
     expect(await unusedBackupCodeCount(user, db)).toBe(10);
   });
 });
