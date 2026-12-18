@@ -58,8 +58,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   commit main moves to, and the push to main reuses those images instead of building them again
   (it still builds any the queue did not). Which apps a change affects comes from Turborepo's
   package graph, so a change to one package or one app's dependencies no longer rebuilds every
-  app. The layer cache moves to a `buildcache` tag in the registry, and the registry prune keeps
-  the newest three releases on main, deleting queue images whose commit never landed after a day.
+  app. The registry prune keeps the newest three releases on main, deleting queue images whose
+  commit never landed after a day.
 - Support bot: `MISTRAL_MODEL` is replaced by `AI_MODELS`. An install with only `MISTRAL_MODEL`
   keeps working on that model.
 
@@ -97,6 +97,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 - Google sign-in for hosts (the business app). Stored Google links and profile pictures of hosts are
   deleted by migration 0076; hosts sign in with a passkey or an email link to the same address.
+- The Docker layer cache in the image registry (a `buildcache` tag per image). Saving it took
+  longer than the dependency install it skipped, and it was never pruned.
 - Renovate configuration (replaced by Dependabot).
 - The internal design notes under `docs/` (still available in the git history).
 
