@@ -11,8 +11,10 @@ import {
   resetMemberPasskeysFor,
   setTeamPasskeyRequirementFor,
   skipPasskeySetupFor,
+  teamPasskeyChoiceFor,
   type Failure,
 } from "./actions-core";
+import { backupCodeStatus, type BackupCodeStatus } from "./backup-codes";
 
 /**
  * The security server actions. Results are `{ ok: true, ... }` or
@@ -54,6 +56,27 @@ async function orgActor() {
   return { actor: { userId: session.user.id, sessionId: session.session.id, orgId } };
 }
 
+export type SecurityStatus = {
+  ok: true;
+  backupCodes: BackupCodeStatus;
+  /** The team question, for an owner or general manager of the active org; else null. */
+  team: { decided: boolean; required: boolean } | null;
+};
+
+/** What the Security page shows beyond Better Auth's own lists: backup codes and the team choice. */
+export async function securityStatus(): Promise<SecurityStatus | Failure> {
+  const session = await getServerSession();
+  if (!session) return SIGNED_OUT;
+  const db = getPool();
+  const orgId = await activeOrgId(session);
+  const actor = { userId: session.user.id, sessionId: session.session.id };
+  const [backupCodes, team] = await Promise.all([
+    backupCodeStatus(actor.userId, db),
+    orgId ? teamPasskeyChoiceFor(db, { ...actor, orgId }) : null,
+  ]);
+  return { ok: true, backupCodes, team };
+}
+
 export async function issueFirstBackupCodes() {
   const actor = await gateActor();
   if (!actor) return SIGNED_OUT;
@@ -93,13 +116,13 @@ export async function skipPasskeySetup() {
 
 export async function setTeamPasskeyRequirement(required: boolean) {
   const resolved = await orgActor();
-  if ("failure" in resolved) return resolved.failure;
+  if (resolved.failure) return resolved.failure;
   return withTransaction((db) => setTeamPasskeyRequirementFor(db, resolved.actor, required === true));
 }
 
 export async function resetMemberPasskeys(memberId: string) {
   const resolved = await orgActor();
-  if ("failure" in resolved) return resolved.failure;
+  if (resolved.failure) return resolved.failure;
   if (typeof memberId !== "string" || !memberId) {
     return { code: "NOT_FOUND", error: "We couldn't find that team member." } satisfies Failure;
   }

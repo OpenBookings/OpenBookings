@@ -13,6 +13,7 @@ import {
   resetMemberPasskeysFor,
   setTeamPasskeyRequirementFor,
   skipPasskeySetupFor,
+  teamPasskeyChoiceFor,
 } from "./actions-core";
 
 describeWithDb("host security actions against Postgres", () => {
@@ -445,5 +446,23 @@ describeWithDb("host security actions against Postgres", () => {
       await resetMemberPasskeysFor(db, { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId }, fm),
     ).toEqual({ ok: true });
     expect(await n(`SELECT count(*)::text AS n FROM "passkey" WHERE "userId" = $1`, [fd])).toBe(0);
+  });
+
+  test("teamPasskeyChoice: not decided, then the choice; null for a front desk member and the demo org", async () => {
+    const a = await ownerSetup();
+    const ctx = { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId };
+    expect(await teamPasskeyChoiceFor(db, ctx)).toEqual({ decided: false, required: false });
+    await setTeamPasskeyRequirementFor(db, ctx, true);
+    expect(await teamPasskeyChoiceFor(db, ctx)).toEqual({ decided: true, required: true });
+    await setTeamPasskeyRequirementFor(db, ctx, false);
+    expect(await teamPasskeyChoiceFor(db, ctx)).toEqual({ decided: true, required: false });
+
+    const fd = await user("fd");
+    await join(a.orgId, fd, "frontdesk");
+    expect(await teamPasskeyChoiceFor(db, { userId: fd, sessionId: a.sessionId, orgId: a.orgId })).toBeNull();
+
+    await org(DEMO_ORG_ID);
+    await join(DEMO_ORG_ID, a.userId, "owner");
+    expect(await teamPasskeyChoiceFor(db, { ...ctx, orgId: DEMO_ORG_ID })).toBeNull();
   });
 });

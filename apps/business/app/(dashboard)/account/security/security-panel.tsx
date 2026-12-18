@@ -12,19 +12,32 @@ import { useStepUp } from "@/components/security/step-up-dialog";
 import { rememberPasskey } from "@/lib/passkey-hint";
 import { isPasskeyPromptCancelled, passkeyErrorMessage } from "@/lib/passkey-errors";
 import { deriveProtection, type ProtectionTaskId } from "@/lib/security-tasks";
+import { toStepUpResult } from "@/lib/security/action-result";
 import {
+  confirmBackupCodesSaved,
+  regenerateBackupCodes,
+  securityStatus,
+  setTeamPasskeyRequirement,
+  type SecurityStatus,
+} from "@/lib/security/actions";
+import {
+  BackupCodesDialog,
   LastPasskeyDialog,
+  NewCodesDialog,
   PasskeyNameDialog,
   RemovePasskeyDialog,
   type ActionResult,
 } from "./_components/passkey-dialogs";
 import { ProtectionCard } from "./_components/protection-card";
 import {
+  BackupCodesSection,
   PasskeysSection,
   SessionsSection,
+  TeamSection,
   passkeyLabel,
   type Passkey,
   type Session,
+  type TeamPending,
 } from "./_components/security-sections";
 
 /** Which dialog is open, and for which passkey. One at a time. */
@@ -33,7 +46,12 @@ type OpenDialog =
   | { kind: "rename"; passkey: Passkey }
   | { kind: "remove"; passkey: Passkey }
   | { kind: "last"; passkey: Passkey }
+  | { kind: "new-codes" }
+  | { kind: "codes"; codes: string[] }
   | null;
+
+/** What a guarded security action comes back as: its own result, or a refusal, or a dismissed prompt. */
+type Guarded<T> = (T & { ok: true }) | { ok?: false; error?: { code?: string; message?: string } | null } | null | undefined;
 
 function activity(session: Session): number {
   return new Date(session.updatedAt ?? session.createdAt ?? 0).getTime();
@@ -52,6 +70,12 @@ export function SecurityPanel() {
   // Setup for the authenticator app is no longer offered here; a host who
   // enabled one earlier can still use it to pass the step-up check.
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  // Backup codes and the team choice: ours, not Better Auth's.
+  const [status, setStatus] = useState<SecurityStatus | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
+  const [makingCodes, setMakingCodes] = useState(false);
+  const [teamPending, setTeamPending] = useState<TeamPending>(null);
+  const teamHeading = useRef<HTMLHeadingElement>(null);
 
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [signingOutOthers, setSigningOutOthers] = useState(false);
@@ -68,11 +92,14 @@ export function SecurityPanel() {
   // out of sight behind its own retry card; the other one is unaffected.
   const refresh = useCallback(async () => {
     try {
-      const [passkeyResult, sessionsResult, current] = await Promise.all([
+      const [passkeyResult, sessionsResult, current, statusResult] = await Promise.all([
         authClient.passkey.listUserPasskeys(),
         authClient.listSessions(),
         authClient.getSession(),
+        securityStatus().catch(() => null),
       ]);
+      if (statusResult?.ok) setStatus(statusResult);
+      setStatusFailed(!statusResult?.ok);
       if (passkeyResult.data) setPasskeys(passkeyResult.data as Passkey[]);
       if (sessionsResult.data) setSessions(sessionsResult.data as Session[]);
       if (current.data) {
@@ -88,6 +115,7 @@ export function SecurityPanel() {
       // The request never answered: both lists show their retry cards.
       setPasskeysFailed(true);
       setSessionsFailed(true);
+      setStatusFailed(true);
     } finally {
       setLoading(false);
     }
@@ -122,7 +150,91 @@ export function SecurityPanel() {
     [sessions, currentToken],
   );
   const otherSessions = orderedSessions.filter((session) => session.token !== currentToken);
-  const protection = deriveProtection({ passkeys, otherSessionCount: otherSessions.length });
+  const codes = status?.backupCodes ?? null;
+  const protection = deriveProtection({
+    passkeys,
+    backupCodes: {
+      unused: codes?.unused ?? 0,
+      total: codes?.total ?? 0,
+      saved: !!codes?.savedAt,
+    },
+    otherSessionCount: otherSessions.length,
+  });
+
+  // The Overview checklist's "Team passkeys" row links to #team, which only
+  // exists once the status has loaded: scroll there then, once.
+  const teamScrolled = useRef(false);
+  const teamShown = !!status?.team;
+  useEffect(() => {
+    if (!teamShown || teamScrolled.current || window.location.hash !== "#team") return;
+    teamScrolled.current = true;
+    const heading = teamHeading.current;
+    if (!heading) return;
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
+  }, [teamShown]);
+
+  /** Makes a new set (after the passkey check, if the server asks) and shows it. */
+  const makeNewCodes = async (): Promise<ActionResult> => {
+    try {
+      const result = (await guard(async () => toStepUpResult(await regenerateBackupCodes()))) as Guarded<{
+        codes: string[];
+      }>;
+      if (result?.ok) {
+        setDialog({ kind: "codes", codes: result.codes });
+        // The old set is gone whatever happens next.
+        void refresh();
+        return { ok: true };
+      }
+      // No message: the passkey prompt was dismissed.
+      return { ok: false, error: result?.error?.message ?? undefined };
+    } catch {
+      return { ok: false, error: "Could not get new codes. Check your connection and try again." };
+    }
+  };
+
+  /** Unused codes would stop working: ask first. Without any, there is nothing to lose. */
+  const startNewCodes = async () => {
+    if ((codes?.unused ?? 0) > 0) return setDialog({ kind: "new-codes" });
+    setMakingCodes(true);
+    try {
+      const result = await makeNewCodes();
+      if (!result.ok && result.error) toast.error(result.error);
+    } finally {
+      setMakingCodes(false);
+    }
+  };
+
+  const codesSaved = async (): Promise<ActionResult> => {
+    try {
+      const result = toStepUpResult(await confirmBackupCodesSaved());
+      if (!result.ok) return { ok: false, error: result.error.message };
+      toast.success("Backup codes saved");
+      await refresh();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save that. Check your connection and try again." };
+    }
+  };
+
+  const chooseTeam = async (required: boolean, which: Exclude<TeamPending, null>) => {
+    setTeamPending(which);
+    try {
+      const result = (await guard(async () =>
+        toStepUpResult(await setTeamPasskeyRequirement(required)),
+      )) as Guarded<object>;
+      if (result?.ok) {
+        toast.success(required ? "Everyone on your team now needs a passkey" : "Passkeys stay optional for your team");
+        await refresh();
+      } else if (result?.error?.message) {
+        toast.error(result.error.message);
+      }
+    } catch {
+      toast.error("Could not save that. Check your connection and try again.");
+    } finally {
+      setTeamPending(null);
+    }
+  };
 
   const addPasskey = async (name: string): Promise<ActionResult> => {
     try {
@@ -212,7 +324,8 @@ export function SecurityPanel() {
   };
 
   const onTask = (task: ProtectionTaskId) => {
-    if (task !== "sessions") return setDialog({ kind: "add" });
+    if (task === "passkey") return setDialog({ kind: "add" });
+    if (task === "backup-codes") return void startNewCodes();
     const heading = sessionsHeading.current;
     if (!heading) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -227,13 +340,16 @@ export function SecurityPanel() {
     <>
       {stepUpDialog}
 
-      <PageHeader title="Security" description="Your passkeys, and the devices signed in to your account." />
+      <PageHeader
+        title="Security"
+        description="Your passkeys, backup codes, and the devices signed in to your account."
+      />
 
       {loading ? (
         <Card className="p-6">
           <InlineLoader label="Loading your account protection" />
         </Card>
-      ) : passkeysFailed || sessionsFailed ? null : (
+      ) : passkeysFailed || sessionsFailed || statusFailed ? null : (
         <ProtectionCard protection={protection} onAction={onTask} />
       )}
 
@@ -248,6 +364,14 @@ export function SecurityPanel() {
         }
       />
 
+      <BackupCodesSection
+        codes={codes}
+        hasPasskey={passkeys.length > 0}
+        load={{ ...load, failed: statusFailed }}
+        pending={makingCodes}
+        onNewCodes={() => void startNewCodes()}
+      />
+
       <SessionsSection
         sessions={orderedSessions}
         currentToken={currentToken}
@@ -257,6 +381,15 @@ export function SecurityPanel() {
         onSignOut={(session) => void signOutSession(session)}
         onSignOutOthers={() => void signOutOthers()}
       />
+
+      {status?.team ? (
+        <TeamSection
+          choice={status.team}
+          headingRef={teamHeading}
+          pending={teamPending}
+          onChoose={(required, which) => void chooseTeam(required, which)}
+        />
+      ) : null}
 
       <p className="flex items-start gap-2 border-t pt-5 text-[13px] text-muted-foreground">
         <Bell aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -279,6 +412,18 @@ export function SecurityPanel() {
         onConfirm={() =>
           dialog?.kind === "remove" ? removePasskey(dialog.passkey) : Promise.resolve({ ok: false })
         }
+        onClose={close}
+      />
+      <NewCodesDialog
+        open={dialog?.kind === "new-codes"}
+        unused={codes?.unused ?? 0}
+        onConfirm={makeNewCodes}
+        onClose={close}
+      />
+      <BackupCodesDialog
+        codes={dialog?.kind === "codes" ? dialog.codes : null}
+        email={email}
+        onDone={codesSaved}
         onClose={close}
       />
       <LastPasskeyDialog

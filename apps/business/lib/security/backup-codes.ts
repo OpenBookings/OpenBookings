@@ -70,6 +70,37 @@ export async function unusedBackupCodeCount(userId: string, db: Queryable = defa
   return Number((rows[0] as { n: string } | undefined)?.n ?? 0);
 }
 
+export type BackupCodeStatus = {
+  /** Codes of the current set not used yet. */
+  unused: number;
+  /** Codes in the current set, used or not; 0 when the host never had any. */
+  total: number;
+  /** When the current set was made (ISO), or null. */
+  madeAt: string | null;
+  /** When "I've saved these codes" was ticked for the current set (ISO), or null. */
+  savedAt: string | null;
+};
+
+/** What the Security page shows about the host's codes. One statement. */
+export async function backupCodeStatus(userId: string, db: Queryable = defaultDb()): Promise<BackupCodeStatus> {
+  const { rows } = await db.query(
+    `SELECT (SELECT count(*) FROM host_backup_codes c WHERE c.user_id = u.id AND c.used_at IS NULL)::int AS unused,
+            (SELECT count(*) FROM host_backup_codes c WHERE c.user_id = u.id)::int AS total,
+            to_json((SELECT max(c.created_at) FROM host_backup_codes c WHERE c.user_id = u.id)) #>> '{}' AS made_at,
+            to_json(u.backup_codes_saved_at) #>> '{}' AS saved_at
+       FROM "user" u
+      WHERE u.id = $1`,
+    [userId],
+  );
+  const row = rows[0] as { unused: number; total: number; made_at: string | null; saved_at: string | null } | undefined;
+  return {
+    unused: row?.unused ?? 0,
+    total: row?.total ?? 0,
+    madeAt: row?.made_at ?? null,
+    savedAt: row?.saved_at ?? null,
+  };
+}
+
 /** Single use: the UPDATE only matches an unused row, so of two parallel tries one gets a row back. */
 export async function consumeBackupCode(userId: string, code: string, db: Queryable = defaultDb()): Promise<boolean> {
   const { rows } = await db.query(

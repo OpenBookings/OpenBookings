@@ -1,8 +1,9 @@
 import { StatusBadge } from "@/components/ui/status-badge";
 import * as React from "react";
-import { KeyRound, Laptop } from "lucide-react";
+import { KeyRound, Laptop, RectangleEllipsis, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { InlineLoader } from "@/components/dashboard/inline-loader";
 import { formatSecurityTimestamp } from "@/lib/security-timestamp";
 import { describeDevice } from "@/lib/device";
@@ -70,12 +71,15 @@ function Row({
   chip,
   meta,
   actions,
+  wrapName = false,
 }: {
   icon: React.ReactNode;
   name: string;
   chip?: React.ReactNode;
   meta: string;
   actions?: React.ReactNode;
+  /** Let a sentence wrap instead of cutting it short like a device name. */
+  wrapName?: boolean;
 }) {
   return (
     <li className="flex flex-wrap items-center gap-4 px-5 py-4">
@@ -84,7 +88,7 @@ function Row({
       </span>
       <div className="min-w-0 flex-1 basis-40">
         <p className="flex items-center gap-2 text-sm font-medium">
-          <span className="truncate" title={name}>
+          <span className={wrapName ? undefined : "truncate"} title={wrapName ? undefined : name}>
             {name}
           </span>
           {chip}
@@ -266,6 +270,146 @@ export function SessionsSection({
           ) : null}
         </RowList>
       )}
+    </Section>
+  );
+}
+
+/** The host's backup codes, as the page reads them (lib/security/backup-codes.ts). */
+export type BackupCodesInfo = { unused: number; total: number; madeAt: string | null };
+
+export function BackupCodesSection({
+  codes,
+  hasPasskey,
+  load,
+  pending,
+  onNewCodes,
+}: {
+  codes: BackupCodesInfo | null;
+  hasPasskey: boolean;
+  load: LoadState;
+  /** New codes are being made straight from this button (no unused codes to lose). */
+  pending: boolean;
+  onNewCodes: () => void;
+}) {
+  const ready = !load.loading && !load.failed && codes !== null;
+  const made = formatSecurityTimestamp(codes?.madeAt);
+  let name = "No backup codes yet";
+  let meta = hasPasskey
+    ? "Get a set of 10 and keep them somewhere safe."
+    : "Add a passkey first, then get a set of 10.";
+  if (codes && codes.total > 0) {
+    name = codes.unused > 0 ? `${codes.unused} of ${codes.total} left` : "No codes left";
+    meta = codes.unused > 0 ? (made ? `Made ${made}` : "Made earlier") : "Every code has been used. Get a new set.";
+  }
+  return (
+    <Section
+      id="security-backup-codes"
+      title="Backup codes"
+      helper="For when your passkey isn’t with you. Each code works once."
+      action={
+        <PendingButton
+          variant="outline"
+          className="max-sm:w-full"
+          disabled={!ready || !hasPasskey}
+          pending={pending}
+          onClick={onNewCodes}
+        >
+          {codes && codes.total > 0 ? "Get new codes" : "Get backup codes"}
+        </PendingButton>
+      }
+    >
+      {load.loading ? (
+        <LoadingRows what="backup codes" />
+      ) : load.failed || !codes ? (
+        <LoadError what="backup codes" onRetry={load.onRetry} retrying={load.retrying} />
+      ) : (
+        <RowList>
+          <ul>
+            <Row icon={<RectangleEllipsis aria-hidden className="size-5" />} name={name} meta={meta} />
+          </ul>
+        </RowList>
+      )}
+    </Section>
+  );
+}
+
+/** Which of the team choices is being saved. */
+export type TeamPending = "optional" | "require" | "switch" | null;
+
+/**
+ * Whether everyone on the team needs a passkey. Owners and general managers
+ * only. Until someone chooses it asks the question; after that it is a switch.
+ * The anchor `#team` is what the Overview checklist's "Team passkeys" row links to.
+ */
+export function TeamSection({
+  choice,
+  headingRef,
+  pending,
+  onChoose,
+}: {
+  choice: { decided: boolean; required: boolean };
+  headingRef?: React.Ref<HTMLHeadingElement>;
+  pending: TeamPending;
+  onChoose: (required: boolean, which: Exclude<TeamPending, null>) => void;
+}) {
+  const busy = pending !== null;
+  const optionalNote = "Optional now: others are asked once and can say “Not now”.";
+  return (
+    <Section
+      id="team"
+      title="Your team"
+      helper="Only owners and general managers see this."
+      headingRef={headingRef}
+    >
+      <RowList>
+        <ul>
+          {choice.decided ? (
+            <Row
+              icon={<Users aria-hidden className="size-5" />}
+              name="Require passkeys for everyone"
+              meta={choice.required ? "Everyone adds a passkey the next time they sign in." : optionalNote}
+              actions={
+                <Switch
+                  checked={choice.required}
+                  disabled={busy}
+                  aria-busy={pending === "switch" || undefined}
+                  aria-label="Require passkeys for everyone"
+                  onCheckedChange={(next) => onChoose(next, "switch")}
+                />
+              }
+            />
+          ) : (
+            <Row
+              icon={<Users aria-hidden className="size-5" />}
+              name="Require passkeys for everyone on your team?"
+              meta={optionalNote}
+              wrapName
+              actions={
+                <>
+                  <PendingButton
+                    variant="outline"
+                    className="max-sm:flex-1"
+                    disabled={busy}
+                    pending={pending === "optional"}
+                    onClick={() => onChoose(false, "optional")}
+                  >
+                    Keep it optional
+                  </PendingButton>
+                  <PendingButton
+                    variant="outline"
+                    className="max-sm:flex-1"
+                    disabled={busy}
+                    pending={pending === "require"}
+                    onClick={() => onChoose(true, "require")}
+                  >
+                    Require for everyone
+                  </PendingButton>
+                </>
+              }
+            />
+          )}
+        </ul>
+      </RowList>
     </Section>
   );
 }

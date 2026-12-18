@@ -166,6 +166,26 @@ export async function setTeamPasskeyRequirementFor(
 }
 
 /**
+ * The team question for the Security page: null unless the actor may answer
+ * it (owner or general manager, not in the demo org). `decided` is whether
+ * `auth_policy` holds `requirePasskey` at all, true or false.
+ */
+export async function teamPasskeyChoiceFor(
+  db: Queryable,
+  actor: OrgActor,
+): Promise<{ decided: boolean; required: boolean } | null> {
+  if (!canManageTeamIn(actor.orgId, await roleIn(db, actor.orgId, actor.userId))) return null;
+  const { rows } = await db.query(
+    `SELECT COALESCE(auth_policy ? 'requirePasskey', false) AS decided,
+            COALESCE(auth_policy->>'requirePasskey' = 'true', false) AS required
+       FROM org_profile WHERE organization_id = $1`,
+    [actor.orgId],
+  );
+  const row = rows[0] as { decided: boolean; required: boolean } | undefined;
+  return { decided: row?.decided ?? false, required: row?.required ?? false };
+}
+
+/**
  * Orgs (not the demo one) where this user is owner or admin with a passkey and
  * nobody else in those roles has one: removing their passkeys would leave the
  * hotel without a holder.

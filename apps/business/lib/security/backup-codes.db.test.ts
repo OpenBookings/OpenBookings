@@ -3,6 +3,7 @@ import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedGuest } from "@openbookings/db/testing";
 import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
 import {
+  backupCodeStatus,
   consumeBackupCode,
   insertFirstBackupCodes,
   replaceBackupCodes,
@@ -71,6 +72,21 @@ describeWithDb("host backup codes against Postgres", () => {
 
     await replaceBackupCodes(user, db);
     expect(await savedAt(user)).toBeNull();
+  });
+
+  test("backupCodeStatus: none yet, then the set's size, unused count, when it was made and whether it was saved", async () => {
+    const user = await seedGuest(db);
+    expect(await backupCodeStatus(user, db)).toEqual({ unused: 0, total: 0, madeAt: null, savedAt: null });
+
+    const [code] = await replaceBackupCodes(user, db);
+    await consumeBackupCode(user, code!, db);
+    const fresh = await backupCodeStatus(user, db);
+    expect(fresh).toMatchObject({ unused: 9, total: 10, savedAt: null });
+    expect(Number.isNaN(new Date(fresh.madeAt!).getTime())).toBe(false);
+
+    await db.query(`UPDATE "user" SET backup_codes_saved_at = now() WHERE id = $1`, [user]);
+    const ticked = await backupCodeStatus(user, db);
+    expect(Number.isNaN(new Date(ticked.savedAt!).getTime())).toBe(false);
   });
 
   test("a code is consumed once, however it is typed", async () => {

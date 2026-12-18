@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { BackupCodesReveal } from "@/components/security/backup-codes-reveal";
 import { runAction } from "@/lib/run-action";
 import { DANGER_OUTLINE, PendingButton } from "./pending-button";
 
@@ -30,15 +31,24 @@ export type ActionResult = { ok: true } | { ok: false; error?: string };
 function Shell({
   open,
   onClose,
+  wide = false,
   children,
 }: {
   open: boolean;
-  onClose: () => void;
+  /** Left out, the dialog only closes from its own buttons. */
+  onClose?: () => void;
+  wide?: boolean;
   children: React.ReactNode;
 }) {
+  const hold = onClose ? undefined : (event: Event) => event.preventDefault();
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent showCloseButton={false} className="gap-5 rounded-2xl bg-card p-7 sm:max-w-[460px]">
+    <Dialog open={open} onOpenChange={(next) => !next && onClose?.()}>
+      <DialogContent
+        showCloseButton={false}
+        onEscapeKeyDown={hold}
+        onInteractOutside={hold}
+        className={`gap-5 rounded-2xl bg-card p-7 ${wide ? "sm:max-w-[540px]" : "sm:max-w-[460px]"}`}
+      >
         {/* Mounted only while open, so nothing typed survives into the next one. */}
         {open ? children : null}
       </DialogContent>
@@ -257,5 +267,118 @@ export function LastPasskeyDialog({
         </PendingButton>
       </DialogFooter>
     </Shell>
+  );
+}
+
+/**
+ * "Get new codes" while unused ones exist: say what stops working first.
+ * `onConfirm` moves the page on to the codes itself, so nothing closes here
+ * on success.
+ */
+export function NewCodesDialog({
+  open,
+  unused,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  unused: number;
+  onConfirm: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  return (
+    <Shell open={open} onClose={onClose}>
+      <NewCodesBody unused={unused} onConfirm={onConfirm} onClose={onClose} />
+    </Shell>
+  );
+}
+
+function NewCodesBody({
+  unused,
+  onConfirm,
+  onClose,
+}: {
+  unused: number;
+  onConfirm: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  const { pending, error, start } = useAction(onConfirm, () => {});
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Get new backup codes?</DialogTitle>
+        <DialogDescription>
+          Your {unused} unused {unused === 1 ? "code stops" : "codes stop"} working straight away.
+        </DialogDescription>
+      </DialogHeader>
+      <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">
+        {error}
+      </p>
+      <DialogFooter>
+        <PendingButton variant="outline" onClick={onClose}>
+          Cancel
+        </PendingButton>
+        <PendingButton pending={pending} onClick={() => void start()}>
+          Get new codes
+        </PendingButton>
+      </DialogFooter>
+    </>
+  );
+}
+
+/**
+ * The new set, shown once, with the same codes card as the setup page. It
+ * closes only through Done, which needs "I've saved these codes" ticked:
+ * the codes count as saved from then on.
+ */
+export function BackupCodesDialog({
+  codes,
+  email,
+  onDone,
+  onClose,
+}: {
+  /** The new codes; null keeps the dialog closed. */
+  codes: string[] | null;
+  email: string | null;
+  /** Records the tick. */
+  onDone: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  return (
+    <Shell open={codes !== null} wide>
+      {codes ? <CodesBody codes={codes} email={email} onDone={onDone} onClose={onClose} /> : null}
+    </Shell>
+  );
+}
+
+function CodesBody({
+  codes,
+  email,
+  onDone,
+  onClose,
+}: {
+  codes: string[];
+  email: string | null;
+  onDone: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  const [saved, setSaved] = React.useState(false);
+  const { pending, error, start } = useAction(onDone, onClose);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Your new backup codes</DialogTitle>
+        <DialogDescription>Each code signs you in once. We only show them now.</DialogDescription>
+      </DialogHeader>
+      <BackupCodesReveal codes={codes} email={email ?? ""} saved={saved} onSavedChange={setSaved} />
+      <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">
+        {error}
+      </p>
+      <DialogFooter>
+        <PendingButton disabled={!saved} pending={pending} onClick={() => void start()}>
+          Done
+        </PendingButton>
+      </DialogFooter>
+    </>
   );
 }
