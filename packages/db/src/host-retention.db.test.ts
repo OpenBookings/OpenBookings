@@ -132,6 +132,7 @@ describeWithDb("purgeHostAccountData", () => {
     const purged: string[] = [];
     for (const action of ["auth.sign-in", "auth.factor-failed", "member.invited", "member.removed",
       "member.invitation-accepted", "payout.external-account-changed", "payout.onboarding-link-created",
+      "security.backup-codes-regenerated", "security.passkeys-reset", "security.passkey-requirement-changed",
       "booking.glass-broken"]) {
       purged.push(await audit(action, old));
     }
@@ -162,7 +163,7 @@ describeWithDb("purgeHostAccountData", () => {
   });
 
   test("the security log is the actions the notice names, and never the agreement's", () => {
-    expect([...SECURITY_LOG_ACTIONS]).toEqual(["auth.%", "member.%", "payout.%", "booking.glass-broken"]);
+    expect([...SECURITY_LOG_ACTIONS]).toEqual(["auth.%", "member.%", "payout.%", "security.%", "booking.glass-broken"]);
   });
 });
 

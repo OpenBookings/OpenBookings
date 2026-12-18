@@ -73,7 +73,13 @@ for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "
     const security = row(body, "Security log");
     expect(security).toContain(`| ${SECURITY_LOG_RETENTION_YEARS} years |`);
     expect(security).toContain("sign-ins with IP address and browser, team changes, payout account changes, opened guest details");
-    expect([...SECURITY_LOG_ACTIONS]).toEqual(["auth.%", "member.%", "payout.%", "booking.glass-broken"]);
+    // The security-setting changes (security.*) came with passkeys, in 2026-12-18.
+    if (version >= "2026-12-18") {
+      expect(security).toContain(
+        "opened guest details, changes to security settings (passkey resets, new backup codes, the team's passkey setting)",
+      );
+    }
+    expect([...SECURITY_LOG_ACTIONS]).toEqual(["auth.%", "member.%", "payout.%", "security.%", "booking.glass-broken"]);
   });
 
   test("messages, review reports and support conversations", () => {
