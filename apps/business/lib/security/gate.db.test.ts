@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb } from "@openbookings/db/testing";
-import { gateFor, readGateDecision } from "./gate";
+import { DEMO_ORG_ID } from "@openbookings/mode";
+import { gateFor, orgNameRequiringPasskey, readGateDecision, readGateState } from "./gate";
 
 /**
  * Review focus 1: a passkey sign-in counts on the very next request. Passkey
@@ -109,5 +110,50 @@ describeWithDb("the passkey gate against Postgres", () => {
     const stamped = await signIn(other);
     await stampFactor(stamped.session.id);
     expect(await readGateDecision({ user: { id: holder }, session: { id: stamped.session.id } }, db)).toBe("confirm");
+  });
+
+  const orgWith = async (name: string, policy: object | null, id: string = crypto.randomUUID()) => {
+    await db.query(
+      `INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, $2, $1, NOW()) ON CONFLICT (id) DO NOTHING`,
+      [id, name],
+    );
+    await db.query(
+      `INSERT INTO org_profile (organization_id, legal_entity_name, onboarding_completed_at, auth_policy)
+       VALUES ($1, 'Legal', NOW(), $2::jsonb)
+       ON CONFLICT (organization_id) DO UPDATE SET auth_policy = $2::jsonb`,
+      [id, policy ? JSON.stringify(policy) : null],
+    );
+    return id;
+  };
+  const member = (orgId: string, userId: string, role = "member") =>
+    db.query(`INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES ($1, $2, $3, $4, NOW())`, [
+      crypto.randomUUID(),
+      orgId,
+      userId,
+      role,
+    ]);
+
+  test("readGateState: the decision with the facts behind it", async () => {
+    const userId = await host();
+    const session = await signIn(userId);
+    const state = await readGateState(session, db);
+    expect(state.decision).toBe("confirm");
+    expect(state.facts).toMatchObject({ userHasPasskey: true, sessionFactorVerified: false });
+  });
+
+  test("orgNameRequiringPasskey: the name of a hotel of theirs that requires passkeys, never the demo one", async () => {
+    const userId = `gate-member-${crypto.randomUUID()}`;
+    await db.query(
+      `INSERT INTO "user" (id, name, email, "emailVerified", account_type) VALUES ($1, 'M', $2, true, 'business')`,
+      [userId, `${userId}@example.test`],
+    );
+    expect(await orgNameRequiringPasskey(userId, db)).toBeNull();
+
+    await member(await orgWith("Optional Hotel", { requirePasskey: false }), userId);
+    await member(await orgWith("Demo", { requirePasskey: true }, DEMO_ORG_ID), userId);
+    expect(await orgNameRequiringPasskey(userId, db)).toBeNull();
+
+    await member(await orgWith("Hotel Aan de Gracht", { requirePasskey: true }), userId);
+    expect(await orgNameRequiringPasskey(userId, db)).toBe("Hotel Aan de Gracht");
   });
 });
