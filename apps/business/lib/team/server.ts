@@ -47,6 +47,10 @@ export type TeamMember = {
   role: string;
   joinedAt: string;
   propertyIds: string[];
+  /** Whether they have at least one passkey. */
+  hasPasskey: boolean;
+  /** When their first passkey was added (ISO), or null. */
+  passkeyAddedAt: string | null;
 };
 
 type TeamInvitation = {
@@ -73,12 +77,15 @@ export async function loadTeam(scope: TeamScope): Promise<Team> {
               COALESCE(NULLIF(trim(u.name), ''), u.email) AS name, u.email, m.role,
               m."createdAt"::text AS "joinedAt",
               COALESCE(array_agg(pa.property_id::text ORDER BY pa.property_id)
-                       FILTER (WHERE pa.property_id IS NOT NULL), '{}') AS "propertyIds"
+                       FILTER (WHERE pa.property_id IS NOT NULL), '{}') AS "propertyIds",
+              pk.first IS NOT NULL AS "hasPasskey",
+              to_json(pk.first) #>> '{}' AS "passkeyAddedAt"
        FROM "member" m
        JOIN "user" u ON u.id = m."userId"
+       LEFT JOIN LATERAL (SELECT min(p."createdAt") AS first FROM "passkey" p WHERE p."userId" = u.id) pk ON true
        LEFT JOIN property_access pa ON pa.member_id = m.id
        WHERE m."organizationId" = $1
-       GROUP BY m.id, u.id
+       GROUP BY m.id, u.id, pk.first
        ORDER BY m."createdAt", m.id`,
     ),
     scope.db.query<TeamInvitation>(

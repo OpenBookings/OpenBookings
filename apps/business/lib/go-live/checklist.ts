@@ -25,7 +25,8 @@ export type ChecklistRowId =
   | "house-rules"
   | "guest-phone"
   | "company"
-  | "team";
+  | "team"
+  | "team-passkeys";
 
 export type ChecklistRow = {
   id: ChecklistRowId;
@@ -57,6 +58,10 @@ export type ChecklistFacts = {
   cancellationChosen: boolean;
   /** A second member, or an invitation waiting. */
   teamStarted: boolean;
+  /** The organisation chose whether everyone needs a passkey (`auth_policy` has `requirePasskey`, true or false). */
+  teamPasskeysDecided: boolean;
+  /** The signed-in member is an owner or general manager (role owner/admin): only they decide it. */
+  canDecideTeamPasskeys: boolean;
   /**
    * No TIN/RSIN or registration number, or the registered address isn't
    * complete (Q5: hosts from the old flow).
@@ -125,6 +130,7 @@ const SHORT: Record<GoLiveBlocker, string> = {
   "guest-phone": "phone for guests",
   company: "company details",
   team: "team",
+  "team-passkeys": "team passkeys",
   stripe: "Stripe",
 };
 
@@ -241,9 +247,22 @@ export function checklistRows(facts: ChecklistFacts): ChecklistRow[] {
       required: false,
       done: facts.teamStarted,
     },
+    {
+      id: "team-passkeys",
+      title: "Team passkeys",
+      hint: "Decide if everyone needs one",
+      minutes: 1,
+      // The team section of the Security page.
+      href: "/account/security#team",
+      required: false,
+      done: facts.teamPasskeysDecided,
+    },
   ];
 
-  return rows.filter((row) => !(row.id === "guest-phone" || row.id === "company") || !row.done);
+  return rows.filter((row) => {
+    if (row.id === "team-passkeys") return facts.canDecideTeamPasskeys;
+    return !(row.id === "guest-phone" || row.id === "company") || !row.done;
+  });
 }
 
 /** "4 of 11": the onboarding steps plus the required rows. */

@@ -356,7 +356,7 @@ describe("what we keep about the people in the console", () => {
     expect(text).toContain("](https://business.openbookings.co/legal/host-privacy)");
     expect(text).toContain("Sign-in sessions are deleted when they expire");
     expect(text).toContain(`Team invitations are deleted ${INVITATION_RETENTION_DAYS} days after they're accepted or expire`);
-    expect(text).toContain(`The security log (sign-ins, team changes, payout account changes and opened guest details) is kept for ${SECURITY_LOG_RETENTION_YEARS} years`);
+    expect(text).toContain(`The security log (sign-ins, team changes, payout account changes, opened guest details and changes to security settings) is kept for ${SECURITY_LOG_RETENTION_YEARS} years`);
     expect(text).toContain(`Support conversations are deleted ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after their last message`);
     expect(text).toContain("Your answers while setting up a hotel are deleted when setup finishes.");
     expect(text).toContain(

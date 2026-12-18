@@ -8,6 +8,7 @@ import type { PropertyEditorData } from "@/app/(dashboard)/dashboard/listings/pr
 import { stripePhase, summariseStripeAccount, type StripeAccountLike } from "@/lib/stripe-readiness";
 import { storedCompanyProblems } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { companyRules } from "@/lib/onboarding/company-ids";
+import { canManageTeamIn } from "@/lib/team/rules";
 import {
   checklistProgress,
   checklistRows,
@@ -38,6 +39,8 @@ export type PropertyFacts = {
   touristTaxRules: number;
   cancellationChosen: boolean;
   teamStarted: boolean;
+  /** `org_profile.auth_policy ? 'requirePasskey'`: the team question was answered. */
+  teamPasskeysDecided: boolean;
   companyDetailsMissing: boolean;
   /** The details are there but fail the company step's current rules (storedCompanyProblems). */
   companyDetailsInvalid: boolean;
@@ -56,6 +59,7 @@ type FactsRow = {
   tourist_tax_rules: number;
   cancellation_chosen: boolean;
   team_started: boolean;
+  team_passkeys_decided: boolean;
   company_details_missing: boolean;
   company_legal_name: string | null;
   company_vat: string | null;
@@ -95,6 +99,7 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
                  WHERE i."organizationId" = p.organization_id AND i.status = 'pending' AND i."expiresAt" > now()
               )
             ) AS team_started,
+            COALESCE(op.auth_policy ? 'requirePasskey', false) AS team_passkeys_decided,
             (
               ${blank("op.tin")}
               OR bp.organization_id IS NULL
@@ -136,6 +141,7 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
     touristTaxRules: Number(row.tourist_tax_rules),
     cancellationChosen: row.cancellation_chosen,
     teamStarted: row.team_started,
+    teamPasskeysDecided: row.team_passkeys_decided,
     companyDetailsMissing: missing,
     companyDetailsInvalid:
       !missing &&
@@ -151,6 +157,22 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
         }),
       ).length > 0,
   };
+}
+
+/** Owner or general manager (member role owner/admin, possibly comma-joined) of the organisation. */
+export async function loadCanDecideTeamPasskeys(
+  db: Queryable,
+  userId: string | undefined,
+  organizationId: string | null,
+): Promise<boolean> {
+  if (!userId || !organizationId) return false;
+  const { rows } = await db.query(`SELECT role FROM "member" WHERE "userId" = $1 AND "organizationId" = $2`, [
+    userId,
+    organizationId,
+  ]);
+  const role = (rows[0] as { role: string } | undefined)?.role ?? null;
+  // Nobody decides for the shared demo organisation (canManageTeamIn).
+  return canManageTeamIn(organizationId, role);
 }
 
 /**
@@ -240,6 +262,11 @@ export async function loadGoLiveState(
     loadReadiness(deps.db, propertyId, deps.env),
   ]);
   if (!property) return null;
+  const canDecideTeamPasskeys = await loadCanDecideTeamPasskeys(
+    deps.db,
+    (session as { user?: { id?: string } }).user?.id,
+    property.organizationId,
+  );
   const stripe = await loadStripeState(property.stripeAccountId, deps.retrieveAccount, opts.stripeTimeoutMs);
 
   const facts: ChecklistFacts = {
@@ -250,6 +277,8 @@ export async function loadGoLiveState(
     touristTaxRules: property.touristTaxRules,
     cancellationChosen: property.cancellationChosen,
     teamStarted: property.teamStarted,
+    teamPasskeysDecided: property.teamPasskeysDecided,
+    canDecideTeamPasskeys,
     companyDetailsMissing: property.companyDetailsMissing,
     companyDetailsInvalid: property.companyDetailsInvalid,
     readiness,

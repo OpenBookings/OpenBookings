@@ -7,6 +7,8 @@ import { query, withTransaction } from "@openbookings/db";
 import { auth, getServerSession } from "@/lib/auth";
 import { checkAssignment, checkTarget, TEAM_ERRORS, type TeamError } from "@/lib/team/rules";
 import { teamScope, type TeamScope } from "@/lib/team/server";
+import { toStepUpResult } from "@/lib/security/action-result";
+import { resetMemberPasskeys } from "@/lib/security/actions";
 
 /**
  * The Team page's actions. Every one re-derives the org and the actor's role
@@ -258,6 +260,23 @@ export async function cancelInvitation(invitationId: string): Promise<TeamResult
   }
 
   await audit(scope, "member.invitation-cancelled", null, { invitationId });
+  revalidatePath(TEAM_PATH);
+  return OK;
+}
+
+/**
+ * Take a member's passkeys, backup codes and sessions away, so they sign in
+ * with an email link and add a new passkey. The rules (owners and general
+ * managers only, never yourself, only an owner resets an owner, the last
+ * owner or GM with a passkey keeps theirs, a fresh passkey check) and the
+ * audit row live in the security action; this only puts its answer in the
+ * page's shape, so STEP_UP_REQUIRED becomes the passkey prompt.
+ */
+export async function resetPasskeys(memberId: string): Promise<TeamResult> {
+  const scope = await managerScope();
+  if (!scope) return fail("not_allowed");
+  const result = toStepUpResult(await resetMemberPasskeys(memberId));
+  if (!result.ok) return result;
   revalidatePath(TEAM_PATH);
   return OK;
 }

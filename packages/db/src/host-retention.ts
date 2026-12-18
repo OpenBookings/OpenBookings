@@ -23,8 +23,10 @@ export const SECURITY_LOG_RETENTION_YEARS = 2;
 /**
  * The audit_log actions that make up the security log, as LIKE patterns:
  * sign-ins with IP address and browser and wrong second-factor codes
- * (`auth.*`), team changes (`member.*`), payout account changes (`payout.*`)
- * and opened guest details (`booking.glass-broken`).
+ * (`auth.*`), team changes (`member.*`), payout account changes (`payout.*`),
+ * changes to security settings (`security.*`: passkey resets, new backup
+ * codes, the team's passkey setting) and opened guest details
+ * (`booking.glass-broken`).
  *
  * Everything else stays, apart from the enquiry notes below: the agreement
  * evidence (`org.provisioned`, `rates.inclusive-confirmed`, and the old
@@ -36,7 +38,7 @@ export const SECURITY_LOG_RETENTION_YEARS = 2;
  * `auth.sign-in` from the same browser, so a browser not used for 2 years
  * counts as new again and its next sign-in sends an alert.
  */
-export const SECURITY_LOG_ACTIONS = ["auth.%", "member.%", "payout.%", "booking.glass-broken"] as const;
+export const SECURITY_LOG_ACTIONS = ["auth.%", "member.%", "payout.%", "security.%", "booking.glass-broken"] as const;
 
 /**
  * The note that a hotel below the room minimum asked to hear from us

@@ -13,7 +13,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { BackupCodesReveal } from "@/components/security/backup-codes-reveal";
 import { runAction } from "@/lib/run-action";
+import { STALE_CODES_CODE } from "@/lib/security/passkey-flow";
 import { DANGER_OUTLINE, PendingButton } from "./pending-button";
 
 /** Longest label a passkey can be given on this page. */
@@ -25,20 +27,29 @@ const SUGGESTIONS = ["iPhone", "Security key", "Work laptop"];
  * What a dialog's action came to. Not ok without an error means nothing
  * happened and nothing needs saying: the host dismissed a prompt.
  */
-export type ActionResult = { ok: true } | { ok: false; error?: string };
+export type ActionResult = { ok: true } | { ok: false; error?: string; code?: string };
 
 function Shell({
   open,
   onClose,
+  wide = false,
   children,
 }: {
   open: boolean;
-  onClose: () => void;
+  /** Left out, the dialog only closes from its own buttons. */
+  onClose?: () => void;
+  wide?: boolean;
   children: React.ReactNode;
 }) {
+  const hold = onClose ? undefined : (event: Event) => event.preventDefault();
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent showCloseButton={false} className="gap-5 rounded-2xl bg-card p-7 sm:max-w-[460px]">
+    <Dialog open={open} onOpenChange={(next) => !next && onClose?.()}>
+      <DialogContent
+        showCloseButton={false}
+        onEscapeKeyDown={hold}
+        onInteractOutside={hold}
+        className={`gap-5 rounded-2xl bg-card p-7 ${wide ? "sm:max-w-[540px]" : "sm:max-w-[460px]"}`}
+      >
         {/* Mounted only while open, so nothing typed survives into the next one. */}
         {open ? children : null}
       </DialogContent>
@@ -257,5 +268,146 @@ export function LastPasskeyDialog({
         </PendingButton>
       </DialogFooter>
     </Shell>
+  );
+}
+
+/**
+ * "Get new codes" while unused ones exist: say what stops working first.
+ * `onConfirm` moves the page on to the codes itself, so nothing closes here
+ * on success.
+ */
+export function NewCodesDialog({
+  open,
+  unused,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  unused: number;
+  onConfirm: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  return (
+    <Shell open={open} onClose={onClose}>
+      <NewCodesBody unused={unused} onConfirm={onConfirm} onClose={onClose} />
+    </Shell>
+  );
+}
+
+function NewCodesBody({
+  unused,
+  onConfirm,
+  onClose,
+}: {
+  unused: number;
+  onConfirm: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  const { pending, error, start } = useAction(onConfirm, () => {});
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Get new backup codes?</DialogTitle>
+        <DialogDescription>
+          Your {unused} unused {unused === 1 ? "code stops" : "codes stop"} working straight away.
+        </DialogDescription>
+      </DialogHeader>
+      <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">
+        {error}
+      </p>
+      <DialogFooter>
+        <PendingButton variant="outline" onClick={onClose}>
+          Cancel
+        </PendingButton>
+        <PendingButton pending={pending} onClick={() => void start()}>
+          Get new codes
+        </PendingButton>
+      </DialogFooter>
+    </>
+  );
+}
+
+/**
+ * A set of codes, shown once, with the same codes card as the setup page. It
+ * closes through Done, which needs "I've saved these codes" ticked: the codes
+ * count as saved from then on. If recording the tick fails, a Close appears
+ * that closes without it (the "Backup codes saved" step stays open). If
+ * another tab replaced this set meanwhile (STALE_CODES), the codes no longer
+ * work: they are hidden, with no copy or download, and only Close is left.
+ */
+export function BackupCodesDialog({
+  codes,
+  email,
+  first = false,
+  onDone,
+  onClose,
+}: {
+  /** The codes; null keeps the dialog closed. */
+  codes: string[] | null;
+  email: string | null;
+  /** The first set, right after the first passkey: not "new" codes. */
+  first?: boolean;
+  /** Records the tick. */
+  onDone: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  return (
+    <Shell open={codes !== null} wide>
+      {codes ? <CodesBody codes={codes} email={email} first={first} onDone={onDone} onClose={onClose} /> : null}
+    </Shell>
+  );
+}
+
+function CodesBody({
+  codes,
+  email,
+  first,
+  onDone,
+  onClose,
+}: {
+  codes: string[];
+  email: string | null;
+  first: boolean;
+  onDone: () => Promise<ActionResult>;
+  onClose: () => void;
+}) {
+  const [saved, setSaved] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const [stale, setStale] = React.useState(false);
+  const { pending, error, start } = useAction(async () => {
+    const result = await onDone();
+    if (!result.ok) {
+      setFailed(true);
+      if (result.code === STALE_CODES_CODE) setStale(true);
+    }
+    return result;
+  }, onClose);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{first ? "Save your backup codes" : "Your new backup codes"}</DialogTitle>
+        <DialogDescription>
+          {first
+            ? "If you lose your passkey, each code signs you in once. We only show them now."
+            : "Each code signs you in once. We only show them now."}
+        </DialogDescription>
+      </DialogHeader>
+      {stale ? null : (
+        <BackupCodesReveal codes={codes} email={email ?? ""} saved={saved} onSavedChange={setSaved} />
+      )}
+      <p aria-live="polite" className="text-[13px] text-(--red-11) empty:hidden">
+        {error}
+      </p>
+      <DialogFooter>
+        {failed ? (
+          <PendingButton variant="outline" disabled={pending} onClick={onClose}>
+            Close
+          </PendingButton>
+        ) : null}
+        <PendingButton disabled={!saved || stale} pending={pending} onClick={() => void start()}>
+          Done
+        </PendingButton>
+      </DialogFooter>
+    </>
   );
 }

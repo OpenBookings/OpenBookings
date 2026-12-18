@@ -33,6 +33,8 @@ function facts(done: boolean): ChecklistFacts {
     touristTaxRules: done ? 1 : 0,
     cancellationChosen: done,
     teamStarted: false,
+    teamPasskeysDecided: false,
+    canDecideTeamPasskeys: true,
     companyDetailsMissing: false,
     companyDetailsInvalid: false,
     readiness: [],

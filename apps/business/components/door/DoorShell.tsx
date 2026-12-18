@@ -11,7 +11,18 @@ import { DoorArt, type DoorState } from "./PeepholeDoor";
  * on the host login's backdrop, and the logo takes the corner the guest
  * site's nav has.
  */
-export async function DoorShell({ state, room, children }: { state?: DoorState; room?: string; children: React.ReactNode }) {
+export async function DoorShell({
+  state,
+  room,
+  art,
+  children,
+}: {
+  state?: DoorState;
+  room?: string;
+  /** Replaces the door on top; `null` when the children draw it themselves (a card whose door changes state). */
+  art?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const { backdrop } = await cookies().then((jar) => getBackdrop(jar.get(BACKDROP_COOKIE)?.value));
   return (
     <div className="fixed inset-0 overflow-y-auto bg-background font-sans text-white">
@@ -37,7 +48,7 @@ export async function DoorShell({ state, room, children }: { state?: DoorState; 
       </div>
       <main className="relative z-10 mx-auto flex max-w-[420px] flex-col px-4 pt-28 pb-20 sm:pt-32 md:pt-36">
         <section className="peephole-card flex flex-col items-center rounded-[28px] border border-white/15 bg-black/45 px-6 pt-9 pb-7 text-center shadow-2xl backdrop-blur-md sm:px-8">
-          <DoorArt state={state} room={room} />
+          {art === undefined ? <DoorArt state={state} room={room} /> : art}
           {children}
         </section>
       </main>

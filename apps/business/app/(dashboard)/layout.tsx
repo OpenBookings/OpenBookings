@@ -2,7 +2,6 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { DashboardSidebar } from "@/components/dashboard/sidebar-08/app-sidebar";
 import { SessionEntryOverlay } from "@/components/SessionEntryOverlay";
 import { CurrentPropertyWatch } from "@/components/dashboard/current-property-watch";
-import { PasskeyNudge } from "@/components/dashboard/passkey-nudge";
 import { SupportPanel } from "@/components/support/support-panel";
 import { SupportProvider } from "@/components/support/support-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -47,7 +46,6 @@ export default async function DashboardLayout({
       />
       <SidebarInset>
         <CurrentPropertyWatch renderedPropertyId={propertyId} />
-        <PasskeyNudge />
         {children}
       </SidebarInset>
       {/* Mounted here, not per page, so a chat survives navigation. */}

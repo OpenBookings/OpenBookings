@@ -36,7 +36,14 @@ import { RadioGroup, RadioGroupCard } from "@/components/ui/radio-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Team, TeamMember } from "@/lib/team/server";
-import { cancelInvitation, inviteMember, removeMember, updateMember, type TeamResult } from "../_lib/actions";
+import {
+  cancelInvitation,
+  inviteMember,
+  removeMember,
+  resetPasskeys,
+  updateMember,
+  type TeamResult,
+} from "../_lib/actions";
 
 const dateLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -44,6 +51,7 @@ type Editing =
   | { kind: "invite" }
   | { kind: "edit"; member: TeamMember }
   | { kind: "remove"; member: TeamMember }
+  | { kind: "reset"; member: TeamMember }
   | null;
 
 /**
@@ -266,6 +274,11 @@ export function TeamManager({
             ? () => setEditing({ kind: "remove", member: editing.member })
             : undefined
         }
+        onResetPasskeys={
+          editing?.kind === "edit" && canTouch(editing.member) && editing.member.hasPasskey
+            ? () => setEditing({ kind: "reset", member: editing.member })
+            : undefined
+        }
         onSubmit={async (values) => {
           const done =
             editing?.kind === "edit"
@@ -310,6 +323,37 @@ export function TeamManager({
         </AlertDialogContent>
       </AlertDialog>
 
+      <AlertDialog open={editing?.kind === "reset"} onOpenChange={(open) => !open && !busy && setEditing(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Reset {editing?.kind === "reset" ? `${editing.member.name}’s` : "their"} passkeys?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes their passkeys and backup codes and signs them out everywhere. They sign in
+              with an email link and add a new passkey. Not possible if they also work at another hotel.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={busy}
+              onClick={async (event) => {
+                event.preventDefault();
+                if (editing?.kind !== "reset") return;
+                const member = editing.member;
+                if (await perform(() => resetPasskeys(member.memberId), `${member.name}’s passkeys were reset`)) {
+                  setEditing(null);
+                }
+              }}
+            >
+              Reset passkeys
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {stepUpDialog}
     </Tabs>
   );
@@ -325,6 +369,8 @@ function AccessDialog(props: {
   onCompareRoles: () => void;
   /** Set when the person may be removed: opens the remove confirmation. */
   onRemove?: () => void;
+  /** Set when the person's passkeys may be reset: opens that confirmation. */
+  onResetPasskeys?: () => void;
   onSubmit: (values: { email: string; role: string; propertyIds: string[] }) => void;
 }) {
   const { member, properties } = props;
@@ -447,6 +493,26 @@ function AccessDialog(props: {
             })}
             </RadioGroup>
           </fieldset>
+
+          {member ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-3.5 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">Passkeys</p>
+                <p className="text-xs text-muted-foreground">
+                  {member.hasPasskey
+                    ? member.passkeyAddedAt
+                      ? `Has a passkey · added ${dateLabel.format(new Date(member.passkeyAddedAt))}`
+                      : "Has a passkey"
+                    : "No passkey yet"}
+                </p>
+              </div>
+              {props.onResetPasskeys ? (
+                <Button type="button" variant="outline" size="sm" onClick={props.onResetPasskeys} disabled={props.busy}>
+                  Reset passkeys
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           <DialogFooter className="sm:justify-between">
             {props.onRemove ? (

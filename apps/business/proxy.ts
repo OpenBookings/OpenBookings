@@ -6,10 +6,11 @@ import { csrfRefusal } from "@openbookings/auth/same-origin";
 import { auth } from "@/lib/auth"; // from packages/auth
 import { getOnboardingFacts, wizardInProgress } from "@/lib/onboarding-facts";
 import { onboardingWallDecision } from "@/lib/onboarding-wall";
-import { headers } from "next/headers";
 import { withTransaction } from "@openbookings/db";
 import { propertyLinkRedirect } from "@/lib/property-link";
 import { ensureDemoMembership, isTestingMode } from "@openbookings/demo";
+import { readGateDecision } from "@/lib/security/gate";
+import { gateNeverRedirects, passkeyGateRedirect } from "@/lib/security/gate-redirect";
 
 const env = readAuthEnv();
 const secureCookies = env.AUTH_BASE_URL.startsWith("https://");
@@ -46,9 +47,8 @@ export async function proxy(request: NextRequest) {
   // wall, demo membership); API routes check their own session.
   if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
 
-  const rawSession = await auth.api.getSession({
-    headers: await headers(),
-  });
+  // The request's own headers: the same ones next/headers would return here.
+  const rawSession = await auth.api.getSession({ headers: request.headers });
 
   if (!rawSession) {
     const loginUrl = new URL("/login", request.url);
@@ -63,11 +63,27 @@ export async function proxy(request: NextRequest) {
     return redirectToLogin(request, false);
   }
 
+  // The passkey gate, ahead of everything else a page needs: a passkey holder
+  // whose session no factor has confirmed goes to /security/confirm, a member
+  // who must (or may) add a passkey to /security/setup, with the page asked
+  // for as ?next=. Read from the database on every page request, never the
+  // cookie cache, so a confirmation counts on the next request; server code
+  // reads it again through getServerSession(). Not passed on in a header: on
+  // a path this proxy skips, a client could send that header itself.
+  const path = request.nextUrl.pathname;
+  if (!gateNeverRedirects(path)) {
+    const decision = await readGateDecision(session);
+    // The session row is gone (a passkey reset, "sign out everywhere") while
+    // the cookie cache still carries it: signed out, cookies cleared.
+    if (decision === "signed-out") return redirectToLogin(request, true);
+    const gate = passkeyGateRedirect(decision, request.nextUrl);
+    if (gate) return NextResponse.redirect(new URL(gate, request.url));
+  }
+
   // Route users to the right side of the onboarding wall here, before any
   // page renders: redirect()s inside pages that sit under a loading.tsx
   // boundary get turned into streamed client-side redirects, which trips a
   // React bug during chained navigations (vercel/next.js#63121).
-  const path = request.nextUrl.pathname;
   if (path.startsWith("/dashboard") || path.startsWith("/onboarding")) {
     const facts = await getOnboardingFacts(session.user.id);
     // Testing mode: every host owns the demo organisation. Added here, ahead
@@ -109,6 +125,9 @@ export const config = {
     // Signing in before accepting an invitation; /invite sits outside the
     // onboarding wall on purpose (a new team member has no org yet).
     "/invite/:path*",
+    // The passkey gate's own pages: they need a sign-in, and are never
+    // redirected by the gate (lib/security/gate-redirect.ts).
+    "/security/:path*",
     // The Host Agreement is for signed-in hosts only. Its pages check the
     // session again themselves (app/legal/host-agreement/_lib/render.tsx).
     // The Privacy notice for hosts (/legal/host-privacy) is left out on

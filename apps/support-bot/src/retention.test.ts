@@ -1,6 +1,11 @@
 import "./testing/mocks";
 import { describe, expect, it } from "bun:test";
-import { MAX_PAGES, conversationCutoff, purgeOldSupportConversations } from "./retention";
+
+// Imported after the mocks are registered, like index.test.ts and process.test.ts:
+// a static import is loaded before mocks.ts runs, so the real Chatwoot client
+// would be cached for every later file in this bun process (index.test.ts's
+// retention route then answers 503 when this file happens to run first).
+const { MAX_PAGES, conversationCutoff, purgeOldSupportConversations } = await import("./retention");
 
 /** A Chatwoot double with a fixed result per filter page. */
 function fakeChatwoot(opts: {

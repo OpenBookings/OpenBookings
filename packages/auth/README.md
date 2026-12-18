@@ -52,20 +52,22 @@ Safari add to `/etc/hosts`:
 Signing in on one dev app must leave the other unauthenticated — if it
 doesn't, the boundary is broken.
 
-**OAuth redirect URIs**: the Google (both clients) and Apple
-apps need the new dev callback origins registered, e.g.
-`http://app.localhost:3002/api/auth/callback/google` and
-`http://business.localhost:3001/api/auth/callback/google` (same pattern per
-provider). Until then, magic-link sign-in works unchanged in dev.
+**OAuth redirect URIs**: the guest Google and Apple apps need the new dev
+callback origins registered, e.g.
+`http://app.localhost:3002/api/auth/callback/google` (same pattern per
+provider). Until then, magic-link sign-in works unchanged in dev. Hosts have
+no OAuth sign-in.
 
 ## Host sign-in methods
 
-Magic link, Google, and passkeys (the login page has a "Sign in with a
-passkey" button next to the automatic prompt / autofill). There is no
+Passkeys (the login page has a "Sign in with a passkey" button next to the
+automatic prompt / autofill) and magic link. Google sign-in for hosts was
+removed (migration `0076` deleted the stored host Google `account` rows and
+the Google profile picture; hosts sign in with a magic link to the same
+address, which reaches the same account). There is no
 Microsoft sign-in: it was removed, because a multi-tenant Entra app cannot
 vouch for an email address, and verifying it needed optional ID-token claims
-that tenants control. Hosts who used it sign in with a magic link to the same
-address, which reaches the same account. The `account.tenant_id` column from
+that tenants control. The `account.tenant_id` column from
 migration `0010_microsoft_tenant.sql` is now unused and can be dropped.
 
 ## Account linking
@@ -87,17 +89,56 @@ guest/host account") instead of a raw Postgres unique-violation error.
 
 ## Passkeys, step-up, and recovery (host portal)
 
-**Factors**: passkey (`@better-auth/passkey`) with TOTP two-factor as
-fallback. Recovery/backup codes come from the twoFactor plugin — generated
-when a host enables two-factor; the passkey plugin has none (verified
-against plugin source).
+**Factors**: passkey (`@better-auth/passkey`) and our own backup codes
+(`backup-codes.ts`). Only a passkey counts for the team requirement and the
+"at least one owner or general manager with a passkey" rule. An authenticator
+app (TOTP, the twoFactor plugin) set up earlier still confirms risky actions,
+but setup is no longer offered and it never counts for those rules.
 
-**Enrollment UX** (UI still to build — see follow-up tasks): prompt after
-first host sign-in; push adding a second passkey on a different device.
-Enrollment copy must say passkeys sync via iCloud Keychain / Google
-Password Manager — most users assume they are device-bound. An org can set
-`org_profile.auth_policy = '{"requirePasskey": true}'` to block members
-from deleting their last passkey (enforced server-side).
+**Backup codes.** 10 per set, single-use, 16 characters
+(`xxxx-xxxx-xxxx-xxxx`, about 79 bits), shown once and stored only as plain
+SHA-256 hashes. There is no secret key, so rotating `BETTER_AUTH_SECRET` never
+invalidates them, and at this length a leaked hash can't be brute-forced.
+A code is consumed atomically (single-use under concurrency) and counts as a
+factor check. A new set replaces the old one (needs a passkey check).
+
+**Enrolment.** Onboarding has no passkey step (still Company, Hotel,
+Agreement, Payments). A new account adds a passkey and saves the backup codes
+right after its first sign-in with a login link, before onboarding, with no
+"Not now". Someone who signs in with a pending invitation accepts it first;
+then the hotel's setting decides whether they must add a passkey or may skip
+with "Not now" (the skip is `"user".passkey_setup_skipped_at`). The team
+question (`Require passkeys for everyone on your team?`, stored as
+`org_profile.auth_policy = '{"requirePasskey": true|false}'`) is an optional
+"Team passkeys" row on the Overview checklist for owners and general managers.
+It links to the Security page: "Require for everyone" or "Keep it optional",
+later a switch. Until they choose, passkeys are optional for the team. Copy must say
+passkeys sync via iCloud Keychain / Google Password Manager: most users
+assume they are device-bound.
+
+**The gate** (`passkey-gate.ts`, `passkey-gate-hook.ts`). One SQL read gives
+the facts and `passkeyGateDecision` turns them into `allow`, `confirm`,
+`setup-required` or `setup-optional`:
+
+- a user with a passkey whose session has no factor check yet gets `confirm`
+  (a login link alone is not enough: confirm with the passkey or a backup
+  code); the confirm page, `/security/confirm`, only offers that and sign-out;
+- a user without one gets `setup-required` when any of their hotels requires
+  passkeys, or when they are an owner or general manager of a hotel where no
+  owner or general manager has a passkey; otherwise `setup-optional` (a
+  member of a finished hotel who hasn't skipped) or `allow`;
+- impersonation sessions and the demo organisation are never gated.
+
+The proxy (`apps/business/proxy.ts`, Node.js runtime) enforces it on pages.
+Only the setup and confirm screens' server actions may use the gate-aware
+session (`getSessionForGate`); every ordinary dashboard action must use the
+normal session, or it would work for a gated user. The confirm action's backup
+code path is a server action, not a Better Auth endpoint, so it never passes
+the before-hook.
+
+**Invariant guard** (`last-passkey-holder.ts`): removing or demoting the last
+owner or general manager who holds a passkey is refused, as is deleting one's
+own last passkey, until another owner or general manager has one.
 
 **Two clocks.** `lastVerifiedAt` (below) is stamped at every sign-in, and
 hosts sign in by magic link or OAuth, so on its own "recently verified" can
@@ -142,14 +183,15 @@ must call `isStepUpFresh` when they are built. Everything else (bookings,
 rates, ARI, messaging, property content, statements) runs on a normal
 session.
 
-**Recovery ladder** (staff runbook):
-1. Another org admin triggers re-enrollment — covers most multi-person
-   hotels.
-2. Recovery codes issued at two-factor enrollment.
-3. Email recovery with a 24–72h cooldown before the new credential can
-   authorize payout changes; notify all owners/admins immediately; keep
-   the old passkey valid during the window so a real owner can cancel.
-4. Manual verification by staff: KvK number, Stripe account holder name,
+**Recovery ladder** (what hosts are told, and the staff runbook):
+1. A synced passkey (iCloud Keychain, Google Password Manager) on the new
+   device: nothing to do.
+2. A backup code: confirms the login link and satisfies step-up, so they can
+   add a new passkey and make a new set of codes.
+3. Another owner or general manager resets the member's passkeys and backup
+   codes from the Team page. The member then signs in with a login link and
+   adds a new passkey.
+4. Support. Manual verification by staff: KvK number, Stripe account holder name,
    last payout amount and date, recent booking reference. Identity
    documents alone are NOT sufficient — they prove who someone is, not
    that they control this account. Log everything to audit_log.

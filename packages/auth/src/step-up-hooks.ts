@@ -26,7 +26,11 @@ type StepUpState = {
 export type StepUpStore = {
   /** Read from the database, never the cookie cache. Null when the row is gone. */
   getState: (sessionId: string) => Promise<StepUpState | null>;
-  /** Start both clocks on this session. */
+  /**
+   * Start both clocks on this session. Never on an impersonation session:
+   * staff acting as a host must not get past step-up with the host's factor
+   * (see stampSessionFactor).
+   */
   stampFactor: (sessionId: string) => Promise<void>;
   /** Delete a session that a re-verification has replaced. */
   retireSession: (sessionId: string) => Promise<void>;
@@ -35,6 +39,27 @@ export type StepUpStore = {
   recordFactorFailure: (userId: string) => Promise<void>;
 };
 
+/**
+ * The stamp, as the database store runs it. An impersonation session
+ * (`impersonatedBy` set) is skipped: the hooks would otherwise stamp it after
+ * /two-factor/verify-totp or /two-factor/verify-backup-code with the host's
+ * code, and it could then add its own passkey, invite or change the email.
+ * Returns whether a session was stamped.
+ */
+export async function stampSessionFactor(
+  db: { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> },
+  sessionId: string,
+): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE "session"
+        SET "lastVerifiedAt" = NOW(), "lastFactorVerifiedAt" = NOW()
+      WHERE id = $1 AND "impersonatedBy" IS NULL
+      RETURNING id`,
+    [sessionId],
+  );
+  return rows.length > 0;
+}
+
 /** Wrong codes allowed from a signed-in session before further tries are refused. */
 export const MAX_FACTOR_FAILURES = 5;
 
@@ -42,6 +67,7 @@ const STEP_UP_MESSAGE =
   "This action requires recent verification. Confirm with your passkey or authenticator code and try again.";
 
 const PASSKEY_VERIFY = "/passkey/verify-authentication";
+const PASSKEY_REGISTER = "/passkey/verify-registration";
 const CODE_VERIFY = ["/two-factor/verify-totp", "/two-factor/verify-backup-code"];
 
 /**
@@ -101,6 +127,20 @@ export function createStepUpHooks(store: StepUpStore) {
     },
 
     async after(ctx: HookContext): Promise<void> {
+      // Adding a passkey is a factor check on the session that added it: the
+      // device ceremony just proved the authenticator. Without the stamp the
+      // passkey gate would send that session to "confirm" at once (it now
+      // holds a passkey and no stamp). It adds no power: a factor holder
+      // needed a fresh stamp to register (before() gates the options), and a
+      // host without one could sign in with the new passkey straight away.
+      // Only on success, and only the request's own session.
+      if (ctx.path === PASSKEY_REGISTER) {
+        if (failed(ctx.context.returned)) return;
+        const requestSession = await getSessionFromCtx(ctx).catch(() => null);
+        if (requestSession) await store.stampFactor(requestSession.session.id);
+        return;
+      }
+
       if (!(STEP_UP_REFRESH_PATHS as readonly string[]).includes(ctx.path)) return;
 
       // The session the request arrived with (its cookie), and the one the

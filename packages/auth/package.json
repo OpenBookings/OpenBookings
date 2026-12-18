@@ -13,7 +13,12 @@
     "./same-origin": "./src/same-origin.ts",
     "./magic-link-confirm": "./src/magic-link-confirm.ts",
     "./invitation": "./src/invitation.ts",
-    "./names": "./src/names.ts"
+    "./names": "./src/names.ts",
+    "./backup-codes": "./src/backup-codes.ts",
+    "./step-up-hooks": "./src/step-up-hooks.ts",
+    "./passkey-gate": "./src/passkey-gate.ts",
+    "./shared": "./src/shared.ts",
+    "./last-passkey-holder": "./src/last-passkey-holder.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000",
@@ -29,6 +34,7 @@
   },
   "devDependencies": {
     "@openbookings/config": "workspace:*",
+    "@openbookings/db": "workspace:*",
     "@types/bun": "^1.4.5",
     "@types/pg": "^8.23.1",
     "typescript": "^5.9.3"

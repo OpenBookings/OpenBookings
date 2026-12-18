@@ -18,11 +18,13 @@ import {
   type BaseAuthConfig,
 } from "./shared";
 import { locationFromHeaders, type SignInLocation } from "./location";
-import { createStepUpHooks } from "./step-up-hooks";
+import { createStepUpHooks, stampSessionFactor } from "./step-up-hooks";
 import { passkeyAccountName } from "./passkey-account-name";
 import { refuseLastPasskeyRemoval } from "./last-passkey";
+import { refuseRemovingLastPasskeyHolder } from "./last-passkey-holder";
+import { refuseWhileGated } from "./passkey-gate-hook";
+import { readPasskeyGateFacts } from "./passkey-gate";
 import { reassignPropertiesFromFormerOwner } from "./owner-sync";
-import { namesFromGoogle } from "./names";
 import { HOST_MAGIC_LINK_CONFIRM_PATH, magicLinkConfirmTarget } from "./magic-link-confirm";
 import { INVITATION_EXPIRES_IN_SECONDS } from "./invitation";
 
@@ -42,8 +44,6 @@ export type SecurityAlert = {
 };
 
 export type HostAuthConfig = BaseAuthConfig & {
-  googleClientId?: string;
-  googleClientSecret?: string;
   /**
    * Sign-in from a device with no prior sign-in on record notifies all org
    * owners (task 17). Optional so tests and tooling can construct the
@@ -158,12 +158,7 @@ export function createHostAuth(config: HostAuthConfig) {
       return result.rows[0] ?? null;
     },
     stampFactor: async (sessionId) => {
-      await pool.query(
-        `UPDATE "session"
-           SET "lastVerifiedAt" = NOW(), "lastFactorVerifiedAt" = NOW()
-         WHERE id = $1`,
-        [sessionId],
-      );
+      await stampSessionFactor(pool, sessionId);
     },
     retireSession: async (sessionId) => {
       await pool.query(`DELETE FROM "session" WHERE id = $1`, [sessionId]);
@@ -320,7 +315,16 @@ export function createHostAuth(config: HostAuthConfig) {
           ctx.context.baseURL,
         );
         if (confirm) throw ctx.redirect(confirm);
-        // First: the demo organisation's member list is not for hosts to read.
+        // First: the passkey gate (passkey-gate-hook.ts). A session that must
+        // confirm with its passkey, or add one, reaches only the endpoints that
+        // get it there.
+        await refuseWhileGated(ctx, (input) =>
+          readPasskeyGateFacts(
+            async <T>(text: string, values: unknown[]) => (await pool.query(text, values)).rows as T[],
+            input,
+          ),
+        );
+        // Then: the demo organisation's member list is not for hosts to read.
         // The session is looked up only when the request names no organisation
         // (Better Auth then falls back to the active one).
         const activeOrganizationId =
@@ -340,6 +344,43 @@ export function createHostAuth(config: HostAuthConfig) {
           );
           return Number(count.rows[0]?.n ?? 0);
         });
+        // Every hotel keeps an owner or general manager with a passkey.
+        await refuseRemovingLastPasskeyHolder(
+          ctx,
+          async (organizationId, excludingUserId) => {
+            const count = await pool.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM "member" m
+                WHERE m."organizationId" = $1 AND m."userId" <> $2
+                  AND m.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
+                  AND EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = m."userId")`,
+              [organizationId, excludingUserId],
+            );
+            return Number(count.rows[0]?.n ?? 0);
+          },
+          {
+            findMember: async (organizationId, ref) => {
+              const found = await pool.query<{ userId: string; role: string; hasPasskey: boolean }>(
+                `SELECT m."userId", m.role,
+                        EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = m."userId") AS "hasPasskey"
+                   FROM "member" m JOIN "user" u ON u.id = m."userId"
+                  WHERE m."organizationId" = $1 AND (m.id = $2 OR lower(u.email) = lower($2))
+                  LIMIT 1`,
+                [organizationId, ref],
+              );
+              return found.rows[0] ?? null;
+            },
+            holderOrganizations: async (userId) => {
+              const found = await pool.query<{ organizationId: string }>(
+                `SELECT m."organizationId" FROM "member" m
+                  WHERE m."userId" = $1
+                    AND m.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
+                    AND EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = m."userId")`,
+                [userId],
+              );
+              return found.rows.map((r) => r.organizationId);
+            },
+          },
+        );
         // Step-up gate: see step-up-hooks.ts.
         await stepUp.before(ctx);
         // Last: everything above only refuses, this rewrites the request.
@@ -460,28 +501,13 @@ export function createHostAuth(config: HostAuthConfig) {
       // plugin exposes none — verified against plugin source).
       twoFactor({
         issuer: "OpenBookings",
-        // Hosts sign in with magic link or OAuth and have no password;
+        // Hosts sign in with magic link or passkey and have no password;
         // without this, /two-factor/enable would demand one. Users who do
         // have a credential account still must provide their password
         // (shouldRequirePassword checks per-user).
         allowPasswordless: true,
       }),
     ],
-    socialProviders: {
-      ...(config.googleClientId && config.googleClientSecret
-        ? {
-          google: {
-            clientId: config.googleClientId,
-            clientSecret: config.googleClientSecret,
-            // Google reports a trustworthy email_verified; no session
-            // without it.
-            requireEmailVerification: true,
-            // Shapes the user on creation only; overrideUserInfoOnSignIn stays off.
-            mapProfileToUser: (profile) => namesFromGoogle(profile) ?? {},
-          },
-        }
-        : {}),
-    },
     trustedOrigins: config.trustedOrigins ?? [],
     // The stock impersonation route takes no reason and writes no audit_log
     // row. It stays callable server-side (auth.api.impersonateUser, which is

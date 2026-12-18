@@ -46,6 +46,11 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   OpenAI-compatible server (Ollama, vLLM). A conversation stays on one model and moves to the next
   only when that model is down or refuses the key. The usage record says which model answered
   (`model_ref`, migration `0067`). `scripts/check-models.ts` checks a model before it's added.
+- Host passkeys: a new host adds a passkey and saves ten single-use backup codes right after their
+  first sign-in, before onboarding. Hosts with a passkey who sign in with an email link confirm with
+  the passkey or a backup code. Every hotel keeps at least one owner or general manager with a
+  passkey; owners and general managers can require passkeys for the whole team (optional "Team
+  passkeys" checklist row, Security page) and reset a member's passkeys from the Team page.
 
 ### Changed
 
@@ -90,6 +95,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Removed
 
+- Google sign-in for hosts (the business app). Stored Google links and profile pictures of hosts are
+  deleted by migration 0076; hosts sign in with a passkey or an email link to the same address.
 - Renovate configuration (replaced by Dependabot).
 - The internal design notes under `docs/` (still available in the git history).
 

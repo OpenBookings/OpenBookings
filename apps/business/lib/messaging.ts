@@ -1,13 +1,15 @@
-import { auth } from "@/lib/auth";
-import { sessionForApp } from "@openbookings/auth/server";
+import { getServerSession } from "@/lib/auth";
 import { createMessagingRoutes } from "@openbookings/messaging";
 
 /**
- * Shared messaging route handlers, bound to this app's Better Auth instance.
- * sessionForApp re-checks account_type/portal on every call so a guest-app
- * cookie never resolves to a host session here.
+ * Shared messaging route handlers, bound to this app's session. Through
+ * getServerSession, like every other route: sessionForApp re-checks
+ * account_type/portal (a guest-app cookie never resolves to a host session
+ * here) and a session the passkey gate stops reads as signed out.
+ *
+ * The handlers run inside a route handler's request, so getServerSession reads
+ * the same headers they are given.
  */
 export const messagingRoutes = createMessagingRoutes({
-  getSession: async (headers) =>
-    sessionForApp(await auth.api.getSession({ headers }), "business"),
+  getSession: async () => getServerSession(),
 });

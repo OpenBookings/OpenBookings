@@ -4,7 +4,7 @@ import { FileTextIcon, UserRoundIcon, WalletCardsIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SectionLabel } from "@/components/dashboard/page-header";
 import { getServerSession } from "@/lib/auth";
-import { OnboardingBrand } from "../_components/brand";
+import { OnboardingBrand } from "@/components/onboarding/brand";
 import { getOnboardingContext, resolveOnboardingRedirect } from "../_lib/status";
 import { welcomeTitle } from "../_lib/welcome";
 import { WELCOME_PATH } from "../steps";

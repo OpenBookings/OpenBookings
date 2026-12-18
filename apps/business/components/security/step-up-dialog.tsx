@@ -23,7 +23,9 @@ type Action = () => Promise<Result>;
  *
  * `guard(action)` runs the action. If the server refuses it for want of a
  * recent verification, the dialog asks for one (passkey, authenticator code or
- * recovery code) and then runs the same action once more. The server decides;
+ * the authenticator's recovery code: Better Auth's two-factor backup codes,
+ * not the OpenBookings backup codes, which only work on the confirm screen)
+ * and then runs the same action once more. The server decides;
  * this only gives the host a way to satisfy it without losing what they were
  * doing.
  */
@@ -162,7 +164,7 @@ function StepUpBody({
               <label htmlFor="step-up-code" className="text-sm text-muted-foreground">
                 {mode === "totp"
                   ? "Enter the 6-digit code from your authenticator app"
-                  : "Enter a recovery code. Each one works once, so keep them for when you have nothing else."}
+                  : "Enter one of your authenticator app's recovery codes (not an OpenBookings backup code). Each one works once."}
               </label>
               <div className="flex gap-2">
                 <Input
@@ -197,7 +199,7 @@ function StepUpBody({
                   setError(null);
                 }}
               >
-                {mode === "totp" ? "Use a recovery code instead" : "Use an authenticator code instead"}
+                {mode === "totp" ? "Use an authenticator recovery code" : "Use an authenticator code instead"}
               </button>
             </div>
             ) : null}
