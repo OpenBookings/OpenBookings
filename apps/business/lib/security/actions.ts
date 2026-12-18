@@ -93,9 +93,13 @@ export async function confirmBackupCodesSaved() {
 export async function regenerateBackupCodes() {
   const session = await getServerSession();
   if (!session) return SIGNED_OUT;
-  return withTransaction((db) =>
-    regenerateBackupCodesFor(db, { userId: session.user.id, sessionId: session.session.id }),
-  );
+  const by = (session.session as { impersonatedBy?: unknown }).impersonatedBy;
+  const actor = {
+    userId: session.user.id,
+    sessionId: session.session.id,
+    impersonating: typeof by === "string" && by !== "",
+  };
+  return withTransaction((db) => regenerateBackupCodesFor(db, actor));
 }
 
 export async function confirmWithBackupCode(code: string) {

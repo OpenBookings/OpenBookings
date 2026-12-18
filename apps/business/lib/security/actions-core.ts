@@ -81,10 +81,17 @@ export async function issueFirstBackupCodesFor(
   return { ok: true, codes };
 }
 
+/**
+ * A new set, replacing the old. Backup codes stand in for a passkey, so a
+ * user without one gets none (an authenticator app alone is not enough), and
+ * an impersonator never takes a host's codes.
+ */
 export async function regenerateBackupCodesFor(
   db: Queryable,
   actor: Actor,
 ): Promise<{ ok: true; codes: string[] } | Failure> {
+  if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be created while impersonating.");
+  if (!(await hasPasskey(db, actor.userId))) return fail("PASSKEY_FIRST", STEP_UP_ERRORS.PASSKEY_FIRST);
   const refused = await freshFactor(db, actor.sessionId);
   if (refused) return refused;
   const codes = await replaceBackupCodes(actor.userId, db);
@@ -194,11 +201,12 @@ async function leavesOrgWithoutHolder(db: Queryable, targetUserId: string): Prom
   const { rows } = await db.query(
     `SELECT EXISTS (
        SELECT 1 FROM "member" m
-       WHERE m."userId" = $1 AND m."organizationId" <> $2 AND m.role IN ('owner', 'admin')
+       WHERE m."userId" = $1 AND m."organizationId" <> $2 AND m.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
          AND EXISTS (SELECT 1 FROM "passkey" tp WHERE tp."userId" = $1)
          AND NOT EXISTS (
            SELECT 1 FROM "member" h JOIN "passkey" hp ON hp."userId" = h."userId"
-           WHERE h."organizationId" = m."organizationId" AND h."userId" <> $1 AND h.role IN ('owner', 'admin')
+           WHERE h."organizationId" = m."organizationId" AND h."userId" <> $1
+             AND h.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
          )
      ) AS blocked`,
     [targetUserId, DEMO_ORG_ID],
@@ -207,9 +215,28 @@ async function leavesOrgWithoutHolder(db: Queryable, targetUserId: string): Prom
 }
 
 /**
+ * Whether the user is also a member of a hotel other than `orgId` (never
+ * counting the demo organisation). A reset takes away their passkeys
+ * everywhere, so one hotel may not decide it for another.
+ */
+async function worksAtAnotherHotel(db: Queryable, userId: string, orgId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM "member" WHERE "userId" = $1 AND "organizationId" <> $2 AND "organizationId" <> $3
+     ) AS other`,
+    [userId, orgId, DEMO_ORG_ID],
+  );
+  return (rows[0] as { other: boolean }).other;
+}
+
+export const OTHER_HOTEL_CODE = "OTHER_HOTEL";
+export const OTHER_HOTEL_MESSAGE = "They also work at another hotel. Ask them to use a backup code, or contact support.";
+
+/**
  * Take away a member's passkeys, backup codes and sessions, so they sign in
  * again and set up a new passkey. Run inside a transaction: the deletes and
- * the audit row land together.
+ * the audit row land together. The refusals that only read come before the
+ * step-up, so a certain refusal costs no passkey prompt.
  */
 export async function resetMemberPasskeysFor(
   db: Queryable,
@@ -233,12 +260,13 @@ export async function resetMemberPasskeysFor(
     return NOT_ALLOWED;
   }
 
-  const refused = await freshFactor(db, actor.sessionId);
-  if (refused) return refused;
-
+  if (await worksAtAnotherHotel(db, target.userId, actor.orgId)) return fail(OTHER_HOTEL_CODE, OTHER_HOTEL_MESSAGE);
   if (isHolderRole(target.role) && (await leavesOrgWithoutHolder(db, target.userId))) {
     return fail(LAST_PASSKEY_HOLDER_CODE, LAST_PASSKEY_HOLDER_MESSAGE);
   }
+
+  const refused = await freshFactor(db, actor.sessionId);
+  if (refused) return refused;
 
   await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [target.userId]);
   await db.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [target.userId]);

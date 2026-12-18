@@ -190,6 +190,22 @@ describeWithDb("host security actions against Postgres", () => {
     });
   });
 
+  test("regenerateBackupCodes: an authenticator app alone is not enough, and impersonation is refused; nothing written", async () => {
+    const totp = await ownerSetup({ withPasskey: false });
+    await db.query(`UPDATE "user" SET "twoFactorEnabled" = true WHERE id = $1`, [totp.userId]);
+    expect(await regenerateBackupCodesFor(db, { userId: totp.userId, sessionId: totp.sessionId })).toMatchObject({
+      code: "PASSKEY_FIRST",
+    });
+    expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [totp.userId])).toBe(0);
+
+    const host = await ownerSetup();
+    expect(
+      await regenerateBackupCodesFor(db, { userId: host.userId, sessionId: host.sessionId, impersonating: true }),
+    ).toMatchObject({ code: "IMPERSONATING" });
+    expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [host.userId])).toBe(0);
+    expect(await audits("security.backup-codes-regenerated")).toBe(0);
+  });
+
   test("confirmWithBackupCode: right code stamps the session; wrong and locked are refused", async () => {
     const u = await user();
     await passkey(u);
@@ -435,6 +451,65 @@ describeWithDb("host security actions against Postgres", () => {
     });
     expect(await n(`SELECT count(*)::text AS n FROM "passkey" WHERE "userId" = $1`, [a.userId])).toBe(1);
     expect(await audits("security.passkeys-reset")).toBe(0);
+  });
+
+  test("resetMemberPasskeys: LAST_PASSKEY_HOLDER counts a comma-joined 'admin,finance' role as a GM", async () => {
+    const a = await ownerSetup();
+    const gm = await user("gm");
+    await passkey(gm);
+    const gmMember = await join(a.orgId, gm, "admin,finance");
+    // The owner has no passkey of their own any more: the GM is the only holder.
+    await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [a.userId]);
+    await db.query(`UPDATE "user" SET "twoFactorEnabled" = true WHERE id = $1`, [a.userId]);
+    const ctx = { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId };
+    expect(await resetMemberPasskeysFor(db, ctx, gmMember)).toMatchObject({ code: "LAST_PASSKEY_HOLDER" });
+
+    // With the owner holding a passkey again, the 'admin,finance' GM counts as another holder.
+    await passkey(a.userId);
+    const owner2 = await user("o2");
+    await passkey(owner2);
+    const o2Member = await join(a.orgId, owner2, "owner");
+    expect(await resetMemberPasskeysFor(db, { ...ctx }, o2Member)).toEqual({ ok: true });
+  });
+
+  test("resetMemberPasskeys: OTHER_HOTEL when the target also works at another hotel, before any step-up", async () => {
+    // A stale actor: the refusal must come before the passkey prompt.
+    const a = await ownerSetup({ factorAgoMinutes: 30 });
+    const t = await user("t");
+    await passkey(t);
+    const tm = await join(a.orgId, t, "frontdesk");
+    await join(await org(), t, "manager");
+    const ctx = { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId };
+    expect(await resetMemberPasskeysFor(db, ctx, tm)).toEqual({
+      code: "OTHER_HOTEL",
+      error: "They also work at another hotel. Ask them to use a backup code, or contact support.",
+    });
+    expect(await n(`SELECT count(*)::text AS n FROM "passkey" WHERE "userId" = $1`, [t])).toBe(1);
+    expect(await audits("security.passkeys-reset")).toBe(0);
+  });
+
+  test("resetMemberPasskeys: a demo-org membership is not another hotel", async () => {
+    const a = await ownerSetup();
+    const t = await user("t");
+    await passkey(t);
+    const tm = await join(a.orgId, t, "frontdesk");
+    await org(DEMO_ORG_ID);
+    await join(DEMO_ORG_ID, t, "owner");
+    expect(
+      await resetMemberPasskeysFor(db, { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId }, tm),
+    ).toEqual({ ok: true });
+    expect(await n(`SELECT count(*)::text AS n FROM "passkey" WHERE "userId" = $1`, [t])).toBe(0);
+  });
+
+  test("resetMemberPasskeys: LAST_PASSKEY_HOLDER comes before the step-up", async () => {
+    const a = await ownerSetup();
+    const gm = await user("gm");
+    await db.query(`UPDATE "user" SET "twoFactorEnabled" = true WHERE id = $1`, [gm]);
+    const gms = await session(gm, 30);
+    await join(a.orgId, gm, "owner");
+    expect(
+      await resetMemberPasskeysFor(db, { userId: gm, sessionId: gms, orgId: a.orgId }, a.memberId),
+    ).toMatchObject({ code: "LAST_PASSKEY_HOLDER" });
   });
 
   test("resetMemberPasskeys: a front-desk target with a passkey is not a holder and can be reset", async () => {

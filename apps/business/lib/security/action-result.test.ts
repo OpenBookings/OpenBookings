@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isStepUpRequired } from "@/lib/step-up";
 import { toStepUpResult } from "./action-result";
+import { OTHER_HOTEL_CODE, OTHER_HOTEL_MESSAGE } from "./actions-core";
 
 describe("toStepUpResult", () => {
   test("a refusal becomes { ok: false, error: { code, message } }, which the step-up guard recognises", () => {
@@ -24,6 +25,13 @@ describe("toStepUpResult", () => {
     expect(toStepUpResult({ code: "LAST_PASSKEY_HOLDER", error: "Someone else needs a passkey first." })).toEqual({
       ok: false,
       error: { code: "LAST_PASSKEY_HOLDER", message: "Someone else needs a passkey first." },
+    });
+  });
+
+  test("the other-hotel refusal reaches the Team page with its message", () => {
+    expect(toStepUpResult({ code: OTHER_HOTEL_CODE, error: OTHER_HOTEL_MESSAGE })).toEqual({
+      ok: false,
+      error: { code: "OTHER_HOTEL", message: "They also work at another hotel. Ask them to use a backup code, or contact support." },
     });
   });
 });

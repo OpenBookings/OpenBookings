@@ -331,7 +331,7 @@ export function TeamManager({
             </AlertDialogTitle>
             <AlertDialogDescription>
               This removes their passkeys and backup codes and signs them out everywhere. They sign in
-              with an email link and add a new passkey.
+              with an email link and add a new passkey. Not possible if they also work at another hotel.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
