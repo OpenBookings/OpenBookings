@@ -21,6 +21,7 @@ import { locationFromHeaders, type SignInLocation } from "./location";
 import { createStepUpHooks } from "./step-up-hooks";
 import { passkeyAccountName } from "./passkey-account-name";
 import { refuseLastPasskeyRemoval } from "./last-passkey";
+import { refuseRemovingLastPasskeyHolder } from "./last-passkey-holder";
 import { refuseWhileGated } from "./passkey-gate-hook";
 import { readPasskeyGateFacts } from "./passkey-gate";
 import { reassignPropertiesFromFormerOwner } from "./owner-sync";
@@ -351,6 +352,43 @@ export function createHostAuth(config: HostAuthConfig) {
           );
           return Number(count.rows[0]?.n ?? 0);
         });
+        // Every hotel keeps an owner or general manager with a passkey.
+        await refuseRemovingLastPasskeyHolder(
+          ctx,
+          async (organizationId, excludingUserId) => {
+            const count = await pool.query<{ n: string }>(
+              `SELECT count(*)::text AS n FROM "member" m
+                WHERE m."organizationId" = $1 AND m."userId" <> $2
+                  AND m.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
+                  AND EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = m."userId")`,
+              [organizationId, excludingUserId],
+            );
+            return Number(count.rows[0]?.n ?? 0);
+          },
+          {
+            findMember: async (organizationId, ref) => {
+              const found = await pool.query<{ userId: string; role: string; hasPasskey: boolean }>(
+                `SELECT m."userId", m.role,
+                        EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = m."userId") AS "hasPasskey"
+                   FROM "member" m JOIN "user" u ON u.id = m."userId"
+                  WHERE m."organizationId" = $1 AND (m.id = $2 OR lower(u.email) = lower($2))
+                  LIMIT 1`,
+                [organizationId, ref],
+              );
+              return found.rows[0] ?? null;
+            },
+            holderOrganizations: async (userId) => {
+              const found = await pool.query<{ organizationId: string }>(
+                `SELECT m."organizationId" FROM "member" m
+                  WHERE m."userId" = $1
+                    AND m.role ~ '(^|,)\\s*(owner|admin)\\s*(,|$)'
+                    AND EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = m."userId")`,
+                [userId],
+              );
+              return found.rows.map((r) => r.organizationId);
+            },
+          },
+        );
         // Step-up gate: see step-up-hooks.ts.
         await stepUp.before(ctx);
         // Last: everything above only refuses, this rewrites the request.
