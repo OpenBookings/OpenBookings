@@ -7,6 +7,7 @@ import {
   touristTaxByNight,
   unstayedTouristTaxByNight,
   touristTaxOnUnstayedNights,
+  unstayedNightsTaxedDuring,
   type TouristTaxCharge,
   type TouristTaxRule,
   type TouristTaxStay,
@@ -387,6 +388,19 @@ describe("nights paid for but not stayed", () => {
     const rules = [rule([fixed(500), percent(5)], { taxesUnstayedNights: true })];
     expect(unstayedTouristTaxByNight(rules, stay())).toEqual(touristTaxByNight(rules, stay()));
     expect(unstayedTouristTaxByNight(rules, stay({ perBookingCharges: false }))).toEqual([500, 500, 500]);
+  });
+
+  describe("unstayedNightsTaxedDuring", () => {
+    test("whether a rule in force on any night of the stay says so", () => {
+      const taxing = rule(perPerson, { taxesUnstayedNights: true });
+      const later = rule(perPerson, { effectiveFrom: "2026-07-03", taxesUnstayedNights: true });
+      const plain = rule(perPerson, { effectiveFrom: "2026-06-01" });
+      expect(unstayedNightsTaxedDuring([taxing], "2026-07-01", "2026-07-02")).toBe(true);
+      expect(unstayedNightsTaxedDuring([taxing, plain], "2026-07-01", "2026-07-02")).toBe(false);
+      expect(unstayedNightsTaxedDuring([plain, later], "2026-07-01", "2026-07-02")).toBe(false);
+      expect(unstayedNightsTaxedDuring([plain, later], "2026-07-01", "2026-07-03")).toBe(true);
+      expect(unstayedNightsTaxedDuring([rule([], { taxesUnstayedNights: true })], "2026-07-01", "2026-07-02")).toBe(false);
+    });
   });
 
   describe("touristTaxOnUnstayedNights", () => {

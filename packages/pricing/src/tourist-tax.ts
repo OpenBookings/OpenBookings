@@ -219,6 +219,21 @@ export function touristTaxOnUnstayedNights(rules: TouristTaxRule[], today: strin
   );
 }
 
+/**
+ * Whether the town taxes unstayed nights on any night from `firstNight` to
+ * `lastNight` (inclusive): a rule in force on one of them says so. For the
+ * words a guest reads at checkout, which a booking of those nights gets.
+ */
+export function unstayedNightsTaxedDuring(rules: TouristTaxRule[], firstNight: string, lastNight: string): boolean {
+  const atArrival = ruleInForce(rules, firstNight);
+  return rules.some(
+    (rule) =>
+      (rule === atArrival || (rule.effectiveFrom > firstNight && rule.effectiveFrom <= lastNight)) &&
+      rule.taxesUnstayedNights === true &&
+      rule.charges.length > 0,
+  );
+}
+
 /** A fixed charge owed once per booking: none of the `per` flags. */
 function isPerBooking(charge: TouristTaxCharge): boolean {
   return charge.kind === "fixed" && !charge.perPerson && !charge.perNight && !charge.perRoom;

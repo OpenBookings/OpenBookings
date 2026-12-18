@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
 import * as Sentry from "@sentry/nextjs";
 import { getPool } from "@openbookings/db";
-import { infantsPayTouristTax, isValidTimeZone } from "@openbookings/pricing";
+import { infantsPayTouristTax, isValidTimeZone, touristTaxOnUnstayedNights } from "@openbookings/pricing";
 import { priceTonight, type TonightPrice } from "@/lib/booking/quote";
 import { todayInZone } from "@/lib/booking/stay-input";
 import { getHotelPage } from "@/lib/hotel-page-data";
@@ -163,6 +163,7 @@ async function HotelPageBody({ slug, page }: { slug: string; page: HotelPagePayl
         hotel={hotel}
         hasNonRefundable={rooms.some((room) => room.rate_plans.some((plan) => !plan.is_refundable))}
         infantsPayTouristTax={infantsPayTouristTax(page.touristTaxRules ?? [], today)}
+        taxesUnstayedNights={touristTaxOnUnstayedNights(page.touristTaxRules ?? [], today)}
         extras={{
           cots: rooms.some((room) => (room.cots_max ?? 0) > 0),
           extraBeds: rooms.some((room) => (room.extra_beds_max ?? 0) > 0),

@@ -51,6 +51,9 @@ export const NO_SHOW_HOST_LINE = "The guest gets the tourist tax back. The room 
  */
 export const TOURIST_TAX_KEPT_LINE =
   "The town here also charges tourist tax on nights that are paid for but not stayed. If you leave early or don't show up, it's refunded only for nights the hotel refunds.";
+/** For texts that cover every property, such as the guest help page. */
+export const UNSTAYED_TAX_EXCEPTION_LINE =
+  "Some towns also charge tourist tax on nights paid for but not stayed. The property page and checkout say when that applies; then it's refunded only for nights the hotel refunds.";
 export const NO_SHOW_KEPT_LINE = "If you don't show up, nothing is refunded, tourist tax included.";
 export const NO_SHOW_HOST_KEPT_LINE =
   "The guest gets no refund, tourist tax included: your town charges it on nights paid for but not stayed.";
