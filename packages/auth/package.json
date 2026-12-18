@@ -13,7 +13,9 @@
     "./same-origin": "./src/same-origin.ts",
     "./magic-link-confirm": "./src/magic-link-confirm.ts",
     "./invitation": "./src/invitation.ts",
-    "./names": "./src/names.ts"
+    "./names": "./src/names.ts",
+    "./backup-codes": "./src/backup-codes.ts",
+    "./step-up-hooks": "./src/step-up-hooks.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000",
