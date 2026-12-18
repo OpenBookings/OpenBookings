@@ -84,7 +84,8 @@ describeWithDb("the passkey gate against Postgres", () => {
       [userId, `${userId}@example.test`],
     );
     const s = await signIn(userId);
-    expect(await readGateDecision(s, db)).toBe("allow");
+    // A new account (no organisation, no invitation) must add a passkey first.
+    expect(await readGateDecision(s, db)).toBe("setup-required");
     await db.query(
       `INSERT INTO "passkey" (id, "userId", "publicKey", "credentialID", counter, "deviceType", "backedUp", "createdAt")
        VALUES (gen_random_uuid()::text, $1, 'pk', $2, 0, 'singleDevice', false, NOW())`,

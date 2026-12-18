@@ -46,6 +46,8 @@ async function world(opts: { passkey?: boolean; org?: Partial<OrgFacts> } = {}) 
       memberOfCompletedOrg: false,
       anyOrgRequiresPasskey: false,
       ownerOrGmOfOrgWithoutHolder: false,
+      newAccount: false,
+      hasPendingInvitation: false,
       ...opts.org,
     };
   };

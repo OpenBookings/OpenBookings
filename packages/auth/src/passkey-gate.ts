@@ -13,6 +13,10 @@ export type PasskeyGateFacts = {
   anyOrgRequiresPasskey: boolean;
   /** owner/admin of a non-demo completed org where no owner/admin has a passkey */
   ownerOrGmOfOrgWithoutHolder: boolean;
+  /** member of no non-demo organisation */
+  newAccount: boolean;
+  /** a pending, unexpired invitation to the user's email (case-insensitive) */
+  hasPendingInvitation: boolean;
 };
 
 export type PasskeyGateDecision = "allow" | "confirm" | "setup-required" | "setup-optional";
@@ -23,6 +27,9 @@ export function passkeyGateDecision(f: PasskeyGateFacts): PasskeyGateDecision {
   if (f.impersonating) return "allow";
   if (f.userHasPasskey) return f.sessionFactorVerified ? "allow" : "confirm";
   if (f.anyOrgRequiresPasskey || f.ownerOrGmOfOrgWithoutHolder) return "setup-required";
+  // A new account adds its passkey before onboarding, unless it arrived by
+  // invitation: the invitation link has to work first.
+  if (f.newAccount && !f.hasPendingInvitation) return "setup-required";
   if (f.memberOfCompletedOrg && !f.skippedSetup) return "setup-optional";
   return "allow";
 }
@@ -56,7 +63,16 @@ SELECT
         JOIN "passkey" hp ON hp."userId" = h."userId"
         WHERE h."organizationId" = m."organizationId" AND h.role IN ('owner', 'admin')
       )
-  ) AS "ownerOrGmOfOrgWithoutHolder"
+  ) AS "ownerOrGmOfOrgWithoutHolder",
+  (
+    EXISTS (SELECT 1 FROM "user" nu WHERE nu.id = $1)
+    AND NOT EXISTS (SELECT 1 FROM "member" m WHERE m."userId" = $1 AND m."organizationId" <> $3)
+  ) AS "newAccount",
+  EXISTS (
+    SELECT 1 FROM "invitation" i
+    JOIN "user" iu ON iu.id = $1
+    WHERE lower(i.email) = lower(iu.email) AND i.status = 'pending' AND i."expiresAt" > now()
+  ) AS "hasPendingInvitation"
 `;
 
 type FactsRow = Omit<PasskeyGateFacts, "impersonating">;
@@ -74,5 +90,7 @@ export async function readPasskeyGateFacts(
     memberOfCompletedOrg: row?.memberOfCompletedOrg ?? false,
     anyOrgRequiresPasskey: row?.anyOrgRequiresPasskey ?? false,
     ownerOrGmOfOrgWithoutHolder: row?.ownerOrGmOfOrgWithoutHolder ?? false,
+    newAccount: row?.newAccount ?? false,
+    hasPendingInvitation: row?.hasPendingInvitation ?? false,
   };
 }

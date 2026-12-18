@@ -32,6 +32,7 @@ function fresh(): ChecklistFacts {
     touristTaxRules: 0,
     cancellationChosen: false,
     teamStarted: false,
+    teamPasskeysDecided: false,
     companyDetailsMissing: false,
     companyDetailsInvalid: false,
     readiness: ["rates_confirmed"],
@@ -48,6 +49,7 @@ function ready(): ChecklistFacts {
     touristTaxRules: 1,
     cancellationChosen: true,
     teamStarted: false,
+    teamPasskeysDecided: false,
     companyDetailsMissing: false,
     companyDetailsInvalid: false,
     readiness: [],
@@ -69,6 +71,7 @@ describe("checklistRows", () => {
       "cancellation",
       "house-rules",
       "team",
+      "team-passkeys",
     ]);
     expect(rows.every((r) => !r.done)).toBe(true);
     expect(rows.map((r) => r.title)).toEqual([
@@ -80,6 +83,7 @@ describe("checklistRows", () => {
       "Cancellation policy",
       "Check-in times and house rules",
       "Invite your team",
+      "Team passkeys",
     ]);
   });
 
@@ -94,7 +98,8 @@ describe("checklistRows", () => {
     expect(row(rows, "cancellation").hint).toBe("Flex or Standard");
     expect(row(rows, "house-rules").hint).toBeNull();
     expect(row(rows, "team").hint).toBeNull();
-    expect(rows.map((r) => r.minutes)).toEqual([5, 5, 10, 10, 3, 1, 2, 1]);
+    expect(row(rows, "team-passkeys").hint).toBe("Decide if everyone needs one");
+    expect(rows.map((r) => r.minutes)).toEqual([5, 5, 10, 10, 3, 1, 2, 1, 1]);
   });
 
   test("each row opens the real page", () => {
@@ -107,11 +112,25 @@ describe("checklistRows", () => {
     expect(row(rows, "cancellation").href).toBe("/dashboard/listings/property?section=policies");
     expect(row(rows, "house-rules").href).toBe("/dashboard/listings/property?section=policies");
     expect(row(rows, "team").href).toBe("/dashboard/team");
+    expect(row(rows, "team-passkeys").href).toBe("/account/security#team");
   });
 
-  test("only the team row is optional", () => {
+  test("only the team rows are optional", () => {
     const rows = checklistRows(fresh());
-    expect(rows.filter((r) => !r.required).map((r) => r.id)).toEqual(["team"]);
+    expect(rows.filter((r) => !r.required).map((r) => r.id)).toEqual(["team", "team-passkeys"]);
+  });
+
+  test("team passkeys sits right after the team row, is done once decided (either way), and never counts", () => {
+    const facts = fresh();
+    const rows = checklistRows(facts);
+    expect(ids(rows).indexOf("team-passkeys")).toBe(ids(rows).indexOf("team") + 1);
+    expect(row(rows, "team-passkeys")).toMatchObject({ required: false, done: false });
+    const before = checklistProgress(rows);
+    facts.teamPasskeysDecided = true;
+    const decided = checklistRows(facts);
+    expect(row(decided, "team-passkeys").done).toBe(true);
+    expect(checklistProgress(decided)).toEqual(before);
+    expect(goLiveBlockers(ready(), "connected", { enforced: true })).toEqual([]);
   });
 
   test("describe opens the first of its sections still to do", () => {
@@ -176,7 +195,7 @@ describe("checklistRows", () => {
       done: false,
     });
     // Before the optional row.
-    expect(ids(rows).at(-1)).toBe("team");
+    expect(ids(rows).slice(-2)).toEqual(["team", "team-passkeys"]);
   });
 
   test("company details that are there but fail the current rules read \"Check company details\"", () => {

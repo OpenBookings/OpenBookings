@@ -178,6 +178,47 @@ describeWithDb("readPasskeyGateFacts", () => {
       memberOfCompletedOrg: false,
       anyOrgRequiresPasskey: false,
       ownerOrGmOfOrgWithoutHolder: false,
+      newAccount: false,
+      hasPendingInvitation: false,
+    });
+  });
+
+  describe("newAccount and hasPendingInvitation", () => {
+    const invite = (orgId: string, email: string, status: string, expiresInMs: number) =>
+      db.query(
+        `INSERT INTO "invitation" (id, "organizationId", email, role, status, "expiresAt", "inviterId")
+         VALUES (gen_random_uuid()::text, $1, $2, 'frontdesk', $3, $4, (SELECT id FROM "user" LIMIT 1))`,
+        [orgId, email, status, new Date(Date.now() + expiresInMs)],
+      );
+    const emailOf = async (userId: string) =>
+      (await db.query(`SELECT email FROM "user" WHERE id = $1`, [userId])).rows[0].email as string;
+
+    test("newAccount: true in no org and in the demo org only; false in a real org", async () => {
+      const none = await user("new-none");
+      const demoOnly = await user("new-demo");
+      const member = await user("new-member");
+      await org({ id: DEMO_ORG_ID });
+      await join(DEMO_ORG_ID, demoOnly, "owner");
+      await join(await org({ completed: false }), member, "owner");
+      expect((await read(none, await session(none))).newAccount).toBe(true);
+      expect((await read(demoOnly, await session(demoOnly))).newAccount).toBe(true);
+      expect((await read(member, await session(member))).newAccount).toBe(false);
+    });
+
+    test("hasPendingInvitation: pending and unexpired, any email case; not expired, accepted or someone else's", async () => {
+      const u = await user("inv");
+      const s = await session(u);
+      const o = await org();
+      const email = await emailOf(u);
+      expect((await read(u, s)).hasPendingInvitation).toBe(false);
+
+      await invite(o, email.toUpperCase(), "accepted", 86_400_000);
+      await invite(o, email, "pending", -1000);
+      await invite(o, "someone-else@example.test", "pending", 86_400_000);
+      expect((await read(u, s)).hasPendingInvitation).toBe(false);
+
+      await invite(o, email.toUpperCase(), "pending", 86_400_000);
+      expect((await read(u, s)).hasPendingInvitation).toBe(true);
     });
   });
 });

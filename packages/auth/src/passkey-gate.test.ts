@@ -9,10 +9,29 @@ const clean: PasskeyGateFacts = {
   memberOfCompletedOrg: false,
   anyOrgRequiresPasskey: false,
   ownerOrGmOfOrgWithoutHolder: false,
+  newAccount: false,
+  hasPendingInvitation: false,
 };
 const facts = (over: Partial<PasskeyGateFacts>): PasskeyGateFacts => ({ ...clean, ...over });
 
 describe("passkeyGateDecision", () => {
+  test("new account without a passkey and no invitation → setup-required", () => {
+    expect(passkeyGateDecision(facts({ newAccount: true }))).toBe("setup-required");
+  });
+
+  test("new account with a pending invitation → allow (the invitation link must work)", () => {
+    expect(passkeyGateDecision(facts({ newAccount: true, hasPendingInvitation: true }))).toBe("allow");
+  });
+
+  test("new account with a passkey and an unconfirmed session → confirm still wins", () => {
+    expect(passkeyGateDecision(facts({ newAccount: true, userHasPasskey: true }))).toBe("confirm");
+    expect(passkeyGateDecision(facts({ newAccount: true, userHasPasskey: true, sessionFactorVerified: true }))).toBe("allow");
+  });
+
+  test("an impersonated new account is never gated", () => {
+    expect(passkeyGateDecision(facts({ newAccount: true, impersonating: true }))).toBe("allow");
+  });
+
   test("impersonating with every other fact bad → allow", () => {
     expect(
       passkeyGateDecision(

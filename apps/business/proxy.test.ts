@@ -56,6 +56,7 @@ await mockModules(
 );
 
 const { proxy, config } = await import("./proxy");
+const { passkeyGateDecision } = await import("@openbookings/auth/passkey-gate");
 const { gateReturnPath, passkeyGateRedirect } = await import("./lib/security/gate-redirect");
 
 const HOST = "business.openbookings.co";
@@ -191,6 +192,36 @@ describe("business proxy: the passkey gate", () => {
     expect(location(await proxy(get("/invite/inv-1")))).toEqual({ path: "/security/setup", next: "/invite/inv-1" });
     gateDecision = "setup-optional";
     expect((await proxy(get("/invite/inv-1"))).headers.get("location")).toBeNull();
+  });
+
+  describe("a new account (member of no organisation)", () => {
+    const newAccount = (hasPendingInvitation: boolean) =>
+      passkeyGateDecision({
+        impersonating: false,
+        userHasPasskey: false,
+        sessionFactorVerified: false,
+        skippedSetup: false,
+        memberOfCompletedOrg: false,
+        anyOrgRequiresPasskey: false,
+        ownerOrGmOfOrgWithoutHolder: false,
+        newAccount: true,
+        hasPendingInvitation,
+      });
+
+    test("without a passkey, /onboarding and /dashboard go to the setup page", async () => {
+      gateDecision = newAccount(false);
+      onboardingFacts = {};
+      expect(location(await proxy(get("/onboarding")))).toEqual({ path: "/security/setup", next: "/onboarding" });
+      expect(location(await proxy(get("/dashboard")))).toEqual({ path: "/security/setup", next: "/dashboard" });
+      expect(calls).not.toContain("getOnboardingFacts");
+    });
+
+    test("with a pending invitation, /invite/<id> is not redirected", async () => {
+      gateDecision = newAccount(true);
+      const res = await proxy(get("/invite/inv-1"));
+      expect(res.headers.get("location")).toBeNull();
+      expect(res.headers.get("x-middleware-next")).toBe("1");
+    });
   });
 
   test("account and support pages are gated like the dashboard", async () => {

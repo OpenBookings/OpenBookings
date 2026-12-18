@@ -65,6 +65,7 @@ describeWithDb("Go live facts against Postgres", () => {
       touristTaxRules: 0,
       cancellationChosen: false,
       teamStarted: false,
+      teamPasskeysDecided: false,
       companyDetailsMissing: false,
       companyDetailsInvalid: false,
       stripeAccountId: null,
@@ -116,6 +117,15 @@ describeWithDb("Go live facts against Postgres", () => {
       [orgId, ownerId],
     );
     expect((await loadPropertyFacts(db, propertyId))?.teamStarted).toBe(true);
+  });
+
+  test("team passkeys are decided once auth_policy has requirePasskey, true or false", async () => {
+    await db.query(`UPDATE org_profile SET auth_policy = '{}'::jsonb WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.teamPasskeysDecided).toBe(false);
+    await db.query(`UPDATE org_profile SET auth_policy = '{"requirePasskey": false}'::jsonb WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.teamPasskeysDecided).toBe(true);
+    await db.query(`UPDATE org_profile SET auth_policy = '{"requirePasskey": true}'::jsonb WHERE organization_id = $1`, [orgId]);
+    expect((await loadPropertyFacts(db, propertyId))?.teamPasskeysDecided).toBe(true);
   });
 
   test("company details are missing without a TIN or with an incomplete registered address (Q5)", async () => {

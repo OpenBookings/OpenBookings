@@ -38,6 +38,8 @@ export type PropertyFacts = {
   touristTaxRules: number;
   cancellationChosen: boolean;
   teamStarted: boolean;
+  /** `org_profile.auth_policy ? 'requirePasskey'`: the team question was answered. */
+  teamPasskeysDecided: boolean;
   companyDetailsMissing: boolean;
   /** The details are there but fail the company step's current rules (storedCompanyProblems). */
   companyDetailsInvalid: boolean;
@@ -56,6 +58,7 @@ type FactsRow = {
   tourist_tax_rules: number;
   cancellation_chosen: boolean;
   team_started: boolean;
+  team_passkeys_decided: boolean;
   company_details_missing: boolean;
   company_legal_name: string | null;
   company_vat: string | null;
@@ -95,6 +98,7 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
                  WHERE i."organizationId" = p.organization_id AND i.status = 'pending' AND i."expiresAt" > now()
               )
             ) AS team_started,
+            COALESCE(op.auth_policy ? 'requirePasskey', false) AS team_passkeys_decided,
             (
               ${blank("op.tin")}
               OR bp.organization_id IS NULL
@@ -136,6 +140,7 @@ export async function loadPropertyFacts(db: Queryable, propertyId: string): Prom
     touristTaxRules: Number(row.tourist_tax_rules),
     cancellationChosen: row.cancellation_chosen,
     teamStarted: row.team_started,
+    teamPasskeysDecided: row.team_passkeys_decided,
     companyDetailsMissing: missing,
     companyDetailsInvalid:
       !missing &&
@@ -250,6 +255,7 @@ export async function loadGoLiveState(
     touristTaxRules: property.touristTaxRules,
     cancellationChosen: property.cancellationChosen,
     teamStarted: property.teamStarted,
+    teamPasskeysDecided: property.teamPasskeysDecided,
     companyDetailsMissing: property.companyDetailsMissing,
     companyDetailsInvalid: property.companyDetailsInvalid,
     readiness,
