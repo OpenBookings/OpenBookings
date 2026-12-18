@@ -91,8 +91,9 @@ export async function refuseRemovingLastPasskeyHolder(
   if (!orgId || !ref || orgId === DEMO_ORG_ID) return;
 
   if (path === "/organization/update-member-role") {
-    // Still owner or admin afterwards: nothing is lost. An unreadable role is
-    // left to Better Auth to refuse.
+    // Still owner or admin afterwards: nothing is lost. An unreadable role
+    // is not a holder role, so it falls through to the check below and is
+    // refused when the member is the last holder (the safe outcome).
     const next = (body as { role?: unknown } | undefined)?.role;
     if (isHolderRole(next)) return;
   }

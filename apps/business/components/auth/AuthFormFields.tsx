@@ -53,11 +53,9 @@ export function AuthFormWelcomeTitle() {
 }
 
 export function AuthFormFields({
-    onSignInSuccess,
     initialError,
     offerPasskey = true,
 }: {
-    onSignInSuccess?: () => void;
     initialError?: string | null;
     /** Off while the page is clearing a session, so the two don't race. */
     offerPasskey?: boolean;
