@@ -102,12 +102,17 @@ invalidates them, and at this length a leaked hash can't be brute-forced.
 A code is consumed atomically (single-use under concurrency) and counts as a
 factor check. A new set replaces the old one (needs a passkey check).
 
-**Enrolment.** Onboarding has a "Secure your account" step before payments: a
-passkey, the backup codes, and the team question (`Require passkeys for
-everyone on your team?`, stored as `org_profile.auth_policy =
-'{"requirePasskey": true|false}'`). Invited members get the same screen after
-their first sign-in; they can skip with "Not now" unless the hotel requires
-passkeys (the skip is `"user".passkey_setup_skipped_at`). Copy must say
+**Enrolment.** Onboarding has no passkey step (still Company, Hotel,
+Agreement, Payments). A new account adds a passkey and saves the backup codes
+right after its first sign-in with a login link, before onboarding, with no
+"Not now". Someone who signs in with a pending invitation accepts it first;
+then the hotel's setting decides whether they must add a passkey or may skip
+with "Not now" (the skip is `"user".passkey_setup_skipped_at`). The team
+question (`Require passkeys for everyone on your team?`, stored as
+`org_profile.auth_policy = '{"requirePasskey": true|false}'`) is an optional
+"Team passkeys" row on the Overview checklist for owners and general managers.
+It links to the Security page: "Require for everyone" or "Keep it optional",
+later a switch. Until they choose, passkeys are optional for the team. Copy must say
 passkeys sync via iCloud Keychain / Google Password Manager: most users
 assume they are device-bound.
 
