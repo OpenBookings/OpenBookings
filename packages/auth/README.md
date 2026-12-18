@@ -65,7 +65,7 @@ automatic prompt / autofill) and magic link. Google sign-in for hosts was
 removed (migration `0076` deleted the stored host Google `account` rows and
 the Google profile picture; hosts sign in with a magic link to the same
 address, which reaches the same account). There is no
-Microsoft sign-in: it was never built, because a multi-tenant Entra app cannot
+Microsoft sign-in: it was removed, because a multi-tenant Entra app cannot
 vouch for an email address, and verifying it needed optional ID-token claims
 that tenants control. The `account.tenant_id` column from
 migration `0010_microsoft_tenant.sql` is now unused and can be dropped.
