@@ -8,6 +8,7 @@ import {
 import { canManageTeamIn } from "@/lib/team/rules";
 import {
   insertFirstBackupCodes,
+  lockBackupCodes,
   markBackupCodesSaved,
   replaceBackupCodes,
   verifyBackupCodeForSession,
@@ -277,6 +278,8 @@ export async function resetMemberPasskeysFor(
   if (refused) return refused;
 
   await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [target.userId]);
+  // Behind the codes' lock, so a replacement running now can't leave its set behind.
+  await lockBackupCodes(target.userId, db);
   await db.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [target.userId]);
   await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [target.userId]);
   // Back to square one: without a passkey they must set one up, not coast on an old "Not now".

@@ -1,6 +1,12 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
-import { applyPendingMigrations, connectionString, describeWithDb, seedGuest } from "@openbookings/db/testing";
+import {
+  applyPendingMigrations,
+  connectionString,
+  describeWithDb,
+  ensureCommittedMigrations,
+  seedGuest,
+} from "@openbookings/db/testing";
 import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
 import {
   backupCodeStatus,
@@ -147,5 +153,77 @@ describeWithDb("host backup codes against Postgres", () => {
     }
     expect(await verifyBackupCodeForSession({ userId: user, sessionId }, code!, db)).toEqual({ ok: false, reason: "locked" });
     expect(await unusedBackupCodeCount(user, db)).toBe(10);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two connections replacing at once: needs committed rows, which it deletes.
+// ---------------------------------------------------------------------------
+
+async function backupCodesCommitted(): Promise<boolean> {
+  if (!connectionString || !(await ensureCommittedMigrations())) return false;
+  const c = new Client({ connectionString: process.env.DATABASE_URL_DIRECT ?? connectionString });
+  await c.connect();
+  try {
+    return (await c.query(`SELECT to_regclass('public.host_backup_codes') IS NOT NULL AS ok`)).rows[0]!.ok === true;
+  } finally {
+    await c.end();
+  }
+}
+
+const describeCommitting = (await backupCodesCommitted()) ? describeWithDb : describe.skip;
+
+describeCommitting("host backup codes replaced from two connections", () => {
+  const url = process.env.DATABASE_URL_DIRECT ?? connectionString;
+  const clients: Client[] = [];
+  const userId = `test-codes-race-${crypto.randomUUID()}`;
+
+  beforeAll(async () => {
+    for (let i = 0; i < 3; i++) {
+      const c = new Client({ connectionString: url });
+      await c.connect();
+      clients.push(c);
+    }
+    await clients[0]!.query(
+      `INSERT INTO "user" (id, first_name, last_name, email, "emailVerified", account_type)
+       VALUES ($1, 'Test', 'Host', $2, true, 'business')`,
+      [userId, `${userId}@example.test`],
+    );
+  });
+  afterAll(async () => {
+    await clients[0]?.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [userId]);
+    await clients[0]?.query(`DELETE FROM "user" WHERE id = $1`, [userId]);
+    await Promise.all(clients.map((c) => c.end()));
+  });
+
+  test("two overlapping replacements leave exactly ten codes, all from the later set", async () => {
+    const [setup, a, b] = clients as [Client, Client, Client];
+    const bPid = ((await b.query(`SELECT pg_backend_pid() AS pid`)).rows[0] as { pid: number }).pid;
+    await a.query("BEGIN");
+    await b.query("BEGIN");
+    try {
+      const first = await replaceBackupCodes(userId, a);
+      // b starts while a's set is uncommitted, and has to wait for it.
+      const secondP = replaceBackupCodes(userId, b);
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await setup.query(`SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1`, [bPid]);
+        if ((rows[0] as { wait_event_type: string | null } | undefined)?.wait_event_type === "Lock") break;
+        await Bun.sleep(20);
+      }
+      await a.query("COMMIT");
+      const second = await secondP;
+      await b.query("COMMIT");
+
+      const hashes = (await setup.query(`SELECT count(*)::int AS n FROM host_backup_codes WHERE user_id = $1`, [userId]))
+        .rows[0] as { n: number };
+      expect(hashes.n).toBe(10);
+      expect(await consumeBackupCode(userId, first[0]!, setup)).toBe(false);
+      expect(await consumeBackupCode(userId, first[9]!, setup)).toBe(false);
+      expect(await consumeBackupCode(userId, second[0]!, setup)).toBe(true);
+      expect(await unusedBackupCodeCount(userId, setup)).toBe(9);
+    } finally {
+      await a.query("ROLLBACK").catch(() => {});
+      await b.query("ROLLBACK").catch(() => {});
+    }
   });
 });

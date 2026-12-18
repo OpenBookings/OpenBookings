@@ -10,12 +10,26 @@ async function markCodesUnsaved(userId: string, db: Queryable): Promise<void> {
 }
 
 /**
- * Replace the host's codes with a fresh set and return the plain codes, the
- * only time they exist. Delete and insert are one statement, so there is
- * never a moment with no codes or with two sets. The new set counts as saved
- * only once the host says so (markBackupCodesSaved).
+ * Take the per-user lock that every change to a user's set of codes holds
+ * until its transaction ends: a first issue, a replacement, a reset. Without
+ * it two overlapping replacements leave twenty valid codes (the second DELETE
+ * cannot see the first's uncommitted INSERT), and a reset racing a
+ * replacement leaves the new set behind. Only meaningful inside a transaction.
  */
-export async function replaceBackupCodes(userId: string, db: Queryable = defaultDb()): Promise<string[]> {
+export async function lockBackupCodes(userId: string, db: Queryable): Promise<void> {
+  await db.query(`SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE`, [userId]);
+}
+
+/**
+ * Replace the host's codes with a fresh set and return the plain codes, the
+ * only time they exist. Run inside a transaction: it takes the user's lock
+ * (lockBackupCodes) first, so overlapping replacements queue and the last
+ * one's DELETE sees the earlier one's codes. Delete and insert are one
+ * statement, so there is never a moment with no codes or with two sets. The
+ * new set counts as saved only once the host says so (markBackupCodesSaved).
+ */
+export async function replaceBackupCodes(userId: string, db: Queryable): Promise<string[]> {
+  await lockBackupCodes(userId, db);
   const codes = generateBackupCodes();
   await db.query(
     `WITH removed AS (DELETE FROM host_backup_codes WHERE user_id = $1)
@@ -29,12 +43,13 @@ export async function replaceBackupCodes(userId: string, db: Queryable = default
 
 /**
  * The first set: written only if the user has no codes at all (used ones
- * count), else null. One conditional INSERT, behind a lock on the user's row,
- * so of two parallel first issues exactly one wins and nobody sees a set that
- * was replaced a moment later. Use inside a transaction for the lock to hold.
+ * count), else null. One conditional INSERT, behind the user's lock
+ * (lockBackupCodes), so of two parallel first issues exactly one wins and
+ * nobody sees a set that was replaced a moment later. Use inside a
+ * transaction for the lock to hold.
  */
-export async function insertFirstBackupCodes(userId: string, db: Queryable = defaultDb()): Promise<string[] | null> {
-  await db.query(`SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE`, [userId]);
+export async function insertFirstBackupCodes(userId: string, db: Queryable): Promise<string[] | null> {
+  await lockBackupCodes(userId, db);
   const codes = generateBackupCodes();
   const { rows } = await db.query(
     `INSERT INTO host_backup_codes (user_id, code_hash)
