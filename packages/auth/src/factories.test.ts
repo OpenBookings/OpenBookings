@@ -86,24 +86,18 @@ describe("factory plugin surface", () => {
 });
 
 describe("host social providers", () => {
-  const withProviders = () =>
+  // Google credentials are still set in some deployments' env; a stale value
+  // must not bring the provider back.
+  const withStaleGoogle = () =>
     createHostAuth({
       ...base,
       cookiePrefix: "ob-host",
       googleClientId: "g-id",
       googleClientSecret: "g-secret",
-    });
+    } as Parameters<typeof createHostAuth>[0]);
 
-  test("google requires a verified email before issuing a session", () => {
-    const providers = withProviders().options.socialProviders as Record<
-      string,
-      { requireEmailVerification?: boolean }
-    >;
-    expect(providers.google?.requireEmailVerification).toBe(true);
-  });
-
-  test("google is the only social provider on the host portal", () => {
-    expect(Object.keys(withProviders().options.socialProviders ?? {})).toEqual(["google"]);
+  test("the host portal has no social provider, Google included", () => {
+    expect(Object.keys((withStaleGoogle().options as { socialProviders?: object }).socialProviders ?? {})).toEqual([]);
   });
 });
 

@@ -22,8 +22,6 @@ export const auth = createHostAuth({
   onAuthEvent: forwardAuthEvent,
   cookiePrefix: env.AUTH_COOKIE_PREFIX,
   trustedOrigins: hostTrustedOrigins(process.env.NODE_ENV),
-  googleClientId: process.env.GOOGLE_CLIENT_ID_BUSINESS,
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET_BUSINESS,
 });
 
 /**

@@ -12,10 +12,9 @@ import { ArrowRight, KeyRound, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { authClient } from "@/lib/auth-client";
 import { usePasskeySignIn } from "./use-passkey-sign-in";
 
-export type AuthFormCardPhase = "idle" | "sending" | "email_sent" | "social";
+export type AuthFormCardPhase = "idle" | "sending" | "email_sent";
 
 type AuthFormPhaseContextValue = {
     phase: AuthFormCardPhase;
@@ -65,16 +64,10 @@ export function AuthFormFields({
 }) {
     const [email, setEmail] = useState("");
     const [loading, setLoading] = useState(false);
-    const [googleLoading, setGoogleLoading] = useState(false);
     const [magicLinkError, setMagicLinkError] = useState<string | null>(
         initialError ?? null,
     );
     const [sentEmail, setSentEmail] = useState<string | null>(null);
-    const [socialState, setSocialState] = useState<{
-        provider: "google";
-        failed: boolean;
-    } | null>(null);
-
     const setCardPhase = useContext(AuthFormPhaseContext)?.setPhase;
 
     const passkey = usePasskeySignIn(offerPasskey);
@@ -101,21 +94,14 @@ export function AuthFormFields({
         if (!setCardPhase) return;
         if (loading) setCardPhase("sending");
         else if (sentEmail) setCardPhase("email_sent");
-        else if (socialState) setCardPhase("social");
         else setCardPhase("idle");
-    }, [loading, sentEmail, socialState, setCardPhase]);
-
-    const resetSocialState = () => {
-        setSocialState(null);
-        setGoogleLoading(false);
-    };
+    }, [loading, sentEmail, setCardPhase]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
         setMagicLinkError(null);
         setSentEmail(null);
-        resetSocialState();
 
         try {
             posthog.capture("magic_link_requested");
@@ -154,29 +140,6 @@ export function AuthFormFields({
         }
     };
 
-    const handleGoogleClick = async () => {
-        setGoogleLoading(true);
-        setMagicLinkError(null);
-        setSentEmail(null);
-        posthog.capture("sign_in_google_clicked");
-        try {
-            const redirectPromise = authClient.signIn.social({
-                provider: "google",
-                callbackURL: "/",
-                errorCallbackURL: "/login",
-            });
-            setSocialState({ provider: "google", failed: false });
-            await redirectPromise;
-        } catch (err: unknown) {
-            const code = err instanceof Error ? err.message : String(err);
-            posthog.capture("sign_in_failed", { provider: "google", error_code: code });
-            setSocialState({ provider: "google", failed: true });
-            setGoogleLoading(false);
-        }
-    };
-
-    const providerLabel = "Google";
-
     if (loading) {
         return (
             <div
@@ -203,31 +166,6 @@ export function AuthFormFields({
                 >
                     Use another email
                 </Button>
-            </div>
-        );
-    }
-
-    if (socialState) {
-        return (
-            <div className="w-full min-h-59.5 flex flex-col justify-center items-center text-center gap-3">
-                <h3 className="text-2xl font-semibold text-white">
-                    {socialState.failed ? `Failed to continue with ${providerLabel}` : `Redirecting you to ${providerLabel}`}
-                </h3>
-                <p className="text-white/85 max-w-xs">
-                    {socialState.failed
-                        ? "Failed? Try again."
-                        : "Complete sign-in in the next window."}
-                </p>
-                {socialState.failed ? (
-                    <div className="flex gap-2 mt-2">
-                        <Button type="button" onClick={handleGoogleClick}>
-                            Try Again
-                        </Button>
-                        <Button type="button" variant="outline" onClick={resetSocialState}>
-                            Back
-                        </Button>
-                    </div>
-                ) : null}
             </div>
         );
     }
@@ -270,41 +208,28 @@ export function AuthFormFields({
                 </div>
             </form>
 
-            <div className="flex items-center w-full gap-2 justify-center">
-                <Separator className="flex-1 mx-0 bg-white/40" />
-                <span className="text-white/80 text-sm font-medium">or</span>
-                <Separator className="flex-1 mx-0 bg-white/40" />
-            </div>
+            {passkey.supported && offerPasskey ? (
+                <>
+                    <div className="flex items-center w-full gap-2 justify-center">
+                        <Separator className="flex-1 mx-0 bg-white/40" />
+                        <span className="text-white/80 text-sm font-medium">or</span>
+                        <Separator className="flex-1 mx-0 bg-white/40" />
+                    </div>
 
-            <div className="flex flex-col w-full gap-3">
-                {passkey.supported && offerPasskey ? (
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full flex items-center justify-center gap-3 h-11"
-                        disabled={passkeyLoading}
-                        onClick={handlePasskeyClick}
-                    >
-                        <KeyRound className="w-5 h-5 shrink-0" aria-hidden="true" />
-                        <span>{passkeyLoading ? "Waiting for your passkey..." : "Sign in with a passkey"}</span>
-                    </Button>
-                ) : null}
-                <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full flex items-center justify-center gap-3 h-11"
-                    disabled={googleLoading}
-                    onClick={handleGoogleClick}
-                >
-                    <img
-                        src="/google_logo.svg"
-                        alt=""
-                        className="w-5 h-5 shrink-0"
-                        draggable="false"
-                    />
-                    <span>{googleLoading ? "Redirecting..." : "Sign in with Google"}</span>
-                </Button>
-            </div>
+                    <div className="flex flex-col w-full gap-3">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full flex items-center justify-center gap-3 h-11"
+                            disabled={passkeyLoading}
+                            onClick={handlePasskeyClick}
+                        >
+                            <KeyRound className="w-5 h-5 shrink-0" aria-hidden="true" />
+                            <span>{passkeyLoading ? "Waiting for your passkey..." : "Sign in with a passkey"}</span>
+                        </Button>
+                    </div>
+                </>
+            ) : null}
         </>
     );
 }

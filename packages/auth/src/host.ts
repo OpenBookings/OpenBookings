@@ -25,7 +25,6 @@ import { refuseRemovingLastPasskeyHolder } from "./last-passkey-holder";
 import { refuseWhileGated } from "./passkey-gate-hook";
 import { readPasskeyGateFacts } from "./passkey-gate";
 import { reassignPropertiesFromFormerOwner } from "./owner-sync";
-import { namesFromGoogle } from "./names";
 import { HOST_MAGIC_LINK_CONFIRM_PATH, magicLinkConfirmTarget } from "./magic-link-confirm";
 import { INVITATION_EXPIRES_IN_SECONDS } from "./invitation";
 
@@ -45,8 +44,6 @@ export type SecurityAlert = {
 };
 
 export type HostAuthConfig = BaseAuthConfig & {
-  googleClientId?: string;
-  googleClientSecret?: string;
   /**
    * Sign-in from a device with no prior sign-in on record notifies all org
    * owners (task 17). Optional so tests and tooling can construct the
@@ -509,28 +506,13 @@ export function createHostAuth(config: HostAuthConfig) {
       // plugin exposes none — verified against plugin source).
       twoFactor({
         issuer: "OpenBookings",
-        // Hosts sign in with magic link or OAuth and have no password;
+        // Hosts sign in with magic link or passkey and have no password;
         // without this, /two-factor/enable would demand one. Users who do
         // have a credential account still must provide their password
         // (shouldRequirePassword checks per-user).
         allowPasswordless: true,
       }),
     ],
-    socialProviders: {
-      ...(config.googleClientId && config.googleClientSecret
-        ? {
-          google: {
-            clientId: config.googleClientId,
-            clientSecret: config.googleClientSecret,
-            // Google reports a trustworthy email_verified; no session
-            // without it.
-            requireEmailVerification: true,
-            // Shapes the user on creation only; overrideUserInfoOnSignIn stays off.
-            mapProfileToUser: (profile) => namesFromGoogle(profile) ?? {},
-          },
-        }
-        : {}),
-    },
     trustedOrigins: config.trustedOrigins ?? [],
     // The stock impersonation route takes no reason and writes no audit_log
     // row. It stays callable server-side (auth.api.impersonateUser, which is
