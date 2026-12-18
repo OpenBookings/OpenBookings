@@ -1,6 +1,5 @@
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { propertyReadiness, readinessEnforced, type ReadinessItem } from "@openbookings/billing/readiness";
-import { isHolderRole } from "@openbookings/auth/last-passkey-holder";
 import { query as dbQuery, type Queryable } from "@openbookings/db";
 import { retrieveConnectAccount } from "@openbookings/stripe";
 import { allSectionStatuses } from "@/app/(dashboard)/dashboard/listings/property/_lib/completion";
@@ -9,6 +8,7 @@ import type { PropertyEditorData } from "@/app/(dashboard)/dashboard/listings/pr
 import { stripePhase, summariseStripeAccount, type StripeAccountLike } from "@/lib/stripe-readiness";
 import { storedCompanyProblems } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { companyRules } from "@/lib/onboarding/company-ids";
+import { canManageTeamIn } from "@/lib/team/rules";
 import {
   checklistProgress,
   checklistRows,
@@ -170,7 +170,9 @@ export async function loadCanDecideTeamPasskeys(
     userId,
     organizationId,
   ]);
-  return rows.some((row) => isHolderRole((row as { role: unknown }).role));
+  const role = (rows[0] as { role: string } | undefined)?.role ?? null;
+  // Nobody decides for the shared demo organisation (canManageTeamIn).
+  return canManageTeamIn(organizationId, role);
 }
 
 /**

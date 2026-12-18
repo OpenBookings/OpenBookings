@@ -5,6 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
+import { DEMO_ORG_ID } from "@openbookings/mode";
 import { applyPendingMigrations, connectionString, describeWithDb, seedGuest, seedProperty } from "@openbookings/db/testing";
 import { ACTIVATE_SQL } from "./go-live";
 import { loadCanDecideTeamPasskeys, loadPropertyFacts, loadReadiness } from "./server";
@@ -134,6 +135,19 @@ describeWithDb("Go live facts against Postgres", () => {
     expect(await as("manager")).toBe(false);
     expect(await as("frontdesk")).toBe(false);
     expect(await loadCanDecideTeamPasskeys(db, await seedGuest(db), orgId)).toBe(false);
+  });
+
+  test("nobody decides team passkeys for the demo organisation, not even its owners", async () => {
+    await db.query(
+      `INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'Demo', $1, NOW()) ON CONFLICT (id) DO NOTHING`,
+      [DEMO_ORG_ID],
+    );
+    const u = await seedGuest(db);
+    await db.query(
+      `INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES (gen_random_uuid()::text, $1, $2, 'owner', NOW())`,
+      [DEMO_ORG_ID, u],
+    );
+    expect(await loadCanDecideTeamPasskeys(db, u, DEMO_ORG_ID)).toBe(false);
   });
 
   test("team passkeys are decided once auth_policy has requirePasskey, true or false", async () => {

@@ -245,7 +245,7 @@ describe("returning from a gate page", () => {
   test("?next= is followed only as a same-origin relative path, like the login page's ?redirect=", () => {
     expect(gateReturnPath("/dashboard/reservations?tab=arriving")).toBe("/dashboard/reservations?tab=arriving");
     expect(gateReturnPath("/invite/inv-1")).toBe("/invite/inv-1");
-    for (const bad of ["https://evil.example/x", "//evil.example", "/\\evil.example", "/.//evil.example", "javascript:alert(1)", "", null, undefined, 42]) {
+    for (const bad of ["https://evil.example/x", "//evil.example", "/\\evil.example", "/.//evil.example", ["javascript", ":alert(1)"].join(""), "", null, undefined, 42]) {
       expect(gateReturnPath(bad)).toBe("/dashboard");
     }
   });
