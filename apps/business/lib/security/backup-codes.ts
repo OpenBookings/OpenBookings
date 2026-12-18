@@ -20,6 +20,25 @@ export async function replaceBackupCodes(userId: string, db: Queryable = default
   return codes;
 }
 
+/**
+ * The first set: written only if the user has no codes at all (used ones
+ * count), else null. One conditional INSERT, behind a lock on the user's row,
+ * so of two parallel first issues exactly one wins and nobody sees a set that
+ * was replaced a moment later. Use inside a transaction for the lock to hold.
+ */
+export async function insertFirstBackupCodes(userId: string, db: Queryable = defaultDb()): Promise<string[] | null> {
+  await db.query(`SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE`, [userId]);
+  const codes = generateBackupCodes();
+  const { rows } = await db.query(
+    `INSERT INTO host_backup_codes (user_id, code_hash)
+     SELECT $1, unnest($2::text[])
+     WHERE NOT EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1)
+     RETURNING id`,
+    [userId, codes.map(hashBackupCode)],
+  );
+  return rows.length > 0 ? codes : null;
+}
+
 export async function unusedBackupCodeCount(userId: string, db: Queryable = defaultDb()): Promise<number> {
   const { rows } = await db.query(
     `SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1 AND used_at IS NULL`,

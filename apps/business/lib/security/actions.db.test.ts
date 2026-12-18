@@ -133,6 +133,39 @@ describeWithDb("host security actions against Postgres", () => {
     });
   });
 
+  test("issueFirstBackupCodes: a passkey holder gated at confirm (no factor stamp) is refused and nothing is written", async () => {
+    const a = await ownerSetup({ factorAgoMinutes: null });
+    expect(await issueFirstBackupCodesFor(db, { userId: a.userId, sessionId: a.sessionId })).toMatchObject({
+      code: "STEP_UP_REQUIRED",
+    });
+    expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [a.userId])).toBe(0);
+  });
+
+  test("issueFirstBackupCodes: refused while impersonating, nothing written", async () => {
+    const a = await ownerSetup();
+    expect(
+      await issueFirstBackupCodesFor(db, { userId: a.userId, sessionId: a.sessionId, impersonating: true }),
+    ).toMatchObject({ code: "IMPERSONATING" });
+    expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [a.userId])).toBe(0);
+  });
+
+  test("issueFirstBackupCodes: two parallel calls, one set, one CODES_EXIST", async () => {
+    const a = await ownerSetup();
+    const actor = { userId: a.userId, sessionId: a.sessionId };
+    const results = await Promise.all([issueFirstBackupCodesFor(db, actor), issueFirstBackupCodesFor(db, actor)]);
+    const wins = results.filter((r) => r.ok);
+    const losses = results.filter((r) => !r.ok);
+    expect(wins).toHaveLength(1);
+    expect(losses[0]).toMatchObject({ code: "CODES_EXIST" });
+    expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [a.userId])).toBe(10);
+    const won = wins[0]!;
+    if (won.ok) {
+      for (const code of won.codes) {
+        expect(await confirmWithBackupCodeFor(db, { userId: a.userId, sessionId: a.sessionId }, code)).toEqual({ ok: true });
+      }
+    }
+  });
+
   test("regenerateBackupCodes: replaces the set, audits; stale and no-factor are refused", async () => {
     const a = await ownerSetup();
     const [old] = await replaceBackupCodes(a.userId, db);
@@ -199,6 +232,16 @@ describeWithDb("host security actions against Postgres", () => {
     expect(await skipPasskeySetupFor(db, { userId: r, sessionId: rs })).toMatchObject({ code: "SETUP_REQUIRED" });
     expect(
       await n(`SELECT count(*)::text AS n FROM "user" WHERE id = $1 AND passkey_setup_skipped_at IS NOT NULL`, [r]),
+    ).toBe(0);
+  });
+
+  test("skipPasskeySetup: refused for a passkey holder gated at confirm", async () => {
+    const u = await user();
+    await passkey(u);
+    const s = await session(u, null);
+    expect(await skipPasskeySetupFor(db, { userId: u, sessionId: s })).toMatchObject({ code: "NOT_OPTIONAL" });
+    expect(
+      await n(`SELECT count(*)::text AS n FROM "user" WHERE id = $1 AND passkey_setup_skipped_at IS NOT NULL`, [u]),
     ).toBe(0);
   });
 
@@ -279,8 +322,12 @@ describeWithDb("host security actions against Postgres", () => {
 
   test("resetMemberPasskeys: deletes passkeys, codes and sessions of the target and audits", async () => {
     const { a, b, bMember } = await teamWithGm();
+    await db.query(`UPDATE "user" SET passkey_setup_skipped_at = now() WHERE id = $1`, [b]);
     const ctx = { userId: a.userId, sessionId: a.sessionId, orgId: a.orgId };
     expect(await resetMemberPasskeysFor(db, ctx, bMember)).toEqual({ ok: true });
+    expect(
+      await n(`SELECT count(*)::text AS n FROM "user" WHERE id = $1 AND passkey_setup_skipped_at IS NULL`, [b]),
+    ).toBe(1);
     expect(await n(`SELECT count(*)::text AS n FROM "passkey" WHERE "userId" = $1`, [b])).toBe(0);
     expect(await n(`SELECT count(*)::text AS n FROM host_backup_codes WHERE user_id = $1`, [b])).toBe(0);
     expect(await n(`SELECT count(*)::text AS n FROM "session" WHERE "userId" = $1`, [b])).toBe(0);

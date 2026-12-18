@@ -6,7 +6,7 @@ import {
   LAST_PASSKEY_HOLDER_MESSAGE,
 } from "@openbookings/auth/last-passkey-holder";
 import { canManageTeamIn } from "@/lib/team/rules";
-import { replaceBackupCodes, verifyBackupCodeForSession } from "./backup-codes";
+import { insertFirstBackupCodes, replaceBackupCodes, verifyBackupCodeForSession } from "./backup-codes";
 import { requireFreshFactor } from "./factor-check";
 import { readGateDecision } from "./gate";
 
@@ -18,7 +18,7 @@ import { readGateDecision } from "./gate";
 
 /** `ok` is absent so that `result.ok` narrows the union. */
 export type Failure = { ok?: undefined; error: string; code: string };
-export type Actor = { userId: string; sessionId: string };
+export type Actor = { userId: string; sessionId: string; impersonating?: boolean };
 export type OrgActor = Actor & { orgId: string };
 
 const fail = (code: string, error: string): Failure => ({ code, error });
@@ -57,19 +57,23 @@ async function hasPasskey(db: Queryable, userId: string): Promise<boolean> {
   return (rows[0] as { has: boolean }).has;
 }
 
-/** The first set, for a passkey holder who has never had codes (setup page, no step-up: they just enrolled). */
+/**
+ * The first set, for a passkey holder who has never had codes. The session
+ * must have verified a factor (enrolling a passkey stamps it): a session
+ * that is only gated at "confirm" must not be able to mint the codes that
+ * would confirm it. Impersonation never takes a host's first set.
+ */
 export async function issueFirstBackupCodesFor(
   db: Queryable,
   actor: Actor,
 ): Promise<{ ok: true; codes: string[] } | Failure> {
+  if (actor.impersonating) return fail("IMPERSONATING", "Backup codes can't be created while impersonating.");
   if (!(await hasPasskey(db, actor.userId))) return fail("PASSKEY_FIRST", STEP_UP_ERRORS.PASSKEY_FIRST);
-  const { rows } = await db.query(`SELECT EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1) AS has`, [
-    actor.userId,
-  ]);
-  if ((rows[0] as { has: boolean }).has) {
-    return fail("CODES_EXIST", "You already have backup codes. Generate new ones from the Security page.");
-  }
-  return { ok: true, codes: await replaceBackupCodes(actor.userId, db) };
+  const refused = await freshFactor(db, actor.sessionId);
+  if (refused) return refused;
+  const codes = await insertFirstBackupCodes(actor.userId, db);
+  if (!codes) return fail("CODES_EXIST", "You already have backup codes. Generate new ones from the Security page.");
+  return { ok: true, codes };
 }
 
 export async function regenerateBackupCodesFor(
@@ -100,6 +104,8 @@ export async function skipPasskeySetupFor(db: Queryable, actor: Actor): Promise<
   if (decision === "setup-required") {
     return fail("SETUP_REQUIRED", "Your team requires a passkey, so this can't be skipped.");
   }
+  // Only the optional setup page may skip: a "confirm"-gated session has a passkey to use.
+  if (decision !== "setup-optional") return fail("NOT_OPTIONAL", "There's nothing to skip.");
   await db.query(
     `UPDATE "user" SET passkey_setup_skipped_at = COALESCE(passkey_setup_skipped_at, now()) WHERE id = $1`,
     [actor.userId],
@@ -198,6 +204,8 @@ export async function resetMemberPasskeysFor(
   await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [target.userId]);
   await db.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [target.userId]);
   await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [target.userId]);
+  // Back to square one: without a passkey they must set one up, not coast on an old "Not now".
+  await db.query(`UPDATE "user" SET passkey_setup_skipped_at = NULL WHERE id = $1`, [target.userId]);
   await audit(db, "security.passkeys-reset", actor.userId, {
     targetUserId: target.userId,
     organizationId: actor.orgId,

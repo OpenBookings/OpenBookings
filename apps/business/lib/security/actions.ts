@@ -35,7 +35,13 @@ const NO_ORG: Failure = { code: "NOT_FOUND", error: "We couldn't find your organ
 
 async function gateActor() {
   const session = await getSessionForGate();
-  return session ? { userId: session.user.id, sessionId: session.session.id } : null;
+  if (!session) return null;
+  const by = (session.session as { impersonatedBy?: unknown }).impersonatedBy;
+  return {
+    userId: session.user.id,
+    sessionId: session.session.id,
+    impersonating: typeof by === "string" && by !== "",
+  };
 }
 
 async function orgActor() {
@@ -85,6 +91,8 @@ export async function setTeamPasskeyRequirement(required: boolean) {
 export async function resetMemberPasskeys(memberId: string) {
   const resolved = await orgActor();
   if ("failure" in resolved) return resolved.failure;
-  if (typeof memberId !== "string" || !memberId) return NO_ORG;
+  if (typeof memberId !== "string" || !memberId) {
+    return { code: "NOT_FOUND", error: "We couldn't find that team member." } satisfies Failure;
+  }
   return withTransaction((db) => resetMemberPasskeysFor(db, resolved.actor, memberId));
 }
