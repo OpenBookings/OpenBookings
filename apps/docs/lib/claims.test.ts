@@ -1,7 +1,7 @@
 /**
  * The help docs state rules the code enforces: the commission rate, the
  * cancellation windows, the recommended Non-refundable price gap, the early-departure
- * nights. These tests read each number from the code that applies it, so a
+ * and no-show rules. These tests read each number from the code that applies it, so a
  * change to the rule fails here until the docs say the same.
  *
  * Two kinds of check: the pages that explain a rule must state it, and a sweep
@@ -18,8 +18,8 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
-  EARLY_DEPARTURE_KEPT_NIGHTS,
   FREE_CANCELLATION_HOURS,
+  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   MAX_PRICE_LOWERING_PERCENT,
   MODERATION_DEADLINE_HOURS,
   MODERATION_RECORD_RETENTION_MONTHS,
@@ -245,17 +245,49 @@ describe("tourist tax charged once per booking", () => {
   });
 });
 
-describe("early departure", () => {
-  test("the reservations page states how many unused nights are kept", () => {
-    expect(page("business/reservations/cancellations-and-no-shows.mdx")).toContain(
-      `Of the unused nights, the next ${EARLY_DEPARTURE_KEPT_NIGHTS} are`,
+describe("early departure and no-shows (calculateRefund, earlyDepartureRange)", () => {
+  const cancellations = () => page("business/reservations/cancellations-and-no-shows.mdx");
+
+  test("the reservations page says the hotel chooses what to refund on leaving early", () => {
+    expect(cancellations()).toContain(
+      "how much of the room price of the unused nights to refund: nothing, all of it, or anything in between",
     );
   });
 
-  test("no page keeps another number of nights", () => {
-    const stated = sweep(/(?:unused nights, the next|leaves? early[^.\n]*?the next) (\d+)\b/gi);
-    const wrong = stated.filter((s) => Number(s.groups[0]) !== EARLY_DEPARTURE_KEPT_NIGHTS);
-    expect(wrong.map((s) => s.where)).toEqual([]);
+  test("the reservations page says a no-show gets the tourist tax back, unless the town taxes nights not stayed", () => {
+    expect(cancellations()).toContain("You keep the room price. The guest gets the tourist tax back, unless your town also taxes nights");
+    expect(cancellations()).toContain("after a no-show, the guest gets nothing back, tourist tax included;");
+  });
+
+  test("the property page explains the town option, off unless turned on (taxesUnstayedNights)", () => {
+    const details = page("business/rooms-and-property/your-property-details.mdx");
+    expect(details).toContain("**My town also taxes nights paid for but not stayed**");
+    expect(details).toContain("It is off unless you turn it on.");
+  });
+
+  test("bookings made under the old rules keep the old number of nights (isLegacyPolicy)", () => {
+    expect(cancellations()).toContain(
+      `For bookings made before 18 December 2026, a guest who leaves early pays for the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} unused nights`,
+    );
+  });
+
+  // A rule stated under a heading that names its exception ("When your town
+  // taxes nights not stayed", "Bookings made before 18 December 2026") is
+  // that exception, not the general rule.
+  const outsideExceptions = (pattern: RegExp) =>
+    pages.flatMap((p) =>
+      p.text
+        .split(/\n(?=## )/)
+        .filter((section) => !/^## .*(town|before 18 December 2026)/.test(section))
+        .flatMap((section) => [...section.matchAll(pattern)].map((m) => `${p.name}: ${m[0]}`)),
+    );
+
+  test("no page keeps unused nights on leaving early, other than for old bookings", () => {
+    expect(outsideExceptions(/(?:unused nights, the next|leaves? early[^.\n]*?the next) \d+\b/gi)).toEqual([]);
+  });
+
+  test("no page says a no-show loses the tourist tax, other than for its exceptions", () => {
+    expect(outsideExceptions(/no-show[^.\n]*?(?:nothing back|keeps the full amount)[^.\n]*?tax/gi)).toEqual([]);
   });
 });
 
