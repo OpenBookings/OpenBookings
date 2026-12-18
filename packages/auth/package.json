@@ -15,7 +15,8 @@
     "./invitation": "./src/invitation.ts",
     "./names": "./src/names.ts",
     "./backup-codes": "./src/backup-codes.ts",
-    "./step-up-hooks": "./src/step-up-hooks.ts"
+    "./step-up-hooks": "./src/step-up-hooks.ts",
+    "./passkey-gate": "./src/passkey-gate.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000",

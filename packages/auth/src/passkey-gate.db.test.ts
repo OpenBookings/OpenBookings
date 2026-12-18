@@ -1,0 +1,158 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { Client } from "pg";
+import { DEMO_ORG_ID } from "@openbookings/mode";
+import { applyPendingMigrations } from "../../db/src/testing/db-harness";
+import { readPasskeyGateFacts } from "./passkey-gate";
+
+const connectionString = process.env.DATABASE_URL;
+const describeWithDb = connectionString ? describe : describe.skip;
+
+describeWithDb("readPasskeyGateFacts", () => {
+  let db: Client;
+  beforeAll(async () => {
+    db = new Client({ connectionString });
+    await db.connect();
+  });
+  afterAll(async () => {
+    await db.end();
+  });
+  beforeEach(async () => {
+    await db.query("BEGIN");
+    await applyPendingMigrations(db);
+  });
+  afterEach(() => db.query("ROLLBACK"));
+
+  const query = async <T>(text: string, values: unknown[]) => (await db.query(text, values)).rows as T[];
+
+  const user = async (tag: string) => {
+    const id = `gate-${tag}-${crypto.randomUUID()}`;
+    await db.query(
+      `INSERT INTO "user" (id, name, email, "emailVerified", account_type) VALUES ($1, 'U', $2, true, 'business')`,
+      [id, `${id}@example.test`],
+    );
+    return id;
+  };
+  const session = async (userId: string, verified = false) => {
+    const id = crypto.randomUUID();
+    await db.query(
+      `INSERT INTO "session" (id, "userId", token, "expiresAt", "createdAt", "updatedAt", "lastFactorVerifiedAt")
+       VALUES ($1, $2, $1, NOW() + interval '1 day', NOW(), NOW(), $3)`,
+      [id, userId, verified ? new Date() : null],
+    );
+    return id;
+  };
+  const org = async (opts: { completed?: boolean; requires?: boolean; id?: string } = {}) => {
+    const id = opts.id ?? crypto.randomUUID();
+    await db.query(
+      `INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'O', $1, NOW()) ON CONFLICT (id) DO NOTHING`,
+      [id],
+    );
+    await db.query(
+      `INSERT INTO org_profile (organization_id, legal_entity_name, onboarding_completed_at, auth_policy)
+       VALUES ($1, 'Legal', $2, $3::jsonb)
+       ON CONFLICT (organization_id) DO UPDATE SET onboarding_completed_at = EXCLUDED.onboarding_completed_at, auth_policy = EXCLUDED.auth_policy`,
+      [id, opts.completed === false ? null : new Date(), JSON.stringify(opts.requires ? { requirePasskey: true } : {})],
+    );
+    return id;
+  };
+  const join = (orgId: string, userId: string, role: string) =>
+    db.query(
+      `INSERT INTO "member" (id, "organizationId", "userId", role, "createdAt") VALUES (gen_random_uuid()::text, $1, $2, $3, NOW())`,
+      [orgId, userId, role],
+    );
+  const passkey = (userId: string) =>
+    db.query(
+      `INSERT INTO "passkey" (id, "userId", "publicKey", "credentialID", counter, "deviceType", "backedUp", "createdAt")
+       VALUES (gen_random_uuid()::text, $1, 'pk', $2, 0, 'singleDevice', false, NOW())`,
+      [userId, crypto.randomUUID()],
+    );
+  const read = (userId: string, sessionId: string, impersonating = false) =>
+    readPasskeyGateFacts(query, { userId, sessionId, impersonating });
+
+  test("member of org A (requires) and org B (doesn't) → anyOrgRequiresPasskey", async () => {
+    const u = await user("any");
+    const s = await session(u);
+    const a = await org({ requires: true });
+    const b = await org();
+    await join(a, u, "frontdesk");
+    await join(b, u, "frontdesk");
+    const f = await read(u, s);
+    expect(f.anyOrgRequiresPasskey).toBe(true);
+    expect(f.memberOfCompletedOrg).toBe(true);
+    expect(f.userHasPasskey).toBe(false);
+    expect(f.sessionFactorVerified).toBe(false);
+    expect(f.skippedSetup).toBe(false);
+    expect(f.impersonating).toBe(false);
+  });
+
+  test("demo org with requirePasskey only → false everywhere", async () => {
+    const u = await user("demo");
+    const s = await session(u);
+    await org({ requires: true, id: DEMO_ORG_ID });
+    await join(DEMO_ORG_ID, u, "owner");
+    const f = await read(u, s);
+    expect(f.anyOrgRequiresPasskey).toBe(false);
+    expect(f.memberOfCompletedOrg).toBe(false);
+    expect(f.ownerOrGmOfOrgWithoutHolder).toBe(false);
+  });
+
+  test("owner of a completed org where only a reservations member has a passkey → ownerOrGmOfOrgWithoutHolder", async () => {
+    const owner = await user("owner");
+    const res = await user("res");
+    const s = await session(owner);
+    const o = await org();
+    await join(o, owner, "owner");
+    await join(o, res, "reservations");
+    await passkey(res);
+    expect((await read(owner, s)).ownerOrGmOfOrgWithoutHolder).toBe(true);
+
+    // once an owner/admin has a passkey, the org has a holder
+    await passkey(owner);
+    expect((await read(owner, s)).ownerOrGmOfOrgWithoutHolder).toBe(false);
+  });
+
+  test("a non-owner member is never ownerOrGmOfOrgWithoutHolder", async () => {
+    const owner = await user("o2");
+    const res = await user("r2");
+    const s = await session(res);
+    const o = await org();
+    await join(o, owner, "owner");
+    await join(o, res, "reservations");
+    expect((await read(res, s)).ownerOrGmOfOrgWithoutHolder).toBe(false);
+  });
+
+  test("owner of an org still onboarding → not flagged, not memberOfCompletedOrg", async () => {
+    const u = await user("onb");
+    const s = await session(u);
+    const o = await org({ completed: false });
+    await join(o, u, "owner");
+    const f = await read(u, s);
+    expect(f.ownerOrGmOfOrgWithoutHolder).toBe(false);
+    expect(f.memberOfCompletedOrg).toBe(false);
+  });
+
+  test("session with lastFactorVerifiedAt → sessionFactorVerified; passkey and skip flags", async () => {
+    const u = await user("sess");
+    const s = await session(u, true);
+    await passkey(u);
+    await db.query(`UPDATE "user" SET passkey_setup_skipped_at = NOW() WHERE id = $1`, [u]);
+    const f = await read(u, s, true);
+    expect(f.sessionFactorVerified).toBe(true);
+    expect(f.userHasPasskey).toBe(true);
+    expect(f.skippedSetup).toBe(true);
+    expect(f.impersonating).toBe(true);
+  });
+
+  test("unknown user/session → all false", async () => {
+    const f = await read("nope", "nope");
+    expect(f).toEqual({
+      impersonating: false,
+      userHasPasskey: false,
+      sessionFactorVerified: false,
+      skippedSetup: false,
+      memberOfCompletedOrg: false,
+      anyOrgRequiresPasskey: false,
+      ownerOrGmOfOrgWithoutHolder: false,
+    });
+  });
+});
