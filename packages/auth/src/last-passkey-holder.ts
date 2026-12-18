@@ -40,11 +40,14 @@ function str(source: unknown, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
+export const LAST_PASSKEY_HOLDER_CODE = "LAST_PASSKEY_HOLDER";
+export const LAST_PASSKEY_HOLDER_MESSAGE =
+  "This is the last owner or general manager with a passkey. Someone else in those roles needs a passkey first.";
+
 function refusal(): APIError {
   return new APIError("CONFLICT", {
-    code: "LAST_PASSKEY_HOLDER",
-    message:
-      "This is the last owner or general manager with a passkey. Someone else in those roles needs a passkey first.",
+    code: LAST_PASSKEY_HOLDER_CODE,
+    message: LAST_PASSKEY_HOLDER_MESSAGE,
   });
 }
 

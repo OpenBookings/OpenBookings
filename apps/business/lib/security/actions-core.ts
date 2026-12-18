@@ -1,0 +1,206 @@
+import type { Queryable } from "@openbookings/db";
+import { DEMO_ORG_ID } from "@openbookings/mode";
+import {
+  isHolderRole,
+  LAST_PASSKEY_HOLDER_CODE,
+  LAST_PASSKEY_HOLDER_MESSAGE,
+} from "@openbookings/auth/last-passkey-holder";
+import { canManageTeamIn } from "@/lib/team/rules";
+import { replaceBackupCodes, verifyBackupCodeForSession } from "./backup-codes";
+import { requireFreshFactor } from "./factor-check";
+import { readGateDecision } from "./gate";
+
+/**
+ * The logic of the security server actions (actions.ts), with the database
+ * and the already-resolved actor passed in so it can be tested against
+ * Postgres. actions.ts only resolves the session and the active org.
+ */
+
+/** `ok` is absent so that `result.ok` narrows the union. */
+export type Failure = { ok?: undefined; error: string; code: string };
+export type Actor = { userId: string; sessionId: string };
+export type OrgActor = Actor & { orgId: string };
+
+const fail = (code: string, error: string): Failure => ({ code, error });
+
+const STEP_UP_ERRORS = {
+  STEP_UP_REQUIRED: "Verify with your passkey to continue.",
+  PASSKEY_FIRST: "Add a passkey first.",
+} as const;
+
+async function freshFactor(db: Queryable, sessionId: string): Promise<Failure | null> {
+  const check = await requireFreshFactor(sessionId, db);
+  return check.ok ? null : fail(check.code, STEP_UP_ERRORS[check.code]);
+}
+
+async function audit(
+  db: Queryable,
+  action: string,
+  actorUserId: string,
+  extra: { targetUserId?: string; organizationId?: string; detail?: object } = {},
+) {
+  await db.query(
+    `INSERT INTO audit_log (action, actor_user_id, target_user_id, organization_id, detail)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [
+      action,
+      actorUserId,
+      extra.targetUserId ?? null,
+      extra.organizationId ?? null,
+      extra.detail ? JSON.stringify(extra.detail) : null,
+    ],
+  );
+}
+
+async function hasPasskey(db: Queryable, userId: string): Promise<boolean> {
+  const { rows } = await db.query(`SELECT EXISTS (SELECT 1 FROM "passkey" WHERE "userId" = $1) AS has`, [userId]);
+  return (rows[0] as { has: boolean }).has;
+}
+
+/** The first set, for a passkey holder who has never had codes (setup page, no step-up: they just enrolled). */
+export async function issueFirstBackupCodesFor(
+  db: Queryable,
+  actor: Actor,
+): Promise<{ ok: true; codes: string[] } | Failure> {
+  if (!(await hasPasskey(db, actor.userId))) return fail("PASSKEY_FIRST", STEP_UP_ERRORS.PASSKEY_FIRST);
+  const { rows } = await db.query(`SELECT EXISTS (SELECT 1 FROM host_backup_codes WHERE user_id = $1) AS has`, [
+    actor.userId,
+  ]);
+  if ((rows[0] as { has: boolean }).has) {
+    return fail("CODES_EXIST", "You already have backup codes. Generate new ones from the Security page.");
+  }
+  return { ok: true, codes: await replaceBackupCodes(actor.userId, db) };
+}
+
+export async function regenerateBackupCodesFor(
+  db: Queryable,
+  actor: Actor,
+): Promise<{ ok: true; codes: string[] } | Failure> {
+  const refused = await freshFactor(db, actor.sessionId);
+  if (refused) return refused;
+  const codes = await replaceBackupCodes(actor.userId, db);
+  await audit(db, "security.backup-codes-regenerated", actor.userId);
+  return { ok: true, codes };
+}
+
+export async function confirmWithBackupCodeFor(
+  db: Queryable,
+  actor: Actor,
+  code: string,
+): Promise<{ ok: true } | Failure> {
+  const result = await verifyBackupCodeForSession(actor, code, db);
+  if (result.ok) return { ok: true };
+  return result.reason === "locked"
+    ? fail("LOCKED", "Too many wrong tries. Try again in 15 minutes.")
+    : fail("WRONG_CODE", "That code didn't work. Check it and try again.");
+}
+
+export async function skipPasskeySetupFor(db: Queryable, actor: Actor): Promise<{ ok: true } | Failure> {
+  const decision = await readGateDecision({ user: { id: actor.userId }, session: { id: actor.sessionId } }, db);
+  if (decision === "setup-required") {
+    return fail("SETUP_REQUIRED", "Your team requires a passkey, so this can't be skipped.");
+  }
+  await db.query(
+    `UPDATE "user" SET passkey_setup_skipped_at = COALESCE(passkey_setup_skipped_at, now()) WHERE id = $1`,
+    [actor.userId],
+  );
+  return { ok: true };
+}
+
+async function roleIn(db: Queryable, orgId: string, userId: string): Promise<string | null> {
+  const { rows } = await db.query(`SELECT role FROM "member" WHERE "organizationId" = $1 AND "userId" = $2`, [
+    orgId,
+    userId,
+  ]);
+  return (rows[0] as { role: string } | undefined)?.role ?? null;
+}
+
+const NOT_ALLOWED = fail("NOT_ALLOWED", "Only an owner or general manager can do this.");
+
+export async function setTeamPasskeyRequirementFor(
+  db: Queryable,
+  actor: OrgActor,
+  required: boolean,
+): Promise<{ ok: true } | Failure> {
+  if (!canManageTeamIn(actor.orgId, await roleIn(db, actor.orgId, actor.userId))) return NOT_ALLOWED;
+  const refused = await freshFactor(db, actor.sessionId);
+  if (refused) return refused;
+  const { rows: updated } = await db.query(
+    `UPDATE org_profile
+        SET auth_policy = COALESCE(auth_policy, '{}'::jsonb) || jsonb_build_object('requirePasskey', $2::boolean)
+      WHERE organization_id = $1
+    RETURNING organization_id`,
+    [actor.orgId, required],
+  );
+  if (updated.length === 0) return fail("NOT_FOUND", "We couldn't find your organisation.");
+  await audit(db, "security.passkey-requirement-changed", actor.userId, {
+    organizationId: actor.orgId,
+    detail: { required },
+  });
+  return { ok: true };
+}
+
+/**
+ * Orgs (not the demo one) where this user is owner or admin with a passkey and
+ * nobody else in those roles has one: removing their passkeys would leave the
+ * hotel without a holder.
+ */
+async function leavesOrgWithoutHolder(db: Queryable, targetUserId: string): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM "member" m
+       WHERE m."userId" = $1 AND m."organizationId" <> $2 AND m.role IN ('owner', 'admin')
+         AND EXISTS (SELECT 1 FROM "passkey" tp WHERE tp."userId" = $1)
+         AND NOT EXISTS (
+           SELECT 1 FROM "member" h JOIN "passkey" hp ON hp."userId" = h."userId"
+           WHERE h."organizationId" = m."organizationId" AND h."userId" <> $1 AND h.role IN ('owner', 'admin')
+         )
+     ) AS blocked`,
+    [targetUserId, DEMO_ORG_ID],
+  );
+  return (rows[0] as { blocked: boolean }).blocked;
+}
+
+/**
+ * Take away a member's passkeys, backup codes and sessions, so they sign in
+ * again and set up a new passkey. Run inside a transaction: the deletes and
+ * the audit row land together.
+ */
+export async function resetMemberPasskeysFor(
+  db: Queryable,
+  actor: OrgActor,
+  memberId: string,
+): Promise<{ ok: true } | Failure> {
+  const actorRole = await roleIn(db, actor.orgId, actor.userId);
+  if (!canManageTeamIn(actor.orgId, actorRole)) return NOT_ALLOWED;
+
+  const { rows } = await db.query(`SELECT "userId", role FROM "member" WHERE id = $1 AND "organizationId" = $2`, [
+    memberId,
+    actor.orgId,
+  ]);
+  const target = rows[0] as { userId: string; role: string } | undefined;
+  if (!target) return fail("NOT_FOUND", "We couldn't find that team member.");
+  if (target.userId === actor.userId) {
+    return fail("NOT_YOURSELF", "You can't reset your own passkeys. Ask another owner or general manager.");
+  }
+  // Only an owner touches an owner, as in Better Auth's own rules.
+  if (/(^|,)\s*owner\s*(,|$)/.test(target.role) && !/(^|,)\s*owner\s*(,|$)/.test(actorRole ?? "")) {
+    return NOT_ALLOWED;
+  }
+
+  const refused = await freshFactor(db, actor.sessionId);
+  if (refused) return refused;
+
+  if (isHolderRole(target.role) && (await leavesOrgWithoutHolder(db, target.userId))) {
+    return fail(LAST_PASSKEY_HOLDER_CODE, LAST_PASSKEY_HOLDER_MESSAGE);
+  }
+
+  await db.query(`DELETE FROM "passkey" WHERE "userId" = $1`, [target.userId]);
+  await db.query(`DELETE FROM host_backup_codes WHERE user_id = $1`, [target.userId]);
+  await db.query(`DELETE FROM "session" WHERE "userId" = $1`, [target.userId]);
+  await audit(db, "security.passkeys-reset", actor.userId, {
+    targetUserId: target.userId,
+    organizationId: actor.orgId,
+  });
+  return { ok: true };
+}

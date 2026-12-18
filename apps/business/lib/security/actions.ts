@@ -1,0 +1,90 @@
+"use server";
+
+import { getPool, withTransaction } from "@openbookings/db";
+import { activeOrgId } from "@/lib/active-org";
+import { getServerSession, getSessionForGate } from "@/lib/auth";
+import {
+  confirmWithBackupCodeFor,
+  issueFirstBackupCodesFor,
+  regenerateBackupCodesFor,
+  resetMemberPasskeysFor,
+  setTeamPasskeyRequirementFor,
+  skipPasskeySetupFor,
+  type Failure,
+} from "./actions-core";
+
+/**
+ * The security server actions. Results are `{ ok: true, ... }` or
+ * `{ error, code? }`, the shape the step-up prompt understands: a
+ * `STEP_UP_REQUIRED` refusal becomes a prompt, not an error.
+ *
+ * Which session each one reads is deliberate; do not "tidy" it:
+ *
+ * - `issueFirstBackupCodes`, `confirmWithBackupCode`, `skipPasskeySetup` run
+ *   while the passkey gate is still closed (right after enrolling, or to get
+ *   past "confirm"), so they use `getSessionForGate()`. Each checks for itself
+ *   what it needs: a passkey, a valid code, a non-required setup.
+ * - The rest need an open gate and use `getServerSession()`.
+ *
+ * Confirming with a backup code never passes through a Better Auth endpoint,
+ * which is why no `/two-factor/verify-backup-code` path exists to allow.
+ */
+
+const SIGNED_OUT: Failure = { code: "UNAUTHORIZED", error: "Sign in again to continue." };
+const NO_ORG: Failure = { code: "NOT_FOUND", error: "We couldn't find your organisation." };
+
+async function gateActor() {
+  const session = await getSessionForGate();
+  return session ? { userId: session.user.id, sessionId: session.session.id } : null;
+}
+
+async function orgActor() {
+  const session = await getServerSession();
+  if (!session) return { failure: SIGNED_OUT };
+  const orgId = await activeOrgId(session);
+  if (!orgId) return { failure: NO_ORG };
+  return { actor: { userId: session.user.id, sessionId: session.session.id, orgId } };
+}
+
+export async function issueFirstBackupCodes() {
+  const actor = await gateActor();
+  if (!actor) return SIGNED_OUT;
+  return withTransaction((db) => issueFirstBackupCodesFor(db, actor));
+}
+
+export async function regenerateBackupCodes() {
+  const session = await getServerSession();
+  if (!session) return SIGNED_OUT;
+  return withTransaction((db) =>
+    regenerateBackupCodesFor(db, { userId: session.user.id, sessionId: session.session.id }),
+  );
+}
+
+export async function confirmWithBackupCode(code: string) {
+  const actor = await gateActor();
+  if (!actor) return SIGNED_OUT;
+  if (typeof code !== "string" || code.length > 64) {
+    return { code: "WRONG_CODE", error: "That code didn't work. Check it and try again." };
+  }
+  // Not in a transaction: a wrong try's audit row must survive for the lockout.
+  return confirmWithBackupCodeFor(getPool(), actor, code);
+}
+
+export async function skipPasskeySetup() {
+  const actor = await gateActor();
+  if (!actor) return SIGNED_OUT;
+  return withTransaction((db) => skipPasskeySetupFor(db, actor));
+}
+
+export async function setTeamPasskeyRequirement(required: boolean) {
+  const resolved = await orgActor();
+  if ("failure" in resolved) return resolved.failure;
+  return withTransaction((db) => setTeamPasskeyRequirementFor(db, resolved.actor, required === true));
+}
+
+export async function resetMemberPasskeys(memberId: string) {
+  const resolved = await orgActor();
+  if ("failure" in resolved) return resolved.failure;
+  if (typeof memberId !== "string" || !memberId) return NO_ORG;
+  return withTransaction((db) => resetMemberPasskeysFor(db, resolved.actor, memberId));
+}
