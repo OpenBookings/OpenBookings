@@ -20,13 +20,13 @@ export const dynamic = "force-dynamic";
  * It never deletes agreement evidence (org_consent, the `org.provisioned` and
  * `rates.inclusive-confirmed` audit rows) or the billing tables.
  *
- * Cloud Scheduler target, same pattern as consent-retention:
+ * Run daily at 04:15 by any scheduler that can send a POST with the header
+ * `Authorization: Bearer $CRON_SECRET` (all jobs and their schedules:
+ * apps/docs/content/docs/self-hosted/how-to/schedule-the-background-jobs.mdx).
+ * By hand:
  *
- *   gcloud scheduler jobs create http host-retention \
- *     --schedule="15 4 * * *" \
- *     --uri="https://<business-app-url>/api/cron/host-retention" \
- *     --http-method=POST \
- *     --headers="Authorization=Bearer ${CRON_SECRET}"
+ *   curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" \
+ *     https://<business-app-url>/api/cron/host-retention
  */
 export async function POST(request: Request) {
   // Constant-time: `!==` would leak the secret's prefix through response timing.

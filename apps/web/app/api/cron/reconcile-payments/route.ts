@@ -13,15 +13,13 @@ export const dynamic = 'force-dynamic';
  * POST /api/cron/reconcile-payments (Authorization: Bearer $CRON_SECRET)
  * → 200 { checked, paid, expired, waiting, failed }
  *
- * Cloud Scheduler target, every 15 minutes:
+ * Run every 15 minutes by any scheduler that can send a POST with the header
+ * `Authorization: Bearer $CRON_SECRET` (all jobs and their schedules:
+ * apps/docs/content/docs/self-hosted/how-to/schedule-the-background-jobs.mdx).
+ * By hand:
  *
- *   gcloud scheduler jobs create http reconcile-payments \
- *     --schedule="0,15,30,45 * * * *" \
- *     --uri="https://<web-app-url>/api/cron/reconcile-payments" \
- *     --http-method=POST \
- *     --headers="Authorization=Bearer ${CRON_SECRET}"
- *
- * By hand: the same request with curl.
+ *   curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" \
+ *     https://<web-app-url>/api/cron/reconcile-payments
  */
 export async function POST(request: Request) {
   // Constant-time: `!==` would leak the secret's prefix through response timing.
