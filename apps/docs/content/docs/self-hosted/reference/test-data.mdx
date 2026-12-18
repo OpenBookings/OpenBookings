@@ -11,6 +11,11 @@ to the day you run it. `testing/README.md` has the same information, next to the
 All of them sign in with an email link. With `EMAIL_TRANSPORT=console` the link is printed in
 the dev server's terminal.
 
+None of the seeded hosts has a passkey. Their hotel is complete and has no owner or general
+manager with one, so `owner@` and `admin@` are asked to add a passkey after the link. Use a
+browser with a virtual authenticator (Chrome DevTools, WebAuthn panel). `manager@` can choose
+**Not now**. The demo hotels' organisation is left out of every passkey rule.
+
 | Email | Name | Portal | Role |
 | --- | --- | --- | --- |
 | `owner@openbookings.test` | Sanne de Vries | Host dashboard | Owner of Lantern Hotels: every property |

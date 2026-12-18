@@ -37,7 +37,6 @@ I = invoice job, R = root scripts.
 | `AUTH_COOKIE_PREFIX` | W, B | yes | Exactly `ob-guest` (guest site) or `ob-host` (host dashboard). Keeps the two sessions apart. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | W | no | Google sign-in for guests. |
 | `APPLE_CLIENT_ID` / `APPLE_CLIENT_SECRET` | W | no | Sign in with Apple for guests. |
-| `GOOGLE_CLIENT_ID_BUSINESS` / `GOOGLE_CLIENT_SECRET_BUSINESS` | B | no | Google sign-in for hosts (a separate OAuth client). |
 | `TIRRENO_URL` / `TIRRENO_API_KEY` | B | no | Sign-in risk scoring with Tirreno. Off when unset. |
 | `HOST_AGREEMENT_URL` | B | no | Where hosts read the Host Agreement they accept (http or https). Unset, it is the agreement in this repository, published on the business app at `/legal/host-agreement` to signed-in users. Set it only if you publish your own agreement elsewhere. |
 

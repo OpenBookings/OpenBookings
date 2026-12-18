@@ -54,7 +54,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -119,7 +119,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14", "2026-12-16"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -240,5 +240,36 @@ describe("Privacy notice for hosts 2026-12-16 states that support takes no files
     const changed = (b: string) =>
       b.split("\n").filter((l) => !l.startsWith("When you ask for help in the console") && !l.startsWith("| Support conversations"));
     expect(changed(body)).toEqual(changed(text("2026-12-14")));
+  });
+});
+
+// Hosts sign in with a passkey or an email link; Google sign-in is gone, and
+// backup codes are kept as hashes (packages/auth backup codes).
+describe("Privacy notice for hosts 2026-12-18 states passkeys, backup codes and no Google", () => {
+  const body = text("2026-12-18");
+
+  test("the newest version is 2026-12-18 and the current one", () => {
+    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-18");
+    expect(HOST_PRIVACY_VERSION).toBe("2026-12-18");
+  });
+
+  test("no Google sign-in, no passkey tip", () => {
+    expect(body).not.toContain("Google");
+    expect(body).not.toContain("ob-passkey-nudge-dismissed");
+  });
+
+  test("backup codes are kept scrambled and never readable", () => {
+    expect(body).toContain("backup codes");
+    expect(body).toContain("stored scrambled, never readable");
+  });
+
+  test("the sign-in sentence", () => {
+    expect(body).toContain(
+      "You sign in with a passkey, or with an email link if you don't have one yet. Owners and general managers always have a passkey. Risky actions ask you to confirm with your passkey.",
+    );
+  });
+
+  test("older versions still mention Google (published text is never edited)", () => {
+    expect(text("2026-12-16")).toContain("Google");
   });
 });
