@@ -164,6 +164,8 @@ export type HostReservation = ReservationSummary & {
   actions: BookingAction[];
   /** Whether the viewer may retry a refund that didn't go through. */
   canRetryRefunds: boolean;
+  /** Whether the viewer may choose how much room price to refund when a guest leaves early. */
+  canChooseRoomRefund: boolean;
   /** What a no-show means for this booking's money, in the words of the rules it was booked under. */
   noShowLine: string;
 };
@@ -282,6 +284,7 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     actions,
     // Narrowed to the viewer's role by loadHostReservations.
     canRetryRefunds: false,
+    canChooseRoomRefund: false,
     noShowLine: noShowLine(row),
   };
 }

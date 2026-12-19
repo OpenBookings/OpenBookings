@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { BookingAction } from "@openbookings/pricing";
-import { actionsForViewer, viewerCanRetryRefunds } from "./permissions";
+import { actionsForViewer, viewerCanChooseRoomRefund, viewerCanRetryRefunds } from "./permissions";
 
 const ALL: BookingAction[] = ["cancel", "mark_checked_in", "mark_no_show", "record_early_departure", "goodwill_refund"];
 
@@ -26,6 +26,13 @@ describe("actionsForViewer", () => {
       "mark_no_show",
       "record_early_departure",
     ]);
+  });
+
+  test("only roles that may refund choose the room refund when a guest leaves early", () => {
+    const may = (role: string) => viewerCanChooseRoomRefund({ role, hasPropertyAccess: true });
+    expect(["owner", "admin", "manager"].map(may)).toEqual([true, true, true]);
+    expect(["reservations", "frontdesk", "finance"].map(may)).toEqual([false, false, false]);
+    expect(viewerCanChooseRoomRefund({ role: "manager", hasPropertyAccess: false })).toBe(false);
   });
 
   test("back office only looks", () => {

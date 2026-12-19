@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { roleAllows, type Permission } from "@openbookings/authz/permissions";
 import { mockModules } from "@/lib/mock-modules";
 
 const captured: unknown[][] = [];
@@ -6,13 +7,16 @@ const refundMails: unknown[][] = [];
 let lifecycle: unknown = { ok: true, refunds: [] };
 const goodwillCalls: unknown[] = [];
 const earlyCalls: unknown[] = [];
+const previewCalls: unknown[] = [];
+/** The signed-in member's role at h1; its real grants decide. */
+let role = "owner";
 
 await mockModules(import.meta.dir, {
   "next/server": () => ({ after: (task: () => unknown) => void task() }),
   "next/cache": () => ({ revalidatePath: () => {} }),
   "@sentry/nextjs": () => ({ captureException: () => {} }),
   "@openbookings/authz": () => ({
-    userCan: async () => true,
+    userCan: async (_session: unknown, _propertyId: string, permission: Permission) => roleAllows(role, permission, true),
     // The booking's hotel (h1) is the session's current one, already stored.
     resolveCurrentProperty: async () => ({
       current: { propertyId: "h1", organizationId: "o1" },
@@ -30,7 +34,10 @@ await mockModules(import.meta.dir, {
     },
     markCheckedIn: async () => lifecycle,
     markNoShow: async () => lifecycle,
-    previewRefund: async () => lifecycle,
+    previewRefund: async (i: unknown) => {
+      previewCalls.push(i);
+      return lifecycle;
+    },
     recordEarlyDeparture: async (_deps: unknown, i: unknown) => {
       earlyCalls.push(i);
       return lifecycle;
@@ -56,13 +63,15 @@ await mockModules(import.meta.dir, {
   }),
 }, ["@/lib/auth"]);
 
-const { hostGoodwillRefund, hostMarkCheckedIn, hostMarkNoShow, hostRecordEarlyDeparture, hostRetryRefunds } = await import("./actions");
+const { hostGoodwillRefund, hostMarkCheckedIn, hostMarkNoShow, hostPreviewEarlyDeparture, hostRecordEarlyDeparture, hostRetryRefunds } = await import("./actions");
 
 beforeEach(() => {
   captured.length = 0;
   refundMails.length = 0;
   goodwillCalls.length = 0;
   earlyCalls.length = 0;
+  previewCalls.length = 0;
+  role = "owner";
   lifecycle = { ok: true, refunds: [] };
 });
 
@@ -124,6 +133,31 @@ describe("hostGoodwillRefund amount", () => {
 
 describe("hostRecordEarlyDeparture room refund", () => {
   const actor = { kind: "host", userId: "host-1" };
+
+  it("refuses any typed amount from staff who can't refund, and lets them record the departure", async () => {
+    for (const staff of ["frontdesk", "reservations"]) {
+      role = staff;
+      earlyCalls.length = 0;
+      previewCalls.length = 0;
+      for (const typed of ["250,50", "0"]) {
+        expect(await hostRecordEarlyDeparture("b1", "2031-11-10", typed)).toEqual({ ok: false, error: "not_found" });
+        expect(await hostPreviewEarlyDeparture("b1", "2031-11-10", typed)).toBeNull();
+      }
+      expect(earlyCalls).toEqual([]);
+      expect(previewCalls).toEqual([]);
+
+      expect(await hostRecordEarlyDeparture("b1", "2031-11-10", "")).toEqual({ ok: true, refunds: [] });
+      await hostPreviewEarlyDeparture("b1", "2031-11-10");
+      expect(earlyCalls).toEqual([{ bookingId: "b1", actor, lastNightStayed: "2031-11-10", roomRefundCents: undefined }]);
+      expect(previewCalls).toHaveLength(1);
+    }
+  });
+
+  it("lets a manager choose the amount", async () => {
+    role = "manager";
+    await hostRecordEarlyDeparture("b1", "2031-11-10", "250,50");
+    expect(earlyCalls).toEqual([{ bookingId: "b1", actor, lastNightStayed: "2031-11-10", roomRefundCents: 25050 }]);
+  });
 
   it('refunds what the host typed, "250,50" as 25050 cents; empty leaves it to the rules', async () => {
     await hostRecordEarlyDeparture("b1", "2031-11-10", "250,50");

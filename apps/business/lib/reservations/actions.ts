@@ -22,7 +22,7 @@ import { getServerSession } from "@/lib/auth";
 import { currentPropertyPin, pinnedAccess, switchedReason, type PinnedAccess } from "@/lib/current-property";
 import { goodwillAmount, roomRefundAmount } from "./goodwill-amount";
 import { sendCancellation, sendRefundMail } from "@/lib/mailing/booking-mail";
-import { ACTION_PERMISSION, RETRY_REFUND_PERMISSION } from "./permissions";
+import { ACTION_PERMISSION, CHOOSE_ROOM_REFUND_PERMISSION, RETRY_REFUND_PERMISSION } from "./permissions";
 
 /**
  * The host's booking actions. Each one re-checks, on the server, that the
@@ -102,15 +102,19 @@ export async function hostMarkNoShow(bookingId: string) {
   });
 }
 
+/** Any amount typed is the host's choice and needs the refund grant; left out, the booking's rules decide. */
+const earlyDeparturePermission = (roomRefundCents: number | undefined): Permission =>
+  roomRefundCents === undefined ? ACTION_PERMISSION.record_early_departure : CHOOSE_ROOM_REFUND_PERMISSION;
+
 /**
  * `roomRefund` is the text the host typed for the unused nights' room price
- * ("0" for nothing; "" for the least the booking's rules allow), read into cents here. The tourist tax for those
- * nights follows the booking's rules.
+ * ("0" for nothing; "" for the least the booking's rules allow), read into
+ * cents here. The tourist tax for those nights follows the booking's rules.
  */
 export async function hostRecordEarlyDeparture(bookingId: string, lastNightStayed: string, roomRefund: string) {
   const parsed = roomRefundAmount.safeParse(roomRefund);
   if (!parsed.success) return { ok: false, error: "invalid_amount" } satisfies LifecycleResult;
-  return run(bookingId, ACTION_PERMISSION.record_early_departure, async (actor) => {
+  return run(bookingId, earlyDeparturePermission(parsed.data), async (actor) => {
     const result = await recordEarlyDeparture(deps, { bookingId, actor, lastNightStayed, roomRefundCents: parsed.data });
     if (result.ok) await sendRefundMail(bookingId, "early_departure", result.refunds);
     return result;
@@ -142,8 +146,8 @@ export async function hostRetryRefunds(bookingId: string) {
  * empty or unreadable = the least the rules allow), and the range it can choose from.
  */
 export async function hostPreviewEarlyDeparture(bookingId: string, lastNightStayed: string, roomRefund = "") {
-  if (!(await hostFor(bookingId, ACTION_PERMISSION.record_early_departure))) return null;
   const parsed = roomRefundAmount.safeParse(roomRefund);
+  if (!(await hostFor(bookingId, earlyDeparturePermission(parsed.data)))) return null;
   return previewRefund({
     bookingId,
     reservationIds: null,

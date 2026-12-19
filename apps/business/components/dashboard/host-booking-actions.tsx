@@ -242,12 +242,15 @@ function NoShow({ reservation, busy, perform }: { reservation: HostReservation; 
 /**
  * Annex B B.5.2: the hotel decides how much of the unused nights' room price
  * to refund, nothing by default. Their tourist tax follows the booking's rules.
+ * A member without the refund grant records the departure only: the server
+ * refuses an amount from them.
  */
 function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
   // Any night but the last: leaving after the last night is just checking out.
   const nights = reservation.rooms.find((r) => !r.cancelledAt)?.nights.slice(0, -1) ?? [];
   const [lastNight, setLastNight] = React.useState(nights[0] ?? "");
   const [amount, setAmount] = React.useState("");
+  const canChoose = reservation.canChooseRoomRefund;
   // Blank = the least the booking's rules allow (nothing, unless it was booked under the old rules).
   const blank = amount.trim() === "";
   const typed = parseEuroInput(amount);
@@ -284,7 +287,11 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
   return (
     <Confirm
       title="Guest left early?"
-      body="Pick the last night they stayed. You decide how much of the nights after it to refund. Their tourist tax goes back as the booking's rules say."
+      body={
+        canChoose
+          ? "Pick the last night they stayed. You decide how much of the nights after it to refund. Their tourist tax goes back as the booking's rules say."
+          : "Pick the last night they stayed. The guest gets back what the booking's rules say. A manager can refund more."
+      }
       action={current && inRange ? `Record and refund ${refundText(current.totalCents)}` : "Record departure"}
       busy={busy}
       disabled={!lastNight || !current || !inRange}
@@ -305,14 +312,16 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
             ))}
           </SelectContent>
         </Select>
-        <Input
-          inputMode="decimal"
-          placeholder={range && range.minCents > 0 ? `${refundText(range.minCents)} unless you refund more` : "Room price to refund, in € (optional)"}
-          aria-label="Room price to refund in euros"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
-        {range && (
+        {canChoose && (
+          <Input
+            inputMode="decimal"
+            placeholder={range && range.minCents > 0 ? `${refundText(range.minCents)} unless you refund more` : "Room price to refund, in € (optional)"}
+            aria-label="Room price to refund in euros"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        )}
+        {canChoose && range && (
           <p className="text-xs text-muted-foreground">
             {range.minCents > 0
               ? `Booked under the old rules: at least ${refundText(range.minCents)}, up to ${refundText(range.maxCents)}.`

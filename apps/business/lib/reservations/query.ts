@@ -6,7 +6,7 @@ import { parseReferencePrefix } from "./reference-prefix";
 
 export { parseReferencePrefix };
 import { toHostReservation, type HostReservation, type HostReservationRow } from "./shape";
-import { actionsForViewer, viewerCanRetryRefunds } from "./permissions";
+import { actionsForViewer, viewerCanChooseRoomRefund, viewerCanRetryRefunds } from "./permissions";
 
 /** Bookings that ended more than this many days ago drop off the list. */
 const PAST_DAYS = 30;
@@ -132,6 +132,7 @@ function forViewer(rows: ViewerRow[], now: Date): HostReservation[] {
       ...reservation,
       actions: actionsForViewer(reservation.actions, viewer),
       canRetryRefunds: viewerCanRetryRefunds(viewer),
+      canChooseRoomRefund: viewerCanChooseRoomRefund(viewer),
     };
   });
 }
