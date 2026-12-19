@@ -116,6 +116,28 @@ export const FREE_CANCELLATION_HOURS: Readonly<Record<PropertyCancellationTier, 
   standard: 7 * 24,
 };
 
+/**
+ * Host Agreement 5.1: how long the host has to fix a problem, or offer an equal
+ * or better room, before OpenBookings refunds the guest on one of its grounds.
+ * It depends on when the problem is raised: on the arrival day or later, up to
+ * `weekDays` days before arrival, or earlier than that. People apply these
+ * windows; no job does. Legal texts, docs and their tests read them from here.
+ */
+export const HOST_FIX_WINDOWS = { arrivalDayMinutes: 30, weekDays: 7, withinWeekHours: 2, earlierHours: 24 } as const;
+
+/** Host Agreement 5.1: days a host has to ask for a review of such a refund, from when it is told. */
+export const HOST_REFUND_REVIEW_DAYS = 14;
+
+/** Annex B B.5.5, Terms 9.2: hours a guest has to report a problem with the stay, from finding it. */
+export const GUEST_PROBLEM_REPORT_HOURS = 72;
+
+/**
+ * Annex B B.5.6A, Terms 8.7: hours a property has to answer a guest's request
+ * for an exception (illness, say), or until check-in if that comes first. No
+ * answer counts as declined.
+ */
+export const EXCEPTION_REQUEST_ANSWER_HOURS = 72;
+
 /** Annex B check-in time when the property states none. */
 const DEFAULT_CHECK_IN_TIME = "15:00";
 

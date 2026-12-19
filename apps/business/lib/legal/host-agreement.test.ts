@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  EXCEPTION_REQUEST_ANSWER_HOURS,
   FREE_CANCELLATION_HOURS,
+  GUEST_PROBLEM_REPORT_HOURS,
+  HOST_FIX_WINDOWS,
+  HOST_REFUND_REVIEW_DAYS,
   LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   MASKED_TEXT,
   MODERATION_DEADLINE_HOURS,
@@ -179,6 +183,39 @@ describe("Host Agreement 1.10 states what the code does", () => {
   test("B.6: the no-show rows match the refund code (€15 tax back, or nothing where the town taxes it)", () => {
     expect(body).toContain("| Any Tier, no-show | €500 | €15 (Tourist Tax) |");
     expect(body).toContain("| Any Tier, no-show, where the town also taxes nights not stayed | €515 | €0 |");
+  });
+
+  test("5.1: the host gets a first chance to fix a problem (HOST_FIX_WINDOWS) and can ask for a review (HOST_REFUND_REVIEW_DAYS)", () => {
+    const refunds = body.slice(body.indexOf("### 5.1"), body.indexOf("### 5.2"));
+    const { arrivalDayMinutes, weekDays, withinWeekHours, earlierHours } = HOST_FIX_WINDOWS;
+    expect(refunds).toContain("OpenBookings never pays a refund from its own funds.");
+    expect(refunds).toContain("offering the Guest an equal or better alternative");
+    expect(refunds).toContain(`- ${arrivalDayMinutes} minutes, if the problem is raised on the arrival day or during the stay;`);
+    expect(refunds).toContain(`- ${withinWeekHours} hours, if it is raised 1 to ${weekDays} days before the arrival day;`);
+    expect(refunds).toContain(`- ${earlierHours} hours, if it is raised more than ${weekDays} days before the arrival day.`);
+    expect(refunds).toContain(`within ${HOST_REFUND_REVIEW_DAYS} days of being told about it`);
+    expect(refunds).toContain("A person at OpenBookings looks at the request and answers it.");
+  });
+
+  test("B.5.5: the guest reports within GUEST_PROBLEM_REPORT_HOURS and keeps their legal rights", () => {
+    const b55 = body.split("\n").find((l) => l.startsWith("**B.5.5 "))!;
+    expect(b55).toContain(`within ${GUEST_PROBLEM_REPORT_HOURS} hours of finding it, and gives the Host the chance to fix it`);
+    expect(b55).toContain("This does not affect the Guest's rights under the law.");
+  });
+
+  test("B.5.6: declared events need no individual evidence, and an event mid-stay refunds the nights not yet stayed", () => {
+    const b56 = body.slice(body.indexOf("**B.5.6 "), body.indexOf("**B.5.6A "));
+    expect(b56).toContain("OpenBookings may declare an event for an area and dates");
+    expect(b56).toContain("gets the refund on request, without giving individual evidence");
+    expect(b56).toContain("a person at OpenBookings reviews it");
+    expect(b56).toContain("the nights not yet stayed are then refunded in full, including their Tourist Tax");
+  });
+
+  test("B.5.6A: the host answers an exception request within EXCEPTION_REQUEST_ANSWER_HOURS; silence is a no", () => {
+    const b56a = body.split("\n").find((l) => l.startsWith("**B.5.6A "))!;
+    expect(b56a).toContain(`within ${EXCEPTION_REQUEST_ANSWER_HOURS} hours after OpenBookings passes the request on, or by the Check-in Time if that comes first`);
+    expect(b56a).toContain("No answer counts as declined. OpenBookings tells the Guest the outcome either way.");
+    expect(b56a).toContain("through a goodwill refund in the business portal");
   });
 
   test("1.9 stays registered with the 7-night early departure", () => {

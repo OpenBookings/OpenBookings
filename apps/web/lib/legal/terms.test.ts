@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  EXCEPTION_REQUEST_ANSWER_HOURS,
+  GUEST_PROBLEM_REPORT_HOURS,
   MASKED_TEXT,
   MODERATION_DEADLINE_HOURS,
   REVIEW_OPENS_AFTER_MS,
@@ -231,6 +233,27 @@ describe("current terms of service content", () => {
       const exceptional = clause(source, "8.7");
       expect(exceptional).toMatch(/any rate|elk tarief|quel que soit le tarif/);
       expect(exceptional).not.toMatch(/illness or a travel ban|ziekte of een reisverbod|maladie ou une interdiction/);
+    });
+
+    test(`${locale}: a declared event needs no evidence; one that starts mid-stay refunds the nights left (B.5.6)`, () => {
+      const exceptional = clause(source, "8.7");
+      expect(exceptional).toMatch(/declare an event for an area and dates|voor een gebied en bepaalde data een gebeurtenis afkondigen|déclarer un événement pour une zone et des dates/);
+      expect(exceptional).toMatch(/without sending evidence|zonder bewijs te sturen|sans envoyer de justificatifs/);
+      expect(exceptional).toMatch(/nights you haven't stayed yet|nachten die u nog niet heeft verbleven|nuits que vous n'avez pas encore passées/);
+    });
+
+    test(`${locale}: the property answers an exception request in time, and silence is a no (B.5.6A)`, () => {
+      const request = source.split("\n").find((l) => /^(For other personal|Bij andere persoonlijke|Pour d'autres circonstances)/.test(l))!;
+      expect(request).toMatch(new RegExp(`\\b${EXCEPTION_REQUEST_ANSWER_HOURS} (hours|uur|heures)`));
+      expect(request).toMatch(/your request is declined|uw verzoek afgewezen|votre demande est refusée/);
+      expect(request).toMatch(/outcome either way|uitkomst in elk geval|résultat dans tous les cas/);
+    });
+
+    test(`${locale}: 9.2 gives the guest the reporting deadline, without limiting legal rights (B.5.5)`, () => {
+      const report = source.split("\n").find((l) => /^(To get this refund|Om deze terugbetaling|Pour obtenir ce remboursement)/.test(l))!;
+      expect(report).toMatch(new RegExp(`\\b${GUEST_PROBLEM_REPORT_HOURS} (hours|uur|heures)`));
+      expect(report).toMatch(/chance to fix it|kans het op te lossen|possibilité d'y remédier/);
+      expect(report).toMatch(/rights under the law|rechten die u volgens de wet heeft|droits que vous confère la loi/);
     });
 
     test(`${locale}: carries no internal drafting notes`, () => {
