@@ -58,6 +58,8 @@ export const refundReasonEnum = pgEnum("refund_reason", [
   "property_unable",
   "travel_restriction",
   "goodwill",
+  /** The tourist tax a no-show gets back (0078). */
+  "no_show",
 ]);
 export const paymentStatusEnum = pgEnum("payment_status", [
   "pending",
@@ -176,6 +178,12 @@ export const touristTaxRules = pgTable(
     childrenExempt: boolean("children_exempt").notNull().default(false),
     /** Per-person charges count infants too, unless children are exempt (0052). */
     infantsTaxed: boolean("infants_taxed").notNull().default(false),
+    /**
+     * The town also taxes nights paid for but not stayed (a no-show, the
+     * nights after leaving early), as Berlin does: that tax is kept for a
+     * night whose room price is kept (0078).
+     */
+    taxesUnstayedNights: boolean("taxes_unstayed_nights").notNull().default(false),
     maxNights: integer("max_nights"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** Better Auth user id of whoever added it. */

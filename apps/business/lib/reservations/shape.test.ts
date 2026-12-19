@@ -62,6 +62,20 @@ describe("toHostReservation", () => {
     expect(r.rooms[0].policyLines[0]).toBe("Free cancellation until Sun 9 Nov 2031, 15:00.");
   });
 
+  test("the no-show and policy lines follow the rules each room was booked under", () => {
+    expect(toHostReservation(row(), NOW).noShowLine).toBe("The guest gets the tourist tax back. The room price isn't refunded.");
+    const kept = (r: HostReservationRow["rooms"][number]) => ({ ...r, nights: r.nights.map((n) => ({ ...n, unstayedTaxCents: 325 })) });
+    expect(toHostReservation(row({ rooms: [kept(room("r1"))] }), NOW).noShowLine).toBe(
+      "The room price isn't refunded, and neither is tourist tax your town charges on nights paid for but not stayed.",
+    );
+    const old = toHostReservation(row({ rooms: [room("r1", { policy_version: "annex-b-2026-10-30-rev3" })] }), NOW);
+    expect(old.noShowLine).toBe("The guest gets no refund, tourist tax included.");
+    expect(old.rooms[0].policyLines).toContain("If you leave early, the next 7 nights are charged and any nights after that are refunded.");
+    expect(toHostReservation(row({ rooms: [room("r1"), kept(room("r2"))] }), NOW).noShowLine).toBe(
+      "The room price isn't refunded. Tourist tax goes back as each room's rules say.",
+    );
+  });
+
   test("the party by age band, and what the hotel prepares and collects", () => {
     const r = toHostReservation(row({ guests: 3, adults: 2, children: 1, infants: 1, cots: 1, extra_beds: 1, pay_at_property_cents: 17550 }), NOW);
     expect(r.partyLabel).toBe("2 adults, 1 child, 1 infant");

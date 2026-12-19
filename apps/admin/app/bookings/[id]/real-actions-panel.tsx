@@ -64,6 +64,7 @@ export function RealActionsPanel({
   const [selected, setSelected] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | "none">();
   const [date, setDate] = useState("");
+  const [roomRefund, setRoomRefund] = useState("");
   const [amount, setAmount] = useState("");
   const [result, setResult] = useState<LifecycleResult | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -135,19 +136,25 @@ export function RealActionsPanel({
     });
 
   const askNoShow = () =>
-    confirm(async () => ({
-      action: "booking.mark_no_show",
-      summary: `Mark ${ref} as a no-show, as the ${as}. Nothing is refunded: the host keeps the ${eur(heldCents)} paid and not refunded, tourist tax included. ${IRREVERSIBLE}`,
-      run: (c) => adminMarkNoShow(bookingId, as, c),
-    }));
+    confirm(async () => {
+      const p = await adminPreviewRefund(bookingId, null, as, "no_show");
+      return {
+        action: "booking.mark_no_show",
+        summary: `Mark ${ref} as a no-show, as the ${as}. The room price isn't refunded; the tourist tax goes back as the booking's rules say (of the ${eur(heldCents)} paid and not refunded). ${refundLine(p?.totalCents)} ${IRREVERSIBLE}`,
+        run: (c) => adminMarkNoShow(bookingId, as, c),
+      };
+    });
 
   const askEarlyDeparture = () =>
     confirm(async () => {
-      const p = await adminPreviewRefund(bookingId, null, as, date);
+      const p = await adminPreviewRefund(bookingId, null, as, date, roomRefund);
+      const range = p?.range
+        ? ` The host may refund ${eur(p.range.minCents)} to ${eur(p.range.maxCents)} of the room price; blank is ${eur(p.range.minCents)}.`
+        : "";
       return {
         action: "booking.early_departure",
-        summary: `Record that the guest left ${ref} after the night of ${date}, as the ${as}. ${refundLine(p?.totalCents)} The guest gets an email about the refund. ${IRREVERSIBLE}`,
-        run: (c) => adminRecordEarlyDeparture(bookingId, as, date, c),
+        summary: `Record that the guest left ${ref} after the night of ${date}, as the ${as}.${range} ${refundLine(p?.totalCents)} The guest gets an email about the refund. ${IRREVERSIBLE}`,
+        run: (c) => adminRecordEarlyDeparture(bookingId, as, date, roomRefund, c),
       };
     });
 
@@ -241,6 +248,14 @@ export function RealActionsPanel({
       <div className="flex items-center gap-2">
         <span className="text-sm">Early departure, last night stayed</span>
         <Input type="date" className="w-44" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input
+          className="w-40"
+          inputMode="decimal"
+          placeholder="Room price, EUR"
+          aria-label="Room price to refund in euros"
+          value={roomRefund}
+          onChange={(e) => setRoomRefund(e.target.value)}
+        />
         <Button
           size="sm"
           variant="outline"

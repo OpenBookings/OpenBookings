@@ -2,8 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  EARLY_DEPARTURE_KEPT_NIGHTS,
+  EXCEPTION_REQUEST_ANSWER_HOURS,
   FREE_CANCELLATION_HOURS,
+  GUEST_PROBLEM_REPORT_HOURS,
+  HOST_FIX_WINDOWS,
+  HOST_REFUND_REVIEW_DAYS,
+  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   MASKED_TEXT,
   MODERATION_DEADLINE_HOURS,
   NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
@@ -108,8 +112,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.9 states what the code does", () => {
-  const body = text("1.9");
+describe("Host Agreement 1.10 states what the code does", () => {
+  const body = text("1.10");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -153,13 +157,78 @@ describe("Host Agreement 1.9 states what the code does", () => {
     expect(body).toContain("OpenBookings never holds it");
   });
 
-  test("keeps the no-show rule: nothing refunded, commission stands", () => {
-    expect(body).toContain("The Host keeps the full amount paid, and the Commission on the Booking stands");
-    expect(body).toContain("no amount is refunded, including Tourist Tax and Non-Delivered Services");
+  test("3.5 and B.5.1: a no-show keeps the room price and gets the tourist tax back (calculateRefund, no_show)", () => {
+    expect(body).toContain("The Host keeps the Accommodation Price, and the Commission on the Booking stands");
+    expect(body).toContain("the Accommodation Price and Non-Delivered Services are not refunded. Tourist Tax is refunded as set out in B.5.3.");
   });
 
-  test("keeps the same early-departure nights as the refund code", () => {
-    expect(body).toContain(`the next ${EARLY_DEPARTURE_KEPT_NIGHTS} Unused Nights are not refunded`);
+  test("B.5.2: on leaving early the Host decides, from nothing up to all of it (earlyDepartureRange)", () => {
+    expect(body).toContain(
+      "the Host decides how much of the Accommodation Price of the Unused Nights to refund, from nothing up to all of it",
+    );
+  });
+
+  test("B.5.3 and 4.6: tourist tax follows the stay unless the town taxes nights not stayed (taxesUnstayedNights)", () => {
+    expect(body).toContain("Tourist Tax for nights the Guest does not stay is refunded in full, including after a no-show or an early departure");
+    expect(body).toContain("Tourist Tax after a no-show or an early departure is refunded only for nights whose Accommodation Price is refunded, and in the same proportion");
+    expect(body).toContain("The Host warrants that each of its rules says this only where the municipality's rules require it");
+  });
+
+  test("B.5.3A: bookings made under the old rules keep them (isLegacyPolicy)", () => {
+    expect(body).toContain("**B.5.3A Bookings made before 18 December 2026.**");
+    expect(body).toContain(`the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} Unused Nights are not refunded and any further Unused Nights are refunded in full`);
+    expect(body).toContain("after a no-show, no amount is refunded, including Tourist Tax.");
+  });
+
+  test("B.6: the no-show rows match the refund code (€15 tax back, or nothing where the town taxes it)", () => {
+    expect(body).toContain("| Any Tier, no-show | €500 | €15 (Tourist Tax) |");
+    expect(body).toContain("| Any Tier, no-show, where the town also taxes nights not stayed | €515 | €0 |");
+  });
+
+  test("5.1: the host gets a first chance to fix a problem (HOST_FIX_WINDOWS) and can ask for a review (HOST_REFUND_REVIEW_DAYS)", () => {
+    const refunds = body.slice(body.indexOf("### 5.1"), body.indexOf("### 5.2"));
+    const { arrivalDayMinutes, weekDays, withinWeekHours, earlierHours } = HOST_FIX_WINDOWS;
+    expect(refunds).toContain("OpenBookings never pays a refund from its own funds.");
+    expect(refunds).toContain("offering the Guest an equal or better alternative");
+    expect(refunds).toContain(`- ${arrivalDayMinutes} minutes, if the problem is raised on the arrival day or during the stay;`);
+    expect(refunds).toContain(`- ${withinWeekHours} hours, if it is raised 1 to ${weekDays} days before the arrival day;`);
+    expect(refunds).toContain(`- ${earlierHours} hours, if it is raised more than ${weekDays} days before the arrival day.`);
+    expect(refunds).toContain(`within ${HOST_REFUND_REVIEW_DAYS} days of being told about it`);
+    expect(refunds).toContain("A person at OpenBookings looks at the request and answers it.");
+  });
+
+  test("B.5.5: the guest reports within GUEST_PROBLEM_REPORT_HOURS and keeps their legal rights", () => {
+    const b55 = body.split("\n").find((l) => l.startsWith("**B.5.5 "))!;
+    expect(b55).toContain(`within ${GUEST_PROBLEM_REPORT_HOURS} hours of finding it, unless the Guest could not reasonably report it sooner, and gives the Host the chance to fix it`);
+    expect(b55).toContain("This does not affect the Guest's rights under the law.");
+  });
+
+  test("B.5.6: declared events need no individual evidence, and an event mid-stay refunds the nights not yet stayed", () => {
+    const b56 = body.slice(body.indexOf("**B.5.6 "), body.indexOf("**B.5.6A "));
+    expect(b56).toContain("OpenBookings may declare an event for an area and dates");
+    expect(b56).toContain("gets the refund on request, without giving individual evidence");
+    expect(b56).toContain("a person at OpenBookings reviews it");
+    expect(b56).toContain("the nights not yet stayed are then refunded in full, including their Tourist Tax");
+  });
+
+  test("B.5.6A: the host answers an exception request within EXCEPTION_REQUEST_ANSWER_HOURS; silence is a no", () => {
+    const b56a = body.split("\n").find((l) => l.startsWith("**B.5.6A "))!;
+    expect(b56a).toContain(`within ${EXCEPTION_REQUEST_ANSWER_HOURS} hours after OpenBookings passes the request on, or by the Check-in Time if that comes first`);
+    expect(b56a).toContain("No answer counts as declined. OpenBookings tells the Guest the outcome either way.");
+    expect(b56a).toContain("through a goodwill refund in the business portal");
+  });
+
+  test("1.9 stays registered with the 7-night early departure", () => {
+    expect(getHostAgreementVersion("1.9")).toBeDefined();
+    expect(text("1.9")).toContain(`the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} Unused Nights are not refunded`);
+  });
+
+  test("1.10's Lead adds only the leaving-early line", () => {
+    const old = text("1.9").split("</Lead>")[0]!.split("\n");
+    const changed = body.split("</Lead>")[0]!.split("\n").filter((l) => !old.includes(l));
+    expect(changed).toEqual([
+      "- If a guest leaves early, you decide how much of the unused nights to refund. Tourist tax for nights not stayed goes back to the guest, also after a no-show, unless your town taxes those nights too and your tourist tax rule says so.",
+    ]);
   });
 
   test("4.2 and 11.2 give the commission change notice the homepage states (COMMISSION_CHANGE_NOTICE_DAYS)", () => {
@@ -240,8 +309,8 @@ describe("Host Agreement 1.9 states what the code does", () => {
   });
 });
 
-describe("Host Agreement 1.9 keeps the onboarding of 1.8", () => {
-  const body = text("1.9");
+describe("Host Agreement 1.10 keeps the onboarding of 1.8", () => {
+  const body = text("1.10");
   const clause = (from: string, to: string) => body.slice(body.indexOf(from), body.indexOf(to));
   const onboarding = clause("### 2.2", "### 2.3");
   const taxes = clause("### 4.6", "### 4.7");
@@ -249,7 +318,7 @@ describe("Host Agreement 1.9 keeps the onboarding of 1.8", () => {
   const providers = clause("### A.4", "### A.5");
 
   test("is the version hosts accept now", () => {
-    expect(HOST_AGREEMENT_VERSION).toBe("1.9");
+    expect(HOST_AGREEMENT_VERSION).toBe("1.10");
   });
 
   test("2.2: the portal opens once Stripe has the details; going live needs a connected account (completeOnboarding, goLiveBlockers)", () => {

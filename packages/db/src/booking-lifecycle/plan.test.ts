@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildPolicySnapshot, type CancellationTier, type NightValue } from "@openbookings/pricing";
-import { planCancellation, planEarlyDeparture, planGoodwill, roomPaidCents, type RoomState } from "./plan";
+import { planCancellation, planEarlyDeparture, planGoodwill, planNoShow, roomPaidCents, type RoomState } from "./plan";
 
 const DAY = 86_400_000;
 const ARRIVAL = "2026-11-10";
@@ -106,12 +106,45 @@ describe("rooms priced with cents (Review Focus 4)", () => {
   });
 });
 
+/** A room booked under Annex B rev. 3, before 18 Dec 2026. */
+const legacyRoom = (id: string, extra: Partial<RoomState> = {}): RoomState => {
+  const r = room(id, "flex", extra);
+  return { ...r, snapshot: { ...r.snapshot, policyVersion: "annex-b-2026-10-30-rev3" } };
+};
+
+/** Where the town also taxes nights paid for but not stayed. */
+const taxedUnstayed = (r: RoomState): RoomState => ({
+  ...r,
+  nights: r.nights.map((n) => ({ ...n, unstayedTaxCents: n.touristTaxCents })),
+});
+
 describe("planEarlyDeparture", () => {
-  test("refunds each active room from the night after the last one stayed: the next 7 nights are kept", () => {
+  test("by default only the unused nights' tourist tax comes back: the hotel decides on the room price", () => {
     const plan = planEarlyDeparture({ rooms: [room("a", "flex")], lastNightStayed: "2026-11-10" });
-    // Two unused nights, both within the 7 kept: only their tourist tax comes back.
     expect(plan.ok && plan.rooms[0].result.refund).toEqual({ accommodationCents: 0, touristTaxCents: 600, totalCents: 600 });
     expect(plan.ok && plan.rooms[0].reason).toBe("early_departure");
+    expect(plan.ok && plan.range).toEqual({ minCents: 0, maxCents: 20_000 });
+  });
+
+  test("the room price the hotel chooses is shared over the rooms, in order, each up to its unused nights", () => {
+    const plan = planEarlyDeparture({ rooms: [room("a"), room("b")], lastNightStayed: "2026-11-10", roomRefundCents: 25_000 });
+    expect(plan.ok && plan.rooms.map((r) => r.refund.accommodationCents)).toEqual([20_000, 5_000]);
+    expect(plan.ok && plan.totalCents).toBe(25_000 + 1_200);
+    expect(plan.ok && plan.range).toEqual({ minCents: 0, maxCents: 40_000 });
+  });
+
+  test("where the town taxes unstayed nights, their tax stays with the hotel unless it refunds them", () => {
+    const kept = planEarlyDeparture({ rooms: [taxedUnstayed(room("a"))], lastNightStayed: "2026-11-10" });
+    expect(kept.ok && kept.totalCents).toBe(0);
+    const refunded = planEarlyDeparture({ rooms: [taxedUnstayed(room("a"))], lastNightStayed: "2026-11-10", roomRefundCents: 10_000 });
+    expect(refunded.ok && refunded.totalCents).toBe(10_300);
+  });
+
+  test("a room booked under rev. 3 keeps its minimum: the nights after the next 7", () => {
+    const tenNights = legacyRoom("a", { nights: nights(10) });
+    const plan = planEarlyDeparture({ rooms: [tenNights], lastNightStayed: "2026-11-10" });
+    expect(plan.ok && plan.rooms[0].refund).toEqual({ accommodationCents: 20_000, touristTaxCents: 2_700, totalCents: 22_700 });
+    expect(plan.ok && plan.range).toEqual({ minCents: 20_000, maxCents: 90_000 });
   });
 
   test("the last night isn't an early departure, and a date outside the stay is refused", () => {
@@ -125,6 +158,26 @@ describe("planEarlyDeparture", () => {
       lastNightStayed: "2026-11-10",
     });
     expect(plan.ok && plan.rooms.map((r) => r.reservationId)).toEqual(["b"]);
+  });
+});
+
+describe("planNoShow", () => {
+  test("every room gets its tourist tax back, the room price is kept", () => {
+    const plan = planNoShow({ rooms: [room("a"), room("b")] });
+    expect(plan.rooms.map((r) => [r.reservationId, r.refund, r.reason])).toEqual([
+      ["a", { accommodationCents: 0, touristTaxCents: 900, totalCents: 900 }, "no_show"],
+      ["b", { accommodationCents: 0, touristTaxCents: 900, totalCents: 900 }, "no_show"],
+    ]);
+    expect(plan.totalCents).toBe(1_800);
+  });
+
+  test("nothing where the town taxes nights not stayed, or the room was booked under rev. 3", () => {
+    expect(planNoShow({ rooms: [taxedUnstayed(room("a")), legacyRoom("b")] }).totalCents).toBe(0);
+  });
+
+  test("cancelled rooms are left out, and the booking cap applies", () => {
+    const plan = planNoShow({ rooms: [room("a", "flex", { cancelledAt: new Date() }), room("b")], bookingLeftCents: 500 });
+    expect(plan.rooms.map((r) => [r.reservationId, r.refund.totalCents])).toEqual([["b", 500]]);
   });
 });
 

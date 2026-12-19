@@ -142,10 +142,13 @@ ON CONFLICT (room_id, date) DO NOTHING;
 
 -- Tourist tax. Amsterdam: 12.5% of the room price before 21% VAT (NL accommodation since 1 January 2026).
 -- Utrecht: a fixed amount per person per night. (Illustrative rates.)
-INSERT INTO tourist_tax_rules (property_id, effective_from, charges, children_exempt, max_nights, created_by) VALUES
+-- Dom Garden's rule also taxes nights paid for but not stayed (illustrative, to
+-- show the option): its no-show (…0009) keeps the tourist tax, Canal Lantern's
+-- guests would get it back.
+INSERT INTO tourist_tax_rules (property_id, effective_from, charges, children_exempt, max_nights, taxes_unstayed_nights, created_by) VALUES
   ('5eed1000-0000-4000-8000-000000000001', '2000-01-01',
    '[{"kind": "percent", "percent": 12.5, "perPerson": false, "perNight": false, "perRoom": false, "vatIncludedPercent": 21}]',
-   false, NULL, 'seed-user-owner'),
+   false, NULL, false, 'seed-user-owner'),
   ('5eed1000-0000-4000-8000-000000000002', '2000-01-01',
    '[{"kind": "fixed", "amountCents": 350, "perPerson": true, "perNight": true, "perRoom": false}]',
-   true, NULL, 'seed-user-owner');
+   true, NULL, true, 'seed-user-owner');

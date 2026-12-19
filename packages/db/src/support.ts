@@ -30,6 +30,10 @@ export type SupportRoomPolicy = {
   check_in_at: string | null;
   full_refund_until: string | null;
   cancelled_at: string | null;
+  /** The Annex B version the room was booked under; null while pending. */
+  policy_version?: string | null;
+  /** The town also taxes this room's nights when not stayed (a night carries `unstayedTaxCents`). */
+  keeps_unstayed_tax?: boolean;
 };
 
 /** The json_build_object pairs for SupportRoomPolicy. Needs `r` (reservations), `rp` and `p`. */
@@ -40,6 +44,11 @@ export const ROOM_POLICY_JSON = `
   ),
   'check_in_at', r.check_in_at,
   'full_refund_until', r.full_refund_until,
+  'policy_version', r.policy_version,
+  'keeps_unstayed_tax', EXISTS (
+    SELECT 1 FROM jsonb_array_elements(COALESCE(r.nights, '[]'::jsonb)) n
+    WHERE COALESCE((n->>'unstayedTaxCents')::int, 0) > 0
+  ),
   'cancelled_at', r.cancelled_at`;
 
 export type SupportReservation = {

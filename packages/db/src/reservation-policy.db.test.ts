@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
+import { POLICY_VERSION } from "@openbookings/pricing";
 import { confirmBookingPolicy } from "./reservation-policy";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedProperty } from "./testing/db-harness";
 
@@ -55,11 +56,31 @@ describeWithDb("confirmBookingPolicy against Postgres", () => {
     expect(res.tourist_tax_cents).toBe(3 * 600);
     // Each night keeps the price it was valued at, in cents (seedBooking: 10000 a night).
     expect(res.nights.map((n: { priceCents: number }) => n.priceCents)).toEqual([10000, 10000, 10000]);
-    expect(res.policy_version).toBe("annex-b-2026-10-30-rev3");
+    expect(res.policy_version).toBe(POLICY_VERSION);
+    // The town doesn't tax nights not stayed: no night carries that part.
+    expect(res.nights.some((n: { unstayedTaxCents?: number }) => "unstayedTaxCents" in n)).toBe(false);
 
     const booking = (await db.query(`SELECT status, confirmed_at FROM bookings WHERE id = $1`, [bookingId])).rows[0];
     expect(booking.status).toBe("confirmed");
     expect(booking.confirmed_at.toISOString()).toBe("2031-10-01T10:00:00.000Z");
+  });
+
+  test("where the town taxes nights not stayed, each night keeps that part, scaled to what was charged", async () => {
+    const ids = await seedProperty(db, { tier: "standard" });
+    await touristTax(ids.propertyId);
+    await db.query(`UPDATE tourist_tax_rules SET taxes_unstayed_nights = true WHERE property_id = $1`, [ids.propertyId]);
+    const { bookingId, reservationIds } = await seedBooking(db, ids, { checkIn: "2031-11-10", nights: 3 });
+
+    // Charged €15 where the rules now say €18: the split scales, and so does the kept part.
+    await confirmBookingPolicy(db, {
+      bookingId,
+      confirmedAt: new Date("2031-10-01T10:00:00Z"),
+      touristTaxCents: { [reservationIds[0]]: 1500 },
+    });
+
+    const { nights } = (await db.query(`SELECT nights FROM reservations WHERE id = $1`, [reservationIds[0]])).rows[0];
+    expect(nights.map((n: { touristTaxCents: number }) => n.touristTaxCents)).toEqual([500, 500, 500]);
+    expect(nights.map((n: { unstayedTaxCents: number }) => n.unstayedTaxCents)).toEqual([500, 500, 500]);
   });
 
   test("a later tier change never alters a booking that already has its snapshot", async () => {

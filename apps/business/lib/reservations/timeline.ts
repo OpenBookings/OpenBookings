@@ -1,5 +1,11 @@
 import { formatCents } from "@openbookings/pricing/money";
-import { EARLY_DEPARTURE_KEPT_NIGHTS, localTimeToUtc, type CancellationTier } from "@openbookings/pricing";
+import {
+  EARLY_DEPARTURE_HOST_LINE,
+  isLegacyPolicy,
+  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
+  localTimeToUtc,
+  type CancellationTier,
+} from "@openbookings/pricing";
 import type { HostReservationRow } from "./shape";
 
 /**
@@ -60,6 +66,19 @@ function timeLeft(ms: number): string {
   if (ms >= 2 * HOUR) return `${Math.floor(ms / HOUR)} hours`;
   if (ms >= HOUR) return "1 hour";
   return "under an hour";
+}
+
+/**
+ * Annex B B.5.2 as it applies to this booking. Since rev. 4 the hotel decides;
+ * a booking made under rev. 3 keeps the next 7 unused nights.
+ */
+function earlyDepartureDetail(row: HostReservationRow, nights: number): string {
+  const version = row.rooms.find((r) => r.check_in_at)?.policy_version;
+  const legacy = version !== undefined && isLegacyPolicy(version ?? "");
+  if (!legacy) return EARLY_DEPARTURE_HOST_LINE;
+  return nights > LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS
+    ? `If the guest leaves early, the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`
+    : "If the guest leaves early, the remaining nights are still charged.";
 }
 
 type Point = { key: string; at: number; label: string; showTime: boolean; note?: string; detail?: string; tone?: Tone };
@@ -134,11 +153,7 @@ export function buildHostTimeline(row: HostReservationRow, now: Date): HostTimel
             at: checkOut,
             label: "Check-out",
             showTime: true,
-            // Early departure keeps the next nights (Annex B B.5.2); a stay that short loses them all.
-            detail:
-              nights > EARLY_DEPARTURE_KEPT_NIGHTS
-                ? `If the guest leaves early, the next ${EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`
-                : "If the guest leaves early, the remaining nights are still charged.",
+            detail: earlyDepartureDetail(row, nights),
           },
     );
   }

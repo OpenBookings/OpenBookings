@@ -17,13 +17,24 @@ describe("policyView", () => {
       deadlines: [
         "Free cancellation until Mon 9 Nov 2026, 15:00.",
         "After that, the room price isn't refunded.",
-        "If you leave early, the next 7 nights are charged and any nights after that are refunded.",
-        "Tourist tax is refunded for nights you don't stay, unless you don't show up.",
-        "If you don't show up, nothing is refunded, tourist tax included.",
+        "If you leave early, the hotel decides whether to refund the nights you don't stay.",
+        "Tourist tax is refunded for every night you don't stay, also if you don't show up.",
+        "If you don't show up, the room price isn't refunded. The tourist tax is.",
       ],
-      no_show: "If you don't show up, nothing is refunded, tourist tax included.",
+      no_show: "If you don't show up, the room price isn't refunded. The tourist tax is.",
+      leaving_early: "If you leave early, the hotel decides whether to refund the nights you don't stay.",
+      tourist_tax: "Tourist tax is refunded for every night you don't stay, also if you don't show up.",
       cancelled_at: null,
     });
+  });
+
+  it("follows the rules the room was booked under, and its town", () => {
+    const old = policyView({ ...snapshotted, policy_version: "annex-b-2026-10-30-rev3" }, "Europe/Amsterdam", null, NOW);
+    expect(old.no_show).toBe("If you don't show up, nothing is refunded, tourist tax included.");
+    expect(old.leaving_early).toBe("If you leave early, the next 7 nights are charged and any nights after that are refunded.");
+    const kept = policyView({ ...snapshotted, keeps_unstayed_tax: true }, "Europe/Amsterdam", null, NOW);
+    expect(kept.no_show).toBe("If you don't show up, the room price isn't refunded, and neither is tourist tax the town charges on nights not stayed.");
+    expect(kept.tourist_tax).toContain("also charges tourist tax on nights that are paid for but not stayed");
   });
 
   it("a non-refundable room is Non-refundable", () => {

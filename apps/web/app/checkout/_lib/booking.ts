@@ -15,7 +15,15 @@ import { getPool, loadIntent, type BookingIntentStatus, type Queryable } from '@
 import { RATES_TAX_INCLUSIVE_DOC_ID } from '@openbookings/authz/rates-doc';
 import { isTestingMode } from '@openbookings/demo';
 import { buildIntentLines, type BookingLine } from './booking-lines';
-import type { ExtraGuestLine, NightPrice, PayAtPropertyLine, PropertyCancellationTier, TouristTaxLine } from '@openbookings/pricing';
+import { unstayedNightsTaxedDuring } from '@openbookings/pricing';
+import type {
+  ExtraGuestLine,
+  NightPrice,
+  PayAtPropertyLine,
+  PropertyCancellationTier,
+  TouristTaxLine,
+  TouristTaxRule,
+} from '@openbookings/pricing';
 import { checkoutCancellationTerms, type CheckoutCancellationTerms } from './cancellation-terms';
 
 export type { BookingLine } from './booking-lines';
@@ -126,6 +134,7 @@ type PropertyRow = {
   stripe_account_id: string | null;
   hero_image_url: string | null;
   logo_url: string | null;
+  tourist_tax_rules: TouristTaxRule[];
 };
 
 /**
@@ -142,6 +151,17 @@ const PROPERTY_QUERY = `
       where oc.organization_id = p.organization_id and oc.doc_id = $2
     )                   as rates_confirmed,
     p.stripe_account_id,
+    coalesce((
+      select json_agg(json_build_object(
+        'effectiveFrom', t.effective_from::text,
+        'charges', t.charges,
+        'childrenExempt', t.children_exempt,
+        'infantsTaxed', t.infants_taxed,
+        'taxesUnstayedNights', t.taxes_unstayed_nights,
+        'maxNights', t.max_nights
+      ) order by t.effective_from)
+      from tourist_tax_rules t where t.property_id = p.id
+    ), '[]'::json)      as tourist_tax_rules,
     hero.url            as hero_image_url,
     logo.url            as logo_url
   from properties p
@@ -242,6 +262,9 @@ export async function getBookingSummary(
   const plans = new Map((roomsResult.rows as RoomRow[]).map((r) => [r.rate_plan_id, r]));
 
   const now = new Date();
+  // Whether the town taxes nights paid for but not stayed, on a night of this stay.
+  const lastNight = new Date(parseDate(intent.checkOut).getTime() - MS_PER_NIGHT).toISOString().slice(0, 10);
+  const taxesUnstayedNights = unstayedNightsTaxedDuring(property.tourist_tax_rules ?? [], intent.checkIn.slice(0, 10), lastNight);
   const rooms = intent.rooms.map((room): StayRoom => {
     const plan = plans.get(room.ratePlanId);
     if (!plan) throw new BookingNotFoundError(intent.id, `rate plan ${room.ratePlanId} no longer exists`);
@@ -283,6 +306,7 @@ export async function getBookingSummary(
         checkInTime: property.check_in_time,
         arrivalDate: intent.checkIn,
         now,
+        taxesUnstayedNights,
       }),
     };
   });

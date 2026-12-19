@@ -3,11 +3,19 @@
  * which rooms, which rule, how much. `booking-lifecycle/index.ts` reads the
  * rows, calls these, and writes what they decide.
  */
-import { calculateRefund, type Amounts, type NightValue, type PolicySnapshot, type RefundResult } from "@openbookings/pricing";
+import {
+  calculateRefund,
+  earlyDepartureRange,
+  type Amounts,
+  type NightValue,
+  type PolicySnapshot,
+  type RefundResult,
+} from "@openbookings/pricing";
 
 export type RefundReason =
   | "guest_cancellation"
   | "early_departure"
+  | "no_show"
   | "host_cancellation"
   | "property_unable"
   | "travel_restriction"
@@ -116,27 +124,68 @@ export function planCancellation(i: {
 /**
  * The guest left after `lastNightStayed`. It has to be a night of the stay
  * and not the last one: leaving after the last night is just checking out.
+ *
+ * `roomRefundCents` is how much of the unused nights' room price the hotel
+ * refunds, for the whole booking (Annex B B.5.2: the hotel decides). It is
+ * shared over the rooms in order, each up to its own unused nights, and never
+ * below what a room's own rules require (rooms booked under rev. 3 keep their
+ * nights after the next 7). Left out = that minimum. `range` is what the hotel
+ * can choose from, for the whole booking.
  */
 export function planEarlyDeparture(i: {
   rooms: RoomState[];
   lastNightStayed: string;
+  roomRefundCents?: number;
   /** What is left unrefunded on the whole booking, cents. */
   bookingLeftCents?: number;
-}): Planned<{ rooms: PlannedRefund[]; totalCents: number }> {
+}): Planned<{ rooms: PlannedRefund[]; totalCents: number; range: { minCents: number; maxCents: number } }> {
   const active = i.rooms.filter((r) => !r.cancelledAt);
   const stayNights = active[0]?.nights.map((n) => n.date) ?? [];
   const index = stayNights.indexOf(i.lastNightStayed);
   if (index < 0 || index >= stayNights.length - 1) return { ok: false, error: "not_allowed" };
+  if (i.roomRefundCents !== undefined && !Number.isSafeInteger(i.roomRefundCents)) return { ok: false, error: "invalid_amount" };
+
+  const ranges = active.map((room) => earlyDepartureRange(room.snapshot, room.nights, i.lastNightStayed));
+  const range = {
+    minCents: ranges.reduce((sum, r) => sum + r.minCents, 0),
+    maxCents: ranges.reduce((sum, r) => sum + r.maxCents, 0),
+  };
+  // What the hotel adds on top of the rooms' minimums, room by room.
+  let extra = Math.max(0, (i.roomRefundCents ?? range.minCents) - range.minCents);
 
   const rooms = cappedAll(
-    active.map((room) => ({
-      room,
-      reason: "early_departure" as const,
-      result: calculateRefund(room.snapshot, room.nights, { kind: "early_departure", lastNightStayed: i.lastNightStayed }),
-    })),
+    active.map((room, n) => {
+      const add = Math.min(extra, ranges[n].maxCents - ranges[n].minCents);
+      extra -= add;
+      return {
+        room,
+        reason: "early_departure" as const,
+        result: calculateRefund(room.snapshot, room.nights, {
+          kind: "early_departure",
+          lastNightStayed: i.lastNightStayed,
+          roomRefundCents: ranges[n].minCents + add,
+        }),
+      };
+    }),
     i.bookingLeftCents,
   );
-  return { ok: true, rooms, totalCents: sumCents(rooms) };
+  return { ok: true, rooms, totalCents: sumCents(rooms), range };
+}
+
+/**
+ * The guest never came (Annex B B.5.1). The room price is kept; each room's
+ * tourist tax goes back, except what its town charges on nights paid for but
+ * not stayed. Rooms booked under rev. 3 get nothing back. Rooms with nothing
+ * to refund are in the plan with 0 and are not written.
+ */
+export function planNoShow(i: { rooms: RoomState[]; bookingLeftCents?: number }): { rooms: PlannedRefund[]; totalCents: number } {
+  const rooms = cappedAll(
+    i.rooms
+      .filter((r) => !r.cancelledAt)
+      .map((room) => ({ room, reason: "no_show" as const, result: calculateRefund(room.snapshot, room.nights, { kind: "no_show" }) })),
+    i.bookingLeftCents,
+  );
+  return { rooms, totalCents: sumCents(rooms) };
 }
 
 /**
