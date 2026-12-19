@@ -18,7 +18,11 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
+  EXCEPTION_REQUEST_ANSWER_HOURS,
   FREE_CANCELLATION_HOURS,
+  GUEST_PROBLEM_REPORT_HOURS,
+  HOST_FIX_WINDOWS,
+  HOST_REFUND_REVIEW_DAYS,
   LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   MAX_PRICE_LOWERING_PERCENT,
   MODERATION_DEADLINE_HOURS,
@@ -288,6 +292,26 @@ describe("early departure and no-shows (calculateRefund, earlyDepartureRange)", 
 
   test("no page says a no-show loses the tourist tax, other than for its exceptions", () => {
     expect(outsideExceptions(/no-show[^.\n]*?(?:nothing back|keeps the full amount)[^.\n]*?tax/gi)).toEqual([]);
+  });
+});
+
+describe("refunds OpenBookings makes, and requests for an exception (Host Agreement 5.1, B.5.5 to B.5.6A)", () => {
+  const cancellations = () => page("business/reservations/cancellations-and-no-shows.mdx");
+
+  test("the host's time to fix a problem, and to ask for a review", () => {
+    const { arrivalDayMinutes, weekDays, withinWeekHours, earlierHours } = HOST_FIX_WINDOWS;
+    expect(cancellations()).toContain(`- ${arrivalDayMinutes} minutes, if the problem is raised on the arrival day or during the stay;`);
+    expect(cancellations()).toContain(`- ${withinWeekHours} hours, if it is raised 1 to ${weekDays} days before arrival;`);
+    expect(cancellations()).toContain(`- ${earlierHours} hours, if it is raised more than ${weekDays} days before arrival.`);
+    expect(cancellations()).toContain(`within ${HOST_REFUND_REVIEW_DAYS} days of being told`);
+  });
+
+  test("the guest's time to report a problem", () => {
+    expect(cancellations()).toContain(`report the problem to us within ${GUEST_PROBLEM_REPORT_HOURS} hours of finding it`);
+  });
+
+  test("the host's time to answer a request for an exception", () => {
+    expect(cancellations()).toContain(`You have ${EXCEPTION_REQUEST_ANSWER_HOURS} hours to answer, or until check-in time if that comes first. No answer counts as a no.`);
   });
 });
 
