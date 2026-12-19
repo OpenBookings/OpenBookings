@@ -252,6 +252,8 @@ describe("current terms of service content", () => {
     test(`${locale}: 9.2 gives the guest the reporting deadline, without limiting legal rights (B.5.5)`, () => {
       const report = source.split("\n").find((l) => /^(To get this refund|Om deze terugbetaling|Pour obtenir ce remboursement)/.test(l))!;
       expect(report).toMatch(new RegExp(`\\b${GUEST_PROBLEM_REPORT_HOURS} (hours|uur|heures)`));
+      // A hard deadline would be open to challenge as an unfair term.
+      expect(report).toMatch(/unless you couldn't reasonably report it sooner|tenzij u het redelijkerwijs niet eerder kon melden|sauf si vous ne pouviez raisonnablement pas le signaler plus tôt/);
       expect(report).toMatch(/chance to fix it|kans het op te lossen|possibilité d'y remédier/);
       expect(report).toMatch(/rights under the law|rechten die u volgens de wet heeft|droits que vous confère la loi/);
     });

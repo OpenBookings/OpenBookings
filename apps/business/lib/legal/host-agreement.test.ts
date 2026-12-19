@@ -199,7 +199,7 @@ describe("Host Agreement 1.10 states what the code does", () => {
 
   test("B.5.5: the guest reports within GUEST_PROBLEM_REPORT_HOURS and keeps their legal rights", () => {
     const b55 = body.split("\n").find((l) => l.startsWith("**B.5.5 "))!;
-    expect(b55).toContain(`within ${GUEST_PROBLEM_REPORT_HOURS} hours of finding it, and gives the Host the chance to fix it`);
+    expect(b55).toContain(`within ${GUEST_PROBLEM_REPORT_HOURS} hours of finding it, unless the Guest could not reasonably report it sooner, and gives the Host the chance to fix it`);
     expect(b55).toContain("This does not affect the Guest's rights under the law.");
   });
 
