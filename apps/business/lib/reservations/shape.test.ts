@@ -66,7 +66,7 @@ describe("toHostReservation", () => {
     expect(toHostReservation(row(), NOW).noShowLine).toBe("The guest gets the tourist tax back. The room price isn't refunded.");
     const kept = (r: HostReservationRow["rooms"][number]) => ({ ...r, nights: r.nights.map((n) => ({ ...n, unstayedTaxCents: 325 })) });
     expect(toHostReservation(row({ rooms: [kept(room("r1"))] }), NOW).noShowLine).toBe(
-      "The guest gets no refund, tourist tax included: your town charges it on nights paid for but not stayed.",
+      "The room price isn't refunded, and neither is tourist tax your town charges on nights paid for but not stayed.",
     );
     const old = toHostReservation(row({ rooms: [room("r1", { policy_version: "annex-b-2026-10-30-rev3" })] }), NOW);
     expect(old.noShowLine).toBe("The guest gets no refund, tourist tax included.");

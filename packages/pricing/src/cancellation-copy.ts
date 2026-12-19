@@ -47,16 +47,18 @@ export const NO_SHOW_HOST_LINE = "The guest gets the tourist tax back. The room 
 
 /**
  * The same three rules where the town also charges tourist tax on nights paid
- * for but not stayed (a tourist tax rule with `taxesUnstayedNights`).
+ * for but not stayed (a tourist tax rule with `taxesUnstayedNights`). A stay
+ * can cross a rule change, so only some of its nights may carry that tax: these
+ * lines speak of that tax, never of all of it.
  */
 export const TOURIST_TAX_KEPT_LINE =
-  "The town here also charges tourist tax on nights that are paid for but not stayed. If you leave early or don't show up, it's refunded only for nights the hotel refunds.";
+  "The town here also charges tourist tax on nights that are paid for but not stayed. If you leave early or don't show up, that tax is refunded only for nights the hotel refunds.";
 /** For texts that cover every property, such as the guest help page. */
 export const UNSTAYED_TAX_EXCEPTION_LINE =
-  "Some towns also charge tourist tax on nights paid for but not stayed. The property page and checkout say when that applies; then it's refunded only for nights the hotel refunds.";
-export const NO_SHOW_KEPT_LINE = "If you don't show up, nothing is refunded, tourist tax included.";
+  "Some towns also charge tourist tax on nights paid for but not stayed. The property page and checkout say when that applies; then that tax is refunded only for nights the hotel refunds.";
+export const NO_SHOW_KEPT_LINE = "If you don't show up, the room price isn't refunded, and neither is tourist tax the town charges on nights not stayed.";
 export const NO_SHOW_HOST_KEPT_LINE =
-  "The guest gets no refund, tourist tax included: your town charges it on nights paid for but not stayed.";
+  "The room price isn't refunded, and neither is tourist tax your town charges on nights paid for but not stayed.";
 
 /** The rules' words for a booking made under Annex B rev. 3 (before 18 Dec 2026). */
 const REV3_LINES = {
@@ -172,7 +174,7 @@ function staySteps(s: PolicySnapshot, o: UnstayedNightsTax): PolicyStep[] {
       detail: legacy
         ? `The next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are charged and any nights after that are refunded.`
         : kept
-          ? "The hotel decides whether to refund the nights you don't stay. Their tourist tax is refunded only for nights it refunds."
+          ? "The hotel decides whether to refund the nights you don't stay. Tourist tax the town charges on nights not stayed is refunded only for nights it refunds."
           : "The hotel decides whether to refund the nights you don't stay. Tourist tax for them is refunded.",
     },
     {
@@ -181,7 +183,7 @@ function staySteps(s: PolicySnapshot, o: UnstayedNightsTax): PolicyStep[] {
       detail: legacy
         ? "The hotel keeps the full amount."
         : kept
-          ? "The hotel keeps the full amount, tourist tax included."
+          ? "The hotel keeps the room price, and tourist tax the town charges on nights not stayed."
           : "The hotel keeps the room price. Tourist tax is refunded.",
     },
   ];

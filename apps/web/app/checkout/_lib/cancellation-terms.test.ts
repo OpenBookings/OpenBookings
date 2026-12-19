@@ -30,7 +30,7 @@ describe("checkoutCancellationTerms", () => {
     const terms = checkoutCancellationTerms({ ...stay, isRefundable: true, taxesUnstayedNights: true });
     expect(terms.policyLines).toContain(TOURIST_TAX_KEPT_LINE);
     expect(terms.policyLines).toContain(NO_SHOW_KEPT_LINE);
-    expect(terms.steps.at(-1)?.detail).toBe("The hotel keeps the full amount, tourist tax included.");
+    expect(terms.steps.at(-1)?.detail).toBe("The hotel keeps the room price, and tourist tax the town charges on nights not stayed.");
   });
 
   test("a non-refundable rate asks the guest to confirm before paying", () => {

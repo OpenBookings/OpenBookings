@@ -242,7 +242,7 @@ export type RefundIssuedReason = "no_show" | "early_departure" | "goodwill" | "r
 
 const REFUND_INTRO: Record<RefundIssuedReason, (property: string) => string> = {
   no_show: (p) =>
-    `${p} recorded that you didn't arrive. The room price isn't refunded, but the tourist tax for the nights you didn't stay is.`,
+    `${p} recorded that you didn't arrive. The room price isn't refunded, but you get back the tourist tax your booking's terms allow.`,
   early_departure: (p) =>
     `${p} recorded that you left early. You get back the tourist tax your booking's terms allow for the nights you didn't stay, and any room price the hotel chose to refund.`,
   goodwill: (p) => `${p} gave you a goodwill refund on your booking.`,

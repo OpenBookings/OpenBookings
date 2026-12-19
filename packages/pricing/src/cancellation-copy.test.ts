@@ -31,8 +31,8 @@ const TAX_LINE = "Tourist tax is refunded for every night you don't stay, also i
 const NO_SHOW_LINE = "If you don't show up, the room price isn't refunded. The tourist tax is.";
 /** Where the town also taxes nights paid for but not stayed. */
 const TAX_KEPT_LINE =
-  "The town here also charges tourist tax on nights that are paid for but not stayed. If you leave early or don't show up, it's refunded only for nights the hotel refunds.";
-const NO_SHOW_KEPT_LINE = "If you don't show up, nothing is refunded, tourist tax included.";
+  "The town here also charges tourist tax on nights that are paid for but not stayed. If you leave early or don't show up, that tax is refunded only for nights the hotel refunds.";
+const NO_SHOW_KEPT_LINE = "If you don't show up, the room price isn't refunded, and neither is tourist tax the town charges on nights not stayed.";
 /** Bookings made under Annex B rev. 3, before 18 Dec 2026. */
 const REV3 = {
   early: "If you leave early, the next 7 nights are charged and any nights after that are refunded.",
@@ -157,9 +157,9 @@ describe("describePolicySteps", () => {
       {
         kind: "early_departure",
         title: "If you leave early",
-        detail: "The hotel decides whether to refund the nights you don't stay. Their tourist tax is refunded only for nights it refunds.",
+        detail: "The hotel decides whether to refund the nights you don't stay. Tourist tax the town charges on nights not stayed is refunded only for nights it refunds.",
       },
-      { kind: "no_show", title: "If you don't show up", detail: "The hotel keeps the full amount, tourist tax included." },
+      { kind: "no_show", title: "If you don't show up", detail: "The hotel keeps the room price, and tourist tax the town charges on nights not stayed." },
     ]);
   });
 
@@ -194,7 +194,7 @@ describe("no-show and leaving early, for guest and host", () => {
     expect(policyRuleLines("annex-b-2026-12-18-rev4")).toMatchObject({ noShow: NO_SHOW_LINE, noShowHost: NO_SHOW_HOST_LINE });
     expect(policyRuleLines("annex-b-2026-12-18-rev4", { taxesUnstayedNights: true })).toMatchObject({
       noShow: NO_SHOW_KEPT_LINE,
-      noShowHost: "The guest gets no refund, tourist tax included: your town charges it on nights paid for but not stayed.",
+      noShowHost: "The room price isn't refunded, and neither is tourist tax your town charges on nights paid for but not stayed.",
     });
     expect(policyRuleLines("annex-b-2026-10-30-rev3")).toMatchObject({
       earlyDeparture: REV3.early,

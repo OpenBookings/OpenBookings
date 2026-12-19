@@ -260,7 +260,7 @@ describe("early departure and no-shows (calculateRefund, earlyDepartureRange)", 
 
   test("the reservations page says a no-show gets the tourist tax back, unless the town taxes nights not stayed", () => {
     expect(cancellations()).toContain("You keep the room price. The guest gets the tourist tax back, unless your town also taxes nights");
-    expect(cancellations()).toContain("after a no-show, the guest gets nothing back, tourist tax included;");
+    expect(cancellations()).toContain("after a no-show, you keep the room price and the tourist tax on the nights this rule covers;");
   });
 
   test("the property page explains the town option, off unless turned on (taxesUnstayedNights)", () => {
