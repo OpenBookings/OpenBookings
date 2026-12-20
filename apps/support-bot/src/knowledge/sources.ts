@@ -44,6 +44,10 @@ export const KNOWLEDGE_PATHS = {
 /** Longest passage the search returns; longer sections are split. */
 const MAX_PASSAGE_CHARS = 1_500;
 
+/** Help pages that only hold for a hotel with a channel manager connected, and the words that name that. */
+const CHANNEL_MANAGER_PAGES = "/business/channel-managers";
+const CHANNEL_MANAGER_WORDS = ["channel", "SiteMinder", "minder"];
+
 export type KnowledgeUrls = { docs: string; web: string; business: string };
 
 function mdxFiles(dir: string): string[] {
@@ -90,13 +94,16 @@ export function hostChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] 
   const docs = mdxFiles(docsDir).flatMap((file) => {
     // business/getting-paid/index.mdx → /business/getting-paid
     const page = `/business/${relative(docsDir, file)}`.replace(/\.mdx$/, "").replace(/\/index$/, "");
-    return chunksOf(
+    const chunks = chunksOf(
       "Help docs",
       readFileSync(file, "utf8"),
       page,
       (anchor) => `${urls.docs}${page}${anchor ? `#${anchor}` : ""}`,
       null,
     );
+    return page === CHANNEL_MANAGER_PAGES || page.startsWith(`${CHANNEL_MANAGER_PAGES}/`)
+      ? chunks.map((chunk) => ({ ...chunk, topicWords: CHANNEL_MANAGER_WORDS }))
+      : chunks;
   });
   const agreementFile = join(root, KNOWLEDGE_PATHS.hostAgreement, HOST_AGREEMENT_VERSION, "en.mdx");
   const agreement = chunksOf(

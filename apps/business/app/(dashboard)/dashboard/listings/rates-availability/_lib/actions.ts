@@ -44,6 +44,7 @@ import {
   type GuardRow,
   type NonRefundableWarning,
 } from "../../rooms/_lib/refundable-guard";
+import { MANAGED_BY_APP, MANAGED_BY_APP_MESSAGE, managedBy } from "@/lib/apps/managed";
 
 /**
  * Bulk mutations behind the ARI toolbar modals. Every one of them writes a
@@ -64,7 +65,7 @@ export type ActionResult =
   | {
       ok: false;
       error: string;
-      code?: typeof RATES_CONFIRMATION_REQUIRED | "non_refundable";
+      code?: typeof RATES_CONFIRMATION_REQUIRED | "non_refundable" | typeof MANAGED_BY_APP;
       /**
        * With `code: "non_refundable"`: nothing was written, because the price
        * leaves these Non-refundable rates at or above their comparable
@@ -105,6 +106,17 @@ async function pinned(check: (pin: Partial<PropertyPin>) => Promise<boolean>): P
   return pinnedAccess(await currentPropertyPin(), check);
 }
 
+/**
+ * Refusal for a hotel whose rates and availability a connected app manages.
+ * Called after the ownership check, so the target is on the current hotel
+ * (every check is pinned to it) and a stranger learns nothing.
+ */
+async function managedRefusal(): Promise<ActionResult | null> {
+  const { currentPropertyId } = await currentPropertyPin();
+  if (!(await managedBy(currentPropertyId))) return null;
+  return { ok: false, error: MANAGED_BY_APP_MESSAGE, code: MANAGED_BY_APP };
+}
+
 // ─────────────────────────────────────────────
 // Edit availability
 // ─────────────────────────────────────────────
@@ -142,6 +154,8 @@ export async function setAvailability(
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRoom(session, data.roomId, pin));
   if (access !== "ok") return failed("Room type not found", access);
+  const managed = await managedRefusal();
+  if (managed) return managed;
 
   const rows = await query<{ id: string }>(
     `INSERT INTO room_inventory
@@ -222,6 +236,8 @@ export async function setRestriction(
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRatePlan(session, data.ratePlanId, pin));
   if (access !== "ok") return failed("Rate plan not found", access);
+  const managed = await managedRefusal();
+  if (managed) return managed;
 
   const hasStayRule =
     data.minStay !== null ||
@@ -298,6 +314,8 @@ export async function clearRestrictions(
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRatePlan(session, data.ratePlanId, pin));
   if (access !== "ok") return failed("Rate plan not found", access);
+  const managed = await managedRefusal();
+  if (managed) return managed;
 
   const affected = await withTransaction(async (client) => {
     let cleared = 0;
@@ -346,6 +364,8 @@ export async function createRatePlan(
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRoom(session, data.roomId, pin));
   if (access !== "ok") return failed("Room type not found", access);
+  // Not refused on a managed hotel (R19): rate plans are structure, made here
+  // and linked in SiteMinder, which then sends their prices.
   // A rate plan carries a price. No price is stored until the organisation
   // has confirmed, on record, that its rates include tax.
   if (!(await roomRatesConfirmed(data.roomId))) {
@@ -425,6 +445,8 @@ export async function setBaseRate(input: BaseRateInput): Promise<ActionResult> {
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRatePlan(session, data.ratePlanId, pin));
   if (access !== "ok") return failed("Rate plan not found", access);
+  const managed = await managedRefusal();
+  if (managed) return managed;
   // Same gate as createRatePlan: no price is stored until the organisation
   // has confirmed, on record, that its rates include tax.
   if (!(await ratePlanRatesConfirmed(data.ratePlanId))) {
@@ -564,6 +586,8 @@ export async function closeRoomType(
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRoom(session, data.roomId, pin));
   if (access !== "ok") return failed("Room type not found", access);
+  const managed = await managedRefusal();
+  if (managed) return managed;
 
   const rows = await query<{ id: string }>(
     `INSERT INTO room_closures (room_id, start_date, end_date, note, created_by)
@@ -596,6 +620,8 @@ export async function reopenRoomType(
   const session = await requireSession();
   const access = await pinned((pin) => userOwnsRoom(session, data.roomId, pin));
   if (access !== "ok") return failed("Room type not found", access);
+  const managed = await managedRefusal();
+  if (managed) return managed;
 
   const affected = await withTransaction((client) =>
     clearDates(client, "roomClosure", data.roomId, data.startDate, data.endDate),
@@ -702,7 +728,7 @@ export type PublishResult =
       error: string;
       stale?: true;
       version?: string;
-      code?: typeof RATES_CONFIRMATION_REQUIRED;
+      code?: typeof RATES_CONFIRMATION_REQUIRED | typeof MANAGED_BY_APP;
       reason?: "property-switched";
     };
 
@@ -752,6 +778,10 @@ export async function publishAriChanges(
       error: "You switched hotel in another tab. Reload to see this hotel's rates.",
       reason: "property-switched",
     };
+  }
+
+  if (await managedBy(data.propertyId)) {
+    return { ok: false, error: MANAGED_BY_APP_MESSAGE, code: MANAGED_BY_APP };
   }
 
   try {
@@ -841,7 +871,7 @@ export async function publishAriChanges(
 type PublishRefusal = {
   stale?: true;
   version?: string;
-  code?: typeof RATES_CONFIRMATION_REQUIRED;
+  code?: typeof RATES_CONFIRMATION_REQUIRED | typeof MANAGED_BY_APP;
 };
 
 /** Carries a refusal out of the transaction without committing it. */

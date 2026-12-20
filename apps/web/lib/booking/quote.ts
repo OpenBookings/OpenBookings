@@ -8,6 +8,7 @@ import {
   type Queryable,
   type RoomAvailability,
 } from "@openbookings/db";
+import { MANAGED_NIGHT_PRICE_SQL, MANAGED_PROPERTY_SQL } from "@openbookings/db/apps";
 import {
   freeCancellationUntil,
   perBookingTouristTaxCents,
@@ -160,6 +161,8 @@ export async function loadVisibleProperty(
 }
 
 type PlanRow = RoomRow & {
+  /** False only on a managed plan with a night the app sent no price for: never priced. */
+  priced: boolean;
   room_type: string | null;
   cots_max: number;
   extra_beds_max: number;
@@ -171,9 +174,15 @@ type PlanRow = RoomRow & {
 
 /**
  * One row per active room × active rate plan, in display order. Steps 2–4 of
- * the search query (apps/web/app/api/query/route.ts): the nightly price is the
- * highest-priority active override or the plan's BAR, then the plan's active
- * modifiers and the property's tourist tax rules for the resolver.
+ * the search query (apps/web/app/api/query/search-query.ts): the nightly price
+ * (MANAGED_NIGHT_PRICE_SQL: the highest-priority active override or the plan's
+ * BAR, or on a plan a connected app manages the app's price and extra-guest
+ * fees), then the plan's active modifiers (none on a managed plan: discount
+ * rules are off) and the property's tourist tax rules for the resolver.
+ *
+ * A managed plan with a night the app sent no price for comes back with
+ * `priced` false: that night is closed (loadStayAvailability says so), and
+ * nothing of ours may price it. loadPlanRows leaves such rows out.
  *
  * $1 property id, $2 check-in, $3 check-out.
  */
@@ -192,7 +201,8 @@ plans AS (
     r.cots_max, r.extra_beds_max, r.cot_and_extra_bed_together,
     rp.id AS rate_plan_id, rp.name AS rate_plan_name, rp.bar_cents, rp.currency, rp.is_refundable,
     rp.min_stay, rp.max_stay, rp.sort_order AS plan_sort,
-    rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner
+    rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
+    ${MANAGED_PROPERTY_SQL} AS managed
   FROM properties p
   JOIN rooms r       ON r.property_id = p.id AND r.is_active AND r.archived_at IS NULL
   JOIN rate_plans rp ON rp.room_id = r.id AND rp.is_active AND rp.archived_at IS NULL
@@ -200,25 +210,22 @@ plans AS (
 ),
 room_nights AS (
   SELECT
-    pl.rate_plan_id,
+    plan_night.rate_plan_id,
     jsonb_agg(jsonb_build_object(
-      'date',         sd.stay_date,
-      'base_price_cents', COALESCE(o.price_per_night_cents, pl.bar_cents),
-      'has_override', (o.price_per_night_cents IS NOT NULL)
-    ) ORDER BY sd.stay_date) AS nights
-  FROM plans pl
-  CROSS JOIN stay_dates sd
-  LEFT JOIN LATERAL (
-    SELECT price_per_night_cents
-    FROM rate_overrides
-    WHERE rate_plan_id = pl.rate_plan_id
-      AND start_date  <= sd.stay_date
-      AND end_date    >= sd.stay_date
-      AND is_active
-    ORDER BY priority DESC, created_at DESC, id DESC
-    LIMIT 1
-  ) o ON TRUE
-  GROUP BY pl.rate_plan_id
+      'date',         plan_night.date,
+      'base_price_cents', price.base_price_cents,
+      'has_override', price.has_override
+    ) || jsonb_strip_nulls(jsonb_build_object(
+      'extra_adult_fee_cents', price.extra_adult_fee_cents,
+      'extra_child_fee_cents', price.extra_child_fee_cents
+    )) ORDER BY plan_night.date) AS nights,
+    bool_and(price.priced) AS priced
+  FROM (
+    SELECT pl.rate_plan_id, pl.bar_cents, pl.managed, sd.stay_date AS date
+    FROM plans pl CROSS JOIN stay_dates sd
+  ) plan_night
+  CROSS JOIN LATERAL (${MANAGED_NIGHT_PRICE_SQL}) price
+  GROUP BY plan_night.rate_plan_id
 ),
 plan_modifiers AS (
   SELECT
@@ -231,7 +238,7 @@ plan_modifiers AS (
       'sort_order',        sort_order
     ) ORDER BY sort_order) AS modifiers
   FROM rate_modifiers
-  WHERE is_active AND rate_plan_id IN (SELECT rate_plan_id FROM plans)
+  WHERE is_active AND rate_plan_id IN (SELECT rate_plan_id FROM plans WHERE NOT managed)
   GROUP BY rate_plan_id
 ),
 tax AS (
@@ -250,6 +257,7 @@ SELECT
   pl.*,
   NULL::text AS hero_image_url,
   rn.nights,
+  rn.priced,
   COALESCE(pm.modifiers, '[]'::jsonb) AS modifiers,
   tax.rules AS tourist_tax_rules
 FROM plans pl
@@ -259,9 +267,19 @@ CROSS JOIN tax
 ORDER BY pl.room_sort, pl.room_name, pl.room_id, pl.plan_sort, pl.rate_plan_name, pl.rate_plan_id
 `;
 
-async function loadPlanRows(db: Queryable, i: { propertyId: string; checkIn: string; checkOut: string }): Promise<PlanRow[]> {
+/** Every row, a managed plan's unpriced ones too: only priceTonight needs those, to say there is no price. */
+async function loadAllPlanRows(db: Queryable, i: { propertyId: string; checkIn: string; checkOut: string }): Promise<PlanRow[]> {
   const { rows } = await db.query(PLAN_ROWS_SQL, [i.propertyId, i.checkIn, i.checkOut]);
   return rows as PlanRow[];
+}
+
+/**
+ * The rows that can be priced for the stay. A managed plan the app left a
+ * night unpriced on is not offered, as a plan that isn't offered: the page
+ * hides whatever the quote does not mention (mergeQuote).
+ */
+async function loadPlanRows(db: Queryable, i: { propertyId: string; checkIn: string; checkOut: string }): Promise<PlanRow[]> {
+  return (await loadAllPlanRows(db, i)).filter((row) => row.priced);
 }
 
 /** "Breakfast included", "Half board"…, or null for room only. */
@@ -376,10 +394,18 @@ export async function quoteStay(
 
 /** One rate's price for tonight, for the listing without dates. */
 export type TonightPrice = {
-  /** All-in cents, one night at the room's base occupancy: rate, modifiers and tourist tax. */
-  priceCents: number;
+  /**
+   * All-in cents, one night at the room's base occupancy: rate, modifiers and
+   * tourist tax. Null only on a managed plan the app sent no price for tonight.
+   */
+  priceCents: number | null;
   /** Whether tonight can be booked on this rate at all (stock, closures, minimum stay…). */
   sellable: boolean;
+  /**
+   * Set (true) when a connected app prices the plan: the listing must then
+   * never fall back to our own BAR (withAllInPrices). Absent otherwise.
+   */
+  managed?: true;
 };
 
 const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
@@ -389,7 +415,8 @@ const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_
  * a one-night stay from today at the property (its time zone), at each
  * room's base occupancy, through the same rows, resolver and availability
  * rule as the stay quote. So overrides and modifiers count, as they will
- * once the guest picks dates.
+ * once the guest picks dates. On a plan a connected app manages it is the
+ * app's price, flagged `managed`, or no price when the app sent none.
  */
 export async function priceTonight(
   db: Queryable,
@@ -399,18 +426,23 @@ export async function priceTonight(
   const checkIn = todayInZone(property.timezone, now);
   const checkOut = nextDay(checkIn);
   const [rows, availability] = await Promise.all([
-    loadPlanRows(db, { propertyId: property.id, checkIn, checkOut }),
+    loadAllPlanRows(db, { propertyId: property.id, checkIn, checkOut }),
     loadStayAvailability(db, { propertyId: property.id, checkIn, checkOut, now }),
   ]);
   const byRoom = new Map(availability.map((a) => [a.roomId, a]));
   const prices: Record<string, TonightPrice> = {};
   for (const row of rows) {
+    if (!row.priced) {
+      prices[row.rate_plan_id] = { priceCents: null, sellable: false, managed: true };
+      continue;
+    }
     const party = { adults: Math.max(1, row.base_occupancy), children: 0, infants: 0 };
     const a = byRoom.get(row.room_id);
     const planReasons = a?.ratePlans.find((p) => p.ratePlanId === row.rate_plan_id)?.reasons ?? ["not_on_sale"];
     prices[row.rate_plan_id] = {
       priceCents: resolveRoom(row, { ...party, arrivalDate: checkIn }, checkIn).total_price_cents,
       sellable: a !== undefined && roomReasons(a, party).length === 0 && planReasons.length === 0,
+      ...(row.managed ? { managed: true as const } : {}),
     };
   }
   return prices;

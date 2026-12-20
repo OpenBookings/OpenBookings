@@ -79,6 +79,25 @@ export async function applyPendingMigrationsBefore(db: Client, file: string): Pr
 }
 
 /**
+ * Put back what a database rebuilt from a schema dump (CI's) lost of the roles
+ * of 0049 and 0054: a dump carries only the roles it grants to, so the two
+ * app logins are missing, and no role attributes. Call it in the test's
+ * transaction, before `SET LOCAL ROLE`; it is rolled back with the rest.
+ * Changes nothing where the roles are already right.
+ */
+export async function restoreDatabaseRoles(db: Pick<Client, "query">): Promise<void> {
+  await db.query(`DO $$ DECLARE r text; BEGIN
+    FOREACH r IN ARRAY ARRAY['ob_web', 'ob_business'] LOOP
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN EXECUTE format('CREATE ROLE %I', r); END IF;
+      IF NOT pg_has_role(r, 'ob_app', 'MEMBER') THEN EXECUTE format('GRANT ob_app TO %I', r); END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ob_admin_write' AND NOT rolbypassrls) THEN
+      ALTER ROLE ob_admin_write BYPASSRLS;
+    END IF;
+  END $$`);
+}
+
+/**
  * For suites that COMMIT (separate connections, a real pool), which cannot
  * replay the pending migrations inside a transaction that is rolled back:
  * whether the database has this branch's schema, so the suite can run.

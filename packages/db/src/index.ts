@@ -205,3 +205,5 @@ export * from "./reservation-policy";
 export * from "./availability";
 export * from "./booking-intents";
 export * from "./stripe-ledger";
+// The Privacy Policy states it, so the guest app's legal test reads it here.
+export { APP_GUEST_NAME_RETENTION_DAYS } from "@openbookings/apps-contract";

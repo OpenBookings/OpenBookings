@@ -1,0 +1,4 @@
+<OTA_HotelAvailNotifRS
+	xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-1" TimeStamp="2024-07-06T15:27:41+00:00" Version="1.0">
+	<Success/>
+</OTA_HotelAvailNotifRS>

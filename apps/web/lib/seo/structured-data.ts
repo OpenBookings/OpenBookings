@@ -20,7 +20,7 @@ const GITHUB_URL = "https://github.com/OpenBookings/OpenBookings";
 
 /** The slice of a room the price range needs, after `withAllInPrices`. */
 export type PricedRoom = {
-  rate_plans: { price_per_night_cents?: number; bar_cents: number }[];
+  rate_plans: { price_per_night_cents?: number | null; bar_cents?: number }[];
 };
 
 export type HotelJsonLdInput = {
@@ -51,13 +51,13 @@ export type HotelJsonLdInput = {
 
 /**
  * "€120 – €340" across the nightly prices the room cards show (all-in,
- * tonight where it can be booked, the base rate otherwise). Undefined when no
- * room has a rate.
+ * tonight where it can be booked, the base rate otherwise). A rate with no
+ * price to show is left out. Undefined when no room has a price.
  */
 export function priceRange(rooms: PricedRoom[]): string | undefined {
   const cents = rooms
-    .flatMap((room) => room.rate_plans.map((plan) => plan.price_per_night_cents ?? plan.bar_cents))
-    .filter((c) => Number.isFinite(c) && c > 0);
+    .flatMap((room) => room.rate_plans.map((plan) => (plan.price_per_night_cents === undefined ? plan.bar_cents : plan.price_per_night_cents)))
+    .filter((c): c is number => typeof c === "number" && Number.isFinite(c) && c > 0);
   if (cents.length === 0) return undefined;
   const low = Math.min(...cents);
   const high = Math.max(...cents);

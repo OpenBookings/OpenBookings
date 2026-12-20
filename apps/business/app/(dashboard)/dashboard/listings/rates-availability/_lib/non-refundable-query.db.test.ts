@@ -11,6 +11,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import type { SessionLike } from "@openbookings/authz";
+import { applyAriBatch, connectApp } from "@openbookings/db/apps";
 import { applyPendingMigrations } from "../../_lib/pending-migrations";
 import { loadNonRefundableNights } from "./non-refundable-query";
 
@@ -143,5 +144,38 @@ describeWithDb("loadNonRefundableNights", () => {
     await plan(draft, "Flexible", 10000, true);
     await plan(draft, "Saver", 20000, false);
     expect(await load()).toEqual([]);
+  });
+
+  test("on a hotel a connected app manages, the app's prices count and ours don't", async () => {
+    // Ours say all year; the app says otherwise.
+    await db.query(`UPDATE rate_plans SET bar_cents = 30000 WHERE id = $1`, [saver]);
+    const now = new Date(`${TODAY}T10:00:00Z`);
+    const { installation } = await connectApp(db, { propertyId, appKey: "siteminder", userId: owner, sendUpcoming: true, now });
+    const code = async (id: string) =>
+      (await db.query<{ code: string }>(`SELECT channel_code AS code FROM rate_plans WHERE id = $1`, [id])).rows[0].code;
+    const rate = async (id: string, from: string, to: string, priceCents: number) => ({
+      ratePlanCode: await code(id),
+      from,
+      to,
+      priceCents,
+      extraAdultCents: null,
+      extraChildCents: null,
+    });
+    const applied = await applyAriBatch(
+      db,
+      installation,
+      {
+        inventory: [],
+        rates: [
+          await rate(flexible, "2031-12-20", "2031-12-27", 20000),
+          await rate(saver, "2031-12-20", "2031-12-25", 17000),
+          await rate(saver, "2031-12-26", "2031-12-27", 21000),
+        ],
+        restrictions: [],
+      },
+      now,
+    );
+    expect(applied.ok).toBe(true);
+    expect(await load()).toMatchObject([{ rateId: saver, nights: 2, firstDate: "2031-12-26" }]);
   });
 });

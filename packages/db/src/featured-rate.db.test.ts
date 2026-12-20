@@ -6,6 +6,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
+import { applyAriBatch, connectApp } from "./apps";
 import { openRunsSql } from "./rate-open-nights";
 import { applyPendingMigrations, describeWithDb, connectionString, seedProperty } from "./testing/db-harness";
 
@@ -79,5 +80,43 @@ describeWithDb("0074 featured rate", () => {
       [ratePlanId, roomId, "2031-12-13"],
     );
     expect(runs.rows[0].runs).toEqual([["2031-12-13", "2031-12-22"]]);
+  });
+
+  test("open runs on a hotel a connected app manages: the nights the app prices and keeps open, not our closures", async () => {
+    const { propertyId, roomId, ratePlanId } = await seedProperty(db);
+    // Ours, from before the hotel connected: no longer what is sold.
+    await db.query(
+      `INSERT INTO room_closures (room_id, start_date, end_date, is_active) VALUES ($1, '2031-12-14', '2031-12-15', true)`,
+      [roomId],
+    );
+    const now = new Date("2031-12-01T10:00:00Z");
+    const { installation } = await connectApp(db, {
+      propertyId,
+      appKey: "siteminder",
+      userId: "test-host-user",
+      sendUpcoming: true,
+      now,
+    });
+    const { code } = (await db.query(`SELECT channel_code AS code FROM rate_plans WHERE id = $1`, [ratePlanId])).rows[0];
+    const applied = await applyAriBatch(
+      db,
+      installation,
+      {
+        inventory: [],
+        rates: [{ ratePlanCode: code, from: "2031-12-13", to: "2031-12-18", priceCents: 12000, extraAdultCents: null, extraChildCents: null }],
+        restrictions: [{ ratePlanCode: code, from: "2031-12-16", to: "2031-12-16", closed: true }],
+      },
+      now,
+    );
+    expect(applied.ok).toBe(true);
+    const runs = await db.query<{ runs: [string, string][] }>(
+      `SELECT ${openRunsSql("$1", "$2", "$3", 10)} AS runs`,
+      [ratePlanId, roomId, "2031-12-13"],
+    );
+    // Closed on the 16th; no price from the 19th.
+    expect(runs.rows[0].runs).toEqual([
+      ["2031-12-13", "2031-12-15"],
+      ["2031-12-17", "2031-12-18"],
+    ]);
   });
 });

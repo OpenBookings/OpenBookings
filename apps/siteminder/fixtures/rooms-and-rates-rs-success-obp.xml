@@ -1,0 +1,24 @@
+<OTA_HotelAvailRS
+	xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-1" TimeStamp="2024-07-06T15:27:41+00:00" Version="1.0">
+	<Success/>
+	<RoomStays>
+		<RoomStay>
+			<RoomTypes>
+				<RoomType RoomTypeCode="SGL">
+					<RoomDescription Name="Single Room">
+						<Text>Single bed for single occupancy.</Text>
+					</RoomDescription>
+					<Occupancy AgeQualifyingCode="10" MaxOccupancy="2"/>
+				</RoomType>
+			</RoomTypes>
+			<RatePlans>
+				<RatePlan RatePlanCode="BAR">
+					<RatePlanDescription Name="Best Available Rate">
+						<Text>Best Available Rate.</Text>
+					</RatePlanDescription>
+				</RatePlan>
+			</RatePlans>
+		</RoomStay>
+		<!-- Additional RoomStay elements -->
+	</RoomStays>
+</OTA_HotelAvailRS>

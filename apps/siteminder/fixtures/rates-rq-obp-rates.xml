@@ -1,0 +1,25 @@
+<OTA_HotelRateAmountNotifRQ
+	xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-1" TimeStamp="2024-07-06T15:27:41+00:00" Version="1.0">
+	<RateAmountMessages HotelCode="HOTELCODE">
+		<RateAmountMessage>
+			<StatusApplicationControl End="2024-10-05" InvTypeCode="SGL" RatePlanCode="BAR" Start="2024-10-05"/>
+			<Rates>
+				<Rate>
+					<BaseByGuestAmts>
+						<BaseByGuestAmt AgeQualifyingCode="10" AmountAfterTax="100.00" CurrencyCode="EUR" NumberOfGuests="1"/>
+						<BaseByGuestAmt AgeQualifyingCode="10" AmountAfterTax="200.00" CurrencyCode="EUR" NumberOfGuests="2"/>
+						<BaseByGuestAmt AgeQualifyingCode="10" AmountAfterTax="300.00" CurrencyCode="EUR" NumberOfGuests="3"/>
+						<BaseByGuestAmt AgeQualifyingCode="10" AmountAfterTax="400.00" CurrencyCode="EUR" NumberOfGuests="4"/>
+						<!-- Additional BaseByGuestAmt elements -->
+					</BaseByGuestAmts>
+					<AdditionalGuestAmounts>
+						<AdditionalGuestAmount AgeQualifyingCode="8" Amount="50" CurrencyCode="EUR"/> <!-- Extra Child Rate -->
+					</AdditionalGuestAmounts>
+					<RateDescription>
+						<Text>Contemporary 1 Bedroom Apartment with private balcony.</Text> <!-- Inclusions -->
+					</RateDescription>
+				</Rate>
+			</Rates>
+		</RateAmountMessage>
+	</RateAmountMessages>
+</OTA_HotelRateAmountNotifRQ>

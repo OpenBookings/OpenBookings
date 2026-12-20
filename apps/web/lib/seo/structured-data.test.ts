@@ -95,6 +95,10 @@ describe("priceRange", () => {
   test("one price shows once", () => {
     expect(priceRange([{ rate_plans: [{ bar_cents: 9950 }] }])).toBe("€99.50");
   });
+  test("a rate with no price to show (a connected app sent none) is left out", () => {
+    expect(priceRange([{ rate_plans: [{ price_per_night_cents: null }, { price_per_night_cents: 12000 }] }])).toBe("€120");
+    expect(priceRange([{ rate_plans: [{ price_per_night_cents: null }] }])).toBeUndefined();
+  });
   test("no rates, no range", () => {
     expect(priceRange([{ rate_plans: [] }])).toBeUndefined();
   });
