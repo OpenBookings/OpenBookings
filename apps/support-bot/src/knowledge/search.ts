@@ -20,6 +20,12 @@ export type KnowledgeChunk = {
   /** Version of a legal text; null for help docs. */
   version: string | null;
   text: string;
+  /**
+   * Set on passages that only hold for some hotels (one with a channel manager
+   * connected): words that name their topic. A query with none of them ranks
+   * these passages lower, see OFF_TOPIC_WEIGHT.
+   */
+  topicWords?: string[];
 };
 
 const STOPWORDS = new Set(
@@ -56,6 +62,13 @@ const K1 = 1.2;
 const B = 0.75;
 /** Words in the heading count this many times: a heading is what a passage is about. */
 const TITLE_WEIGHT = 3;
+/**
+ * What a passage with `topicWords` keeps of its score when the query has none
+ * of them. Its pages use the same everyday words (price, minimum stay, closed)
+ * as the general ones, and the general answer is the right one for most
+ * hotels. Lower, not left out: it may still be all there is.
+ */
+const OFF_TOPIC_WEIGHT = 0.5;
 
 export type SearchHit = { chunk: KnowledgeChunk; score: number; matched: number };
 
@@ -66,7 +79,7 @@ export type SearchHit = { chunk: KnowledgeChunk; score: number; matched: number 
 const GENERIC_HEADINGS = new Set(["overview", "limitations and warnings", "what's next", "welcome"]);
 
 export class KnowledgeIndex {
-  private readonly docs: { chunk: KnowledgeChunk; tf: Map<string, number>; length: number }[];
+  private readonly docs: { chunk: KnowledgeChunk; tf: Map<string, number>; length: number; topic: string[] }[];
   private readonly df = new Map<string, number>();
   private readonly avgLength: number;
   private contentsText: string | undefined;
@@ -77,7 +90,7 @@ export class KnowledgeIndex {
       const tf = new Map<string, number>();
       for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1);
       for (const t of tf.keys()) this.df.set(t, (this.df.get(t) ?? 0) + 1);
-      return { chunk, tf, length: tokens.length };
+      return { chunk, tf, length: tokens.length, topic: (chunk.topicWords ?? []).flatMap(tokenize) };
     });
     this.avgLength = this.docs.reduce((s, d) => s + d.length, 0) / Math.max(1, this.docs.length);
   }
@@ -134,6 +147,7 @@ export class KnowledgeIndex {
         const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
         score += (idf * f * (K1 + 1)) / (f + K1 * (1 - B + (B * d.length) / this.avgLength));
       }
+      if (d.topic.length > 0 && !d.topic.some((t) => terms.includes(t))) score *= OFF_TOPIC_WEIGHT;
       if (matched >= needed) hits.push({ chunk: d.chunk, score, matched });
     }
     hits.sort((a, b) => b.score - a.score);

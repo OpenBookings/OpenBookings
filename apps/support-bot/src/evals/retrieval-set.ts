@@ -60,6 +60,11 @@ export const HOST_RETRIEVAL_SET: RetrievalCase[] = [
   { query: "how long do you keep guest data", expect: ["account-and-access/your-data-and-privacy#data-retention", "Host Agreement › Annex A"] },
   { query: "how is occupancy counted in analytics", expect: ["analytics#how-figures-are-counted"] },
   { query: "keyboard shortcut to search", expect: ["look-it-up/keyboard-shortcuts", "start-here/find-your-way-around#search"] },
+  // Channel managers: found when the question names them
+  { query: "connect SiteMinder to my hotel", expect: ["channel-managers/connect-siteminder", "channel-managers/before-you-connect"] },
+  { query: "booking did not arrive in SiteMinder", expect: ["channel-managers/bookings-and-delivery", "channel-managers/troubleshooting"] },
+  { query: "disconnect the channel manager", expect: ["channel-managers/disconnecting"] },
+  { query: "why can't I change prices while SiteMinder is connected", expect: ["channel-managers/working-while-connected"] },
   // Host Agreement
   { query: "can you suspend or delist my property", expect: ["Host Agreement › 8."] },
   { query: "uptime guarantee service level", expect: ["Host Agreement › Annex C"] },

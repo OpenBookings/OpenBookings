@@ -113,6 +113,16 @@ describe("search", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it("ranks a passage about one kind of hotel below a general one, unless the query names its topic", () => {
+    const passage = (title: string, topicWords?: string[]) => ({
+      source: "Help docs", title, url: `https://docs.example/${title}`, version: null, text: "Set a minimum stay for your dates.", topicWords,
+    });
+    const index = new KnowledgeIndex([passage("Minimum stay", ["siteminder"]), passage("Setting restrictions on dates")]);
+    const top = (query: string) => index.search(query).map((h) => h.chunk.title);
+    expect(top("minimum stay")).toEqual(["Setting restrictions on dates", "Minimum stay"]);
+    expect(top("minimum stay in SiteMinder")[0]).toBe("Minimum stay");
+  });
+
   it("does not match on a single shared word in a longer query", () => {
     const index = new KnowledgeIndex([
       { source: "Help docs", title: "Rooms", url: "u", version: null, text: "Add a room to your property." },
