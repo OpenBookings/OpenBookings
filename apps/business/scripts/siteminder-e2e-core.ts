@@ -76,13 +76,14 @@ const commands: Record<string, (input: Input) => Promise<unknown>> = {
     const roomId = need(input, "roomId");
     const checkIn = need(input, "checkIn");
     const checkOut = need(input, "checkOut");
-    const rooms = await loadStayAvailability(getPool(), { propertyId: need(input, "propertyId"), checkIn, checkOut, now: new Date() });
-    const room = rooms.find((r) => r.roomId === roomId);
-    if (!room) throw new Error("room not found");
+    // The limits first: a load arriving between the two reads then can't show limits beside availability without them.
     const limits = await getPool().query(
       `SELECT date::text AS date, units_left FROM app_inventory WHERE room_id = $1::uuid AND date >= $2::date AND date < $3::date`,
       [roomId, checkIn, checkOut],
     );
+    const rooms = await loadStayAvailability(getPool(), { propertyId: need(input, "propertyId"), checkIn, checkOut, now: new Date() });
+    const room = rooms.find((r) => r.roomId === roomId);
+    if (!room) throw new Error("room not found");
     const limitOf = new Map((limits.rows as { date: string; units_left: number }[]).map((r) => [r.date, r.units_left]));
     return {
       onSale: room.onSale,
