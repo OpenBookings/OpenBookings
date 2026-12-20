@@ -62,7 +62,7 @@ await mockModules(
   ["@/lib/auth"],
 );
 
-const { publishAriChanges, setBaseRate, createRatePlan } = await import("./actions");
+const { publishAriChanges, setBaseRate, createRatePlan, setRestriction } = await import("./actions");
 
 beforeEach(() => {
   calls = [];
@@ -149,6 +149,9 @@ describe("createRatePlan", () => {
   });
 });
 
+/** The new price itself; clearing a range also inserts, for the dates it keeps (clear-dates.ts). */
+const setsNightPrice = (c: Call) => c.sql.trimStart().startsWith("INSERT INTO rate_overrides");
+
 describe("publishAriChanges", () => {
   const publish = (price: string | null) =>
     publishAriChanges({
@@ -159,14 +162,14 @@ describe("publishAriChanges", () => {
 
   test('a grid price "120.25" stores 12025', async () => {
     expect(await publish("120.25")).toMatchObject({ ok: true });
-    const insert = calls.find((c) => c.sql.includes("INSERT INTO rate_overrides"));
+    const insert = calls.find((c) => setsNightPrice(c));
     expect(insert?.sql).toContain("price_per_night_cents");
     expect(insert?.values).toEqual([PLAN, null, "2031-03-10", "2031-03-11", 12025, "host-1"]);
   });
 
   test("clearing a price writes no override", async () => {
     expect(await publish(null)).toMatchObject({ ok: true });
-    expect(calls.some((c) => c.sql.includes("INSERT INTO rate_overrides"))).toBe(false);
+    expect(calls.some((c) => setsNightPrice(c))).toBe(false);
   });
 
   test("a price with three decimals is refused, and nothing is written", async () => {
@@ -222,5 +225,24 @@ describe("createRatePlan base rate", () => {
     const input = { roomId: "22222222-2222-4222-8222-222222222222", name: "Flexible", bar: "0", currency: "EUR" as const, isRefundable: true, minStay: 1, maxStay: null };
     expect(await createRatePlan(input)).toMatchObject({ ok: false, error: "Enter a base rate above 0" });
     expect(wrote("rate_plans")).toBe(false);
+  });
+});
+
+describe("stay rules replace the ones already on their dates", () => {
+  const base = { ratePlanId: PLAN, startDate: "2031-07-10", endDate: "2031-07-12", note: null };
+  const rule = { ...base, isClosed: false, minStay: 3, maxStay: null, closedToArrival: false, closedToDeparture: false };
+  const clearsStayRules = (c: Call) => /UPDATE rate_plan_restrictions[\s\S]*NOT is_closed/.test(c.sql);
+  const insertsRule = (c: Call) => /^\s*INSERT INTO rate_plan_restrictions/.test(c.sql);
+
+  test("setting one clears the old one first", async () => {
+    expect(await setRestriction(rule)).toMatchObject({ ok: true });
+    const cleared = calls.findIndex(clearsStayRules);
+    expect(cleared).toBeGreaterThanOrEqual(0);
+    expect(calls.findIndex(insertsRule)).toBeGreaterThan(cleared);
+  });
+
+  test("closing a rate without a stay rule leaves its stay rules alone", async () => {
+    await setRestriction({ ...rule, isClosed: true, minStay: null });
+    expect(calls.some(clearsStayRules)).toBe(false);
   });
 });

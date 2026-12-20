@@ -270,6 +270,20 @@ describeWithDb("stay quote against Postgres", () => {
     expect(plan.reasons).toEqual(["min_stay"]);
   });
 
+  test("a rate sold only well ahead cannot be booked late, nor one that isn't open yet", async () => {
+    // NOW is 40 days before check-in.
+    await db.query(`UPDATE rate_plans SET min_advance_booking = 41 WHERE id = $1`, [ids.ratePlanId]);
+    expect((await quote())!.rooms[0].ratePlans[0].reasons).toEqual(["min_advance"]);
+    expect(await select([double()])).toMatchObject({ ok: false, error: "unavailable" });
+
+    await db.query(`UPDATE rate_plans SET min_advance_booking = 0, max_advance_booking = 39 WHERE id = $1`, [ids.ratePlanId]);
+    expect((await quote())!.rooms[0].ratePlans[0].reasons).toEqual(["max_advance"]);
+    expect(await select([double()])).toMatchObject({ ok: false, error: "unavailable" });
+
+    await db.query(`UPDATE rate_plans SET min_advance_booking = 40, max_advance_booking = 40 WHERE id = $1`, [ids.ratePlanId]);
+    expect((await select([double()])).ok).toBe(true);
+  });
+
   test("a demo hotel is quoted only in testing mode", async () => {
     await db.query(`UPDATE properties SET is_demo = true WHERE id = $1`, [ids.propertyId]);
     expect(await quote(false)).toBeNull();

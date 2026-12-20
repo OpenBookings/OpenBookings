@@ -4,6 +4,7 @@ import {
   perRoomParty,
   pickReason,
   stayRuleReasons,
+  todayInZone,
   type StayRule,
   type UnavailableReason,
 } from "@openbookings/pricing";
@@ -57,12 +58,15 @@ type PlanRow = {
   isRefundable: boolean;
   minStay: number | null;
   maxStay: number | null;
+  minAdvance: number | null;
+  maxAdvance: number | null;
   rules: StayRule[];
 };
 
 type RoomRow = {
   room_id: string;
   property_id: string;
+  timezone: string;
   on_sale: boolean;
   max_adults: number;
   max_children: number;
@@ -80,7 +84,7 @@ type RoomRow = {
  * (apps/business/.../rates-availability/_lib/ari-query.ts), and the rate-plan
  * rules follow its RATES_SQL: per plan and date, the highest-priority active
  * closure and, independently, the highest-priority active non-closing
- * restriction. Rules are read over [checkIn, checkOut] — the departure date
+ * restriction (the one set last, between two of the same priority). Rules are read over [checkIn, checkOut] — the departure date
  * matters for closed-to-departure — while stock is counted per night,
  * [checkIn, checkOut).
  *
@@ -96,14 +100,16 @@ rule_dates AS (
   SELECT generate_series($2::date, $3::date, INTERVAL '1 day')::date AS d
 ),
 scope_rooms AS (
-  SELECT r.id, r.property_id, r.name, r.is_active AS on_sale,
+  SELECT r.id, r.property_id, p.timezone, r.name, r.is_active AS on_sale,
          r.max_adults, r.max_children, r.total_units
   FROM rooms r
+  JOIN properties p ON p.id = r.property_id
   WHERE r.property_id = ANY($1::uuid[])
     AND r.archived_at IS NULL
 ),
 scope_plans AS (
-  SELECT rp.id, rp.room_id, rp.name, rp.sort_order, rp.is_refundable, rp.min_stay, rp.max_stay
+  SELECT rp.id, rp.room_id, rp.name, rp.sort_order, rp.is_refundable, rp.min_stay, rp.max_stay,
+         rp.min_advance_booking, rp.max_advance_booking
   FROM rate_plans rp
   JOIN scope_rooms sr ON sr.id = rp.room_id
   WHERE rp.is_active
@@ -173,7 +179,7 @@ plan_rules AS (
       AND end_date   >= rd.d
       AND is_active
       AND is_closed
-    ORDER BY priority DESC
+    ORDER BY priority DESC, created_at DESC, id DESC
     LIMIT 1
   ) cl ON TRUE
   LEFT JOIN LATERAL (
@@ -184,7 +190,7 @@ plan_rules AS (
       AND end_date   >= rd.d
       AND is_active
       AND NOT is_closed
-    ORDER BY priority DESC
+    ORDER BY priority DESC, created_at DESC, id DESC
     LIMIT 1
   ) rs ON TRUE
   WHERE cl.id IS NOT NULL OR rs.id IS NOT NULL
@@ -192,6 +198,7 @@ plan_rules AS (
 SELECT
   sr.id           AS room_id,
   sr.property_id,
+  sr.timezone,
   sr.on_sale,
   sr.max_adults,
   sr.max_children,
@@ -214,6 +221,8 @@ SELECT
       'isRefundable', sp.is_refundable,
       'minStay',      sp.min_stay,
       'maxStay',      sp.max_stay,
+      'minAdvance',   sp.min_advance_booking,
+      'maxAdvance',   sp.max_advance_booking,
       'rules', COALESCE((
         SELECT json_agg(json_build_object(
           'date',              pr.d::text,
@@ -260,7 +269,8 @@ export async function loadRoomsAvailability(
   return (rows as RoomRow[]).map((row) => ({ propertyId: row.property_id, room: toRoom(row, i) }));
 }
 
-function toRoom(row: RoomRow, stay: { checkIn: string; checkOut: string }): RoomAvailability {
+function toRoom(row: RoomRow, stay: { checkIn: string; checkOut: string; now: Date }): RoomAvailability {
+  const bookedOn = todayInZone(row.timezone, stay.now);
   const nights = row.nights.map((n): RoomNightUnits => {
     const total = nightTotal({ override: n.override, totalRooms: n.totalRooms, totalUnits: row.total_units, blocked: n.blocked });
     return { date: n.date, total, booked: n.booked, held: n.held, bookable: bookableUnits({ total, booked: n.booked, held: n.held }) };
@@ -282,6 +292,9 @@ function toRoom(row: RoomRow, stay: { checkIn: string; checkOut: string }): Room
         checkOut: stay.checkOut,
         planMinStay: plan.minStay,
         planMaxStay: plan.maxStay,
+        bookedOn,
+        planMinAdvance: plan.minAdvance,
+        planMaxAdvance: plan.maxAdvance,
         rules: plan.rules,
       }),
     })),

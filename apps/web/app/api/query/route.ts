@@ -159,7 +159,7 @@ nightly_pricing AS (
       AND start_date  <= sd.stay_date
       AND end_date    >= sd.stay_date
       AND is_active
-    ORDER BY priority DESC
+    ORDER BY priority DESC, created_at DESC, id DESC
     LIMIT 1
   ) o ON TRUE
 ),
