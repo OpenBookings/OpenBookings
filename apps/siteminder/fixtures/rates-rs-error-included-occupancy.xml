@@ -1,0 +1,12 @@
+<SOAP-ENV:Envelope
+	xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+	<SOAP-ENV:Header/>
+	<SOAP-ENV:Body>
+		<OTA_HotelRateAmountNotifRS
+			xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-1" TimeStamp="2024-07-06T15:27:41+00:00" Version="1.0">
+			<Errors>
+				<Error Type="12" Code="137">Invalid included occupancy</Error>
+			</Errors>
+		</OTA_HotelRateAmountNotifRS>
+	</SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

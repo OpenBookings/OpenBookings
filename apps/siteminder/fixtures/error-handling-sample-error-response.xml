@@ -1,0 +1,12 @@
+<SOAP-ENV:Envelope
+	xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/">
+	<SOAP-ENV:Header/>
+	<SOAP-ENV:Body>
+		<OTA_HotelAvailNotifRS
+			xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-2" TimeStamp="2023-04-28T20:46:53+10:00" Version="1.0">
+			<Errors>
+				<Error Type="6" Code="392">Hotel not found for HotelCode=XXXXXX</Error>
+			</Errors>
+		</OTA_HotelAvailNotifRS>
+	</SOAP-ENV:Body>
+</SOAP-ENV:Envelope>

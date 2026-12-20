@@ -1,0 +1,5 @@
+<DepositPayments>
+	<GuaranteePayment>
+		<AmountPercent Amount="90.00" CurrencyCode="EUR"/>
+	</GuaranteePayment>
+</DepositPayments>

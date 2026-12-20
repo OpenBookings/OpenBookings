@@ -99,3 +99,77 @@ describe("withCancellationTerms", () => {
     expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier])).toEqual([["saver", "non_refundable"]]);
   });
 });
+
+describe("a rate a connected app prices", () => {
+  const managedRoom = (plans: Partial<DbRoom["rate_plans"][number]>[]): DbRoom =>
+    room({
+      rate_plans: plans.map((p, i) => ({
+        id: `p${i + 1}`,
+        name: `Rate ${i + 1}`,
+        bar_cents: 10000,
+        currency: "EUR",
+        is_refundable: true,
+        meal_plan: null,
+        ...NO_EXTRAS,
+        ...p,
+      })),
+    });
+
+  test("bookable tonight: the app's price", () => {
+    const [r] = withAllInPrices([managedRoom([{}])], [perPersonPerNight], "2026-10-30", {
+      p1: { priceCents: 18650, sellable: true, managed: true },
+    });
+    expect(r.rate_plans[0]).toEqual({
+      id: "p1",
+      name: "Rate 1",
+      currency: "EUR",
+      is_refundable: true,
+      meal_plan: null,
+      ...NO_EXTRAS,
+      managed: true,
+      price_per_night_cents: 18650,
+    });
+  });
+
+  test("not bookable tonight: the app's price as \"from\", never the base rate", () => {
+    const [r] = withAllInPrices([managedRoom([{}])], [perPersonPerNight], "2026-10-30", {
+      p1: { priceCents: 18650, sellable: false, managed: true },
+    });
+    expect(r.rate_plans[0]).toMatchObject({ price_per_night_cents: 18650, price_from: true });
+    expect(r.rate_plans[0].bar_cents).toBeUndefined();
+  });
+
+  test("no app price tonight: no price", () => {
+    const [r] = withAllInPrices([managedRoom([{}])], [perPersonPerNight], "2026-10-30", {
+      p1: { priceCents: null, sellable: false, managed: true },
+    });
+    expect(r.rate_plans[0].price_per_night_cents).toBeNull();
+    expect(r.rate_plans[0].price_from).toBeUndefined();
+    expect(r.rate_plans[0].bar_cents).toBeUndefined();
+  });
+
+  test("tonight's prices failed: the page data's flag still keeps the base rate off", () => {
+    const [r] = withAllInPrices([managedRoom([{ managed: true }])], [perPersonPerNight], "2026-10-30", {});
+    expect(r.rate_plans[0].price_per_night_cents).toBeNull();
+    expect(r.rate_plans[0].bar_cents).toBeUndefined();
+  });
+
+  test("tonight's prices are live: a plan no longer managed gets its base rate back", () => {
+    const [r] = withAllInPrices([managedRoom([{ managed: true }])], [perPersonPerNight], "2026-10-30", {
+      p1: { priceCents: 14750, sellable: false },
+    });
+    expect(r.rate_plans[0]).toMatchObject({ price_per_night_cents: 10500, price_from: true, bar_cents: 10000 });
+  });
+
+  test("every rate keeps its cancellation tier, priced tonight or not", () => {
+    const rooms = withAllInPrices([managedRoom([{}, { is_refundable: false }])], [], "2026-10-30", {
+      p1: { priceCents: null, sellable: false, managed: true },
+      p2: { priceCents: 17000, sellable: true, managed: true },
+    });
+    const [r] = withCancellationTerms(rooms, "standard");
+    expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier, p.price_per_night_cents])).toEqual([
+      ["p1", "standard", null],
+      ["p2", "non_refundable", 17000],
+    ]);
+  });
+});

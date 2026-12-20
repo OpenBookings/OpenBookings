@@ -1,0 +1,25 @@
+<OTA_HotelAvailNotifRQ
+	xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-1" TimeStamp="2024-07-06T15:27:41+00:00" Version="1.0">
+	<AvailStatusMessages HotelCode="HOTELCODE">
+		<AvailStatusMessage BookingLimit="10"> <!-- Availability -->
+			<StatusApplicationControl End="2024-10-05" InvTypeCode="SGL" RatePlanCode="BAR" Start="2024-10-05"/>
+			<RestrictionStatus Status="Open"/> <!-- Stop Sell -->
+		</AvailStatusMessage>
+		<AvailStatusMessage>
+			<StatusApplicationControl End="2024-10-05" InvTypeCode="SGL" RatePlanCode="BAR" Start="2024-10-05"/>
+			<LengthsOfStay>
+				<LengthOfStay MinMaxMessageType="SetForwardMinStay" Time="1"/> <!-- Min Length of Stay -->
+				<LengthOfStay MinMaxMessageType="SetForwardMaxStay" Time="3"/> <!-- Max Length of Stay -->
+			</LengthsOfStay>
+		</AvailStatusMessage>
+		<AvailStatusMessage>
+			<StatusApplicationControl End="2024-10-05" InvTypeCode="SGL" RatePlanCode="BAR" Start="2024-10-05"/>
+			<RestrictionStatus Restriction="Arrival" Status="Open"/> <!-- Close to Arrival (CTA) -->
+		</AvailStatusMessage>
+		<AvailStatusMessage>
+			<StatusApplicationControl End="2024-10-05" InvTypeCode="SGL" RatePlanCode="BAR" Start="2024-10-05"/>
+			<RestrictionStatus Restriction="Departure" Status="Open"/> <!-- Close to Departure (CTD) -->
+		</AvailStatusMessage>
+		<!-- Additional AvailStatusMessage elements -->
+	</AvailStatusMessages>
+</OTA_HotelAvailNotifRQ>

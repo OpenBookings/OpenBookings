@@ -8,7 +8,8 @@
     "./testing": "./src/testing/db-harness.ts",
     "./booking-reference": "./src/booking-reference.ts",
     "./deleted-users": "./src/deleted-users.ts",
-    "./reviews": "./src/reviews/index.ts"
+    "./reviews": "./src/reviews/index.ts",
+    "./apps": "./src/apps/index.ts"
   },
   "scripts": {
     "db:generate": "bun --env-file=../../.env.local drizzle-kit generate",
@@ -22,6 +23,7 @@
     "test": "bun test --timeout 30000"
   },
   "dependencies": {
+    "@openbookings/apps-contract": "workspace:*",
     "@openbookings/pricing": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6",
     "pg": "^8.23.1"

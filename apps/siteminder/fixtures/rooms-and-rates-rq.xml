@@ -1,0 +1,12 @@
+<OTA_HotelAvailRQ
+	xmlns="http://www.opentravel.org/OTA/2003/05" EchoToken="sample-echo-1" TimeStamp="2024-07-06T15:27:41+00:00" Version="1.0" AvailRatesOnly="true">
+	<AvailRequestSegments>
+		<AvailRequestSegment AvailReqType="Room">
+			<HotelSearchCriteria>
+				<Criterion>
+					<HotelRef HotelCode="HOTELCODE"/>
+				</Criterion>
+			</HotelSearchCriteria>
+		</AvailRequestSegment>
+	</AvailRequestSegments>
+</OTA_HotelAvailRQ>

@@ -28,6 +28,11 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - Business console: one login can work across several hotels, also in different organisations.
   Pick the hotel from the sidebar; every page and save stays on that hotel, menu items your role
   can't open are greyed out, and a tab left on another hotel tells you. Needs migration `0055`.
+- Channel manager: a hotel can connect SiteMinder from **About → CM**. SiteMinder then sets its
+  prices, rooms to sell and restrictions, and receives its bookings and cancellations. The new app
+  `apps/siteminder` talks to SiteMinder and reaches the rest of OpenBookings only through the Apps
+  API (`/api/apps/v1` on the business app). Needs migration `0079`, its own database, and the
+  `app-delivery-watchdog` background job.
 - Support assistant: answers how-to and policy questions from the help docs, Terms, Privacy
   Policy and Host Agreement, with a link to the exact version it read, and declines questions
   outside OpenBookings in one sentence.

@@ -9,7 +9,9 @@
  * it: the closures the stay availability (availability.ts) refuses a stay on.
  * Stock, stay-length rules and closed-to-arrival are not counted: they change
  * with every booking and every stay asked, while this says when the host
- * sells the rate at all. The rate's booking window (book at least / at most N
+ * sells the rate at all. On a hotel a connected app manages, our own closures
+ * no longer count: a night is open when the app sent a price for it and did not
+ * close it, as in availability.ts. The rate's booking window (book at least / at most N
  * days ahead) is applied afterwards, by openNightsWithin in
  * @openbookings/pricing, so the same runs serve any "today".
  *
@@ -29,6 +31,10 @@
 export function openRunsSql(ratePlanId: string, roomId: string, from: string, days: number): string {
   if (!Number.isInteger(days) || days < 1) throw new RangeError(`days must be a positive integer, got ${days}`);
   return `(
+    -- Asked once, not per night.
+    WITH hotel AS MATERIALIZED (
+      SELECT app.app_property_is_managed((SELECT own_room.property_id FROM rooms own_room WHERE own_room.id = ${roomId})) AS managed
+    )
     SELECT COALESCE(json_agg(json_build_array(run.first_night::text, run.last_night::text) ORDER BY run.first_night), '[]'::json)
     FROM (
       SELECT min(o.d) AS first_night, max(o.d) AS last_night
@@ -39,7 +45,16 @@ export function openRunsSql(ratePlanId: string, roomId: string, from: string, da
           SELECT g::date AS d
           FROM generate_series((${from})::date, (${from})::date + ${days - 1}, INTERVAL '1 day') AS g
         ) n
-        WHERE NOT EXISTS (
+        CROSS JOIN hotel
+        WHERE CASE WHEN hotel.managed THEN EXISTS (
+          SELECT 1 FROM app_rates ar
+          WHERE ar.rate_plan_id = ${ratePlanId} AND ar.date = n.d
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM app_restrictions ars
+          WHERE ars.rate_plan_id = ${ratePlanId} AND ars.date = n.d AND ars.is_closed
+        )
+        ELSE NOT EXISTS (
           SELECT 1 FROM rate_plan_restrictions x
           WHERE x.rate_plan_id = ${ratePlanId}
             AND x.is_active AND x.is_closed
@@ -50,7 +65,7 @@ export function openRunsSql(ratePlanId: string, roomId: string, from: string, da
           WHERE c.room_id = ${roomId}
             AND c.is_active
             AND c.start_date <= n.d AND c.end_date >= n.d
-        )
+        ) END
       ) o
       GROUP BY o.run_key
     ) run

@@ -15,7 +15,7 @@
 #
 # Usage: affected-apps.sh <base-sha> <head-sha>
 #   prints one `app=true|false` line per app (web, business, docs, admin,
-#   support, invoice-job), ready for $GITHUB_OUTPUT. Needs the history between
+#   support, siteminder, invoice-job), ready for $GITHUB_OUTPUT. Needs the history between
 #   the two commits (fetch-depth: 0) and Bun; nothing installed.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ BASE="${1:-}"
 HEAD_SHA="${2:?head commit required}"
 
 # output key : workspace path
-APPS="web:apps/web business:apps/business docs:apps/docs admin:apps/admin support:apps/support-bot invoice-job:apps/invoice-job"
+APPS="web:apps/web business:apps/business docs:apps/docs admin:apps/admin support:apps/support-bot siteminder:apps/siteminder invoice-job:apps/invoice-job"
 
 all() {
   for pair in $APPS; do echo "${pair%%:*}=$1"; done

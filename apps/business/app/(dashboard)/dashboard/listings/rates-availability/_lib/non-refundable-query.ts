@@ -1,4 +1,5 @@
 import { CURRENT_PROPERTY_SQL, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
+import { MANAGED_NIGHT_PRICE_SQL, MANAGED_PROPERTY_SQL } from "@openbookings/db/apps";
 import { resolveNightlyRates, todayInZone, type Modifier } from "@openbookings/pricing";
 import { addDays, enumerateDates, MODIFIERS_SQL } from "./ari-query";
 import { summariseNonRefundableNights, type NonRefundableNightsSummary, type PlanNights } from "./non-refundable-nights";
@@ -14,6 +15,9 @@ import { summariseNonRefundableNights, type NonRefundableNightsSummary, type Pla
  * (the base rate, a date's own price, pricing rules) and whether the plan or
  * the room is closed that night. Availability and stay rules are left out:
  * they don't change which price is higher.
+ *
+ * On a hotel a connected app manages, the prices and closed nights are the
+ * app's, as the grid shows them: our own prices and rules are not what guests pay.
  */
 
 export const NON_REFUNDABLE_LOOKAHEAD_DAYS = 365;
@@ -29,10 +33,12 @@ interface NightRow {
   includes_lunch: boolean;
   includes_dinner: boolean;
   date: string;
-  /** bigint: node-postgres returns it as a string. */
-  base_price_cents: string;
+  /** bigint: node-postgres returns it as a string. Null on a managed night without an app price (then `closed`). */
+  base_price_cents: string | null;
   has_override: boolean;
   closed: boolean;
+  /** A connected app prices the plan: pricing rules are off. */
+  managed: boolean;
 }
 
 export const NIGHTS_SQL = `
@@ -42,7 +48,8 @@ WITH dates AS (
 plans AS (
   SELECT rp.id, rp.name, rp.bar_cents, rp.is_refundable,
          rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
-         r.id AS room_id, r.name AS room_name, r.base_occupancy
+         r.id AS room_id, r.name AS room_name, r.base_occupancy,
+         ${MANAGED_PROPERTY_SQL} AS managed
   FROM rate_plans rp
   JOIN rooms r      ON r.id = rp.room_id
   JOIN properties p ON p.id = r.property_id
@@ -61,27 +68,28 @@ SELECT
   pl.id AS rate_plan_id, pl.name AS rate_plan_name, pl.is_refundable,
   pl.includes_breakfast, pl.includes_lunch, pl.includes_dinner,
   d.d::text AS date,
-  COALESCE(o.price_per_night_cents, pl.bar_cents) AS base_price_cents,
-  (o.price_per_night_cents IS NOT NULL) AS has_override,
-  (
+  pl.managed,
+  price.base_price_cents,
+  price.has_override,
+  CASE WHEN pl.managed THEN
+    NOT price.priced
+    OR EXISTS (SELECT 1 FROM app_restrictions ars
+               WHERE ars.rate_plan_id = pl.id AND ars.date = d.d AND ars.is_closed)
+  ELSE
     EXISTS (SELECT 1 FROM rate_plan_restrictions rs
             WHERE rs.rate_plan_id = pl.id AND rs.is_active AND rs.is_closed
               AND rs.start_date <= d.d AND rs.end_date >= d.d)
     OR EXISTS (SELECT 1 FROM room_closures rc
                WHERE rc.room_id = pl.room_id AND rc.is_active
                  AND rc.start_date <= d.d AND rc.end_date >= d.d)
-  ) AS closed
+  END AS closed
 FROM plans pl
 JOIN both_kinds b ON b.room_id = pl.room_id
 CROSS JOIN dates d
-LEFT JOIN LATERAL (
-  SELECT price_per_night_cents
-  FROM rate_overrides
-  WHERE rate_plan_id = pl.id AND is_active
-    AND start_date <= d.d AND end_date >= d.d
-  ORDER BY priority DESC, created_at DESC, id DESC
-  LIMIT 1
-) o ON TRUE
+CROSS JOIN LATERAL (
+  SELECT pl.id AS rate_plan_id, pl.bar_cents, pl.managed, d.d AS date
+) plan_night
+CROSS JOIN LATERAL (${MANAGED_NIGHT_PRICE_SQL}) price
 ORDER BY pl.room_name, pl.name, d.d
 `;
 
@@ -130,10 +138,11 @@ export async function loadNonRefundableNights(
   for (const [roomId, room] of byRoom) {
     const plans: PlanNights[] = [...room.plans.values()].map((nights) => {
       const head = nights[0];
+      const priceable = nights.filter((n) => n.base_price_cents !== null);
       // The resolver the grid and guest search use, for a one-night stay.
       const priced = resolveNightlyRates(
-        nights.map((n) => ({ date: n.date, base_price_cents: Number(n.base_price_cents), has_override: n.has_override })),
-        modifiersByPlan.get(head.rate_plan_id) ?? [],
+        priceable.map((n) => ({ date: n.date, base_price_cents: Number(n.base_price_cents), has_override: n.has_override })),
+        head.managed ? [] : (modifiersByPlan.get(head.rate_plan_id) ?? []),
         { baseOccupancy: room.baseOccupancy, stayLength: 1, today },
       );
       const priceByDate = new Map(priced.map((p) => [p.date, p.price_cents]));

@@ -11,6 +11,9 @@
     "apps/*": {
       "entry": ["scripts/**/*.ts"]
     },
+    "apps/siteminder": {
+      "ignoreDependencies": ["zod"]
+    },
     "packages/*": {
       "entry": ["scripts/**/*.ts"]
     },

@@ -7,6 +7,7 @@ import { ReservationsView } from "@/components/dashboard/reservations-view";
 import { getServerSession } from "@/lib/auth";
 import { NoAccessPage } from "@/components/dashboard/no-access-page";
 import { pageAccess } from "@/lib/page-access";
+import { managedBy } from "@/lib/apps/managed";
 import {
   loadHostReservation,
   loadUpcomingReservations,
@@ -54,9 +55,12 @@ export default async function ReservationsPage({ searchParams }: PageProps) {
 
   // No search: the bookings that aren't over yet. A search reaches every stay, past and future.
   const searching = search.length >= MIN_SEARCH_LENGTH;
-  const { reservations, total } = searching
-    ? await searchHostReservations(session, propertyId, search, shown)
-    : await loadUpcomingReservations(session, propertyId, shown);
+  const [{ reservations, total }, managed] = await Promise.all([
+    searching
+      ? searchHostReservations(session, propertyId, search, shown)
+      : loadUpcomingReservations(session, propertyId, shown),
+    propertyId ? managedBy(propertyId) : null,
+  ]);
 
   // A booking opened by link or from ⌘K may not be on the list in view (an
   // older stay, say). Load it on its own so the panel still opens.
@@ -80,6 +84,7 @@ export default async function ReservationsPage({ searchParams }: PageProps) {
           shown={shown}
           maxShown={RESERVATIONS_MAX_SHOWN}
           selected={selected}
+          managed={managed !== null}
         />
       </Suspense>
     </PageHold>

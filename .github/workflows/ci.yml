@@ -47,6 +47,10 @@ on:
         description: Build the support-bot image
         type: boolean
         default: true
+      siteminder:
+        description: Build the siteminder image
+        type: boolean
+        default: true
       invoice_job:
         description: Build the invoice-job image
         type: boolean
@@ -132,6 +136,11 @@ jobs:
       - run: |
           # shellcheck disable=SC2086
           bunx turbo run lint typecheck $TURBO_AFFECTED
+
+      # apps/siteminder may depend on @openbookings/apps-contract only, and nothing else may import from it.
+      - run: bun .github/scripts/check-app-boundaries.ts
+      # The script's own tests: .github/scripts is outside every turbo package.
+      - run: bun test ./.github/scripts/check-app-boundaries.test.ts
 
       # Unused, missing or unresolved dependencies across the whole repo
       # (~2 s, so not limited to --affected). Config in knip.json.
@@ -293,7 +302,7 @@ jobs:
   # run at all.
   verify:
     name: Verify
-    needs: [checks, test, detect, build-web, build-business, build-docs, build-admin, build-support, build-invoice-job]
+    needs: [checks, test, detect, build-web, build-business, build-docs, build-admin, build-support, build-siteminder, build-invoice-job]
     if: >-
       ${{ always() && (github.event_name == 'merge_group'
       || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)) }}
@@ -351,6 +360,7 @@ jobs:
       docs: ${{ steps.pick.outputs.docs }}
       admin: ${{ steps.pick.outputs.admin }}
       support: ${{ steps.pick.outputs.support }}
+      siteminder: ${{ steps.pick.outputs.siteminder }}
       invoice-job: ${{ steps.pick.outputs.invoice-job }}
       migrate: ${{ steps.pick.outputs.migrate }}
       push_images: ${{ steps.pick.outputs.push_images }}
@@ -443,6 +453,9 @@ jobs:
               - 'apps/business/content/legal/host-privacy/**'
               - 'apps/web/content/legal/**'
               - 'apps/web/lib/legal/documents.ts'
+            siteminder:
+              - *shared
+              - 'apps/siteminder/**'
             invoice-job:
               - *shared
               - 'apps/invoice-job/**'
@@ -465,6 +478,7 @@ jobs:
           F_DOCS: ${{ steps.filter.outputs.docs }}
           F_ADMIN: ${{ steps.filter.outputs.admin }}
           F_SUPPORT: ${{ steps.filter.outputs.support }}
+          F_SITEMINDER: ${{ steps.filter.outputs.siteminder }}
           F_INVOICE_JOB: ${{ steps.filter.outputs.invoice-job }}
           F_DB: ${{ steps.filter.outputs.db }}
           BASE_SHA: ${{ steps.base.outputs.sha }}
@@ -473,12 +487,14 @@ jobs:
           T_DOCS: ${{ steps.affected.outputs.docs }}
           T_ADMIN: ${{ steps.affected.outputs.admin }}
           T_SUPPORT: ${{ steps.affected.outputs.support }}
+          T_SITEMINDER: ${{ steps.affected.outputs.siteminder }}
           T_INVOICE_JOB: ${{ steps.affected.outputs.invoice-job }}
           I_WEB: ${{ inputs.web }}
           I_BUSINESS: ${{ inputs.business }}
           I_DOCS: ${{ inputs.docs }}
           I_ADMIN: ${{ inputs.admin }}
           I_SUPPORT: ${{ inputs.support }}
+          I_SITEMINDER: ${{ inputs.siteminder }}
           I_INVOICE_JOB: ${{ inputs.invoice_job }}
           I_MIGRATE: ${{ inputs.migrate }}
           I_RELEASE: ${{ inputs.release }}
@@ -490,7 +506,7 @@ jobs:
               echo "::error::release and migrate only run on main, not ${REF}. Untick them, or run the workflow on main."
               exit 1
             fi
-            web=$I_WEB business=$I_BUSINESS docs=$I_DOCS admin=$I_ADMIN support=$I_SUPPORT invoice_job=$I_INVOICE_JOB
+            web=$I_WEB business=$I_BUSINESS docs=$I_DOCS admin=$I_ADMIN support=$I_SUPPORT siteminder=$I_SITEMINDER invoice_job=$I_INVOICE_JOB
             migrate=$I_MIGRATE publish=$I_RELEASE push_images=$I_RELEASE
           else
             either() { if [ "$1" = "true" ] || [ "$2" = "true" ]; then echo true; else echo false; fi; }
@@ -499,6 +515,7 @@ jobs:
             docs=$(either "$F_DOCS" "$T_DOCS")
             admin=$(either "$F_ADMIN" "$T_ADMIN")
             support=$(either "$F_SUPPORT" "$T_SUPPORT")
+            siteminder=$(either "$F_SITEMINDER" "$T_SITEMINDER")
             invoice_job=$(either "$F_INVOICE_JOB" "$T_INVOICE_JOB")
             # Images are built and pushed once, in the merge queue, for the
             # exact commit main then moves to; the push reuses them (see the
@@ -521,6 +538,7 @@ jobs:
             echo "docs=$docs"
             echo "admin=$admin"
             echo "support=$support"
+            echo "siteminder=$siteminder"
             echo "invoice-job=$invoice_job"
             echo "migrate=$migrate"
             echo "push_images=$push_images"
@@ -798,6 +816,47 @@ jobs:
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:${{ github.sha }}
             ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-support:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
 
+  # The SiteMinder channel-manager app. Built and pushed, not rolled: there is
+  # no Serverless Container for it yet. It is in release `needs:` only so a
+  # failed build blocks a release, as for support and invoice-job.
+  build-siteminder:
+    needs: detect
+    if: needs.detect.outputs.siteminder == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.detect.outputs.push_images == 'true'
+        with:
+          registry: ${{ env.SCW_REGISTRY }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+      # On the push to main, the merge queue has already built and pushed
+      # this exact commit: point `main` at that image instead of building it
+      # again. Not there (see the script), and the step below builds it.
+      - name: Reuse the image the merge queue built
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-siteminder
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.reuse.outputs.reused != 'true'
+        with:
+          context: .
+          file: ./apps/siteminder/Dockerfile
+          push: ${{ needs.detect.outputs.push_images == 'true' }}
+          # The SHA tag is immutable and is what `release` and `rollback`
+          # point at. `main` moves, and exists only so a human can say
+          # "the current release" -- never `latest`, which invites a
+          # platform to pull something nobody chose.
+          tags: |
+            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-siteminder:${{ github.sha }}
+            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-siteminder:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
+
   # The monthly commission-invoice job. A Scaleway Serverless Job, not a
   # container: built and pushed here, never rolled. The job definition points
   # at the `main` tag, so each run picks up the latest image (see
@@ -842,7 +901,7 @@ jobs:
 
   release:
     name: Release
-    needs: [detect, checks, test, build-web, build-business, build-docs, build-admin, build-support, build-invoice-job]
+    needs: [detect, checks, test, build-web, build-business, build-docs, build-admin, build-support, build-siteminder, build-invoice-job]
     # Tests do not run on a push: they passed in the merge queue on this
     # exact commit (see `checks` and `test`). On a manual run they do if
     # ticked, and a failure stops the release like a failed build does.
@@ -1069,5 +1128,6 @@ jobs:
           .github/scripts/prune-registry.sh openbookings-docs     "$DOCS_CONTAINER_ID"     || failed=1
           .github/scripts/prune-registry.sh openbookings-admin    "$ADMIN_CONTAINER_ID"    || failed=1
           .github/scripts/prune-registry.sh openbookings-support                           || failed=1
+          .github/scripts/prune-registry.sh openbookings-siteminder                        || failed=1
           .github/scripts/prune-registry.sh openbookings-invoice-job                       || failed=1
           exit "$failed"
