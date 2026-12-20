@@ -28,6 +28,7 @@ import { type AppInstallation, activeInstallations } from "./installations";
 import { dueForPoll, markDueForPoll } from "./outbox-store";
 import { dayNumber } from "./ota/status-control";
 import { pollInstallation } from "./poll";
+import { forgetPastGuests } from "./retention";
 import { ALERT_AFTER_FAILURES, retryDelaySeconds } from "./retry";
 
 export type TickDeps = {
@@ -353,6 +354,12 @@ export async function tick(deps: TickDeps, i: { installationId?: string; budgetM
     const health = await inboxHealth(deps.db, deps.now());
     if (health.oldestUnprocessedSeconds > STALE_INBOX_SECONDS) {
       alert("warning", `oldest unprocessed inbox message is ${health.oldestUnprocessedSeconds} s old`, health);
+    }
+    // Last, and on its own: a clean-up that fails must not stop prices or bookings.
+    try {
+      await forgetPastGuests(deps.db, deps.now());
+    } catch (e) {
+      alert("error", "removing past guests' names failed; the next tick tries again", { error: errorText(e) });
     }
   }
   return counts;

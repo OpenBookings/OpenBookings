@@ -208,3 +208,9 @@ export const InstallationRegistrationSchema = z.object({
   notSentBookingIds: z.array(z.string()).optional(),
 });
 export type InstallationRegistration = z.infer<typeof InstallationRegistrationSchema>;
+
+/**
+ * How many days after check-out an app may keep a guest's name in its own copy
+ * of a booking. The Privacy Policy states this number (apps/web/lib/legal/documents.test.ts).
+ */
+export const APP_GUEST_NAME_RETENTION_DAYS = 30;
