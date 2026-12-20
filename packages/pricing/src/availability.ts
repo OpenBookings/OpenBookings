@@ -12,6 +12,8 @@ export type UnavailableReason =
   | 'closed_to_departure'
   | 'min_stay'
   | 'max_stay'
+  | 'min_advance'
+  | 'max_advance'
   | 'too_many_guests'
   | 'not_on_sale'
 
@@ -24,6 +26,8 @@ export const REASON_PRIORITY: readonly UnavailableReason[] = [
   'closed_to_departure',
   'min_stay',
   'max_stay',
+  'min_advance',
+  'max_advance',
   'too_many_guests',
   'not_on_sale',
 ]
@@ -62,12 +66,20 @@ function dayNumber(date: string): number {
   return Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS)
 }
 
-/** Rate-plan restrictions a stay breaks, in REASON_PRIORITY order. */
+/**
+ * Rate-plan restrictions a stay breaks, in REASON_PRIORITY order. `bookedOn`
+ * is today at the hotel; the plan's booking window ("book at least N days
+ * ahead", "at most N days ahead") counts from it to check-in, both ends
+ * included.
+ */
 export function stayRuleReasons(i: {
   checkIn: string
   checkOut: string
   planMinStay: number | null
   planMaxStay: number | null
+  bookedOn: string
+  planMinAdvance: number | null
+  planMaxAdvance: number | null
   rules: StayRule[]
 }): UnavailableReason[] {
   const from = dayNumber(i.checkIn)
@@ -87,6 +99,10 @@ export function stayRuleReasons(i: {
   const maxStay = arrival?.maxStay ?? i.planMaxStay
   if (minStay !== null && nights < minStay) found.add('min_stay')
   if (maxStay !== null && nights > maxStay) found.add('max_stay')
+
+  const daysAhead = from - dayNumber(i.bookedOn)
+  if (i.planMinAdvance !== null && daysAhead < i.planMinAdvance) found.add('min_advance')
+  if (i.planMaxAdvance !== null && daysAhead > i.planMaxAdvance) found.add('max_advance')
 
   return REASON_PRIORITY.filter(r => found.has(r))
 }
