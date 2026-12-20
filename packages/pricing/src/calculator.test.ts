@@ -672,7 +672,7 @@ describe("modifier fixes", () => {
       ]);
     });
 
-    test("a discount is still taken after the bound", () => {
+    test("a discount can't go below the bound either: rules and discount share the 90%", () => {
       const lastMinute: Modifier = {
         type: "last_minute",
         adjustment_type: "percent",
@@ -680,7 +680,8 @@ describe("modifier fixes", () => {
         trigger_condition: { days_till_arrival: 40 },
         sort_order: 9,
       };
-      expect(saturday([saturdayDown(-60, 1), saturdayDown(-60, 2), lastMinute]).room_price_cents).toBe(500);
+      expect(saturday([saturdayDown(-60, 1), saturdayDown(-60, 2), lastMinute]).room_price_cents).toBe(1000);
+      expect(saturday([saturdayDown(-30, 1), lastMinute]).room_price_cents).toBe(3500);
     });
   });
 

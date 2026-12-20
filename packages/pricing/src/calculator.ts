@@ -98,6 +98,12 @@ export interface RoomRow {
    * (`Night.extra_adult_fee_cents` / `extra_child_fee_cents`).
    */
   managed?: boolean
+  /**
+   * The lowest price the host accepts for a night in this room, in cents,
+   * before extra guests and tourist tax. Null or absent = none set. Not used
+   * when `managed`: the app's price is the price.
+   */
+  min_price_cents?: number | null
   /** Per cot / extra bed per night, in cents, paid at the property. 0 = free. */
   cot_fee_cents?: number | null
   extra_bed_fee_cents?: number | null
@@ -135,7 +141,8 @@ export interface PayAtPropertyLine {
 /** The one discount that applied, for the guest's checkout. `amountCents` is positive. */
 export interface AppliedDiscount {
   label: string
-  percent: number
+  /** Null when the room's lowest price cut the discount short: it took off less than its percentage says. */
+  percent: number | null
   amountCents: number
 }
 
@@ -145,6 +152,17 @@ export interface AppliedDiscount {
  * stop at it too, so a night never costs less than the rest of its base price.
  */
 export const MAX_PRICE_LOWERING_PERCENT = 90
+
+/**
+ * The least a night may cost after every rule and the discount: the room's
+ * lowest price, or what MAX_PRICE_LOWERING_PERCENT leaves of the night's own
+ * price, whichever is higher. A night without a price (0) has no limit, so it
+ * stays unpriced instead of going on sale at the lowest price.
+ */
+export function lowestNightCents(basePriceCents: number, minPriceCents: number | null | undefined): number {
+  if (basePriceCents <= 0) return 0
+  return Math.max(minPriceCents ?? 0, basePriceCents - percentOfCents(basePriceCents, MAX_PRICE_LOWERING_PERCENT))
+}
 
 /** The calendar date it is now at the property, as YYYY-MM-DD. */
 export function todayInZone(timeZone: string, now: Date = new Date()): string {
@@ -262,7 +280,12 @@ interface CalculationState {
   discount?: Modifier
   /** What that discount took off, in cents (zero or negative), as stayDiscount took it. */
   discountCents?: number
+  /** The lowest price took part of the discount back, so its percentage no longer says what it took off. */
+  discountCut?: boolean
 }
+
+/** The build-up step for a night lifted to its lowest price. */
+export const LOWEST_PRICE_LABEL = 'Lowest price'
 
 /**
  * Append a step for a modifier that fired, deriving its running total from
@@ -328,6 +351,8 @@ interface ModifierContext {
   numNights: number
   arrivalDate: string
   today: string
+  /** The room's lowest price, in cents. */
+  minPriceCents?: number | null
 }
 
 type ModifierStepFn = (
@@ -485,7 +510,59 @@ function executeModifiers(
     if (discounted.total < best.total) best = { ...discounted, discount: modifier }
   }
 
-  return best
+  return applyLowestPrice(best, state.applied, context.minPriceCents)
+}
+
+/**
+ * Lift every night the rules and the discount took below its limit
+ * (lowestNightCents) back up to it.
+ *
+ * The discount gives way first: the night's rate stays what the host charges
+ * and the discount line shrinks. Only what is left after that raises the rate
+ * itself. Both parts move together with the totals, so the lines a guest sees
+ * at checkout keep adding up to the charge.
+ */
+function applyLowestPrice(
+  state: CalculationState,
+  appliedBeforeDiscount: Set<ModifierType>,
+  minPriceCents: number | null | undefined
+): CalculationState {
+  let fromDiscount = 0
+  let onRate = 0
+  const nights = state.nights.map(night => {
+    const price = night.base_price_cents + night._surcharge + night._discount
+    const short = lowestNightCents(night.base_price_cents, minPriceCents) - price
+    if (short <= 0) return night
+    const discount = Math.min(short, -night._discount)
+    fromDiscount += discount
+    onRate += short - discount
+    return { ...night, _discount: night._discount + discount, _surcharge: night._surcharge + short - discount }
+  })
+  const lift = fromDiscount + onRate
+  if (lift === 0) return state
+
+  const discountCents = (state.discountCents ?? 0) + fromDiscount
+  const previous = state.trace[state.trace.length - 1]?.result_cents ?? 0
+  return {
+    ...state,
+    nights,
+    subtotal: state.subtotal + onRate,
+    total: state.total + lift,
+    // A discount with nothing left of it did not apply.
+    applied: discountCents === 0 ? appliedBeforeDiscount : state.applied,
+    discountCents,
+    discountCut: fromDiscount > 0,
+    trace: [
+      ...state.trace,
+      {
+        label: LOWEST_PRICE_LABEL,
+        op: 'flat',
+        value: lift,
+        delta_cents: lift,
+        result_cents: previous + lift,
+      },
+    ],
+  }
 }
 
 /**
@@ -621,7 +698,12 @@ export function resolveRoom(
   const numNights = row.nights.length
   // Discount rules are off on a plan a connected app prices.
   const modifiers = row.managed ? [] : row.modifiers
-  const modifiersRun = executeModifiers(row.nights, modifiers, { numNights, arrivalDate, today })
+  const modifiersRun = executeModifiers(row.nights, modifiers, {
+    numNights,
+    arrivalDate,
+    today,
+    minPriceCents: row.managed ? null : row.min_price_cents,
+  })
 
   const state = applyExtraGuests(modifiersRun, row, params)
   const payAtProperty = payAtPropertyLines(row, params, numNights)
@@ -772,7 +854,11 @@ export function discountLabel(modifier: Pick<Modifier, 'type' | 'trigger_conditi
 function appliedDiscount(state: CalculationState): AppliedDiscount | null {
   const modifier = state.discount
   if (!modifier || !state.discountCents) return null
-  return { label: discountLabel(modifier), percent: Math.abs(modifier.adjustment_value), amountCents: -state.discountCents }
+  return {
+    label: discountLabel(modifier),
+    percent: state.discountCut ? null : Math.abs(modifier.adjustment_value),
+    amountCents: -state.discountCents,
+  }
 }
 
 /**
@@ -846,7 +932,13 @@ export function hasStayLengthDiscount(modifiers: Modifier[]): boolean {
 export function resolveNightlyRates(
   nights: Night[],
   modifiers: Modifier[],
-  options: { baseOccupancy: number; stayLength?: number; today?: string }
+  options: {
+    baseOccupancy: number
+    stayLength?: number
+    today?: string
+    /** The room's lowest price (see RoomRow.min_price_cents). Leave out when a connected app sets the prices. */
+    minPriceCents?: number | null
+  }
 ): NightlyRate[] {
   const today = options.today ?? new Date().toISOString().split('T')[0]
   const stayLength = Math.max(1, Math.floor(options.stayLength ?? 1))
@@ -859,6 +951,7 @@ export function resolveNightlyRates(
       numNights,
       arrivalDate: night.date,
       today,
+      minPriceCents: options.minPriceCents,
     })
 
     return {
