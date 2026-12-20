@@ -13,13 +13,13 @@ export const dynamic = "force-dynamic";
  *
  * It only ever deletes from `consent_log`, by `created_at`. Keep it that way.
  *
- * Cloud Scheduler target, same pattern as pii-retention:
+ * Run daily at 04:00 by any scheduler that can send a POST with the header
+ * `Authorization: Bearer $CRON_SECRET` (all jobs and their schedules:
+ * apps/docs/content/docs/self-hosted/how-to/schedule-the-background-jobs.mdx).
+ * By hand:
  *
- *   gcloud scheduler jobs create http consent-retention \
- *     --schedule="0 4 * * *" \
- *     --uri="https://<business-app-url>/api/cron/consent-retention" \
- *     --http-method=POST \
- *     --headers="Authorization=Bearer ${CRON_SECRET}"
+ *   curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" \
+ *     https://<business-app-url>/api/cron/consent-retention
  */
 
 export async function POST(request: Request) {
