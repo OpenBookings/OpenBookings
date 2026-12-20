@@ -3,6 +3,7 @@ import { DELIVERY_FAILURE_KIND_SQL, type DeliveryFailureKind } from "@openbookin
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { guestEmailSql, guestNameSql } from "@openbookings/db/deleted-users";
 import { hostRecipients, isTestingMode } from "@openbookings/demo";
+import { keepsUnstayedTax, policyRuleLines, POLICY_VERSION } from "@openbookings/pricing";
 import { getEmailClient } from "./client";
 import { sender } from "./senders";
 import {
@@ -19,6 +20,8 @@ import {
 import { formatStayDate, mailCents } from "./format";
 import type { ActionMail } from "./action-mail";
 import { trackMail, type EmailKind } from "./tracking";
+
+export type { RefundIssuedReason };
 
 /**
  * Loads a booking and sends its emails. The pure wording is in ./booking-mail;
@@ -124,7 +127,8 @@ type BookingRow = {
     /** False only for a non-refundable rate: the room price never comes back. */
     refundable: boolean;
     free_until: string | null;
-    nights: { date: string; priceCents: number }[];
+    policy_version: string | null;
+    nights: { date: string; priceCents: number; unstayedTaxCents?: number }[];
     tax_lines: { label: string; amountCents: number }[];
   }[];
 };
@@ -152,6 +156,7 @@ async function loadBooking(c: Ctx, bookingId: string): Promise<BookingRow | null
                 -- A deadline that has passed is no longer a free-cancellation promise.
                 'free_until', CASE WHEN r.full_refund_until > NOW()
                   THEN to_char(r.full_refund_until AT TIME ZONE p.timezone, 'YYYY-MM-DD HH24:MI') END,
+                'policy_version', r.policy_version,
                 'nights', r.nights,
                 'tax_lines', r.tourist_tax_lines
               ) ORDER BY r.created_at, r.id)
@@ -222,8 +227,19 @@ export async function sendBookingConfirmed(bookingId: string, deps: SendDeps = {
     reference: bookingReference(bookingId),
   };
   const seller = { legalName: b.legal_name, vatNumber: b.vat_number };
+  // The rooms of one booking are booked together, under the same rules and town.
+  const rules = policyRuleLines(b.rooms[0]?.policy_version ?? POLICY_VERSION, {
+    taxesUnstayedNights: b.rooms.some((r) => keepsUnstayedTax(r.nights)),
+  });
+  const stayRules = [rules.earlyDeparture, ...(b.tourist_tax_cents > 0 ? [rules.touristTax] : []), rules.noShow];
   await deliverAll([
-    () => deliver(c, [b.guestEmail], guestBookingConfirmed({ ...shared, seller, bookingUrl: bookingUrl(c, bookingId) }), "booking_confirmed_guest"),
+    () =>
+      deliver(
+        c,
+        [b.guestEmail],
+        guestBookingConfirmed({ ...shared, seller, bookingUrl: bookingUrl(c, bookingId), stayRules }),
+        "booking_confirmed_guest",
+      ),
     async () =>
       deliver(
         c,

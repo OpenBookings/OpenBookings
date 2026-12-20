@@ -91,6 +91,13 @@ export const touristTaxRuleSchema = z.object({
   childrenExempt: z.boolean(),
   /** Off unless the host turns it on: most towns don't tax infants. */
   infantsTaxed: z.boolean().default(false),
+  /**
+   * Off unless the host turns it on: most towns tax only nights stayed. Some
+   * (Berlin) also tax nights paid for but not stayed; the hotel then keeps
+   * that tax on a no-show and for unused nights it doesn't refund. The host
+   * warrants it matches its town's rules (Host Agreement 1.10, 4.6).
+   */
+  taxesUnstayedNights: z.boolean().default(false),
   maxNights: z
     .number()
     .int("Enter at least 1 night, or leave it empty.")

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  EXCEPTION_REQUEST_ANSWER_HOURS,
+  GUEST_PROBLEM_REPORT_HOURS,
   MASKED_TEXT,
   MODERATION_DEADLINE_HOURS,
   REVIEW_OPENS_AFTER_MS,
@@ -9,7 +11,7 @@ import {
 } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-12";
+const CURRENT = "2026-12-18";
 const REVIEW_RULES_PATH = "/legal/review-rules";
 const DIR = join(import.meta.dir, "../../content/legal/terms");
 const readVersion = (version: string, locale: string) =>
@@ -29,6 +31,8 @@ describe("terms of service registry", () => {
   });
 
   test("the superseded versions stay registered for their archive URLs", () => {
+    expect(getVersion(doc, "2026-12-12")).toBeDefined();
+    expect(readVersion("2026-12-12", "en")).toContain("you pay the full price and get nothing back, tourist tax included");
     expect(getVersion(doc, "2026-11-27")).toBeDefined();
     expect(readVersion("2026-11-27", "en")).toContain("If you're signed in, you can ask for updates by email");
     expect(getVersion(doc, "2026-11-20")).toBeDefined();
@@ -204,11 +208,20 @@ describe("current terms of service content", () => {
       expect(clause(source, "8.2")).toMatch(/when we process it|wij die verwerken|nous la traitons/);
     });
 
-    test(`${locale}: a no-show pays the full price on every rate, tourist tax included`, () => {
-      const noShow = clause(source, "8.4");
+    test(`${locale}: a no-show pays the room price on every rate and gets the tourist tax back (calculateRefund, no_show)`, () => {
+      const noShow = clause(source, "8.4 ");
       expect(noShow).not.toMatch(/most rates|meeste tarieven|plupart des tarifs/);
       expect(noShow).toMatch(/every rate|elk tarief|tous les tarifs/);
-      expect(noShow).toMatch(/tourist tax|toeristenbelasting|taxe de séjour/);
+      expect(noShow).toMatch(/tourist tax is refunded|toeristenbelasting krijgt u terug|taxe de séjour vous est remboursée/);
+      expect(noShow).toMatch(/nights paid for but not stayed|betaald zijn maar niet gebruikt|payées mais non passées/);
+      expect(noShow).not.toMatch(/tourist tax included|ook de toeristenbelasting niet|taxe de séjour comprise/);
+    });
+
+    test(`${locale}: on leaving early the property decides; old bookings keep their rules (earlyDepartureRange, isLegacyPolicy)`, () => {
+      const early = clause(source, "8.4A");
+      expect(early).toMatch(/the property decides|beslist de accommodatie|l'établissement décide/);
+      expect(early).toMatch(/18 December 2026|18 december 2026|18 décembre 2026/);
+      expect(early).not.toMatch(/7/);
     });
 
     test(`${locale}: does not promise a refund-issued email`, () => {
@@ -220,6 +233,29 @@ describe("current terms of service content", () => {
       const exceptional = clause(source, "8.7");
       expect(exceptional).toMatch(/any rate|elk tarief|quel que soit le tarif/);
       expect(exceptional).not.toMatch(/illness or a travel ban|ziekte of een reisverbod|maladie ou une interdiction/);
+    });
+
+    test(`${locale}: a declared event needs no evidence; one that starts mid-stay refunds the nights left (B.5.6)`, () => {
+      const exceptional = clause(source, "8.7");
+      expect(exceptional).toMatch(/declare an event for an area and dates|voor een gebied en bepaalde data een gebeurtenis afkondigen|déclarer un événement pour une zone et des dates/);
+      expect(exceptional).toMatch(/without sending evidence|zonder bewijs te sturen|sans envoyer de justificatifs/);
+      expect(exceptional).toMatch(/nights you haven't stayed yet|nachten die u nog niet heeft verbleven|nuits que vous n'avez pas encore passées/);
+    });
+
+    test(`${locale}: the property answers an exception request in time, and silence is a no (B.5.6A)`, () => {
+      const request = source.split("\n").find((l) => /^(For other personal|Bij andere persoonlijke|Pour d'autres circonstances)/.test(l))!;
+      expect(request).toMatch(new RegExp(`\\b${EXCEPTION_REQUEST_ANSWER_HOURS} (hours|uur|heures)`));
+      expect(request).toMatch(/your request is declined|uw verzoek afgewezen|votre demande est refusée/);
+      expect(request).toMatch(/outcome either way|uitkomst in elk geval|résultat dans tous les cas/);
+    });
+
+    test(`${locale}: 9.2 gives the guest the reporting deadline, without limiting legal rights (B.5.5)`, () => {
+      const report = source.split("\n").find((l) => /^(To get this refund|Om deze terugbetaling|Pour obtenir ce remboursement)/.test(l))!;
+      expect(report).toMatch(new RegExp(`\\b${GUEST_PROBLEM_REPORT_HOURS} (hours|uur|heures)`));
+      // A hard deadline would be open to challenge as an unfair term.
+      expect(report).toMatch(/unless you couldn't reasonably report it sooner|tenzij u het redelijkerwijs niet eerder kon melden|sauf si vous ne pouviez raisonnablement pas le signaler plus tôt/);
+      expect(report).toMatch(/chance to fix it|kans het op te lossen|possibilité d'y remédier/);
+      expect(report).toMatch(/rights under the law|rechten die u volgens de wet heeft|droits que vous confère la loi/);
     });
 
     test(`${locale}: carries no internal drafting notes`, () => {

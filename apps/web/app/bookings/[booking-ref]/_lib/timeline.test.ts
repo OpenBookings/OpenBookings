@@ -48,7 +48,7 @@ describe("buildTimeline", () => {
       sentence: "Cancel before Mon 3 Nov, 15:00 for a full refund.",
     });
     expect(details(t)).toEqual(["Check-out"]);
-    expect(t.steps[4].detail).toBe("Leaving early? The remaining nights are still charged.");
+    expect(t.steps[4].detail).toBe("Leaving early? The hotel decides whether to refund the nights you don't stay.");
     expect(t.trip).toEqual({
       checkInDate: "Mon 10 Nov",
       checkInTime: "15:00",
@@ -104,9 +104,14 @@ describe("buildTimeline", () => {
     expect(t.headline.sentence).toContain("€376.50 is refunded to your card.");
   });
 
-  test("a stay longer than 7 nights keeps only the next 7 on leaving early", () => {
-    const t = buildTimeline(row({ check_out_date: "2031-11-20" }), new Date("2031-10-20T10:00:00Z"));
-    expect(t.steps.at(-1)?.detail).toBe("Leaving early? The next 7 nights are still charged.");
+  test("booked under rev. 3: a stay longer than 7 nights keeps only the next 7 on leaving early", () => {
+    const old = (extra: Partial<GuestBookingRow> = {}) =>
+      row({ rooms: [room("1", { policy_version: "annex-b-2026-10-30-rev3" })], ...extra });
+    const now = new Date("2031-10-20T10:00:00Z");
+    expect(buildTimeline(old({ check_out_date: "2031-11-20" }), now).steps.at(-1)?.detail).toBe(
+      "Leaving early? The next 7 nights are still charged.",
+    );
+    expect(buildTimeline(old(), now).steps.at(-1)?.detail).toBe("Leaving early? The remaining nights are still charged.");
   });
 
   test("a no-show marks check-in", () => {

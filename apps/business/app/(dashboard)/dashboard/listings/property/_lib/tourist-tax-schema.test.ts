@@ -24,6 +24,12 @@ describe("touristTaxRuleSchema", () => {
     expect(parse({ ...valid, infantsTaxed: true }).infantsTaxed).toBe(true);
   });
 
+  test("tax on nights paid for but not stayed is off unless the host says so", () => {
+    const parse = (input: unknown) => touristTaxRuleSchema.parse(input);
+    expect(parse(valid).taxesUnstayedNights).toBe(false);
+    expect(parse({ ...valid, taxesUnstayedNights: true }).taxesUnstayedNights).toBe(true);
+  });
+
   test("accepts a combined rule", () => {
     expect(touristTaxRuleSchema.safeParse(valid).success).toBe(true);
   });

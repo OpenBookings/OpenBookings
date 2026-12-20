@@ -30,6 +30,8 @@ export type GuestBookingRow = {
     cancellation_tier: CancellationTier | null;
     check_in_at: string | null;
     full_refund_until: string | null;
+    /** The Annex B version the room was booked under. Left out = the current one. */
+    policy_version?: string | null;
     nights: NightValue[];
     cancelled_at: string | null;
     /** Under 2, no place taken. Absent on rows read before these columns were selected. */

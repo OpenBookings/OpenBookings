@@ -1,5 +1,6 @@
 import {
-  EARLY_DEPARTURE_KEPT_NIGHTS,
+  isLegacyPolicy,
+  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   localTimeToUtc,
   type BookingStatus,
   type CancellationTier,
@@ -14,6 +15,20 @@ import type { GuestBookingRow } from './shape';
  * Each milestone carries the rule that starts there, so the policy reads top
  * to bottom. Formatted here, on the server, in the property's time zone.
  */
+
+/**
+ * Annex B B.5.2 as it applies to this booking: since rev. 4 the hotel decides;
+ * a booking made under rev. 3 keeps the next 7 unused nights.
+ */
+function earlyDepartureDetail(row: GuestBookingRow, nights: number): string {
+  const version = row.rooms.find((r) => r.check_in_at)?.policy_version;
+  if (version === undefined || !isLegacyPolicy(version ?? '')) {
+    return "Leaving early? The hotel decides whether to refund the nights you don't stay.";
+  }
+  return nights > LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS
+    ? `Leaving early? The next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`
+    : 'Leaving early? The remaining nights are still charged.';
+}
 
 export type Tone = 'free' | 'fee' | 'stay' | 'done' | 'cancelled' | 'noshow';
 
@@ -173,11 +188,7 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
         at: checkOut,
         label: 'Check-out',
         showTime: true,
-        // Early departure keeps the next nights (Annex B B.5.2); a stay that short loses them all.
-        detail:
-          nights > EARLY_DEPARTURE_KEPT_NIGHTS
-            ? `Leaving early? The next ${EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`
-            : 'Leaving early? The remaining nights are still charged.',
+        detail: earlyDepartureDetail(row, nights),
       },
     );
   }

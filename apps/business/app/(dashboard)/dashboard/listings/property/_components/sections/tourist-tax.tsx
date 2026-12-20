@@ -170,6 +170,7 @@ function NoTouristTaxButton({ propertyId, today, disabled }: { propertyId: strin
           charges: [],
           childrenExempt: false,
           infantsTaxed: false,
+          taxesUnstayedNights: false,
           maxNights: null,
         }),
       );
@@ -217,6 +218,7 @@ function RuleCard({
   const options = [
     rule.childrenExempt && "Children don't pay",
     !rule.childrenExempt && rule.infantsTaxed && "Infants pay too",
+    rule.taxesUnstayedNights && "Also on nights paid for but not stayed",
     rule.maxNights && `At most ${rule.maxNights} ${rule.maxNights === 1 ? "night" : "nights"} taxed`,
   ].filter(Boolean) as string[];
 

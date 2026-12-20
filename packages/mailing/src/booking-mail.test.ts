@@ -10,6 +10,7 @@ import {
   guestRefundIssued,
   hostNewBooking,
 } from "./index";
+import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE, TOURIST_TAX_LINE } from "@openbookings/pricing";
 
 const EVIL = "<b>&";
 const rooms = [
@@ -43,7 +44,16 @@ const stay = { checkIn: "2027-03-12", checkOut: "2027-03-14" };
 const money = { roomsCents: 30000, touristTaxCents: 1200, totalCents: 31200 };
 const seller = { legalName: "Evil & Sons <BV>", vatNumber: "NL123456789B01" };
 const mails = {
-  confirmed: guestBookingConfirmed({ propertyName: EVIL, ...stay, rooms, money, seller, reference: "AB12CD34", bookingUrl: "https://web.test/bookings/b1" }),
+  confirmed: guestBookingConfirmed({
+    propertyName: EVIL,
+    ...stay,
+    rooms,
+    money,
+    seller,
+    reference: "AB12CD34",
+    bookingUrl: "https://web.test/bookings/b1",
+    stayRules: [EARLY_DEPARTURE_LINE, TOURIST_TAX_LINE, NO_SHOW_LINE],
+  }),
   oversold: guestOversoldRefunded({ propertyName: EVIL, amount: "€300.00", searchUrl: "https://web.test/search" }),
   hostNew: hostNewBooking({ propertyName: EVIL, guestName: EVIL, ...stay, rooms, money, commissionCents: 1350, reference: "AB12CD34", reservationsUrl: "https://biz.test/r" }),
   cancelled: guestBookingCancelled({ propertyName: EVIL, rooms: ["Deluxe <Room>"], refund: "€100.00", cancelsBooking: true, bookingUrl: "https://web.test/bookings/b1" }),
@@ -71,6 +81,18 @@ test("the confirmation lists every room and links to the booking", () => {
   expect(mails.confirmed.html).toContain("https://web.test/bookings/b1");
   expect(mails.confirmed.html).toContain("Fri 12 Mar 2027 – Sun 14 Mar 2027");
   expect(mails.confirmed.html).toContain("non-refundable");
+});
+
+test("the confirmation says, before the stay, what leaving early and not showing up cost", () => {
+  for (const line of [EARLY_DEPARTURE_LINE, TOURIST_TAX_LINE, NO_SHOW_LINE]) {
+    expect(mails.confirmed.html).toContain(line.replace(/'/g, "&#39;"));
+  }
+});
+
+test("a no-show refund says the room price is kept and the tourist tax isn't", () => {
+  const noShow = guestRefundIssued({ propertyName: "Hotel", reason: "no_show", refund: "€6.00", bookingUrl: "https://web.test/b" });
+  expect(noShow.html).toContain("didn't arrive");
+  expect(noShow.html).toContain("tourist tax");
 });
 
 test("dates come from the string, never from local time", () => {

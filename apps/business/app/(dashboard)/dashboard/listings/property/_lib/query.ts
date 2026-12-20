@@ -138,6 +138,7 @@ export async function loadEditorData(
        (SELECT COALESCE(json_agg(json_build_object(
           'id', t.id, 'effectiveFrom', t.effective_from::text, 'charges', t.charges,
           'childrenExempt', t.children_exempt, 'infantsTaxed', t.infants_taxed,
+          'taxesUnstayedNights', t.taxes_unstayed_nights,
           'maxNights', t.max_nights
         ) ORDER BY t.effective_from), '[]'::json)
         FROM tourist_tax_rules t WHERE t.property_id = p.id) AS tourist_tax_rules

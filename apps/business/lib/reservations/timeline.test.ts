@@ -56,6 +56,12 @@ describe("buildHostTimeline", () => {
       eyebrow: "Free cancellation",
       sentence: "The guest can cancel for a full refund until Mon 3 Nov, 15:00.",
     });
+    expect(t.steps[4].detail).toBe("If the guest leaves early, you decide whether to refund the nights they don't stay.");
+  });
+
+  test("a booking made under rev. 3 keeps its leave-early rule", () => {
+    const old = row({ rooms: [room("1", { policy_version: "annex-b-2026-10-30-rev3" })] });
+    const t = buildHostTimeline(old, new Date("2031-10-20T10:00:00Z"));
     expect(t.steps[4].detail).toBe("If the guest leaves early, the remaining nights are still charged.");
   });
 

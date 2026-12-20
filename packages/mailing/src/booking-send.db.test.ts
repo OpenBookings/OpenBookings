@@ -1,3 +1,5 @@
+import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE } from "@openbookings/pricing";
+import { escapeHtml } from "./template";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { bookingReference } from "@openbookings/db/booking-reference";
@@ -82,6 +84,9 @@ describeWithDb("booking emails against Postgres", () => {
     expect(guestMail.html).toContain("Fri 12 Mar 2027");
     expect(guestMail.html).toContain(`https://web.test/bookings/${bookingId}`);
     expect(sent.find((m) => m.to !== guestEmail)!.html).toContain("https://biz.test/dashboard/bookings/reservations");
+    // What leaving early and a no-show cost, kept with the confirmation (CRD art. 8(7)).
+    expect(guestMail.html).toContain(escapeHtml(EARLY_DEPARTURE_LINE));
+    expect(guestMail.html).toContain(escapeHtml(NO_SHOW_LINE));
   });
 
   test("the confirmation itemises the stay from what the booking stored", async () => {

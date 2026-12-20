@@ -157,14 +157,61 @@ describeWithDb("booking lifecycle against Postgres", () => {
     ]);
   });
 
-  test("a no-show can't be marked before the arrival window closes, and moves no money after", async () => {
+  test("a no-show can't be marked before the arrival window closes; after, only the tourist tax goes back", async () => {
     expect(await markNoShow(deps(), { bookingId, actor: host })).toEqual({ ok: false, error: "not_allowed" });
 
     const afterWindow = new Date(CHECK_IN_AT + 12 * 3_600_000);
-    expect(await markNoShow(deps(afterWindow), { bookingId, actor: host })).toEqual({ ok: true, refunds: [] });
+    const result = await markNoShow(deps(afterWindow), { bookingId, actor: host });
+    expect(result.ok && result.refunds.map((r) => [r.amountCents, r.status])).toEqual([
+      [900, "succeeded"],
+      [900, "succeeded"],
+    ]);
     expect((await one<{ status: string }>(`SELECT status FROM bookings WHERE id = $1`, [bookingId])).status).toBe("no_show");
+    // No room price refunded, so no commission goes back.
+    expect(calls.map((c) => c.roomPrice)).toEqual([
+      { refundCents: 0, totalCents: 60_000 },
+      { refundCents: 0, totalCents: 60_000 },
+    ]);
+    const rows = (await db.query(`SELECT reason, tourist_tax_cents::int AS tax FROM refunds WHERE booking_id = $1`, [bookingId])).rows;
+    expect(rows).toEqual([
+      { reason: "no_show", tax: 900 },
+      { reason: "no_show", tax: 900 },
+    ]);
+  });
+
+  test("a no-show moves no money where the town taxes nights not stayed, or under rev. 3", async () => {
+    const afterWindow = new Date(CHECK_IN_AT + 12 * 3_600_000);
+    await db.query(
+      `UPDATE reservations SET nights = (
+         SELECT jsonb_agg(n || jsonb_build_object('unstayedTaxCents', n->'touristTaxCents')) FROM jsonb_array_elements(nights) n
+       ) WHERE id = $1`,
+      [reservationIds[0]],
+    );
+    await db.query(`UPDATE reservations SET policy_version = 'annex-b-2026-10-30-rev3' WHERE id = $1`, [reservationIds[1]]);
+    expect(await markNoShow(deps(afterWindow), { bookingId, actor: host })).toEqual({ ok: true, refunds: [] });
     expect((await one<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refunds WHERE booking_id = $1`, [bookingId])).n).toBe(0);
     expect(calls).toHaveLength(0);
+  });
+
+  test("leaving early: the hotel's chosen room price and the unused nights' tax go back", async () => {
+    const during = new Date(CHECK_IN_AT + 3_600_000);
+    await markCheckedIn(deps(during), { bookingId, actor: host });
+    const result = await recordEarlyDeparture(deps(during), {
+      bookingId,
+      actor: host,
+      lastNightStayed: "2031-11-10",
+      roomRefundCents: 25_000,
+    });
+    // Two unused nights a room (€200 + €6 tax): room a fully, room b €50.
+    expect(result.ok && result.refunds.map((r) => r.amountCents)).toEqual([20_600, 5_600]);
+    expect(calls.map((c) => c.roomPrice?.refundCents)).toEqual([20_000, 5_000]);
+  });
+
+  test("leaving early with nothing chosen refunds only the unused nights' tax", async () => {
+    const during = new Date(CHECK_IN_AT + 3_600_000);
+    await markCheckedIn(deps(during), { bookingId, actor: host });
+    const result = await recordEarlyDeparture(deps(during), { bookingId, actor: host, lastNightStayed: "2031-11-10" });
+    expect(result.ok && result.refunds.map((r) => r.amountCents)).toEqual([600, 600]);
   });
 
   test("goodwill is capped at what was paid, and a second one has nothing left", async () => {

@@ -56,6 +56,14 @@ export interface TouristTaxRule {
    * don't pay, which is also the default for a new rule.
    */
   infantsTaxed?: boolean;
+  /**
+   * The town also charges this tax on nights that were paid for but not
+   * stayed: a no-show, or the nights after a guest leaves early (Berlin does).
+   * The hotel then keeps the tax for those nights, unless it refunds their
+   * room price. Left out = it doesn't, which is also the default for a new
+   * rule: the tax for nights not stayed goes back to the guest.
+   */
+  taxesUnstayedNights?: boolean;
   /** Per-night charges stop after this many nights of the stay. Null = no cap. */
   maxNights: number | null;
 }
@@ -185,6 +193,45 @@ export function touristTaxByNight(rules: TouristTaxRule[], stay: TouristTaxStay)
   });
 
   return cents;
+}
+
+/**
+ * The part of `touristTaxByNight` the town charges even when the night is not
+ * stayed: the nights under a rule with `taxesUnstayedNights`, 0 on the rest.
+ * Never more than `touristTaxByNight` for the same night.
+ */
+export function unstayedTouristTaxByNight(rules: TouristTaxRule[], stay: TouristTaxStay): number[] {
+  // Same rules, so the same one is in force each night; only those that tax
+  // unstayed nights keep their charges.
+  const taxing = rules.map((rule) => (rule.taxesUnstayedNights ? rule : { ...rule, charges: [] }));
+  return touristTaxByNight(taxing, stay);
+}
+
+/**
+ * Whether the rule in force on `today`, or any rule after it, says the town
+ * charges tourist tax on nights paid for but not stayed. For the words a guest
+ * reads before booking.
+ */
+export function touristTaxOnUnstayedNights(rules: TouristTaxRule[], today: string): boolean {
+  const current = ruleInForce(rules, today);
+  return rules.some(
+    (rule) => (rule === current || rule.effectiveFrom > today) && rule.taxesUnstayedNights === true && rule.charges.length > 0,
+  );
+}
+
+/**
+ * Whether the town taxes unstayed nights on any night from `firstNight` to
+ * `lastNight` (inclusive): a rule in force on one of them says so. For the
+ * words a guest reads at checkout, which a booking of those nights gets.
+ */
+export function unstayedNightsTaxedDuring(rules: TouristTaxRule[], firstNight: string, lastNight: string): boolean {
+  const atArrival = ruleInForce(rules, firstNight);
+  return rules.some(
+    (rule) =>
+      (rule === atArrival || (rule.effectiveFrom > firstNight && rule.effectiveFrom <= lastNight)) &&
+      rule.taxesUnstayedNights === true &&
+      rule.charges.length > 0,
+  );
 }
 
 /** A fixed charge owed once per booking: none of the `per` flags. */

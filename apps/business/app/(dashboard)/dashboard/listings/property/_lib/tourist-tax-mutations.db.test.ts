@@ -132,6 +132,19 @@ describeWithDb("Tourist tax rules against Postgres", () => {
     expect(await saved({ childrenExempt: true, infantsTaxed: true })).toBe(false);
   });
 
+  test("the town taxes nights not stayed only when the host says so", async () => {
+    const saved = async (extra: { taxesUnstayedNights?: boolean }) => {
+      await db.query("DELETE FROM tourist_tax_rules WHERE property_id = $1", [propertyId]);
+      expect((await addTouristTaxRule(session(owner), propertyId, { ...rule(today), ...extra }, deps)).ok).toBe(true);
+      return (await one<{ taxes_unstayed_nights: boolean }>(
+        "SELECT taxes_unstayed_nights FROM tourist_tax_rules WHERE property_id = $1",
+        [propertyId],
+      ))!.taxes_unstayed_nights;
+    };
+    expect(await saved({})).toBe(false);
+    expect(await saved({ taxesUnstayedNights: true })).toBe(true);
+  });
+
   test("a rule cannot start in the past", async () => {
     const result = await addTouristTaxRule(session(owner), propertyId, rule(await day(-1)), deps);
     expect(result).toEqual({ ok: false, error: "A new rule cannot start in the past." });

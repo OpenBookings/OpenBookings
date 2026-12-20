@@ -42,6 +42,7 @@ import {
   planCancellation,
   planEarlyDeparture,
   planGoodwill,
+  planNoShow,
   roomPaidCents,
   type PlanError,
   type PlannedRefund,
@@ -504,11 +505,19 @@ function context(deps: LifecycleDeps) {
 
 // ── Actions ───────────────────────────────────────────────────────────────────
 
-/** What a refund would be right now, per active room, in cents. Read-only. */
+/**
+ * What a refund would be right now, per active room, in cents. Read-only.
+ * For an early departure, `range` is how much of the unused nights' room price
+ * the hotel can choose to refund (`roomRefundCents` on the event).
+ */
 export async function previewRefund(
   i: { bookingId: string; reservationIds: string[] | null; event?: RefundEvent },
   deps: Omit<LifecycleDeps, "refund"> = {},
-): Promise<{ perRoom: { reservationId: string; result: RefundResult; refund: PlannedRefund["refund"] }[]; totalCents: number } | null> {
+): Promise<{
+  perRoom: { reservationId: string; result: RefundResult; refund: PlannedRefund["refund"] }[];
+  totalCents: number;
+  range?: { minCents: number; maxCents: number };
+} | null> {
   const { db, now } = context({ ...deps, refund: async () => ({ id: "", status: "" }) });
   const event = i.event ?? { kind: "guest_cancellation", at: now };
   const actor = event.kind === "guest_cancellation" ? "guest" : "host";
@@ -518,21 +527,31 @@ export async function previewRefund(
   if (actor === "guest" && !state.actions.includes("cancel")) return null;
 
   const left = bookingLeftCents(state);
-  const plan =
-    event.kind === "early_departure"
-      ? planEarlyDeparture({ rooms: state.rooms, lastNightStayed: event.lastNightStayed, bookingLeftCents: left })
-      : planCancellation({
-          rooms: state.rooms,
-          reservationIds: i.reservationIds,
-          actor,
-          now: event.kind === "guest_cancellation" ? event.at : now,
-          bookingLeftCents: left,
-        });
+  const perRoom = (rooms: PlannedRefund[]) =>
+    rooms.map((r) => ({ reservationId: r.reservationId, result: r.result, refund: r.refund }));
+  if (event.kind === "no_show") {
+    const plan = planNoShow({ rooms: state.rooms, bookingLeftCents: left });
+    return { perRoom: perRoom(plan.rooms), totalCents: plan.totalCents };
+  }
+  if (event.kind === "early_departure") {
+    const plan = planEarlyDeparture({
+      rooms: state.rooms,
+      lastNightStayed: event.lastNightStayed,
+      roomRefundCents: event.roomRefundCents,
+      bookingLeftCents: left,
+    });
+    if (!plan.ok) return null;
+    return { perRoom: perRoom(plan.rooms), totalCents: plan.totalCents, range: plan.range };
+  }
+  const plan = planCancellation({
+    rooms: state.rooms,
+    reservationIds: i.reservationIds,
+    actor,
+    now: event.kind === "guest_cancellation" ? event.at : now,
+    bookingLeftCents: left,
+  });
   if (!plan.ok) return null;
-  return {
-    perRoom: plan.rooms.map((r) => ({ reservationId: r.reservationId, result: r.result, refund: r.refund })),
-    totalCents: plan.totalCents,
-  };
+  return { perRoom: perRoom(plan.rooms), totalCents: plan.totalCents };
 }
 
 /** Cancel some rooms, or every active one (`reservationIds: null`). */
@@ -620,21 +639,45 @@ export function markCheckedIn(deps: LifecycleDeps, i: { bookingId: string; actor
   return setStatus(deps, i, "mark_checked_in", "checked_in", `UPDATE bookings SET status = 'checked_in', updated_at = $2 WHERE id = $1`);
 }
 
-/** The guest never came. Nothing is refunded, tourist tax included (decided 2026-10-30). */
-export function markNoShow(deps: LifecycleDeps, i: { bookingId: string; actor: Actor }) {
-  return setStatus(
-    deps,
-    i,
-    "mark_no_show",
-    "no_show",
-    `UPDATE bookings SET status = 'no_show', no_show_reported_at = $2, updated_at = NOW() WHERE id = $1`,
-  );
+/**
+ * The guest never came (Annex B B.5.1). The room price is kept; the tourist
+ * tax goes back, room by room, except what the town charges on nights paid
+ * for but not stayed. Bookings made under rev. 3 get nothing back.
+ */
+export async function markNoShow(deps: LifecycleDeps, i: { bookingId: string; actor: Actor }): Promise<LifecycleResult> {
+  const { db, now } = context(deps);
+  const done = await db.transaction(async (tx) => {
+    const state = await loadBookingState(tx, i.bookingId, now, true, i.actor.kind);
+    if (!state) return { ok: false as const, error: "not_found" as const };
+    if (!state.actions.includes("mark_no_show")) return { ok: false as const, error: "not_allowed" as const };
+
+    const plan = planNoShow({ rooms: state.rooms, bookingLeftCents: bookingLeftCents(state) });
+    await tx.query(`UPDATE bookings SET status = 'no_show', no_show_reported_at = $2, updated_at = NOW() WHERE id = $1`, [
+      i.bookingId,
+      now,
+    ]);
+    const rows = await insertPlanned(tx, i.bookingId, i.actor, plan.rooms);
+    await recordBookingEvent(tx, {
+      bookingId: i.bookingId,
+      kind: "no_show",
+      actor: eventActor(i.actor),
+      data: eventData(i.actor, {}),
+    });
+    return { ok: true as const, booking: state.booking, roomsTotalCents: roomsTotalCents(state.rooms), rows };
+  });
+  if (!done.ok) return done;
+  if (done.rows.length === 0) return { ok: true, refunds: [] };
+  return { ok: true, refunds: await sendRefunds(deps, db, done.booking, done.roomsTotalCents, done.rows, false, i.actor) };
 }
 
-/** The guest left after `lastNightStayed`; each room is refunded by its tier's early-departure rule. */
+/**
+ * The guest left after `lastNightStayed`. The unused nights' tourist tax goes
+ * back by each room's rules; `roomRefundCents` is how much of their room price
+ * the hotel chooses to refund, for the whole booking (see planEarlyDeparture).
+ */
 export async function recordEarlyDeparture(
   deps: LifecycleDeps,
-  i: { bookingId: string; actor: Actor; lastNightStayed: string },
+  i: { bookingId: string; actor: Actor; lastNightStayed: string; roomRefundCents?: number },
 ): Promise<LifecycleResult> {
   const { db, now } = context(deps);
   const done = await db.transaction(async (tx) => {
@@ -645,6 +688,7 @@ export async function recordEarlyDeparture(
     const plan = planEarlyDeparture({
       rooms: state.rooms,
       lastNightStayed: i.lastNightStayed,
+      roomRefundCents: i.roomRefundCents,
       bookingLeftCents: bookingLeftCents(state),
     });
     if (!plan.ok) return plan;
@@ -658,7 +702,10 @@ export async function recordEarlyDeparture(
       bookingId: i.bookingId,
       kind: "early_departure",
       actor: eventActor(i.actor),
-      data: eventData(i.actor, { lastNightStayed: i.lastNightStayed }),
+      data: eventData(i.actor, {
+        lastNightStayed: i.lastNightStayed,
+        roomRefundCents: plan.rooms.reduce((sum, r) => sum + r.refund.accommodationCents, 0),
+      }),
     });
     return { ok: true as const, booking: state.booking, roomsTotalCents: roomsTotalCents(state.rooms), rows };
   });

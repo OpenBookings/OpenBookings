@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NO_SHOW_LINE } from "@openbookings/pricing";
+import { EARLY_DEPARTURE_LINE, NO_SHOW_KEPT_LINE, NO_SHOW_LINE, TOURIST_TAX_KEPT_LINE } from "@openbookings/pricing";
 import { checkoutCancellationTerms } from "./cancellation-terms";
 
 const stay = {
@@ -17,12 +17,20 @@ describe("checkoutCancellationTerms", () => {
     expect(terms.tierLabel).toBe("Flex");
     expect(terms.policyLines[0]).toBe("Free cancellation until Mon 9 Nov 2026, 15:00.");
     expect(terms.policyLines).toContain(NO_SHOW_LINE);
+    expect(terms.policyLines).toContain(EARLY_DEPARTURE_LINE);
     expect(terms.requiresNonRefundableConsent).toBe(false);
   });
 
   test("carries the same policy as steps", () => {
     const terms = checkoutCancellationTerms({ ...stay, isRefundable: true });
-    expect(terms.steps.map((s) => s.kind)).toEqual(["free", "after", "no_show"]);
+    expect(terms.steps.map((s) => s.kind)).toEqual(["free", "after", "early_departure", "no_show"]);
+  });
+
+  test("where the town taxes nights not stayed, the guest is told before paying", () => {
+    const terms = checkoutCancellationTerms({ ...stay, isRefundable: true, taxesUnstayedNights: true });
+    expect(terms.policyLines).toContain(TOURIST_TAX_KEPT_LINE);
+    expect(terms.policyLines).toContain(NO_SHOW_KEPT_LINE);
+    expect(terms.steps.at(-1)?.detail).toBe("The hotel keeps the room price, and tourist tax the town charges on nights not stayed.");
   });
 
   test("a non-refundable rate asks the guest to confirm before paying", () => {
