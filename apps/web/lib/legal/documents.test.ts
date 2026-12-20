@@ -2,12 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
-import { SUPPORT_BOT_RECORD_RETENTION_DAYS, SUPPORT_CONTEXT_RETENTION_HOURS } from "@openbookings/db";
+import {
+  SUPPORT_BOT_RECORD_RETENTION_DAYS,
+  SUPPORT_CONTEXT_RETENTION_HOURS,
+  SUPPORT_CONVERSATION_RETENTION_YEARS,
+} from "@openbookings/db";
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
 import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-15";
+const CURRENT = "2026-12-18";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -42,6 +46,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-10")).toBeDefined();
     expect(getVersion(doc, "2026-12-11")).toBeDefined();
     expect(getVersion(doc, "2026-12-12")).toBeDefined();
+    expect(getVersion(doc, "2026-12-15")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -114,6 +119,14 @@ describe("current privacy policy content", () => {
         new RegExp(`\\| (Messages|Berichten) \\| ${DEFAULT_MESSAGE_RETENTION_DAYS} (days|dagen|jours)`),
       );
       expect(source).toMatch(/18 (months|maanden|mois)/);
+    });
+
+    test(`${locale}: states how long support conversations are kept`, () => {
+      // packages/db/src/support-tickets.ts: the support-conversation-retention
+      // job deletes guests' and hosts' conversations in Chatwoot after this.
+      expect(read(CURRENT, locale)).toMatch(
+        new RegExp(`\\| ${SUPPORT_CONVERSATION_RETENTION_YEARS} (years|jaar|ans) (after the last message|na het laatste bericht|après le dernier message) \\|`),
+      );
     });
 
     test(`${locale}: states what the support assistant keeps, and for how long`, () => {

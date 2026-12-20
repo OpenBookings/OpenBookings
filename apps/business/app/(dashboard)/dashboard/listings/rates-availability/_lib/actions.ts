@@ -20,6 +20,7 @@ import {
   pricedRatePlanIds,
 } from "./rates-confirmation";
 import { VERSION_SQL } from "./ari-query";
+import { clearDates } from "./clear-dates";
 import { dateRange, isoDate, MAX_RANGE_DAYS } from "./date-range";
 import { groupConsecutiveDates } from "./runs";
 import { changeDates, MAX_PUBLISH_WINDOWS, uncoveredDate } from "./publish-windows";
@@ -228,43 +229,47 @@ export async function setRestriction(
     data.closedToArrival ||
     data.closedToDeparture;
 
-  const written: string[] = [];
+  const affected = await withTransaction(async (client) => {
+    let written = 0;
+    if (data.isClosed) {
+      const { rows } = await client.query(
+        `INSERT INTO rate_plan_restrictions
+           (rate_plan_id, start_date, end_date, is_closed, note, created_by)
+         VALUES ($1, $2, $3, TRUE, $4, $5)
+         RETURNING id`,
+        [data.ratePlanId, data.startDate, data.endDate, data.note, session.user.id],
+      );
+      written += rows.length;
+    }
 
-  if (data.isClosed) {
-    const rows = await query<{ id: string }>(
-      `INSERT INTO rate_plan_restrictions
-         (rate_plan_id, start_date, end_date, is_closed, note, created_by)
-       VALUES ($1, $2, $3, TRUE, $4, $5)
-       RETURNING id`,
-      [data.ratePlanId, data.startDate, data.endDate, data.note, session.user.id],
-    );
-    written.push(...rows.map((r) => r.id));
-  }
-
-  if (hasStayRule) {
-    const rows = await query<{ id: string }>(
-      `INSERT INTO rate_plan_restrictions
-         (rate_plan_id, start_date, end_date, is_closed,
-          min_stay, max_stay, closed_to_arrival, closed_to_departure, note, created_by)
-       VALUES ($1, $2, $3, FALSE, $4, $5, $6, $7, $8, $9)
-       RETURNING id`,
-      [
-        data.ratePlanId,
-        data.startDate,
-        data.endDate,
-        data.minStay,
-        data.maxStay,
-        data.closedToArrival,
-        data.closedToDeparture,
-        data.note,
-        session.user.id,
-      ],
-    );
-    written.push(...rows.map((r) => r.id));
-  }
+    if (hasStayRule) {
+      // A new stay rule replaces the one these dates had.
+      await clearDates(client, "stayRule", data.ratePlanId, data.startDate, data.endDate);
+      const { rows } = await client.query(
+        `INSERT INTO rate_plan_restrictions
+           (rate_plan_id, start_date, end_date, is_closed,
+            min_stay, max_stay, closed_to_arrival, closed_to_departure, note, created_by)
+         VALUES ($1, $2, $3, FALSE, $4, $5, $6, $7, $8, $9)
+         RETURNING id`,
+        [
+          data.ratePlanId,
+          data.startDate,
+          data.endDate,
+          data.minStay,
+          data.maxStay,
+          data.closedToArrival,
+          data.closedToDeparture,
+          data.note,
+          session.user.id,
+        ],
+      );
+      written += rows.length;
+    }
+    return written;
+  });
 
   revalidatePath(ROUTE);
-  return { ok: true, affected: written.length };
+  return { ok: true, affected };
 }
 
 const clearSchema = dateRange.and(
@@ -278,8 +283,8 @@ const clearSchema = dateRange.and(
 export type ClearRestrictionsInput = z.infer<typeof clearSchema>;
 
 /**
- * Deactivate rules overlapping the range — the "Reopen" path off the detail
- * panel. Rows are soft-deleted (is_active = false) rather than removed: the
+ * Lift the rules on these dates — the "Reopen" path off the detail panel. A
+ * rule reaching past the dates stays on its other dates (`clearDates`). Rows are soft-deleted (is_active = false) rather than removed: the
  * panel reports who closed a date and when, and hard deletes would erase that
  * history the moment a host reopened.
  */
@@ -294,27 +299,15 @@ export async function clearRestrictions(
   const access = await pinned((pin) => userOwnsRatePlan(session, data.ratePlanId, pin));
   if (access !== "ok") return failed("Rate plan not found", access);
 
-  const scopeClause =
-    data.scope === "closures"
-      ? "AND is_closed"
-      : data.scope === "restrictions"
-        ? "AND NOT is_closed"
-        : "";
-
-  const rows = await query<{ id: string }>(
-    `UPDATE rate_plan_restrictions
-     SET is_active = FALSE
-     WHERE rate_plan_id = $1
-       AND is_active
-       AND start_date <= $3::date
-       AND end_date   >= $2::date
-       ${scopeClause}
-     RETURNING id`,
-    [data.ratePlanId, data.startDate, data.endDate],
-  );
+  const affected = await withTransaction(async (client) => {
+    let cleared = 0;
+    if (data.scope !== "restrictions") cleared += await clearDates(client, "closure", data.ratePlanId, data.startDate, data.endDate);
+    if (data.scope !== "closures") cleared += await clearDates(client, "stayRule", data.ratePlanId, data.startDate, data.endDate);
+    return cleared;
+  });
 
   revalidatePath(ROUTE);
-  return { ok: true, affected: rows.length };
+  return { ok: true, affected };
 }
 
 // ─────────────────────────────────────────────
@@ -604,19 +597,12 @@ export async function reopenRoomType(
   const access = await pinned((pin) => userOwnsRoom(session, data.roomId, pin));
   if (access !== "ok") return failed("Room type not found", access);
 
-  const rows = await query<{ id: string }>(
-    `UPDATE room_closures
-     SET is_active = FALSE
-     WHERE room_id = $1
-       AND is_active
-       AND start_date <= $3::date
-       AND end_date   >= $2::date
-     RETURNING id`,
-    [data.roomId, data.startDate, data.endDate],
+  const affected = await withTransaction((client) =>
+    clearDates(client, "roomClosure", data.roomId, data.startDate, data.endDate),
   );
 
   revalidatePath(ROUTE);
-  return { ok: true, affected: rows.length };
+  return { ok: true, affected };
 }
 
 // ─────────────────────────────────────────────
@@ -880,18 +866,9 @@ async function applyChange(
   for (const { start, end } of ranges) {
     switch (change.type) {
       case "price": {
-        // Clearing and setting both start by retiring what covered the range:
-        // a new row at the same priority would otherwise tie with the old one
-        // and resolve arbitrarily.
-        const cleared = await client.query(
-          `UPDATE rate_overrides
-             SET is_active = FALSE
-           WHERE rate_plan_id = $1 AND is_active
-             AND start_date <= $3::date AND end_date >= $2::date
-           RETURNING id`,
-          [change.ratePlanId, start, end],
-        );
-        affected += cleared.rowCount ?? 0;
+        // Clearing and setting both start by clearing these dates, and only
+        // these: the rest of a range they sit in keeps its price.
+        affected += await clearDates(client, "price", change.ratePlanId, start, end);
 
         if (change.price !== null) {
           const inserted = await client.query(
@@ -908,15 +885,7 @@ async function applyChange(
 
       case "closure": {
         if (change.remove) {
-          const reopened = await client.query(
-            `UPDATE rate_plan_restrictions
-               SET is_active = FALSE
-             WHERE rate_plan_id = $1 AND is_active AND is_closed
-               AND start_date <= $3::date AND end_date >= $2::date
-             RETURNING id`,
-            [change.ratePlanId, start, end],
-          );
-          affected += reopened.rowCount ?? 0;
+          affected += await clearDates(client, "closure", change.ratePlanId, start, end);
           break;
         }
         const closed = await client.query(
@@ -931,18 +900,9 @@ async function applyChange(
       }
 
       case "restriction": {
-        if (change.remove) {
-          const lifted = await client.query(
-            `UPDATE rate_plan_restrictions
-               SET is_active = FALSE
-             WHERE rate_plan_id = $1 AND is_active AND NOT is_closed
-               AND start_date <= $3::date AND end_date >= $2::date
-             RETURNING id`,
-            [change.ratePlanId, start, end],
-          );
-          affected += lifted.rowCount ?? 0;
-          break;
-        }
+        // Lifting a stay rule and setting another both clear these dates first.
+        affected += await clearDates(client, "stayRule", change.ratePlanId, start, end);
+        if (change.remove) break;
         const set = await client.query(
           `INSERT INTO rate_plan_restrictions
              (rate_plan_id, start_date, end_date, is_closed,
@@ -967,15 +927,7 @@ async function applyChange(
 
       case "roomClosure": {
         if (change.remove) {
-          const reopened = await client.query(
-            `UPDATE room_closures
-               SET is_active = FALSE
-             WHERE room_id = $1 AND is_active
-               AND start_date <= $3::date AND end_date >= $2::date
-             RETURNING id`,
-            [change.roomId, start, end],
-          );
-          affected += reopened.rowCount ?? 0;
+          affected += await clearDates(client, "roomClosure", change.roomId, start, end);
           break;
         }
         const closed = await client.query(

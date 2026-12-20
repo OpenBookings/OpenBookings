@@ -60,17 +60,16 @@ async function main() {
 
     // The Deluxe room shipped with no rate plan of its own, so the demo brings
     // the one it is priced against. Refundable: it follows the property's
-    // cancellation tier. booking_fee_rate is a legacy column and stays 0:
-    // commission is the property's commission_rate, on bookings.commission_cents.
+    // cancellation tier. Commission is the property's commission_rate, on
+    // bookings.commission_cents.
     await pool.query(
       `insert into rate_plans
          (id, room_id, name, bar_cents, currency, is_refundable,
-          booking_fee_rate, min_stay, is_active)
-       values ($1, $2, 'Flexible', $3, 'EUR', true, 0, 1, true)
+          min_stay, is_active)
+       values ($1, $2, 'Flexible', $3, 'EUR', true, 1, true)
        on conflict (id) do update set
          bar_cents = excluded.bar_cents,
          is_refundable = true,
-         booking_fee_rate = 0,
          updated_at = now()`,
       [DEMO_RATE_PLAN_ID, ROOM_ID, PRICE_PER_NIGHT],
     );

@@ -135,12 +135,7 @@ export const properties = pgTable(
      * guest price. The one authoritative rate: checkout reads it per property.
      */
     commissionRate: numeric("commission_rate", { precision: 5, scale: 4 }).notNull().default("0.045"),
-    /**
-     * Informational only. Rates are entered tax-inclusive (every organisation
-     * confirms it before it can set a price), so this must never be added to
-     * a guest price. Checkout deliberately does not read it.
-     */
-    taxRate: numeric("tax_rate", { precision: 5, scale: 4 }).notNull().default("0.00"),
+    // tax_rate: no longer read or written; dropped by a later migration (expand/contract).
     isActive: boolean("is_active").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -290,7 +285,7 @@ export const ratePlans = pgTable(
     currency: char("currency", { length: 3 }).notNull().default("EUR"),
     /** true = follows the property's cancellation tier; false = a Non-refundable rate (0027). */
     isRefundable: boolean("is_refundable").notNull(),
-    bookingFeeRate: numeric("booking_fee_rate", { precision: 5, scale: 4 }).notNull().default("0.00"),
+    // booking_fee_rate: no longer read or written; dropped by a later migration (expand/contract).
     minStay: integer("min_stay").notNull().default(1),
     maxStay: integer("max_stay"),
     /** "Book at least N days before arrival". NULL or 0 = same day. */

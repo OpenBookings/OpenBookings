@@ -80,6 +80,31 @@ describeWithDb("availability against Postgres", () => {
     return row.id;
   }
 
+  test("a rate's booking window counts from today at the hotel", async () => {
+    const reasonsAt = async (now: string) =>
+      (await loadStayAvailability(db, { propertyId: ids.propertyId, checkIn: CHECK_IN, checkOut: CHECK_OUT, now: new Date(now) }))[0]
+        .ratePlans[0].reasons;
+    await db.query(`UPDATE properties SET timezone = 'Europe/Amsterdam' WHERE id = $1`, [ids.propertyId]);
+    await db.query(`UPDATE rate_plans SET min_advance_booking = 14, max_advance_booking = 30 WHERE id = $1`, [ids.ratePlanId]);
+    expect(await reasonsAt("2031-10-27T10:00:00Z")).toEqual([]); // 14 days before
+    // 23:30 UTC is already the 28th in Amsterdam: 13 days before.
+    expect(await reasonsAt("2031-10-27T23:30:00Z")).toEqual(["min_advance"]);
+    expect(await reasonsAt("2031-10-11T10:00:00Z")).toEqual([]); // 30 days before
+    expect(await reasonsAt("2031-10-10T10:00:00Z")).toEqual(["max_advance"]);
+  });
+
+  test("of two stay rules over the same date, the one set last applies", async () => {
+    // Inserted newest first, so neither order on disk nor id decides.
+    await db.query(
+      `INSERT INTO rate_plan_restrictions (rate_plan_id, start_date, end_date, min_stay, created_at) VALUES
+         ($1, $2, $2, 2, '2031-09-02T00:00:00Z'), ($1, $2, $2, 7, '2031-09-01T00:00:00Z'), ($1, $2, $2, 6, '2031-08-01T00:00:00Z')`,
+      [ids.ratePlanId, CHECK_IN],
+    );
+    expect((await stay())[0].ratePlans[0].reasons).toEqual([]);
+    await db.query(`UPDATE rate_plan_restrictions SET created_at = '2031-09-03T00:00:00Z' WHERE rate_plan_id = $1 AND min_stay = 6`, [ids.ratePlanId]);
+    expect((await stay())[0].ratePlans[0].reasons).toEqual(["min_stay"]);
+  });
+
   test("host number is the total", async () => {
     await db.query(`UPDATE rooms SET total_units = 10 WHERE id = $1`, [ids.roomId]);
     await db.query(

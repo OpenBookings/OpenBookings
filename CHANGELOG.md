@@ -121,6 +121,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   deleted by migration 0076; hosts sign in with a passkey or an email link to the same address.
 - The Docker layer cache in the image registry (a `buildcache` tag per image). Saving it took
   longer than the dependency install it skipped, and it was never pruned.
+- The unused `limited` cancellation tier from the database enums (migration 0077). The code no
+  longer reads or writes `properties.tax_rate` or `rate_plans.booking_fee_rate`; a later migration
+  drops both columns.
 - Renovate configuration (replaced by Dependabot).
 - The internal design notes under `docs/` (still available in the git history).
 
