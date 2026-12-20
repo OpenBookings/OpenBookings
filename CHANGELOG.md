@@ -59,6 +59,10 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Changed
 
+- Privacy Policy 2026-12-18: states that support conversations are deleted 2 years after the
+  last message, as the support-conversation-retention job already does.
+- The cron routes' comments no longer show Google Cloud Scheduler commands; they point to the
+  self-hosting page that lists every job.
 - CI builds each image once. The merge queue builds and pushes the affected apps for the exact
   commit main moves to, and the push to main reuses those images instead of building them again
   (it still builds any the queue did not). Which apps a change affects comes from Turborepo's
@@ -104,6 +108,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   deleted by migration 0076; hosts sign in with a passkey or an email link to the same address.
 - The Docker layer cache in the image registry (a `buildcache` tag per image). Saving it took
   longer than the dependency install it skipped, and it was never pruned.
+- The unused `limited` cancellation tier from the database enums (migration 0077). The code no
+  longer reads or writes `properties.tax_rate` or `rate_plans.booking_fee_rate`; a later migration
+  drops both columns.
 - Renovate configuration (replaced by Dependabot).
 - The internal design notes under `docs/` (still available in the git history).
 

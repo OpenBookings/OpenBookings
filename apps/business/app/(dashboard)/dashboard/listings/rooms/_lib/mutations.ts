@@ -832,11 +832,11 @@ export async function duplicateRate(
     `INSERT INTO rate_plans
        (room_id, name, description, includes_breakfast, includes_lunch, includes_dinner,
         extras, other_inclusion, min_advance_booking, max_advance_booking,
-        bar_cents, currency, is_refundable, booking_fee_rate, min_stay, max_stay,
+        bar_cents, currency, is_refundable, min_stay, max_stay,
         is_active, sort_order)
      SELECT room_id, $2, description, includes_breakfast, includes_lunch, includes_dinner,
             extras, other_inclusion, min_advance_booking, max_advance_booking,
-            bar_cents, currency, is_refundable, booking_fee_rate, min_stay, max_stay,
+            bar_cents, currency, is_refundable, min_stay, max_stay,
             false,
             (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM rate_plans WHERE room_id = src.room_id)
      FROM rate_plans src
