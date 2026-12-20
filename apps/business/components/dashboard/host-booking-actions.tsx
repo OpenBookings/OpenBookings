@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { LifecycleResult } from "@openbookings/db/booking-lifecycle";
 import { formatCents, parseEuroInput } from "@openbookings/pricing/money";
-import { NO_SHOW_HOST_LINE } from "@openbookings/pricing";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -27,6 +26,7 @@ import {
   hostMarkCheckedIn,
   hostMarkNoShow,
   hostPreviewEarlyDeparture,
+  hostPreviewNoShow,
   hostRecordEarlyDeparture,
   hostRetryRefunds,
 } from "@/lib/reservations/actions";
@@ -144,15 +144,7 @@ export function HostBookingActions({ reservation }: { reservation: HostReservati
 
         <AlertDialog open={pending !== null} onOpenChange={(open) => !open && !busy && setPending(null)}>
           <AlertDialogContent>
-            {pending?.kind === "no_show" && (
-              <Confirm
-                title="Mark as no-show?"
-                body={`${NO_SHOW_HOST_LINE} This can't be undone.`}
-                action="Mark no-show"
-                busy={busy}
-                onConfirm={() => perform(() => hostMarkNoShow(reservation.id), "Marked as no-show")}
-              />
-            )}
+            {pending?.kind === "no_show" && <NoShow reservation={reservation} busy={busy} perform={perform} />}
             {pending?.kind === "cancel" && <CancelRooms reservation={reservation} busy={busy} perform={perform} />}
             {pending?.kind === "early_departure" && (
               <EarlyDeparture reservation={reservation} busy={busy} perform={perform} />
@@ -216,51 +208,127 @@ function Confirm(props: {
 
 type Perform = (act: () => Promise<LifecycleResult>, success: string) => Promise<void>;
 
-function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
-  // Any night but the last: leaving after the last night is just checking out.
-  const nights = reservation.rooms.find((r) => !r.cancelledAt)?.nights.slice(0, -1) ?? [];
-  const [lastNight, setLastNight] = React.useState(nights[0] ?? "");
-  // Keyed by night, so a stale answer for a previous pick is never shown.
-  const [preview, setPreview] = React.useState<{ night: string; totalCents: number } | null>(null);
-  const refundCents = preview?.night === lastNight ? preview.totalCents : null;
+/**
+ * The room price is kept; the tourist tax goes back as the booking's rules say
+ * (Annex B B.5.1). The button names the refund, once the server has worked it out.
+ */
+function NoShow({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
+  const [refundCents, setRefundCents] = React.useState<number | null>(null);
 
   React.useEffect(() => {
-    if (!lastNight) return;
     let live = true;
-    void runAction(() => hostPreviewEarlyDeparture(reservation.id, lastNight)).then((outcome) => {
+    void runAction(() => hostPreviewNoShow(reservation.id)).then((outcome) => {
       if (!live) return;
-      // No answer: the button stays disabled rather than offering a guessed refund.
       if (!outcome.ok) return void toast.error("Couldn't work out the refund", { description: outcome.message });
-      setPreview({ night: lastNight, totalCents: outcome.value?.totalCents ?? 0 });
+      setRefundCents(outcome.value?.totalCents ?? 0);
     });
     return () => {
       live = false;
     };
-  }, [reservation.id, lastNight]);
+  }, [reservation.id]);
+
+  return (
+    <Confirm
+      title="Mark as no-show?"
+      body={`${reservation.noShowLine} This can't be undone.`}
+      action={refundCents ? `Mark no-show and refund ${refundText(refundCents)}` : "Mark no-show"}
+      busy={busy}
+      disabled={refundCents === null}
+      onConfirm={() => perform(() => hostMarkNoShow(reservation.id), "Marked as no-show")}
+    />
+  );
+}
+
+/**
+ * Annex B B.5.2: the hotel decides how much of the unused nights' room price
+ * to refund, nothing by default. Their tourist tax follows the booking's rules.
+ * A member without the refund grant records the departure only: the server
+ * refuses an amount from them.
+ */
+function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
+  // Any night but the last: leaving after the last night is just checking out.
+  const nights = reservation.rooms.find((r) => !r.cancelledAt)?.nights.slice(0, -1) ?? [];
+  const [lastNight, setLastNight] = React.useState(nights[0] ?? "");
+  const [amount, setAmount] = React.useState("");
+  const canChoose = reservation.canChooseRoomRefund;
+  // Blank = the least the booking's rules allow (nothing, unless it was booked under the old rules).
+  const blank = amount.trim() === "";
+  const typed = parseEuroInput(amount);
+  const readable = blank || typed.ok;
+  // Keyed by night and amount, so a stale answer for a previous pick is never shown.
+  const [preview, setPreview] = React.useState<{
+    key: string;
+    totalCents: number;
+    range: { minCents: number; maxCents: number } | null;
+  } | null>(null);
+  const key = `${lastNight}|${amount.trim()}`;
+  const current = preview?.key === key ? preview : null;
+  const range = current?.range ?? null;
+  const inRange =
+    range !== null && (blank || (typed.ok && typed.cents >= range.minCents && typed.cents <= range.maxCents));
+
+  React.useEffect(() => {
+    if (!lastNight || !readable) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      void runAction(() => hostPreviewEarlyDeparture(reservation.id, lastNight, amount)).then((outcome) => {
+        if (!live) return;
+        // No answer: the button stays disabled rather than offering a guessed refund.
+        if (!outcome.ok) return void toast.error("Couldn't work out the refund", { description: outcome.message });
+        setPreview({ key: `${lastNight}|${amount.trim()}`, totalCents: outcome.value?.totalCents ?? 0, range: outcome.value?.range ?? null });
+      });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [reservation.id, lastNight, amount, readable]);
 
   return (
     <Confirm
       title="Guest left early?"
-      body="Pick the last night they stayed. The nights after it are refunded by the booking's cancellation policy, and the tourist tax for them in full."
-      action={refundCents === null ? "Record departure" : `Record and refund ${refundText(refundCents)}`}
+      body={
+        canChoose
+          ? "Pick the last night they stayed. You decide how much of the nights after it to refund. Their tourist tax goes back as the booking's rules say."
+          : "Pick the last night they stayed. The guest gets back what the booking's rules say. A manager can refund more."
+      }
+      action={current && inRange ? `Record and refund ${refundText(current.totalCents)}` : "Record departure"}
       busy={busy}
-      disabled={!lastNight || refundCents === null}
+      disabled={!lastNight || !current || !inRange}
       onConfirm={() =>
-        perform(() => hostRecordEarlyDeparture(reservation.id, lastNight), "Early departure recorded")
+        perform(() => hostRecordEarlyDeparture(reservation.id, lastNight, amount), "Early departure recorded")
       }
     >
-      <Select value={lastNight} onValueChange={setLastNight}>
-        <SelectTrigger aria-label="Last night stayed">
-          <SelectValue placeholder="Last night stayed" />
-        </SelectTrigger>
-        <SelectContent>
-          {nights.map((n) => (
-            <SelectItem key={n} value={n}>
-              Night of {nightLabel.format(new Date(`${n}T00:00:00Z`))}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <div className="flex flex-col gap-2">
+        <Select value={lastNight} onValueChange={setLastNight}>
+          <SelectTrigger aria-label="Last night stayed">
+            <SelectValue placeholder="Last night stayed" />
+          </SelectTrigger>
+          <SelectContent>
+            {nights.map((n) => (
+              <SelectItem key={n} value={n}>
+                Night of {nightLabel.format(new Date(`${n}T00:00:00Z`))}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {canChoose && (
+          <Input
+            inputMode="decimal"
+            placeholder={range && range.minCents > 0 ? `${refundText(range.minCents)} unless you refund more` : "Room price to refund, in € (optional)"}
+            aria-label="Room price to refund in euros"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        )}
+        {canChoose && range && (
+          <p className="text-xs text-muted-foreground">
+            {range.minCents > 0
+              ? `Booked under the old rules: at least ${refundText(range.minCents)}, up to ${refundText(range.maxCents)}.`
+              : `Up to ${refundText(range.maxCents)}, the room price of the nights not stayed.`}
+          </p>
+        )}
+      </div>
     </Confirm>
   );
 }

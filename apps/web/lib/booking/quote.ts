@@ -240,6 +240,7 @@ tax AS (
     'charges',        t.charges,
     'childrenExempt', t.children_exempt,
     'infantsTaxed',   t.infants_taxed,
+    'taxesUnstayedNights', t.taxes_unstayed_nights,
     'maxNights',      t.max_nights
   ) ORDER BY t.effective_from), '[]'::jsonb) AS rules
   FROM tourist_tax_rules t

@@ -11,14 +11,27 @@ export type Queryable = {
  * is rounded down to the cent and the leftover goes on the first night (always
  * stayed, as in `touristTaxByNight`), so no night goes negative and the nights
  * add up to `totalCents` exactly. No tax on any night: all of it on the first.
+ *
+ * A night's `unstayedTaxCents` (the part the town charges even when the night
+ * isn't stayed) scales with it, rounded down, and never exceeds the night's tax.
  */
-function fitTouristTax<N extends { touristTaxCents: number }>(nights: N[], totalCents: number): N[] {
+function fitTouristTax<N extends { touristTaxCents: number; unstayedTaxCents?: number }>(
+  nights: N[],
+  totalCents: number,
+): N[] {
   if (nights.length === 0) return nights;
   const cents = nights.map((n) => n.touristTaxCents);
   const ruledCents = cents.reduce((sum, c) => sum + c, 0);
   const fitted = ruledCents === 0 ? cents.map(() => 0) : cents.map((c) => Math.floor((c * totalCents) / ruledCents));
   fitted[0] += totalCents - fitted.reduce((sum, c) => sum + c, 0);
-  return nights.map((n, i) => ({ ...n, touristTaxCents: fitted[i] }));
+  return nights.map((n, i) => {
+    if (!n.unstayedTaxCents) return { ...n, touristTaxCents: fitted[i] };
+    const unstayed =
+      n.touristTaxCents > 0
+        ? Math.min(fitted[i], Math.floor((n.unstayedTaxCents * fitted[i]) / n.touristTaxCents))
+        : 0;
+    return { ...n, touristTaxCents: fitted[i], unstayedTaxCents: unstayed };
+  });
 }
 
 type ReservationRow = {
@@ -90,6 +103,7 @@ export async function confirmBookingPolicy(
                 'charges', t.charges,
                 'childrenExempt', t.children_exempt,
                 'infantsTaxed', t.infants_taxed,
+                'taxesUnstayedNights', t.taxes_unstayed_nights,
                 'maxNights', t.max_nights
               ) ORDER BY t.effective_from)
               FROM tourist_tax_rules t WHERE t.property_id = p.id

@@ -2,7 +2,7 @@ import { cdnImageUrl } from "@openbookings/images";
 import {
   LogIn, LogOut, Clock, XCircle, CreditCard, Baby, BedDouble, AlertCircle, Dog, Info,
 } from "lucide-react";
-import { AGE_RANGES, EARLY_DEPARTURE_LINE, NO_SHOW_LINE, TIER_LABELS, TIER_SUMMARIES } from "@openbookings/pricing";
+import { AGE_RANGES, POLICY_VERSION, policyRuleLines, TIER_LABELS, TIER_SUMMARIES } from "@openbookings/pricing";
 import type { HotelPageData } from "@/app/api/query/pr/route";
 import { businessDetails } from "@/lib/business-details";
 import { BusinessDetailsButton } from "./BusinessDetailsButton";
@@ -11,6 +11,7 @@ export function PoliciesSection({
   hotel,
   hasNonRefundable,
   infantsPayTouristTax,
+  taxesUnstayedNights = false,
   extras,
 }: {
   hotel: HotelPageData;
@@ -18,6 +19,8 @@ export function PoliciesSection({
   hasNonRefundable: boolean;
   /** A tourist tax rule here, in force or still to start, counts infants per person. */
   infantsPayTouristTax: boolean;
+  /** A tourist tax rule here, in force or still to start, also taxes nights paid for but not stayed. */
+  taxesUnstayedNights?: boolean;
   /** Whether any room offers cots, or extra beds. Each room sets its own. */
   extras: { cots: boolean; extraBeds: boolean };
 }) {
@@ -38,11 +41,13 @@ export function PoliciesSection({
 
   // Entries cached before 0027 have no tier; Standard is what 0027 defaults to.
   const tier = hotel.cancellation_tier ?? "standard";
+  // What a booking made now gets (Annex B B.5.1–B.5.3), before the guest books (CRD art. 6).
+  const rules = policyRuleLines(POLICY_VERSION, { taxesUnstayedNights });
   const cancellation = [
     {
       Icon: XCircle,
       title: `Cancellation · ${TIER_LABELS[tier]}`,
-      body: `${TIER_SUMMARIES[tier]} ${EARLY_DEPARTURE_LINE} ${NO_SHOW_LINE} Exact dates are shown at checkout.`,
+      body: `${TIER_SUMMARIES[tier]} ${rules.earlyDeparture} ${rules.noShow} ${rules.touristTax} Exact dates are shown at checkout.`,
     },
     ...(hasNonRefundable
       ? [

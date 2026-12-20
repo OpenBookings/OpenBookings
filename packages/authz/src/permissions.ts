@@ -16,11 +16,12 @@ import {
  *
  * Bookings are split by how much trust an action needs:
  * - `operate`: day-of-stay work (check-in, no-show, early departure). Any
- *   refund that follows comes from the booking's cancellation policy.
+ *   refund that follows comes from the booking's cancellation policy;
+ *   choosing a room refund on an early departure also needs `refund`.
  * - `cancel`: cancel rooms or the whole booking. A host cancellation
  *   refunds the guest in full, whatever the policy.
- * - `refund`: money back at the host's discretion (goodwill). Owner and
- *   general manager only.
+ * - `refund`: money back at the host's discretion (goodwill, or the room
+ *   price of unused nights). Owners, general managers and managers.
  *
  * NOTE: `better-auth/plugins/access` and `.../organization/access` are pure
  * data modules — importing them pulls no Better Auth server code, so this

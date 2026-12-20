@@ -32,6 +32,8 @@ export function checkoutCancellationTerms(i: {
   checkInTime: string | null;
   arrivalDate: string;
   now: Date;
+  /** The town also taxes nights paid for but not stayed, on a night of this stay (a tourist tax rule says so). */
+  taxesUnstayedNights?: boolean;
 }): CheckoutCancellationTerms {
   const tier = snapshotTier(i.propertyTier, i.isRefundable);
   const snapshot = buildPolicySnapshot({
@@ -44,8 +46,8 @@ export function checkoutCancellationTerms(i: {
   return {
     cancellationTier: tier,
     tierLabel: TIER_LABELS[tier],
-    policyLines: describePolicy(snapshot, i.timeZone, i.now),
-    steps: describePolicySteps(snapshot, i.timeZone, i.now),
+    policyLines: describePolicy(snapshot, i.timeZone, i.now, { taxesUnstayedNights: i.taxesUnstayedNights }),
+    steps: describePolicySteps(snapshot, i.timeZone, i.now, { taxesUnstayedNights: i.taxesUnstayedNights }),
     requiresNonRefundableConsent: tier === 'non_refundable',
   };
 }

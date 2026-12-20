@@ -8,6 +8,7 @@ import {
   TIER_LABELS,
   TIER_SUMMARIES,
   TOURIST_TAX_LINE,
+  UNSTAYED_TAX_EXCEPTION_LINE,
 } from "@openbookings/pricing";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -40,7 +41,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
         ))}
         <li>{EARLY_DEPARTURE_LINE}</li>
         <li>
-          {TOURIST_TAX_LINE} {NO_SHOW_LINE}
+          {NO_SHOW_LINE} {TOURIST_TAX_LINE} {UNSTAYED_TAX_EXCEPTION_LINE}
         </li>
       </ul>
     ),

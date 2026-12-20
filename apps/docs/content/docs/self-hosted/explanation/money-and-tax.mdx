@@ -33,7 +33,11 @@ Each property has a tier: **Flex** (free cancellation until 24 hours before arri
 **Standard** (free until 7 days before). A rate plan can be **non-refundable**, which overrides
 the tier. When a booking is paid, the exact deadlines are worked out in the property's time zone
 and stored on each reservation, so a later change to the policy never changes an existing booking.
-A no-show keeps the full amount, tax included.
+A no-show keeps the room price and refunds the tourist tax. On an early departure the hotel
+chooses how much of the unused nights' room price to refund; their tourist tax is refunded. A
+tourist tax rule can say the town also taxes nights paid for but not stayed
+(`taxes_unstayed_nights`): then each night's `unstayedTaxCents` is kept, in proportion to the room
+price kept. Bookings stored with an older `policy_version` keep the rules they were made under.
 
 ## Reporting
 

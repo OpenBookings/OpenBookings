@@ -6,7 +6,7 @@ import { parseReferencePrefix } from "./reference-prefix";
 
 export { parseReferencePrefix };
 import { toHostReservation, type HostReservation, type HostReservationRow } from "./shape";
-import { actionsForViewer, viewerCanRetryRefunds } from "./permissions";
+import { actionsForViewer, viewerCanChooseRoomRefund, viewerCanRetryRefunds } from "./permissions";
 
 /** Bookings that ended more than this many days ago drop off the list. */
 const PAST_DAYS = 30;
@@ -86,6 +86,7 @@ const hostBookingsSql = (testing: boolean, counted = false) => `
         'cancellation_tier', r.cancellation_tier,
         'check_in_at', r.check_in_at,
         'full_refund_until', r.full_refund_until,
+        'policy_version', r.policy_version,
         'nights', r.nights,
         'cancelled_at', r.cancelled_at
       ) ORDER BY r.created_at, r.id)
@@ -131,6 +132,7 @@ function forViewer(rows: ViewerRow[], now: Date): HostReservation[] {
       ...reservation,
       actions: actionsForViewer(reservation.actions, viewer),
       canRetryRefunds: viewerCanRetryRefunds(viewer),
+      canChooseRoomRefund: viewerCanChooseRoomRefund(viewer),
     };
   });
 }

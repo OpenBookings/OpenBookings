@@ -13,6 +13,9 @@ import {
   comparableRefundableCents,
   recommendedNonRefundableMaxCents,
   POLICY_VERSION,
+  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
+  earlyDepartureRange,
+  isLegacyPolicy,
   snapshotTier,
   type CancellationTier,
   type NightValue,
@@ -103,7 +106,7 @@ describe("buildPolicySnapshot", () => {
 
   test("records the policy version", () => {
     expect(snapshot("flex").policyVersion).toBe(POLICY_VERSION);
-    expect(POLICY_VERSION).toBe("annex-b-2026-10-30-rev3");
+    expect(POLICY_VERSION).toBe("annex-b-2026-12-18-rev4");
   });
 
   test("Flex: free cancellation until 24 hours before check-in", () => {
@@ -155,10 +158,47 @@ describe("calculateRefund — the Annex B worked examples", () => {
   });
 });
 
+/** A booking made under Annex B rev. 3, before 18 Dec 2026: the rules it was made under still apply. */
+const REV3 = "annex-b-2026-10-30-rev3";
+const legacy = (tier: CancellationTier): PolicySnapshot => ({ ...snapshot(tier), policyVersion: REV3 });
+
+/** Nights in a town that also taxes nights paid for but not stayed (Berlin): all of their tax. */
+const taxedUnstayed = (nights: NightValue[]): NightValue[] =>
+  nights.map((n) => ({ ...n, unstayedTaxCents: n.touristTaxCents }));
+
+describe("isLegacyPolicy", () => {
+  test("rev. 2 and rev. 3 bookings, and ones without a version, keep the old rules", () => {
+    expect(isLegacyPolicy(REV3)).toBe(true);
+    expect(isLegacyPolicy("annex-b-2026-10-30-rev2")).toBe(true);
+    expect(isLegacyPolicy("")).toBe(true);
+    expect(isLegacyPolicy(POLICY_VERSION)).toBe(false);
+  });
+});
+
 describe("calculateRefund — no-shows", () => {
   for (const tier of ["flex", "standard", "non_refundable"] as const) {
-    test(`${tier}: a no-show gets nothing back, tourist tax included`, () => {
+    test(`${tier}: a no-show keeps the room price and gets the tourist tax back`, () => {
       const result = calculateRefund(snapshot(tier), FIVE_NIGHTS, { kind: "no_show" });
+      expect(result.refund).toEqual({ accommodationCents: 0, touristTaxCents: 1500, totalCents: 1500 });
+      expect(result.retained).toEqual({ accommodationCents: 50000, touristTaxCents: 0, totalCents: 50000 });
+      expect(result.rule).toBe("no_show");
+    });
+  }
+
+  test("where the town also taxes nights not stayed, the tourist tax is kept too", () => {
+    const result = calculateRefund(snapshot("flex"), taxedUnstayed(FIVE_NIGHTS), { kind: "no_show" });
+    expect(result.refund.totalCents).toBe(0);
+    expect(result.retained.totalCents).toBe(51500);
+  });
+
+  test("only the part of each night's tax the town charges on nights not stayed is kept", () => {
+    const nights = FIVE_NIGHTS.map((n, i) => ({ ...n, unstayedTaxCents: i === 0 ? 300 : 0 }));
+    expect(calculateRefund(snapshot("flex"), nights, { kind: "no_show" }).refund.touristTaxCents).toBe(1200);
+  });
+
+  for (const tier of ["flex", "standard", "non_refundable"] as const) {
+    test(`${tier}, booked under rev. 3: nothing back, tourist tax included`, () => {
+      const result = calculateRefund(legacy(tier), FIVE_NIGHTS, { kind: "no_show" });
       expect(result.refund.totalCents).toBe(0);
       expect(result.retained.totalCents).toBe(51500);
       expect(result.rule).toBe("no_show");
@@ -189,36 +229,89 @@ describe("calculateRefund — deadlines", () => {
   });
 });
 
-describe("calculateRefund — early departure (one rule for every tier)", () => {
+describe("calculateRefund — early departure: the hotel decides", () => {
   const TEN_NIGHTS = nightsFrom(ARRIVAL, 10);
-  const afterNight = (n: number) => ({ kind: "early_departure" as const, lastNightStayed: TEN_NIGHTS[n - 1].date });
+  const afterNight = (n: number, roomRefundCents?: number) => ({
+    kind: "early_departure" as const,
+    lastNightStayed: TEN_NIGHTS[n - 1].date,
+    ...(roomRefundCents === undefined ? {} : { roomRefundCents }),
+  });
 
   for (const tier of ["flex", "standard", "non_refundable"] as const) {
-    test(`${tier}: leaves after night 2 of 10 — night 10 and the tax for nights 3–10 come back`, () => {
+    test(`${tier}: leaves after night 2 of 10 — by default only the tax for nights 3–10 comes back`, () => {
       const result = calculateRefund(snapshot(tier), TEN_NIGHTS, afterNight(2));
-      expect(result.refund).toEqual({ accommodationCents: 10000, touristTaxCents: 2400, totalCents: 12400 });
+      expect(result.refund).toEqual({ accommodationCents: 0, touristTaxCents: 2400, totalCents: 2400 });
+      expect(result.retained.accommodationCents).toBe(100000);
       expect(result.rule).toBe("early_departure");
     });
   }
 
-  test("seven or fewer unused nights: only their tourist tax comes back", () => {
-    const result = calculateRefund(snapshot("flex"), nightsFrom(ARRIVAL, 4), {
-      kind: "early_departure",
-      lastNightStayed: "2026-11-10",
+  test("the hotel refunds what it chooses of the unused nights, the last nights first", () => {
+    const result = calculateRefund(snapshot("standard"), TEN_NIGHTS, afterNight(2, 25000));
+    expect(result.refund).toEqual({ accommodationCents: 25000, touristTaxCents: 2400, totalCents: 27400 });
+    expect(result.nightsRefunded.map((n) => n.share)).toEqual([0, 0, 0, 0, 0, 0.5, 1, 1]);
+  });
+
+  test("never more than the unused nights cost, never less than nothing", () => {
+    expect(calculateRefund(snapshot("flex"), TEN_NIGHTS, afterNight(2, 999999)).refund.accommodationCents).toBe(80000);
+    expect(calculateRefund(snapshot("flex"), TEN_NIGHTS, afterNight(2, -500)).refund.accommodationCents).toBe(0);
+  });
+
+  test("where the town taxes nights not stayed, only the refunded nights get their tax back", () => {
+    const nights = taxedUnstayed(TEN_NIGHTS);
+    expect(calculateRefund(snapshot("flex"), nights, afterNight(2)).refund.touristTaxCents).toBe(0);
+    // Two and a half nights refunded: their tax back, the half night's tax by half, rounded for the guest.
+    const result = calculateRefund(snapshot("flex"), nights, afterNight(2, 25000));
+    expect(result.refund).toEqual({ accommodationCents: 25000, touristTaxCents: 750, totalCents: 25750 });
+    expect(calculateRefund(snapshot("flex"), nights, afterNight(2, 80000)).refund.touristTaxCents).toBe(2400);
+  });
+
+  test("earlyDepartureRange: from nothing up to the unused nights' room price", () => {
+    expect(earlyDepartureRange(snapshot("flex"), TEN_NIGHTS, TEN_NIGHTS[1].date)).toEqual({ minCents: 0, maxCents: 80000 });
+  });
+
+  describe("booked under rev. 3: the next 7 unused nights are kept", () => {
+    for (const tier of ["flex", "standard", "non_refundable"] as const) {
+      test(`${tier}: leaves after night 2 of 10 — night 10 and the tax for nights 3–10 come back`, () => {
+        const result = calculateRefund(legacy(tier), TEN_NIGHTS, afterNight(2));
+        expect(result.refund).toEqual({ accommodationCents: 10000, touristTaxCents: 2400, totalCents: 12400 });
+        expect(result.rule).toBe("early_departure");
+      });
+    }
+
+    test("seven or fewer unused nights: only their tourist tax comes back", () => {
+      const result = calculateRefund(legacy("flex"), nightsFrom(ARRIVAL, 4), {
+        kind: "early_departure",
+        lastNightStayed: "2026-11-10",
+      });
+      expect(result.refund).toEqual({ accommodationCents: 0, touristTaxCents: 900, totalCents: 900 });
+      expect(result.nightsRefunded).toEqual([
+        { date: "2026-11-11", share: 0 },
+        { date: "2026-11-12", share: 0 },
+        { date: "2026-11-13", share: 0 },
+      ]);
     });
-    expect(result.refund).toEqual({ accommodationCents: 0, touristTaxCents: 900, totalCents: 900 });
-    expect(result.nightsRefunded).toEqual([
-      { date: "2026-11-11", share: 0 },
-      { date: "2026-11-12", share: 0 },
-      { date: "2026-11-13", share: 0 },
-    ]);
+
+    test("the hotel may refund more than the old rule, never less", () => {
+      expect(calculateRefund(legacy("flex"), TEN_NIGHTS, afterNight(2, 0)).refund.accommodationCents).toBe(10000);
+      expect(calculateRefund(legacy("flex"), TEN_NIGHTS, afterNight(2, 30000)).refund.accommodationCents).toBe(30000);
+      expect(earlyDepartureRange(legacy("flex"), TEN_NIGHTS, TEN_NIGHTS[1].date)).toEqual({ minCents: 10000, maxCents: 80000 });
+    });
+
+    test("the unused nights' tax always comes back, whatever the town", () => {
+      expect(calculateRefund(legacy("flex"), taxedUnstayed(TEN_NIGHTS), afterNight(2)).refund.touristTaxCents).toBe(2400);
+    });
+
+    test(`${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights were kept`, () => {
+      expect(LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS).toBe(7);
+    });
   });
 });
 
 describe("calculateRefund — money in whole cents", () => {
   test("no float drift on odd prices", () => {
     const nights = nightsFrom(ARRIVAL, 10, 3333, 0);
-    const result = calculateRefund(snapshot("flex"), nights, { kind: "early_departure", lastNightStayed: nights[0].date });
+    const result = calculateRefund(legacy("flex"), nights, { kind: "early_departure", lastNightStayed: nights[0].date });
     expect(result.refund.accommodationCents).toBe(6666);
     expect(result.retained.accommodationCents).toBe(26664);
   });
@@ -436,6 +529,15 @@ describe("reservationPolicy", () => {
       { date: "2026-11-10", priceCents: 10000, touristTaxCents: 600 },
       { date: "2026-11-11", priceCents: 10000, touristTaxCents: 600 },
       { date: "2026-11-12", priceCents: 10000, touristTaxCents: 600 },
+    ]);
+  });
+
+  test("and, where the town taxes nights not stayed, the part of the tax owed on them", () => {
+    const rules = input.touristTaxRules.map((r) => ({ ...r, taxesUnstayedNights: true }));
+    expect(reservationPolicy({ ...input, touristTaxRules: rules }).nights).toEqual([
+      { date: "2026-11-10", priceCents: 10000, touristTaxCents: 600, unstayedTaxCents: 600 },
+      { date: "2026-11-11", priceCents: 10000, touristTaxCents: 600, unstayedTaxCents: 600 },
+      { date: "2026-11-12", priceCents: 10000, touristTaxCents: 600, unstayedTaxCents: 600 },
     ]);
   });
 });
