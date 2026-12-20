@@ -49,9 +49,10 @@ import { cn } from "@/lib/utils";
 import type { RatePlanRecord } from "../../_lib/types";
 import { RateSheet } from "../rate-sheet";
 import { NonRefundableConfirmDialog } from "../../../_components/non-refundable-check";
-import { setBaseRate } from "../../../rates-availability/_lib/actions";
+import { PriceHistorySheet } from "../../../_components/price-history-sheet";
+import { saveRecommendedPrice } from "../../../_components/recommended-price";
+import { LowestPrice } from "../lowest-price";
 import type { NonRefundableWarning } from "../../_lib/refundable-guard";
-import { centsToInput } from "@openbookings/pricing/money";
 import type { RoomSectionProps } from "./props";
 import { runAction } from "@/lib/run-action";
 
@@ -60,7 +61,7 @@ import { runAction } from "@/lib/run-action";
  * section has no footer. The Sheet is addressed by `?rate=<id>` or
  * `?rate=new`, which makes it linkable and lets it survive a refresh.
  */
-export function RatesSection({ data }: RoomSectionProps) {
+export function RatesSection({ data, managed = false }: RoomSectionProps) {
   const { room, rates } = data;
   const router = useRouter();
   const pathname = usePathname();
@@ -185,6 +186,8 @@ export function RatesSection({ data }: RoomSectionProps) {
           </Alert>
         )}
 
+        <LowestPrice key={room.minPriceCents} roomId={room.id} cents={room.minPriceCents} managed={managed} />
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href={pricingHref}
@@ -193,12 +196,15 @@ export function RatesSection({ data }: RoomSectionProps) {
             Pricing is set in R&amp;A
             <ArrowRightIcon className="size-3.5" aria-hidden />
           </Link>
-          <ViewOnlyHint>
-            <Button size="sm" disabled={!canEdit} onClick={() => setRateParam("new")}>
-              <PlusIcon />
-              Add rate
-            </Button>
-          </ViewOnlyHint>
+          <div className="flex items-center gap-2">
+            <PriceHistorySheet roomId={room.id} roomName={room.name} managed={managed} />
+            <ViewOnlyHint>
+              <Button size="sm" disabled={!canEdit} onClick={() => setRateParam("new")}>
+                <PlusIcon />
+                Add rate
+              </Button>
+            </ViewOnlyHint>
+          </div>
         </div>
 
         <div className="overflow-hidden rounded-xl border">
@@ -381,7 +387,7 @@ export function RatesSection({ data }: RoomSectionProps) {
         onUsePrice={async (cents) => {
           if (!asking) return;
           setAnswering(true);
-          const outcome = await runAction(() => setBaseRate({ ratePlanId: asking.rate.id, bar: centsToInput(cents) }), {
+          const outcome = await runAction(() => saveRecommendedPrice(asking.rate.id, cents, asking.rate.barCents), {
             onSettled: () => setAnswering(false),
           });
           const priced = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);

@@ -38,6 +38,7 @@ import {
   NonRefundableHint,
   NonRefundableNote,
 } from "../../_components/non-refundable-check";
+import { PriceChangeDialog, priceQuestion, type PriceQuestion } from "../../_components/price-change-dialog";
 import {
   nonRefundableStanding,
   nonRefundableWarnings,
@@ -77,6 +78,8 @@ function useAction(onDone: () => void) {
   // Annex B B.4: a price the server wants confirmed. Not an error: the host
   // is asked, and answers with "Save anyway" or a lower price.
   const [warnings, setWarnings] = React.useState<NonRefundableWarning[] | null>(null);
+  // Likewise a price that moves a lot.
+  const [question, setQuestion] = React.useState<PriceQuestion | null>(null);
 
   const run = async (action: () => Promise<ActionResult>) => {
     setPending(true);
@@ -84,8 +87,10 @@ function useAction(onDone: () => void) {
     try {
       const result = await action();
       setWarnings(!result.ok && result.code === "non_refundable" ? (result.warnings ?? null) : null);
+      const asked = priceQuestion(result);
+      setQuestion(asked);
       if (result.ok) onDone();
-      else if (result.code !== "non_refundable") setError(result.error);
+      else if (result.code !== "non_refundable" && !asked) setError(result.error);
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {
@@ -93,7 +98,15 @@ function useAction(onDone: () => void) {
     }
   };
 
-  return { pending, error, run, warnings, clearWarnings: () => setWarnings(null) };
+  return {
+    pending,
+    error,
+    run,
+    warnings,
+    clearWarnings: () => setWarnings(null),
+    question,
+    clearQuestion: () => setQuestion(null),
+  };
 }
 
 function guardRate(p: RatePlanRow): GuardRate {
@@ -748,19 +761,24 @@ function BaseRateDialog({
 }) {
   const plan = rooms.flatMap((r) => r.ratePlans).find((p) => p.id === prefill.ratePlanId);
   const [bar, setBar] = React.useState(plan && plan.barCents > 0 ? centsToInput(plan.barCents) : "");
-  const { pending, error, run, warnings, clearWarnings } = useAction(onDone);
+  const { pending, error, run, warnings, clearWarnings, question, clearQuestion } = useAction(onDone);
+  // What the host said yes to for the price being saved: both questions may
+  // come, one after the other, and the second must not ask the first again.
+  const agreed = React.useRef<{ confirmed?: boolean; confirmKey?: string }>({});
   const room = rooms.find((r) => r.ratePlans.some((p) => p.id === plan?.id));
   const cents = typedCents(bar);
   const next = plan && cents !== null ? { ...guardRate(plan), barCents: cents } : null;
 
-  const save = (price: string, confirmed: boolean) =>
-    run(() => setBaseRate({ ratePlanId: plan?.id ?? "", bar: price, confirmed }));
+  const save = (price: string, yes: { confirmed?: boolean; confirmKey?: string } | null) => {
+    agreed.current = yes === null ? {} : { ...agreed.current, ...yes };
+    return run(() => setBaseRate({ ratePlanId: plan?.id ?? "", bar: price, ...agreed.current }));
+  };
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void save(bar, false);
+        void save(bar, null);
       }}
     >
       <DialogHeader>
@@ -799,11 +817,18 @@ function BaseRateDialog({
         ownRateId={plan?.id ?? null}
         pending={pending}
         onCancel={clearWarnings}
-        onSaveAnyway={() => void save(bar, true)}
+        onSaveAnyway={() => void save(bar, { confirmed: true })}
         onUsePrice={(price) => {
           setBar(centsToInput(price));
-          void save(centsToInput(price), false);
+          void save(centsToInput(price), null);
         }}
+      />
+      <PriceChangeDialog
+        question={question}
+        action="Save base rate"
+        pending={pending}
+        onCancel={clearQuestion}
+        onConfirm={(q) => void save(bar, { confirmKey: q.confirmKey, ...(q.warnings ? { confirmed: true } : {}) })}
       />
     </form>
   );

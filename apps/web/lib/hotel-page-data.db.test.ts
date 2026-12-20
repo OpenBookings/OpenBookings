@@ -85,4 +85,16 @@ describeWithDb("hotel page query: the featured rate", () => {
     await db.query(`UPDATE rate_plans SET is_active = false WHERE id = $1`, [ids.ratePlanId]);
     expect((await room()).featured_rate).toBeNull();
   });
+
+  test('the "from" price is never under the room\'s lowest price, and the page doesn\'t carry that price itself', async () => {
+    await db.query(`UPDATE rooms SET min_price_cents = 12000 WHERE id = $1`, [ids.roomId]);
+    await db.query(
+      `INSERT INTO rate_plans (room_id, name, bar_cents, is_refundable, is_active)
+       VALUES ($1, 'Higher', 15000, true, true), ($1, 'No price yet', 0, true, true)`,
+      [ids.roomId],
+    );
+    const r = (await room()) as unknown as { rate_plans: { name: string; bar_cents: number }[] };
+    expect(r.rate_plans.map((p) => [p.name, p.bar_cents])).toEqual([["No price yet", 0], ["Room only", 12000], ["Higher", 15000]]);
+    expect(JSON.stringify(r)).not.toContain("min_price");
+  });
 });

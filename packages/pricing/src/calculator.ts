@@ -646,7 +646,7 @@ export interface NightPrice {
 
 /** Every amount is in cents. */
 export interface ResolvedRoom
-  extends Omit<RoomRow, 'nights' | 'modifiers' | 'tourist_tax_rules'> {
+  extends Omit<RoomRow, 'nights' | 'modifiers' | 'tourist_tax_rules' | 'min_price_cents'> {
   nights: Night[]
   modifiers: Modifier[]
   /** Base prices, surcharges and extra guests, before the stay discount. */
@@ -719,7 +719,8 @@ export function resolveRoom(
     perBookingCharges: params.perBookingCharges,
   })
 
-  const { tourist_tax_rules: _rules, ...rest } = row
+  // The result goes to guests; what the host would go down to is the host's own.
+  const { tourist_tax_rules: _rules, min_price_cents: _lowest, ...rest } = row
   return {
     ...rest,
     nights: row.nights, // return original nights (drop _surcharge)

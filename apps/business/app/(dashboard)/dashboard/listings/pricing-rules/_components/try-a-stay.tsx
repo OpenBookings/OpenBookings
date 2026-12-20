@@ -126,6 +126,9 @@ export function TryAStay({ plans, defaultPlanId }: { plans: PlanOption[]; defaul
               Beats {result.beaten.map((b) => `${b.label} (${signed(b.amountCents)})`).join(", ")}. Only the biggest applies.
             </p>
           )}
+          {result.lowestPrice && (
+            <Line label={result.lowestPrice.label} value={signed(result.lowestPrice.amountCents)} />
+          )}
           <Line label="Guest pays" value={money(result.totalCents)} className="mt-1 border-t pt-2 font-semibold" />
           <p className="text-muted-foreground text-xs">Plus tourist tax. Priced for the room&apos;s standard occupancy.</p>
         </div>

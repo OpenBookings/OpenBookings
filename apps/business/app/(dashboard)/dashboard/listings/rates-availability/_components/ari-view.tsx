@@ -20,6 +20,7 @@ import { AriEditDialogs, type DialogState } from "./edit-dialogs";
 import { RangeActionBar } from "./range-action-bar";
 import { roomHasIssues } from "../_lib/runs";
 import { useAriDraft } from "../_lib/use-ari-draft";
+import { PriceChangeDialog, priceQuestion, type PriceQuestion } from "../../_components/price-change-dialog";
 import { publishAriChanges } from "../_lib/actions";
 import { changeDates, recordWindow, windowsForDates, type VersionedWindow } from "../_lib/publish-windows";
 import { RATES_CONFIRMATION_REQUIRED } from "../_lib/rates-confirmation";
@@ -105,6 +106,8 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
   const { canEdit } = useEditAccess();
   const mayAddRatePlan = canAddRatePlan ?? canEdit;
   const [publishing, setPublishing] = React.useState(false);
+  // Prices in the draft that move a lot: asked about before anything is published.
+  const [question, setQuestion] = React.useState<PriceQuestion | null>(null);
   const [range, setRange] = React.useState<RangeSelection | null>(null);
   /**
    * Where the next shift-click measures from.
@@ -177,7 +180,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
    * outright if these dates changed while the host was staging, rather than
    * letting one person's sweep silently overwrite another's.
    */
-  const publish = async () => {
+  const publish = async (confirmKey?: string) => {
     // Nothing is staged on a managed hotel, and nothing may be sent from it.
     if (draft.count === 0 || publishing || managed) return;
     setPublishing(true);
@@ -189,6 +192,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           // Should one be missing, the server refuses rather than guessing.
           windows: windowsForDates(loadedWindows, changeDates(draft.changes)),
           changes: draft.changes,
+          confirmKey,
         }),
       { onSettled: () => setPublishing(false) },
     );
@@ -200,6 +204,9 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
 
     if (!result.ok) {
       // The draft is kept: once confirmed, the same publish goes through.
+      const asked = priceQuestion(result);
+      setQuestion(asked);
+      if (asked) return;
       if (result.code === RATES_CONFIRMATION_REQUIRED) setConfirmOpen(true);
       else toast.error(result.error);
       return;
@@ -208,6 +215,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
     // Only now: a draft cleared before the write lands leaves the host with
     // nothing to retry and no record of what they had queued.
     draft.discard();
+    setQuestion(null);
     setSelection(null);
     toast.success(
       `Published ${draft.count} change${draft.count === 1 ? "" : "s"}.`,
@@ -307,7 +315,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           canAddRatePlan={mayAddRatePlan}
           draftCount={draft.count}
           publishing={publishing}
-          onPublish={publish}
+          onPublish={() => void publish()}
           onDiscard={draft.discard}
         />
 
@@ -392,6 +400,14 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           toast.success("Confirmed. You can set prices now.");
           startTransition(() => router.refresh());
         }}
+      />
+
+      <PriceChangeDialog
+        question={question}
+        action="Publish"
+        pending={publishing}
+        onCancel={() => setQuestion(null)}
+        onConfirm={(q) => void publish(q.confirmKey)}
       />
 
       <AriEditDialogs

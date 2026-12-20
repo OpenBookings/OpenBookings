@@ -5,9 +5,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedProperty } from "@openbookings/db/testing";
+import { PRICE_CHANGE_CONFIRM_PERCENT, changePercentText, isBigChange } from "./price-change-rules";
 import {
-  PRICE_CHANGE_CONFIRM_PERCENT,
-  isBigChange,
   loadPriceHistory,
   saveBasePrice,
   saveDatePrices,
@@ -25,6 +24,12 @@ describe("which change is asked about", () => {
     expect(isBigChange(10000, 7500)).toBe(false);
     expect(isBigChange(10000, 7499)).toBe(true);
     expect(isBigChange(0, 500000)).toBe(false);
+  });
+
+  test("the question never shows the 25% that isn't asked about", () => {
+    expect(changePercentText(10000, 12501)).toBe("+26%");
+    expect(changePercentText(15000, 1500)).toBe("−90%");
+    expect(changePercentText(16500, 23000)).toBe("+40%");
   });
 });
 

@@ -178,4 +178,10 @@ describeWithDb("loadNonRefundableNights", () => {
     expect(applied.ok).toBe(true);
     expect(await load()).toMatchObject([{ rateId: saver, nights: 2, firstDate: "2031-12-26" }]);
   });
+
+  test("the lowest price counts: two rates lifted to it cost the same, so there is nothing cheaper about the Non-refundable one", async () => {
+    expect(await load()).toEqual([]);
+    await db.query(`UPDATE rooms SET min_price_cents = 20000 WHERE id = $1`, [roomId]);
+    expect(await load()).toHaveLength(1);
+  });
 });

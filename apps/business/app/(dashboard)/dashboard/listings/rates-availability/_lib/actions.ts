@@ -21,6 +21,13 @@ import {
 } from "./rates-confirmation";
 import { VERSION_SQL } from "./ari-query";
 import { clearDates } from "./clear-dates";
+import {
+  recordFirstPrice,
+  saveBasePrice,
+  saveDatePrices,
+  type PriceRefusal,
+} from "./price-changes";
+import type { BigPriceChange, LowestPriceLift } from "./price-change-rules";
 import { dateRange, isoDate, MAX_RANGE_DAYS } from "./date-range";
 import { groupConsecutiveDates } from "./runs";
 import { changeDates, MAX_PUBLISH_WINDOWS, uncoveredDate } from "./publish-windows";
@@ -65,16 +72,33 @@ export type ActionResult =
   | {
       ok: false;
       error: string;
-      code?: typeof RATES_CONFIRMATION_REQUIRED | "non_refundable" | typeof MANAGED_BY_APP;
+      code?: typeof RATES_CONFIRMATION_REQUIRED | "non_refundable" | typeof MANAGED_BY_APP | PriceRefusal["code"];
       /**
-       * With `code: "non_refundable"`: nothing was written, because the price
-       * leaves these Non-refundable rates at or above their comparable
-       * refundable rate. The same call with `confirmed: true` saves it.
+       * Nothing was written, because the price leaves these Non-refundable
+       * rates at or above their comparable refundable rate. The same call with
+       * `confirmed: true` saves it. With `code: "non_refundable"`, or beside
+       * `changes` when the price also moves a lot.
        */
       warnings?: NonRefundableWarning[];
+      /** With `code: "price_change"`: what moves a lot. The same call with `confirmKey` saves it. */
+      changes?: BigPriceChange[];
+      /** With `code: "lifts"`: what a new lowest price raises. The same call with `confirmKey` saves it. */
+      lifts?: LowestPriceLift[];
+      confirmKey?: string;
       /** The target is on another hotel than the current one (a stale tab). */
       reason?: "property-switched";
     };
+
+type Refused = Extract<ActionResult, { ok: false }>;
+
+/** Leaves a transaction without saving anything, with the answer for the host. */
+class NotSaved extends Error {
+  readonly result: Refused;
+  constructor(result: Refused) {
+    super(result.error);
+    this.result = result;
+  }
+}
 
 async function requireSession() {
   const session = await getServerSession();
@@ -91,11 +115,13 @@ function failed(message: string, access?: PinnedAccess): ActionResult {
  * `next` the plan as it would be. A warning, never a refusal: the host is
  * asked, and the same call with `confirmed` saves it.
  */
-async function nonRefundableCheck(roomId: string, next: GuardRate): Promise<ActionResult | null> {
-  const siblings = await query<GuardRow>(
-    `SELECT ${GUARD_COLUMNS} FROM rate_plans WHERE room_id = $1 AND archived_at IS NULL`,
-    [roomId],
-  );
+async function nonRefundableCheck(
+  roomId: string,
+  next: GuardRate,
+  db?: Client,
+): Promise<(Refused & { warnings: NonRefundableWarning[] }) | null> {
+  const text = `SELECT ${GUARD_COLUMNS} FROM rate_plans WHERE room_id = $1 AND archived_at IS NULL`;
+  const siblings = db ? ((await db.query(text, [roomId])).rows as GuardRow[]) : await query<GuardRow>(text, [roomId]);
   const warnings = nonRefundableWarnings(siblings.map(guardRate), next);
   if (warnings.length === 0) return null;
   return { ok: false, code: "non_refundable", error: nonRefundableWarningText(warnings[0]), warnings };
@@ -388,21 +414,33 @@ export async function createRatePlan(
     if (warning) return warning;
   }
 
-  const rows = await query<{ id: string }>(
-    `INSERT INTO rate_plans
-       (room_id, name, bar_cents, currency, is_refundable, min_stay, max_stay)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING id`,
-    [
-      data.roomId,
-      data.name,
-      data.bar,
-      data.currency.toUpperCase(),
-      data.isRefundable,
-      data.minStay,
-      data.maxStay,
-    ],
-  );
+  const { currentPropertyId } = await currentPropertyPin();
+  const managed = (await managedBy(currentPropertyId)) !== null;
+  try {
+    await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `INSERT INTO rate_plans
+           (room_id, name, bar_cents, currency, is_refundable, min_stay, max_stay)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id`,
+        [
+          data.roomId,
+          data.name,
+          data.bar,
+          data.currency.toUpperCase(),
+          data.isRefundable,
+          data.minStay,
+          data.maxStay,
+        ],
+      );
+      const { id } = rows[0] as { id: string };
+      const first = await recordFirstPrice(client, { ratePlanId: id, userId: session.user.id, managed });
+      if (!first.ok) throw new NotSaved(first);
+    });
+  } catch (error) {
+    if (error instanceof NotSaved) return error.result;
+    throw error;
+  }
 
   revalidatePath(ROUTE);
   // rate_plans.bar_cents is on the public listing page; the per-date ARI tables are
@@ -412,7 +450,7 @@ export async function createRatePlan(
   // listing page starts showing live availability, this is the comment that
   // says what has to change.
   await purgePropertyPage({ roomId: data.roomId });
-  return { ok: true, affected: rows.length };
+  return { ok: true, affected: 1 };
 }
 
 // ─────────────────────────────────────────────
@@ -427,6 +465,8 @@ const baseRateSchema = z.object({
   bar: euroCents.pipe(z.number().int().min(1, BASE_RATE_ABOVE_ZERO)),
   /** The host has seen the Non-refundable warning and chose to save anyway. */
   confirmed: z.boolean().optional(),
+  /** The host said yes to this big price change: the key the question came with. */
+  confirmKey: z.string().max(64).optional(),
 });
 
 export type BaseRateInput = z.input<typeof baseRateSchema>;
@@ -453,34 +493,47 @@ export async function setBaseRate(input: BaseRateInput): Promise<ActionResult> {
     return { ok: false, error: RATES_CONFIRMATION_MESSAGE, code: RATES_CONFIRMATION_REQUIRED };
   }
 
-  // Annex B B.4, both ways: a Non-refundable plan priced at or above its
-  // comparable refundable plan, or a refundable plan lowered to or under a
-  // Non-refundable one beside it. Asked, not refused.
-  if (!data.confirmed) {
-    const plan = await query<GuardRow & { room_id: string }>(
-      `SELECT room_id, ${GUARD_COLUMNS} FROM rate_plans WHERE id = $1 AND archived_at IS NULL`,
-      [data.ratePlanId],
-    );
-    if (plan[0]) {
-      const warning = await nonRefundableCheck(plan[0].room_id, { ...guardRate(plan[0]), barCents: data.bar });
-      if (warning) return warning;
-    }
-  }
+  let roomId: string | undefined;
+  let affected = 0;
+  try {
+    await withTransaction(async (client) => {
+      const saved = await saveBasePrice(client, {
+        ratePlanId: data.ratePlanId,
+        cents: data.bar,
+        userId: session.user.id,
+        confirmKey: data.confirmKey,
+      });
+      if (!saved.ok && saved.code !== "price_change") throw new NotSaved(saved);
 
-  const rows = await query<{ room_id: string }>(
-    `UPDATE rate_plans SET bar_cents = $1, updated_at = NOW()
-     WHERE id = $2 AND archived_at IS NULL
-     RETURNING room_id`,
-    [data.bar, data.ratePlanId],
-  );
+      const { rows } = await client.query(
+        `SELECT room_id, ${GUARD_COLUMNS} FROM rate_plans WHERE id = $1 AND archived_at IS NULL`,
+        [data.ratePlanId],
+      );
+      const plan = rows[0] as GuardRow & { room_id: string };
+      // Annex B B.4, both ways: a Non-refundable plan priced at or above its
+      // comparable refundable plan, or a refundable plan lowered to or under a
+      // Non-refundable one beside it. Asked, not refused, and in the same
+      // question as a price that moves a lot.
+      const warning = data.confirmed
+        ? null
+        : await nonRefundableCheck(plan.room_id, { ...guardRate(plan), barCents: data.bar }, client);
+      if (!saved.ok) throw new NotSaved({ ...saved, ...(warning ? { warnings: warning.warnings } : {}) });
+      if (warning) throw new NotSaved(warning);
+      roomId = plan.room_id;
+      affected = saved.affected;
+    });
+  } catch (error) {
+    if (error instanceof NotSaved) return error.result;
+    throw error;
+  }
 
   revalidatePath(ROUTE);
   // The Rooms editor reads "is this priced" to decide whether a rate can be
   // switched on.
   revalidatePath("/dashboard/listings/rooms", "layout");
   // rate_plans.bar_cents is on the public listing page, as for createRatePlan.
-  if (rows[0]) await purgePropertyPage({ roomId: rows[0].room_id });
-  return { ok: true, affected: rows.length };
+  if (roomId) await purgePropertyPage({ roomId });
+  return { ok: true, affected };
 }
 
 // ─────────────────────────────────────────────
@@ -714,6 +767,8 @@ const publishSchema = z.object({
    */
   windows: z.array(publishWindow).min(1).max(MAX_PUBLISH_WINDOWS),
   changes: z.array(ariChangeSchema).min(1).max(500),
+  /** The host said yes to the big price changes in this draft: the key the question came with. */
+  confirmKey: z.string().max(64).optional(),
 });
 
 export type PublishInput = z.input<typeof publishSchema>;
@@ -728,7 +783,10 @@ export type PublishResult =
       error: string;
       stale?: true;
       version?: string;
-      code?: typeof RATES_CONFIRMATION_REQUIRED | typeof MANAGED_BY_APP;
+      code?: typeof RATES_CONFIRMATION_REQUIRED | typeof MANAGED_BY_APP | PriceRefusal["code"];
+      /** With `code: "price_change"`: what moves a lot. The same call with `confirmKey` publishes it. */
+      changes?: BigPriceChange[];
+      confirmKey?: string;
       reason?: "property-switched";
     };
 
@@ -840,9 +898,20 @@ export async function publishAriChanges(
         }
       }
 
+      // The prices first and together: they are checked, asked about and
+      // recorded as one change. Any "no" leaves the whole draft unpublished.
       let affected = 0;
+      const prices = data.changes.filter((c) => c.type === "price");
+      if (prices.length > 0) {
+        const saved = await saveDatePrices(client, { changes: prices, userId, confirmKey: data.confirmKey });
+        if (!saved.ok) {
+          const { ok: _ok, error, ...detail } = saved;
+          throw new PublishError(error, detail);
+        }
+        affected += saved.affected;
+      }
       for (const change of data.changes) {
-        affected += await applyChange(client, change, userId);
+        if (change.type !== "price") affected += await applyChange(client, change, userId);
       }
       return affected;
     });
@@ -868,11 +937,7 @@ export async function publishAriChanges(
   }
 }
 
-type PublishRefusal = {
-  stale?: true;
-  version?: string;
-  code?: typeof RATES_CONFIRMATION_REQUIRED | typeof MANAGED_BY_APP;
-};
+type PublishRefusal = Omit<Extract<PublishResult, { ok: false }>, "ok" | "error" | "reason">;
 
 /** Carries a refusal out of the transaction without committing it. */
 class PublishError extends Error {
@@ -887,7 +952,7 @@ type Client = Parameters<Parameters<typeof withTransaction>[0]>[0];
 
 async function applyChange(
   client: Client,
-  change: AriChange,
+  change: Exclude<AriChange, { type: "price" }>,
   userId: string,
 ): Promise<number> {
   const ranges = groupConsecutiveDates(change.dates);
@@ -895,24 +960,6 @@ async function applyChange(
 
   for (const { start, end } of ranges) {
     switch (change.type) {
-      case "price": {
-        // Clearing and setting both start by clearing these dates, and only
-        // these: the rest of a range they sit in keeps its price.
-        affected += await clearDates(client, "price", change.ratePlanId, start, end);
-
-        if (change.price !== null) {
-          const inserted = await client.query(
-            `INSERT INTO rate_overrides
-               (rate_plan_id, label, start_date, end_date, price_per_night_cents, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             RETURNING id`,
-            [change.ratePlanId, change.label, start, end, change.price, userId],
-          );
-          affected += inserted.rowCount ?? 0;
-        }
-        break;
-      }
-
       case "closure": {
         if (change.remove) {
           affected += await clearDates(client, "closure", change.ratePlanId, start, end);

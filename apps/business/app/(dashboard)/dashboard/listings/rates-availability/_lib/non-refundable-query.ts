@@ -26,6 +26,8 @@ interface NightRow {
   room_id: string;
   room_name: string;
   base_occupancy: number;
+  /** The room's lowest price, or null. Not used when `managed`. */
+  min_price_cents: number | null;
   rate_plan_id: string;
   rate_plan_name: string;
   is_refundable: boolean;
@@ -48,7 +50,7 @@ WITH dates AS (
 plans AS (
   SELECT rp.id, rp.name, rp.bar_cents, rp.is_refundable,
          rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
-         r.id AS room_id, r.name AS room_name, r.base_occupancy,
+         r.id AS room_id, r.name AS room_name, r.base_occupancy, r.min_price_cents,
          ${MANAGED_PROPERTY_SQL} AS managed
   FROM rate_plans rp
   JOIN rooms r      ON r.id = rp.room_id
@@ -64,7 +66,7 @@ both_kinds AS (
   HAVING bool_or(is_refundable) AND bool_or(NOT is_refundable)
 )
 SELECT
-  pl.room_id, pl.room_name, pl.base_occupancy,
+  pl.room_id, pl.room_name, pl.base_occupancy, pl.min_price_cents::int AS min_price_cents,
   pl.id AS rate_plan_id, pl.name AS rate_plan_name, pl.is_refundable,
   pl.includes_breakfast, pl.includes_lunch, pl.includes_dinner,
   d.d::text AS date,
@@ -143,7 +145,7 @@ export async function loadNonRefundableNights(
       const priced = resolveNightlyRates(
         priceable.map((n) => ({ date: n.date, base_price_cents: Number(n.base_price_cents), has_override: n.has_override })),
         head.managed ? [] : (modifiersByPlan.get(head.rate_plan_id) ?? []),
-        { baseOccupancy: room.baseOccupancy, stayLength: 1, today },
+        { baseOccupancy: room.baseOccupancy, stayLength: 1, today, minPriceCents: head.managed ? null : head.min_price_cents },
       );
       const priceByDate = new Map(priced.map((p) => [p.date, p.price_cents]));
       const closed = new Set(nights.filter((n) => n.closed).map((n) => n.date));

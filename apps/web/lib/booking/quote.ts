@@ -198,6 +198,7 @@ plans AS (
     r.base_occupancy, r.max_adults, r.max_children, r.sort_order AS room_sort,
     -- bigint comes back as a string from node-postgres; the resolver adds these.
     r.extra_adult_fee_cents::int, r.extra_child_fee_cents::int, r.cot_fee_cents::int, r.extra_bed_fee_cents::int,
+    r.min_price_cents::int,
     r.cots_max, r.extra_beds_max, r.cot_and_extra_bed_together,
     rp.id AS rate_plan_id, rp.name AS rate_plan_name, rp.bar_cents, rp.currency, rp.is_refundable,
     rp.min_stay, rp.max_stay, rp.sort_order AS plan_sort,

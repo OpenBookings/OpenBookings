@@ -49,6 +49,7 @@ function complete(): RoomEditorData {
       extraBedsMax: 0,
       extraBedFeeCents: null,
       cotAndExtraBedTogether: true,
+    minPriceCents: null,
       maxAdults: 2,
       maxChildren: 1,
       units: 4,

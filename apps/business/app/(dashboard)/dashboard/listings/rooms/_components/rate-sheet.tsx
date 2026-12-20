@@ -50,7 +50,7 @@ import {
 } from "@openbookings/pricing";
 import { centsToInput, formatCents } from "@openbookings/pricing/money";
 import { saveRate } from "../_lib/actions";
-import { setBaseRate } from "../../rates-availability/_lib/actions";
+import { saveRecommendedPrice } from "../../_components/recommended-price";
 import {
   NonRefundableConfirmDialog,
   NonRefundableHint,
@@ -287,7 +287,7 @@ function RateForm({
     if (!rate || !lastSubmit.current) return;
     const sent = lastSubmit.current;
     setRepricing(true);
-    const outcome = await runAction(() => setBaseRate({ ratePlanId: rate.id, bar: centsToInput(cents) }), {
+    const outcome = await runAction(() => saveRecommendedPrice(rate.id, cents, rate.barCents), {
       onSettled: () => setRepricing(false),
     });
     const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);

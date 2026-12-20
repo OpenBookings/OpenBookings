@@ -551,7 +551,9 @@ function RateLine({ line, priced, hasStay, canAdd, lastOne, qty, onQtyChange, pr
           {/* Already in the price: says why it is lower for these dates. */}
           {priced?.discount && (
             <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-400/15 border border-emerald-400/25 text-emerald-300 leading-tight">
-              {priced.discount.label} −{priced.discount.percent}%
+              {priced.discount.label}
+              {/* No percentage when the discount was cut short: it took off less than it says. */}
+              {priced.discount.percent !== null && ` −${priced.discount.percent}%`}
             </span>
           )}
         </div>

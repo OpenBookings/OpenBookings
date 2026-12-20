@@ -137,6 +137,7 @@ interface RoomRow {
   extra_beds_max: number;
   extra_bed_fee_cents: number | null;
   cot_and_extra_bed_together: boolean;
+  min_price_cents: number | null;
   amenity_keys: string[] | null;
   featured_amenity_keys: string[];
   sort_order: number;
@@ -234,7 +235,7 @@ export async function loadRoomEditor(
        r.max_adults, r.max_children, r.total_units, r.base_occupancy,
        -- bigint comes back as a string from node-postgres
        r.extra_adult_fee_cents::int, r.extra_child_fee_cents::int, r.cots_max, r.cot_fee_cents::int,
-       r.extra_beds_max, r.extra_bed_fee_cents::int, r.cot_and_extra_bed_together,
+       r.extra_beds_max, r.extra_bed_fee_cents::int, r.cot_and_extra_bed_together, r.min_price_cents::int,
        r.amenity_keys, r.featured_amenity_keys, r.sort_order,
        r.is_active, r.archived_at, r.featured_rate_plan_id,
        (now() AT TIME ZONE p.timezone)::date::text AS today
@@ -298,6 +299,7 @@ export async function loadRoomEditor(
       extraBedsMax: room.extra_beds_max,
       extraBedFeeCents: room.extra_bed_fee_cents,
       cotAndExtraBedTogether: room.cot_and_extra_bed_together,
+      minPriceCents: room.min_price_cents,
       amenityKeys: amenities.amenityKeys,
       featuredAmenityKeys: amenities.featuredAmenityKeys,
       sortOrder: room.sort_order,

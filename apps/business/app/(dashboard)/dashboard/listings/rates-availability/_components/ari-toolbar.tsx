@@ -41,6 +41,8 @@ import {
 import { cn } from "@/lib/utils";
 import { STAY_LENGTHS, type RoomTypeRow } from "../_lib/types";
 import { formatDateRange } from "../_lib/format";
+import { PriceHistorySheet } from "../../_components/price-history-sheet";
+import { useAriManaged } from "./managed-context";
 
 interface RangePreset {
   label: string;
@@ -103,6 +105,7 @@ export function AriToolbar({
   onDiscard,
 }: AriToolbarProps) {
   const { canEdit } = useEditAccess();
+  const managed = useAriManaged() !== null;
   const activeFilterCount = hiddenRoomIds.size + (issuesOnly ? 1 : 0);
 
   return (
@@ -292,6 +295,7 @@ export function AriToolbar({
             <span className="mx-1 h-5 w-px bg-border" aria-hidden />
           </>
         )}
+        <PriceHistorySheet managed={managed} />
         <Button variant="outline" asChild>
           <Link href="/dashboard/listings/pricing-rules">
             <Percent className="size-4" />

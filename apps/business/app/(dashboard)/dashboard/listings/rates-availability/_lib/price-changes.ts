@@ -1,6 +1,13 @@
+import { createHash } from "node:crypto";
 import type { Queryable } from "@openbookings/db";
 import { formatCents } from "@openbookings/pricing/money";
 import { clearDates } from "./clear-dates";
+import {
+  PRICE_CHANGE_CONFIRM_PERCENT,
+  isBigChange,
+  type BigPriceChange,
+  type LowestPriceLift,
+} from "./price-change-rules";
 
 /**
  * The one way a host's price is saved: checked, asked about when the change is
@@ -14,34 +21,6 @@ import { clearDates } from "./clear-dates";
  *
  * SiteMinder's prices don't pass through here, and are not in the history.
  */
-
-/** A price moving by more than this, up or down, is asked about before it is saved. */
-export const PRICE_CHANGE_CONFIRM_PERCENT = 25;
-
-/** A first price (nothing to compare with) is never a big change. */
-export function isBigChange(beforeCents: number, afterCents: number): boolean {
-  return beforeCents > 0 && Math.abs(afterCents - beforeCents) * 100 > beforeCents * PRICE_CHANGE_CONFIRM_PERCENT;
-}
-
-/** One line of the question: a rate's base price (no dates), or a run of its nights. */
-export interface BigPriceChange {
-  rateId: string;
-  rateName: string;
-  roomName: string;
-  start: string | null;
-  end: string | null;
-  beforeCents: number;
-  afterCents: number;
-}
-
-/** What a new lowest price does to a rate: its base price and how many coming dates it lifts. */
-export interface LowestPriceLift {
-  rateId: string;
-  rateName: string;
-  /** The base price that is under the new lowest price, or null when it isn't. */
-  baseCents: number | null;
-  dates: number;
-}
 
 export type PriceRefusal =
   /** Send the same call again with `confirmKey` to save it. */
@@ -123,11 +102,14 @@ function belowLowest(rate: Pick<PricedRate, "room_name" | "min_price_cents">, ce
 /**
  * What the host said yes to: each rate, its dates, the old price they saw and
  * the new one. When any of those is different by the time they confirm, the
- * key is too, and they are asked again.
+ * key is too, and they are asked again. A hash, so it stays short whatever
+ * the size of the publish.
  */
 function changesKey(changes: BigPriceChange[]): string {
-  return changes.map((c) => [c.rateId, c.start ?? "", c.end ?? "", c.beforeCents, c.afterCents].join(":")).join("|");
+  return keyOf(changes.map((c) => [c.rateId, c.start, c.end, c.beforeCents, c.afterCents]));
 }
+
+const keyOf = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 function askAbout(changes: BigPriceChange[], confirmKey: string | undefined): PriceRefusal | null {
   if (changes.length === 0) return null;
@@ -219,12 +201,16 @@ export async function saveBasePrice(
 
 /**
  * Check and record the price a new rate starts with, in the transaction that
- * creates it. Nothing to compare with, so it is never asked about.
+ * creates it. Nothing to compare with, so it is never asked about. The lowest
+ * price doesn't count while a connected app sets the prices (`managed`).
  */
-export async function recordFirstPrice(db: Queryable, ratePlanId: string, userId: string): Promise<PriceResult> {
+export async function recordFirstPrice(
+  db: Queryable,
+  { ratePlanId, userId, managed }: { ratePlanId: string; userId: string; managed: boolean },
+): Promise<PriceResult> {
   const rate = (await lockRates(db, [ratePlanId])).get(ratePlanId);
   if (!rate) return rateGone;
-  const refused = belowLowest(rate, rate.bar_cents);
+  const refused = managed ? null : belowLowest(rate, rate.bar_cents);
   if (refused) return refused;
   const changeSetId = await record(
     db,
@@ -470,7 +456,7 @@ export async function saveLowestPrice(
         dates: r.dates,
       }))
       .filter((l) => l.baseCents !== null || l.dates > 0);
-    const confirmKey = [input.cents, ...lifts.map((l) => `${l.rateId}:${l.baseCents ?? ""}:${l.dates}`)].join("|");
+    const confirmKey = keyOf([input.cents, lifts.map((l) => [l.rateId, l.baseCents, l.dates])]);
     if (lifts.length > 0 && confirmKey !== input.confirmKey) {
       return {
         ok: false,
