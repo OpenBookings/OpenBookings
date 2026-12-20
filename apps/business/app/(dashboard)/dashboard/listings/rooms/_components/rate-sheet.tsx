@@ -48,7 +48,7 @@ import {
   touristServiceWords,
   type PropertyCancellationTier,
 } from "@openbookings/pricing";
-import { centsToInput, formatCents } from "@openbookings/pricing/money";
+import { formatCents } from "@openbookings/pricing/money";
 import { saveRate } from "../_lib/actions";
 import { saveRecommendedPrice } from "../../_components/recommended-price";
 import {

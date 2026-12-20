@@ -6,6 +6,7 @@ import {
   ENQUIRY_NOTE_ACTIONS,
   ENQUIRY_NOTE_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  PRICE_HISTORY_RETENTION_YEARS,
   SMALL_HOTEL_ENQUIRY_ACTION,
   SECURITY_LOG_ACTIONS,
   SECURITY_LOG_RETENTION_YEARS,
@@ -54,7 +55,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -125,7 +126,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -254,11 +255,6 @@ describe("Privacy notice for hosts 2026-12-16 states that support takes no files
 describe("Privacy notice for hosts 2026-12-18 states passkeys, backup codes and no Google", () => {
   const body = text("2026-12-18");
 
-  test("the newest version is 2026-12-18 and the current one", () => {
-    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-18");
-    expect(HOST_PRIVACY_VERSION).toBe("2026-12-18");
-  });
-
   test("no Google sign-in, no passkey tip", () => {
     expect(body).not.toContain("Google");
     expect(body).not.toContain("ob-passkey-nudge-dismissed");
@@ -278,5 +274,29 @@ describe("Privacy notice for hosts 2026-12-18 states passkeys, backup codes and 
 
   test("older versions still mention Google (published text is never edited)", () => {
     expect(text("2026-12-16")).toContain("Google");
+  });
+});
+
+// Who changed which price (price_changes, migration 0080), deleted by the
+// host-retention job.
+describe("Privacy notice for hosts 2026-12-20 states the price history", () => {
+  const body = text("2026-12-20");
+
+  test("the newest version is 2026-12-20 and the current one", () => {
+    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-20");
+    expect(HOST_PRIVACY_VERSION).toBe("2026-12-20");
+  });
+
+  test("who changed which price is kept as long as the job keeps it", () => {
+    expect(row(body, "Price history: who changed which price, when, and what it was before")).toContain(
+      `| ${PRICE_HISTORY_RETENTION_YEARS} years |`,
+    );
+    expect(body).toContain("Prices you change, with what they were before.");
+  });
+
+  test("nothing else changed from 2026-12-18", () => {
+    const changed = (b: string) =>
+      b.split("\n").filter((l) => !l.startsWith("| Price history") && !l.includes("Prices you change, with what they were before."));
+    expect(changed(body)).toEqual(changed(text("2026-12-18")));
   });
 });

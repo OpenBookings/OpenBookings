@@ -8,8 +8,8 @@ export const dynamic = "force-dynamic";
 /**
  * Host-account retention, as the Privacy notice for hosts states it: expired
  * sign-in sessions, team invitations 30 days after they were answered or
- * expired, the security log after 2 years, and the note that a small hotel
- * asked to hear from us 2 years after it asked. The periods and the actions
+ * expired, the security log after 2 years, the note that a small hotel asked to
+ * hear from us 2 years after it asked, and price changes after 2 years. The periods and the actions
  * that count as the security log live in packages/db/src/host-retention.ts.
  *
  * It also closes support conversations made for a first message that was

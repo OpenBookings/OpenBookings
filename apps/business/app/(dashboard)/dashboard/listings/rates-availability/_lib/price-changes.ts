@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Queryable } from "@openbookings/db";
+import { PRICE_CHANGE_CONFIRM_PERCENT } from "@openbookings/pricing";
 import { formatCents } from "@openbookings/pricing/money";
 import { clearDates } from "./clear-dates";
 import {
-  PRICE_CHANGE_CONFIRM_PERCENT,
   isBigChange,
   type BigPriceChange,
   type LowestPriceLift,

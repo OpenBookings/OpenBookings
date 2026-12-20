@@ -28,7 +28,7 @@ Every rate plan has a **base rate** — the starting point for every date. A rat
 Pricing rules move the price for the stays they match. You manage them for the whole property on **Listings → Pricing rules**, and each rule applies to the rate plans you choose: **All rate plans** (including rate plans you add later) or the ones you tick. The page has two kinds:
 
 - **Price adjustments** always apply, to every night they match: a different price on some **days of the week** (higher or lower), or a higher price for **last-minute** bookings.
-  Each day of the week has one day-of-week price per rate plan: a second rule for a day a switched-on rule already prices is refused, so change that rule instead. A percentage can be at most 90%, and a night's day-of-week rules together never lower it by more than 90%.
+  Each day of the week has one day-of-week price per rate plan: a second rule for a day a switched-on rule already prices is refused, so change that rule instead. A percentage can be at most 90%.
 - **Discounts**: **length of stay**, **early booking**, or a lower price for **last-minute** bookings. A stay gets at most one discount: if it qualifies for more than one, the guest gets the biggest. A discount is always a percentage.
 
 A guest's price is built like this:
@@ -36,11 +36,40 @@ A guest's price is built like this:
 1. Each night's price: the base rate, or the price you set for that date.
 2. Plus every price adjustment that matches the night.
 3. Minus one discount, the biggest the stay qualifies for.
-4. Plus any extra guests, which are never discounted.
+4. If that is under the room's lowest price, the night costs the lowest price instead.
+5. Plus any extra guests, which are never discounted.
+
+Your rules and discounts together never lower a night by more than 90%, also when the room has no lowest price.
 
 Tourist tax is added on top of that. The order in which you added the rules does not change the result.
 
 To see what your rules do together, use **Try a stay** on the Pricing rules page: pick a rate plan, dates and a booking date, and it shows the price line by line, with the discount that wins and the ones it beat.
+
+## Lowest price
+
+Set a **lowest price** to make sure that no mix of rules and discounts sells a room for less than you want.
+
+1. Open the room in **Listings → Rooms** and go to **Rates**.
+2. Type the amount under **Lowest price a night** and select **Save**. Clear the box to remove it.
+
+- It applies to every rate plan of the room, for each night, before extra guests and tourist tax.
+- You can't set a base rate or a date price under it.
+- If prices are already under it, you first see which ones. Once you save, guests pay the lowest price for those nights.
+- A night that reaches it shows **Lowest price** in the price breakdown and in **Try a stay**.
+
+## Before a price changes a lot
+
+If a base rate or a date price changes by more than 25%, up or down, we first show you the old and the new price. Nothing changes until you confirm, so a slipped digit doesn't reach your guests. When you publish several changes at once, none of them goes live before you answer.
+
+## Price history and undo
+
+Select **Price history** above the grid on **R&A**, or next to a room's rates, to see who changed which price, when, and what it was before. It covers base rates, date prices and lowest prices. Changes to pricing rules aren't in it.
+
+Select **Undo** to put the old prices of one save back. Bookings already made keep the price they were made at. If one of those prices was changed again later, undo that later change first. We keep the history for 2 years.
+
+## When SiteMinder sets your prices
+
+Prices then come from SiteMinder. Your lowest price and pricing rules aren't used, the question before a big change isn't asked, and SiteMinder's changes aren't in the price history. Set your limits in SiteMinder.
 
 ## Checking prices for longer stays
 

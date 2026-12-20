@@ -20,6 +20,7 @@ import { AriEditDialogs, type DialogState } from "./edit-dialogs";
 import { RangeActionBar } from "./range-action-bar";
 import { roomHasIssues } from "../_lib/runs";
 import { useAriDraft } from "../_lib/use-ari-draft";
+import { PriceHistorySheet } from "../../_components/price-history-sheet";
 import { PriceChangeDialog, priceQuestion, type PriceQuestion } from "../../_components/price-change-dialog";
 import { publishAriChanges } from "../_lib/actions";
 import { changeDates, recordWindow, windowsForDates, type VersionedWindow } from "../_lib/publish-windows";
@@ -325,35 +326,38 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           floor it is supposed to sit on.
         */}
         <div className="flex min-h-0 flex-1 flex-col px-4 pt-4 lg:px-6 lg:pt-6">
-          <p className="pb-2 text-muted-foreground text-xs">
-            {managed && rates.confirmed ? (
-              <>
-                SiteMinder sets these prices, rooms to sell and restrictions. Change them in SiteMinder. All rates
-                include VAT, plus tourist tax from your rules.{" "}
-                <Link
-                  href="/dashboard/listings/channel-manager"
-                  className="text-foreground underline underline-offset-2 hover:no-underline"
-                >
-                  Channel manager
-                </Link>
-              </>
-            ) : rates.confirmed ? (
-              "All rates include VAT. Guests pay the price shown here, plus tourist tax from your rules."
-            ) : (
-              <>
-                Prices are locked until your organisation confirms that its
-                rates include VAT.{" "}
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0 text-xs text-foreground underline underline-offset-2 hover:no-underline"
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Review
-                </Button>
-              </>
-            )}
-          </p>
+          <div className="flex items-center justify-between gap-4 pb-2">
+            <p className="text-muted-foreground text-xs">
+              {managed && rates.confirmed ? (
+                <>
+                  SiteMinder sets these prices, rooms to sell and restrictions. Change them in SiteMinder. All rates
+                  include VAT, plus tourist tax from your rules.{" "}
+                  <Link
+                    href="/dashboard/listings/channel-manager"
+                    className="text-foreground underline underline-offset-2 hover:no-underline"
+                  >
+                    Channel manager
+                  </Link>
+                </>
+              ) : rates.confirmed ? (
+                "All rates include VAT. Guests pay the price shown here, plus tourist tax from your rules."
+              ) : (
+                <>
+                  Prices are locked until your organisation confirms that its
+                  rates include VAT.{" "}
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0 text-xs text-foreground underline underline-offset-2 hover:no-underline"
+                    onClick={() => setConfirmOpen(true)}
+                  >
+                    Review
+                  </Button>
+                </>
+              )}
+            </p>
+            <PriceHistorySheet managed={managed !== null} />
+          </div>
           <AriGrid
             data={filteredData}
             expandedRooms={expandedRooms}

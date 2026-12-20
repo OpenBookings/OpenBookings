@@ -29,6 +29,7 @@ import {
   MODERATION_RECORD_RETENTION_MONTHS,
   REPORT_EXPLANATION_MIN,
   NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
+  PRICE_CHANGE_CONFIRM_PERCENT,
   RATE_MEALS,
   REVIEW_OPENS_AFTER_LABEL,
   REVIEW_OPENS_AFTER_MS,
@@ -42,6 +43,7 @@ import {
   CONSENT_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
   ENQUIRY_NOTE_RETENTION_YEARS,
+  PRICE_HISTORY_RETENTION_YEARS,
   SECURITY_LOG_RETENTION_YEARS,
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
@@ -223,14 +225,28 @@ describe("day-of-week rules", () => {
   test("the pricing page states how far a percentage and the day's rules together can lower a night", () => {
     const text = page("business/rates-and-availability/how-pricing-works.mdx");
     expect(text).toContain(`A percentage can be at most ${MAX_PRICE_LOWERING_PERCENT}%`);
-    expect(text).toContain(`together never lower it by more than ${MAX_PRICE_LOWERING_PERCENT}%`);
+    expect(text).toContain(`together never lower a night by more than ${MAX_PRICE_LOWERING_PERCENT}%`);
     expect(text).toContain("a second rule for a day a switched-on rule already prices is refused");
   });
 
   test("no page gives another limit", () => {
-    const stated = sweep(/(?:percentage can be at most|lower it by more than) (\d+)\s?%/gi);
+    const stated = sweep(/(?:percentage can be at most|lower (?:it|a night) by more than) (\d+)\s?%/gi);
     const wrong = stated.filter((s) => Number(s.groups[0]) !== MAX_PRICE_LOWERING_PERCENT);
     expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+});
+
+describe("price protection", () => {
+  const text = page("business/rates-and-availability/how-pricing-works.mdx");
+
+  test("the pricing page says from which change a host is asked first, and no page gives another", () => {
+    expect(text).toContain(`changes by more than ${PRICE_CHANGE_CONFIRM_PERCENT}%, up or down, we first show you`);
+    const stated = sweep(/price changes by more than (\d+)\s?%/gi);
+    expect(stated.filter((s) => Number(s.groups[0]) !== PRICE_CHANGE_CONFIRM_PERCENT).map((s) => s.where)).toEqual([]);
+  });
+
+  test("the pricing page says how long the price history is kept", () => {
+    expect(text).toContain(`We keep the history for ${PRICE_HISTORY_RETENTION_YEARS} years.`);
   });
 });
 

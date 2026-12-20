@@ -5,7 +5,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedProperty } from "@openbookings/db/testing";
-import { PRICE_CHANGE_CONFIRM_PERCENT, changePercentText, isBigChange } from "./price-change-rules";
+import { PRICE_CHANGE_CONFIRM_PERCENT } from "@openbookings/pricing";
+import { changePercentText, isBigChange } from "./price-change-rules";
 import {
   loadPriceHistory,
   saveBasePrice,

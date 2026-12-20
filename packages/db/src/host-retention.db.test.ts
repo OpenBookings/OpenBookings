@@ -1,14 +1,15 @@
 /**
  * The host-account retention job (host-retention.ts): expired sessions,
  * invitations 30 days after they were accepted or expired, and the security
- * log after 2 years, each as the Privacy notice for hosts states. Also the
- * invitation status trigger and backfill of 0070.
+ * log and price history after 2 years, each as the Privacy notice for hosts
+ * states. Also the invitation status trigger and backfill of 0070.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import {
   ENQUIRY_NOTE_RETENTION_YEARS,
   INVITATION_RETENTION_DAYS,
+  PRICE_HISTORY_RETENTION_YEARS,
   SMALL_HOTEL_ENQUIRY_ACTION,
   SECURITY_LOG_ACTIONS,
   SECURITY_LOG_RETENTION_YEARS,
@@ -20,6 +21,7 @@ import {
   canReplayPendingMigrations,
   connectionString,
   describeWithDb,
+  seedProperty,
 } from "./testing/db-harness";
 import { pendingMigrationSql } from "./testing/pending-migrations";
 
@@ -160,6 +162,24 @@ describeWithDb("purgeHostAccountData", () => {
     expect(await exists("audit_log", recent)).toBe(true);
     expect(await exists("audit_log", archived)).toBe(true);
     expect(result.enquiryNotes).toBeGreaterThanOrEqual(1);
+  });
+
+  test(`deletes price changes after ${PRICE_HISTORY_RETENTION_YEARS} years`, async () => {
+    const { propertyId, roomId } = await seedProperty(db);
+    const change = async (ageDays: number) =>
+      (
+        await db.query<{ id: string }>(
+          `INSERT INTO price_changes (change_set_id, property_id, room_id, kind, after_cents, changed_by, created_at)
+           VALUES (gen_random_uuid(), $1, $2, 'lowest_price', 9000, $3, now() - make_interval(days => $4)) RETURNING id`,
+          [propertyId, roomId, userId, ageDays],
+        )
+      ).rows[0]!.id;
+    const old = await change(365 * PRICE_HISTORY_RETENTION_YEARS + 2);
+    const recent = await change(365 * PRICE_HISTORY_RETENTION_YEARS - 2);
+    const result = await purge();
+    expect(await exists("price_changes", old)).toBe(false);
+    expect(await exists("price_changes", recent)).toBe(true);
+    expect(result.priceChanges).toBeGreaterThanOrEqual(1);
   });
 
   test("the security log is the actions the notice names, and never the agreement's", () => {

@@ -3,8 +3,7 @@
  * price-changes.ts, which only runs on the server, because the dialogs use it.
  */
 
-/** A price moving by more than this, up or down, is asked about before it is saved. */
-export const PRICE_CHANGE_CONFIRM_PERCENT = 25;
+import { PRICE_CHANGE_CONFIRM_PERCENT } from "@openbookings/pricing";
 
 /** A first price (nothing to compare with) is never a big change. */
 export function isBigChange(beforeCents: number, afterCents: number): boolean {

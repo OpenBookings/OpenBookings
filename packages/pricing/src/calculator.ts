@@ -153,6 +153,9 @@ export interface AppliedDiscount {
  */
 export const MAX_PRICE_LOWERING_PERCENT = 90
 
+/** A base or date price a host moves by more than this, up or down, is asked about before it is saved. */
+export const PRICE_CHANGE_CONFIRM_PERCENT = 25
+
 /**
  * The least a night may cost after every rule and the discount: the room's
  * lowest price, or what MAX_PRICE_LOWERING_PERCENT leaves of the night's own

@@ -1,5 +1,6 @@
 "use client";
 
+import { PRICE_CHANGE_CONFIRM_PERCENT } from "@openbookings/pricing";
 import { formatCents } from "@openbookings/pricing/money";
 import {
   AlertDialog,
@@ -13,11 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { formatDateRange } from "../rates-availability/_lib/format";
-import {
-  PRICE_CHANGE_CONFIRM_PERCENT,
-  changePercentText,
-  type BigPriceChange,
-} from "../rates-availability/_lib/price-change-rules";
+import { changePercentText, type BigPriceChange } from "../rates-availability/_lib/price-change-rules";
 import { nonRefundableWarningText, type NonRefundableWarning } from "../rooms/_lib/refundable-guard";
 
 /** What the server asks about a save that moves a price a lot. `confirmKey` answers exactly this question. */

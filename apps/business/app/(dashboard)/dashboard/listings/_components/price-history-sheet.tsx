@@ -66,7 +66,7 @@ export function PriceHistorySheet({ roomId, roomName, managed = false }: { roomI
       }}
     >
       <SheetTrigger asChild>
-        <Button variant="outline" size={roomId ? "sm" : "default"}>
+        <Button variant="outline" size="sm">
           <HistoryIcon />
           Price history
         </Button>
