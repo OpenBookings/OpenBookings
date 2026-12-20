@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
 import {
+  APP_GUEST_NAME_RETENTION_DAYS,
   SUPPORT_BOT_RECORD_RETENTION_DAYS,
   SUPPORT_CONTEXT_RETENTION_HOURS,
   SUPPORT_CONVERSATION_RETENTION_YEARS,
@@ -11,7 +12,7 @@ import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MON
 import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-18";
+const CURRENT = "2026-12-20";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -47,6 +48,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-11")).toBeDefined();
     expect(getVersion(doc, "2026-12-12")).toBeDefined();
     expect(getVersion(doc, "2026-12-15")).toBeDefined();
+    expect(getVersion(doc, "2026-12-18")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -119,6 +121,16 @@ describe("current privacy policy content", () => {
         new RegExp(`\\| (Messages|Berichten) \\| ${DEFAULT_MESSAGE_RETENTION_DAYS} (days|dagen|jours)`),
       );
       expect(source).toMatch(/18 (months|maanden|mois)/);
+    });
+
+    test(`${locale}: says what a property's channel manager gets, and how long we keep our copy`, () => {
+      const source = read(CURRENT, locale);
+      // apps/siteminder: src/ota/res-notif.ts sends it, src/retention.ts removes the name.
+      expect(source).toMatch(/SiteMinder/);
+      expect(source).toMatch(/don't send your email address, phone number|e-mailadres, telefoonnummer en betaalgegevens sturen wij niet|n'envoyons ni votre adresse e-mail, ni votre numéro de téléphone/);
+      expect(source).toMatch(
+        new RegExp(`\\| ${APP_GUEST_NAME_RETENTION_DAYS} (days after check-out|dagen na het uitchecken|jours après le départ) \\|`),
+      );
     });
 
     test(`${locale}: states how long support conversations are kept`, () => {

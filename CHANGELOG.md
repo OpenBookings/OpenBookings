@@ -33,6 +33,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   `apps/siteminder` talks to SiteMinder and reaches the rest of OpenBookings only through the Apps
   API (`/api/apps/v1` on the business app). Needs migration `0079`, its own database, and the
   `app-delivery-watchdog` background job.
+  The app removes guests' names from its copy of a booking 30 days after check-out; Privacy
+  Policy 2026-12-20 says what SiteMinder gets and how long that copy keeps a name.
 - Support assistant: answers how-to and policy questions from the help docs, Terms, Privacy
   Policy and Host Agreement, with a link to the exact version it read, and declines questions
   outside OpenBookings in one sentence.
