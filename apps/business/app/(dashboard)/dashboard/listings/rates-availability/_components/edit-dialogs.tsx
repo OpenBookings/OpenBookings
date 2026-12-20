@@ -402,7 +402,8 @@ function EditRestrictionsDialog({
       <DialogHeader>
         <DialogTitle>Edit restrictions</DialogTitle>
         <DialogDescription>
-          Restrictions apply to one rate plan. To make a room type unsellable
+          Restrictions apply to one rate plan. Stay rules you set here replace
+          the ones already on these dates. To make a room type unsellable
           across all its plans, edit availability instead.
         </DialogDescription>
       </DialogHeader>
@@ -544,8 +545,8 @@ function ReopenDialog({
       <DialogHeader>
         <DialogTitle>Reopen {plan?.name ?? "rate plan"}</DialogTitle>
         <DialogDescription>
-          Lifts closures overlapping this range. Stay restrictions stay in
-          place — clear those separately if you want them gone too.
+          Opens these dates only; other closed dates stay closed. Stay
+          restrictions stay in place.
         </DialogDescription>
       </DialogHeader>
 

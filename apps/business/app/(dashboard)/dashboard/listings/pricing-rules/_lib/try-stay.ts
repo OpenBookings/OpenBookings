@@ -69,7 +69,7 @@ FROM generate_series($5::date, $5::date + ($6::int - 1), interval '1 day') AS d(
 LEFT JOIN LATERAL (
   SELECT price_per_night_cents FROM rate_overrides
   WHERE rate_plan_id = $3 AND start_date <= d.d AND end_date >= d.d AND is_active
-  ORDER BY priority DESC LIMIT 1
+  ORDER BY priority DESC, created_at DESC, id DESC LIMIT 1
 ) o ON TRUE
 WHERE EXISTS (${CURRENT_PLAN})
 ORDER BY d.d`;

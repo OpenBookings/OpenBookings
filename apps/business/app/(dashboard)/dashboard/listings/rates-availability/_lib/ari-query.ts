@@ -282,7 +282,7 @@ LEFT JOIN LATERAL (
     AND start_date <= d.d
     AND end_date   >= d.d
     AND is_active
-  ORDER BY priority DESC
+  ORDER BY priority DESC, created_at DESC, id DESC
   LIMIT 1
 ) rc ON TRUE
 LEFT JOIN "user" cu          ON cu.id = rc.created_by
@@ -371,7 +371,7 @@ LEFT JOIN LATERAL (
     AND start_date <= d.d
     AND end_date   >= d.d
     AND is_active
-  ORDER BY priority DESC
+  ORDER BY priority DESC, created_at DESC, id DESC
   LIMIT 1
 ) o ON TRUE
 LEFT JOIN LATERAL (
@@ -382,7 +382,7 @@ LEFT JOIN LATERAL (
     AND end_date   >= d.d
     AND is_active
     AND is_closed
-  ORDER BY priority DESC
+  ORDER BY priority DESC, created_at DESC, id DESC
   LIMIT 1
 ) cl ON TRUE
 LEFT JOIN LATERAL (
@@ -394,7 +394,7 @@ LEFT JOIN LATERAL (
     AND end_date   >= d.d
     AND is_active
     AND NOT is_closed
-  ORDER BY priority DESC
+  ORDER BY priority DESC, created_at DESC, id DESC
   LIMIT 1
 ) rs ON TRUE
 LEFT JOIN "user" cu ON cu.id = cl.created_by

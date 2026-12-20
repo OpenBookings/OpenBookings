@@ -79,7 +79,7 @@ LEFT JOIN LATERAL (
   FROM rate_overrides
   WHERE rate_plan_id = pl.id AND is_active
     AND start_date <= d.d AND end_date >= d.d
-  ORDER BY priority DESC
+  ORDER BY priority DESC, created_at DESC, id DESC
   LIMIT 1
 ) o ON TRUE
 ORDER BY pl.room_name, pl.name, d.d
