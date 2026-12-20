@@ -13,7 +13,7 @@ import {
   describeWithDb,
   seedBooking,
   seedGuest,
-  seedProperty,
+  restoreDatabaseRoles, seedProperty,
 } from "../testing/db-harness";
 import { applyAriBatch } from "./ari";
 import { connectApp, disconnectApp, type Installation } from "./installations";
@@ -291,6 +291,7 @@ describeWithDb("availability on an app-managed property", () => {
     await push({ unitsLeft: 2, receivedAt: ago(5) });
     await delivery(await confirmedBooking(), "pending", null);
     await db.query(`SELECT set_config('app.user_id', $1, true)`, [hostId]);
+    await restoreDatabaseRoles(db);
     await db.query(`SET LOCAL ROLE ob_business`);
     try {
       const room = await stay();
@@ -304,6 +305,7 @@ describeWithDb("availability on an app-managed property", () => {
   test("guest search's role (ob_web, row-level security on, nobody signed in) still sees the property as managed", async () => {
     // The guest cannot read app_installations; the managed check must not fail open to our own stock (5 units).
     await push({ unitsLeft: 2, receivedAt: ago(60) });
+    await restoreDatabaseRoles(db);
     await db.query(`SET LOCAL ROLE ob_web`);
     try {
       const room = await stay();

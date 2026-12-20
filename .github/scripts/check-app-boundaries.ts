@@ -120,7 +120,8 @@ export async function findViolations(root: string, apps: readonly string[] = GUA
       }
     }
   }
-  return violations;
+  // The order files are listed in differs per file system.
+  return violations.sort();
 }
 
 if (import.meta.main) {

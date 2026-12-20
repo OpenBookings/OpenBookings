@@ -8,7 +8,7 @@ import { applyAriBatch } from "./ari";
 import { deliveryForBooking, recordDelivery } from "./delivery";
 import { DELIVERY_EVENT_KINDS } from "./feed";
 import { connectApp } from "./installations";
-import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedProperty } from "../testing/db-harness";
+import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, restoreDatabaseRoles, seedProperty } from "../testing/db-harness";
 
 describeWithDb("app delivery status", () => {
   let db: Client;
@@ -211,6 +211,7 @@ describeWithDb("app delivery status", () => {
   test("the trigger works for a writer with no rights on the delivery table (admin forced edit)", async () => {
     const { installation, bookingId } = await setup();
     await recordDelivery(db, installation, bookingId, delivered(0), later);
+    await restoreDatabaseRoles(db);
     await db.query(`SET LOCAL ROLE ob_admin_write`);
     try {
       await event(bookingId, "forced_cancel");
