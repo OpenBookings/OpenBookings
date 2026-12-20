@@ -200,5 +200,11 @@ export const InstallationRegistrationSchema = z.object({
   propertyName: z.string(),
   apiKey: z.string(),
   coreBaseUrl: z.string(),
+  /**
+   * Every booking the hotel chose not to send to the channel, over all its
+   * connections. The whole list each time: the app never sends one of these
+   * (unless the channel has it already) and forgets any it left out before.
+   */
+  notSentBookingIds: z.array(z.string()).optional(),
 });
 export type InstallationRegistration = z.infer<typeof InstallationRegistrationSchema>;

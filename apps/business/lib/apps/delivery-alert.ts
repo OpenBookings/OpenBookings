@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import type { Queryable } from "@openbookings/db";
-import { claimAlert, releaseAlert } from "@openbookings/db/apps";
+import { claimAlert, markAlertMailed, releaseAlert } from "@openbookings/db/apps";
 import { sendChannelDeliveryFailed } from "@openbookings/mailing/booking-send";
 
 export type DeliveryAlert = {
@@ -28,8 +28,9 @@ function warnUs(i: DeliveryAlert): void {
  * us, at most once per move into that state. Run after the report's
  * transaction committed (never inside it).
  *
- * The row's mail is claimed first (`mailed_at`), so the delivery route and the
- * watchdog job never both send it. If the mail fails, the claim is released
+ * The row's mail is claimed first, so the delivery route and the watchdog job
+ * never both send it; a claim left by a process that died runs out, and the
+ * watchdog sends the mail after all. If the mail fails, the claim is released
  * and the watchdog job tries again on its next run; we hear about it (Sentry)
  * on the first failure only, not on every retry. Never throws.
  *
@@ -65,6 +66,12 @@ export async function alertDeliveryNeedsAttention(db: Queryable, i: DeliveryAler
       warnUs(i);
     }
     return "failed";
+  }
+  try {
+    await markAlertMailed(db, key);
+  } catch (error) {
+    // The claim runs out and the hotel gets the mail once more: better than never.
+    console.error("[apps] could not record the delivery alert as sent:", error instanceof Error ? error.message : error);
   }
   warnUs(i);
   return "sent";

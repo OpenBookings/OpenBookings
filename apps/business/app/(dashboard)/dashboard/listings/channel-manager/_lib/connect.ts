@@ -85,7 +85,7 @@ export async function connectChannelManager(
 
   try {
     const propertyCode = await deps.tx(async (db) => {
-      const { installation, apiKey } = await connectApp(db, {
+      const { installation, apiKey, notSentBookingIds } = await connectApp(db, {
         propertyId: input.propertyId,
         appKey: "siteminder",
         userId: session.user.id,
@@ -101,6 +101,7 @@ export async function connectChannelManager(
         propertyName: property.name,
         apiKey,
         coreBaseUrl,
+        notSentBookingIds,
       });
       return property.channel_code;
     });

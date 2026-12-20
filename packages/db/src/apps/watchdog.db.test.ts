@@ -4,7 +4,7 @@ import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedProperty } from "../testing/db-harness";
 import { recordDelivery } from "./delivery";
 import { connectApp, disconnectApp, type Installation } from "./installations";
-import { claimAlert, flagUnconfirmedDeliveries, releaseAlert, unmailedAlerts } from "./watchdog";
+import { claimAlert, flagUnconfirmedDeliveries, markAlertMailed, releaseAlert, unmailedAlerts } from "./watchdog";
 
 const NOW = new Date("2031-05-01T12:00:00Z");
 const MINUTE = 60_000;
@@ -129,6 +129,7 @@ describeWithDb("delivery watchdog", () => {
     ]);
     const mailed = await booking({ eventAt: ago(40), row: "needs_attention" });
     await claimAlert(db, { installationId: installation.id, bookingId: mailed, now: ago(30) });
+    await markAlertMailed(db, { installationId: installation.id, bookingId: mailed, now: ago(30) });
     const another = await booking({ eventAt: ago(40), row: "needs_attention" });
 
     const listed = await unmailedAlerts(db, NOW, 10);
@@ -153,5 +154,26 @@ describeWithDb("delivery watchdog", () => {
     expect(await releaseAlert(db, key)).toBe(false); // again: quiet
     expect(await claimAlert(db, key)).toBe(true); // and then it went out: stays claimed
     expect(await claimAlert(db, key)).toBe(false);
+  });
+
+  test("a claim whose process died before the mail went out runs out, so the hotel still hears", async () => {
+    const id = await booking({ eventAt: ago(40), row: "needs_attention" });
+    const key = { installationId: installation.id, bookingId: id };
+    expect(await claimAlert(db, { ...key, now: ago(20) })).toBe(true);
+    expect(await claimAlert(db, { ...key, now: ago(18) })).toBe(false); // still being mailed
+    expect((await unmailedAlerts(db, NOW, 10)).map((c) => c.bookingId)).toEqual([id]);
+    expect(await claimAlert(db, { ...key, now: NOW })).toBe(true);
+
+    // The first sender was only slow: its late word does not settle the second one's claim.
+    await markAlertMailed(db, { ...key, now: ago(20) });
+    const mailedAt = async () =>
+      ((await db.query(`SELECT mailed_at FROM app_booking_delivery WHERE booking_id = $1`, [id])).rows[0] as { mailed_at: Date | null }).mailed_at;
+    expect(await mailedAt()).toBeNull();
+
+    await markAlertMailed(db, { ...key, now: NOW });
+    expect(await mailedAt()).toEqual(NOW);
+    const later = new Date(NOW.getTime() + 24 * 60 * 60_000);
+    expect(await unmailedAlerts(db, later, 10)).toEqual([]);
+    expect(await claimAlert(db, { ...key, now: later })).toBe(false);
   });
 });

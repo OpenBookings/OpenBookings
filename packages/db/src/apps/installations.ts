@@ -86,11 +86,13 @@ export const upcomingBookings = (propertyParam: string, todayParam: string) => `
  * change leaves it pending/retrying with acknowledged_at set) so the Modify or
  * Cancel still goes out. A not-yet-acknowledged pending/retrying/needs_attention
  * row flips to `not_sent`: the hotel unticked sending, so it counts as not sent.
+ * `notSentBookingIds` is every booking left out so far, for the app's
+ * registration: it may still hold one of them from an earlier connection.
  */
 export async function connectApp(
   db: Queryable,
   i: { propertyId: string; appKey: "siteminder"; userId: string; sendUpcoming: boolean; now: Date },
-): Promise<{ installation: Installation; apiKey: string; notSentCount: number }> {
+): Promise<{ installation: Installation; apiKey: string; notSentCount: number; notSentBookingIds: string[] }> {
   const locked = (
     await db.query(`SELECT timezone FROM properties WHERE id = $1::uuid FOR UPDATE`, [i.propertyId])
   ).rows[0] as { timezone: string } | undefined;
@@ -155,7 +157,7 @@ export async function connectApp(
        SELECT $1::uuid, u.id, 'not_sent', 'Not sent when the app was connected', $3
          FROM (${upcomingBookings("$2", "$4")}) u
        ON CONFLICT (installation_id, booking_id) DO UPDATE
-          SET status = 'not_sent', detail = EXCLUDED.detail, updated_at = EXCLUDED.updated_at, mailed_at = NULL, mail_failed_at = NULL
+          SET status = 'not_sent', detail = EXCLUDED.detail, updated_at = EXCLUDED.updated_at, mailed_at = NULL, mail_claimed_at = NULL, mail_failed_at = NULL
         WHERE app_booking_delivery.status <> 'delivered' AND app_booking_delivery.acknowledged_at IS NULL
        RETURNING booking_id`,
       [row.id, i.propertyId, i.now, today],
@@ -163,7 +165,13 @@ export async function connectApp(
     notSentCount = marked.rows.length;
   }
 
-  return { installation: toInstallation(row), apiKey, notSentCount };
+  const notSent = await db.query(
+    `SELECT booking_id FROM app_booking_delivery WHERE installation_id = $1::uuid AND status = 'not_sent' ORDER BY booking_id`,
+    [row.id],
+  );
+  const notSentBookingIds = (notSent.rows as { booking_id: string }[]).map((r) => r.booking_id);
+
+  return { installation: toInstallation(row), apiKey, notSentCount, notSentBookingIds };
 }
 
 /** How core names an app in host-facing text (the only app-specific word core may use). */

@@ -1,5 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { XMLValidator } from "fast-xml-parser";
+import { secretsEqual } from "../secret";
 import { type OtaError, invalidCredentials, invalidRequest } from "./errors";
 import { toXml, xmlParser } from "./xml";
 
@@ -32,7 +32,6 @@ const text = (v: unknown): string | undefined => {
   if (isRecord(v) && typeof v["#text"] === "string") return v["#text"];
   return undefined;
 };
-const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest();
 
 function credentialsMatch(header: unknown, expected: Credentials): boolean {
   const token = isRecord(header) && isRecord(header.Security) ? header.Security.UsernameToken : undefined;
@@ -44,9 +43,9 @@ function credentialsMatch(header: unknown, expected: Credentials): boolean {
   // PasswordText is the only type SiteMinder sends; anything else (a digest) cannot be compared to a plain secret.
   const type = isRecord(passwordNode) ? passwordNode["@_Type"] : undefined;
   if (type !== undefined && type !== PASSWORD_TEXT) return false;
-  // Hash both sides so the buffers have equal length, compare both fields without short-circuiting.
-  const userOk = timingSafeEqual(sha256(username), sha256(expected.username));
-  const passOk = timingSafeEqual(sha256(password), sha256(expected.password));
+  // Both fields are always compared, so the time taken does not tell which one was wrong.
+  const userOk = secretsEqual(username, expected.username);
+  const passOk = secretsEqual(password, expected.password);
   return userOk && passOk;
 }
 

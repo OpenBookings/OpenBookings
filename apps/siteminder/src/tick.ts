@@ -278,8 +278,19 @@ async function deliver(deps: TickDeps, inst: AppInstallation, token: string, bud
   counts.delivery.needsAttention += done.needsAttention;
 }
 
+/**
+ * The inbound work's share of the budget. When a booking is due to go out, time for one send (and for the core call
+ * that may outlast the check) is kept free: price updates that keep failing wait and retry here, and must not use up
+ * the time a new booking or a cancellation needs.
+ */
+async function inboundBudget(deps: TickDeps, inst: AppInstallation, budget: Budget): Promise<Budget> {
+  if (!deps.post || !(await installationsWithDueDeliveries(deps.db, deps.now())).has(inst.id)) return budget;
+  const reserved = deps.post.timeoutMs + CORE_TIMEOUT_MS;
+  return { left: () => budget.left() - reserved };
+}
+
 async function processInstallation(deps: TickDeps, inst: AppInstallation, budget: Budget, counts: TickResult, polling: boolean, requested: boolean): Promise<void> {
-  for (;;) {
+  for (let round = 0; ; round++) {
     const token = await claimLease(deps.db, inst.id, deps.now());
     if (!token) {
       // Another tick is on it. A poll asked for by name (the doorbell) must not wait a whole poll interval: mark
@@ -292,7 +303,8 @@ async function processInstallation(deps: TickDeps, inst: AppInstallation, budget
         await poll(deps, inst, token, budget);
         polling = false;
       }
-      await drain(deps, inst, token, budget, counts);
+      // Once the bookings had their turn, the inbound work may have all that is left.
+      await drain(deps, inst, token, round === 0 ? await inboundBudget(deps, inst, budget) : budget, counts);
       await deliver(deps, inst, token, budget, counts);
     } finally {
       await releaseLease(deps.db, inst.id, token);

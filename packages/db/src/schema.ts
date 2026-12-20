@@ -1870,10 +1870,12 @@ export const appBookingDelivery = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     /**
      * When the hotel was emailed about this row being in needs_attention (and
-     * we were warned). Set when the mail is claimed; cleared when the row
-     * leaves needs_attention, so each move into it mails once.
+     * we were warned). Cleared when the row leaves needs_attention, so each
+     * move into it mails once.
      */
     mailedAt: timestamp("mailed_at", { withTimezone: true }),
+    /** When a sender took on that mail; a claim nobody settled runs out. */
+    mailClaimedAt: timestamp("mail_claimed_at", { withTimezone: true }),
     /** When sending that mail first failed; the claim is released for a retry, and we are told once. */
     mailFailedAt: timestamp("mail_failed_at", { withTimezone: true }),
   },

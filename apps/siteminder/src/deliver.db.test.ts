@@ -3,6 +3,7 @@ import type { AppBooking, AppBookingRoom, DeliveryReport } from "@openbookings/a
 import { type CoreClient, CoreApiError } from "./core-client";
 import type { Queryable } from "./db/migrate";
 import { type Post, classifyReply, deliverDue, reservationPoster } from "./deliver";
+import { storeInbound } from "./inbox";
 import { type AppInstallation, activeInstallations, upsertInstallation } from "./installations";
 import { upsertFromFeed } from "./outbox-store";
 import { type FakeSiteMinder, startFakeSiteMinder } from "./testing/fake-siteminder";
@@ -197,6 +198,72 @@ describe.skipIf(skipDbTests)("deliver bookings to SiteMinder (rolled back)", () 
     return (await activeInstallations(db)).find((i) => i.id === reg.installationId) as AppInstallation;
   };
   const run = (deps: Deps, budgetMs = 50_000) => deliverDue(deps, { budgetMs, installationId: reg.installationId });
+
+  it("reconnecting without the upcoming bookings: what was still waiting never goes out, what SiteMinder has still does", async () => {
+    await withTestDb(async (db) => {
+      const inst = await setup(db);
+      const core = fakeCore();
+      const clock = fakeClock();
+      await upsertFromFeed(db, inst, booking(B2, 1), T0);
+      await run(mkDeps(db, core, clock));
+      expect(sm.received.map(uniqueId)).toEqual([UID[B2]]);
+      await upsertFromFeed(db, inst, booking(B1, 1), T0);
+      await upsertFromFeed(db, inst, booking(B2, 2, { cancelled: true }), T0);
+
+      await upsertInstallation(db, { ...reg, notSentBookingIds: [B1, B2] });
+      await run(mkDeps(db, core, clock));
+
+      expect(await rowOf(db, B1)).toMatchObject({ status: "not_sent", acked: "none" });
+      expect(sm.received.map((x) => [uniqueId(x), resStatus(x)])).toEqual([[UID[B2], "Commit"], [UID[B2], "Cancel"]]);
+    });
+  });
+
+  it("a registration that core rolled back leaves no booking out: the next one's list is the truth", async () => {
+    await withTestDb(async (db) => {
+      const inst = await setup(db);
+      await upsertFromFeed(db, inst, booking(B1, 1), T0);
+      await upsertInstallation(db, { ...reg, notSentBookingIds: [B1] });
+      await upsertInstallation(db, { ...reg, notSentBookingIds: [] });
+      await run(mkDeps(db, fakeCore(), fakeClock()));
+      expect(sm.received.map(uniqueId)).toEqual([UID[B1]]);
+    });
+  });
+
+  it("price updates that keep failing do not use up the time a waiting booking needs", async () => {
+    await withTestDb(async (db) => {
+      const inst = await setup(db);
+      const core = fakeCore();
+      const clock = fakeClock();
+      await storeInbound(db, {
+        installationId: inst.id,
+        echoToken: crypto.randomUUID(),
+        kind: "HotelAvailNotifRQ",
+        changes: { inventory: [{ roomCode: "RA", from: "2031-05-01", to: "2031-05-01", unitsLeft: 1 }] },
+        now: T0,
+      });
+      await upsertFromFeed(db, inst, booking(B1, 1), T0);
+      let failed = 0;
+      const client = () =>
+        ({
+          ...core.client(),
+          writeAri: async () => {
+            failed += 1;
+            clock.t += 15_000; // core hangs until the app gives up on the call
+            throw new CoreApiError("core /ari timed out", "network", null, true);
+          },
+        }) as unknown as CoreClient;
+      const sent: string[] = [];
+      const post: Post = Object.assign(async (xml: string) => {
+        sent.push(xml);
+        return reservationPoster(() => sm.url, 300)(xml);
+      }, { timeoutMs: 60_000 });
+
+      await tick({ ...mkDeps(db, core, clock, post), client }, { installationId: inst.id, budgetMs: 120_000 });
+
+      expect(failed).toBeGreaterThan(0);
+      expect(sent.map(uniqueId)).toEqual([UID[B1]]);
+    });
+  });
 
   it("a new booking: one Commit, outbox delivered, core told delivered with the ack time", async () => {
     await withTestDb(async (db) => {

@@ -206,17 +206,21 @@ CREATE TABLE IF NOT EXISTS app_booking_delivery (
   acknowledged_at timestamptz,
   detail text,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  -- When the hotel was emailed about this row being in needs_attention: set
-  -- when the mail is claimed, cleared when the row leaves needs_attention, so
-  -- each move into it mails once (the delivery route, or the watchdog job when
-  -- the route's mail never went out).
+  -- When the hotel was emailed about this row being in needs_attention.
+  -- Cleared when the row leaves needs_attention, so each move into it mails
+  -- once (the delivery route, or the watchdog job when the route's mail never
+  -- went out).
   mailed_at timestamptz,
+  -- When a sender took on that mail. Cleared once it went out or failed; a
+  -- claim left behind by a process that died runs out (watchdog.ts).
+  mail_claimed_at timestamptz,
   -- When sending that mail first failed (the claim is then released so the
   -- watchdog retries; we are told once per row, not on every retry).
   mail_failed_at timestamptz,
   PRIMARY KEY (installation_id, booking_id)
 );
 ALTER TABLE app_booking_delivery ADD COLUMN IF NOT EXISTS mailed_at timestamptz;
+ALTER TABLE app_booking_delivery ADD COLUMN IF NOT EXISTS mail_claimed_at timestamptz;
 ALTER TABLE app_booking_delivery ADD COLUMN IF NOT EXISTS mail_failed_at timestamptz;
 
 CREATE INDEX IF NOT EXISTS idx_app_booking_delivery_booking ON app_booking_delivery (booking_id);

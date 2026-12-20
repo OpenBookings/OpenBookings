@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { InstallationRegistrationSchema } from "@openbookings/apps-contract";
 import { Hono, type Context, type Next } from "hono";
 import { getPool } from "./db/pool";
@@ -8,6 +7,7 @@ import { assertRequiredEnv, env } from "./env";
 import { inboxHealth } from "./inbox";
 import { removeInstallation, upsertInstallation } from "./installations";
 import { startRunMode } from "./run-mode";
+import { secretsEqual } from "./secret";
 import { type SoapDeps, defaultSoapDeps, handleSoap } from "./soap/route";
 import { DEFAULT_BUDGET_MS, type TickDeps, defaultTickDeps, tick } from "./tick";
 
@@ -20,12 +20,9 @@ const TICK_ENDPOINT_BUDGET_MS = DEFAULT_BUDGET_MS;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const sha256 = (value: string) => createHash("sha256").update(value).digest();
-
-/** Constant-time bearer check: both sides hashed, so length never leaks. */
 function hasBearer(header: string | undefined, secret: string): boolean {
   const presented = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
-  return timingSafeEqual(sha256(presented), sha256(secret));
+  return secretsEqual(presented, secret);
 }
 
 export function createApp(

@@ -167,6 +167,12 @@ describeWithDb("app installations", () => {
     expect(byBooking.get(attention)).toBe("needs_attention");
     expect(byBooking.get(unacked)).toBe("not_sent");
     expect(second.notSentCount).toBe(1);
+    expect(second.notSentBookingIds).toEqual([unacked]);
+
+    // Connecting once more, now with the box ticked: what was left out stays out, and the app is told again.
+    await disconnectApp(db, { installationId: second.installation.id, now });
+    const third = await connectApp(db, { propertyId: ids.propertyId, appKey: "siteminder", userId, sendUpcoming: true, now });
+    expect(third.notSentBookingIds).toEqual([unacked]);
   });
 
   test("reconnecting starts from nothing: the earlier connection's ARI is gone, other hotels' stays", async () => {

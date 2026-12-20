@@ -36,10 +36,26 @@ function fromRow(r: Row): AppInstallation {
   };
 }
 
-/** Register or re-register an installation. A re-registration refreshes the details, reactivates it and keeps `feed_cursor`. */
+/**
+ * Register or re-register an installation. A re-registration refreshes the details, reactivates it and keeps
+ * `feed_cursor`.
+ *
+ * The outbox can still hold bookings of an earlier connection, so `notSentBookingIds` is applied in the same
+ * statement, before anything can go out: a listed booking SiteMinder does not have becomes `not_sent`, and one left
+ * out before that is no longer listed (core rolled that registration back) waits again. Rows SiteMinder has stay as
+ * they are: their changes must still reach it.
+ */
 export async function upsertInstallation(db: Queryable, r: InstallationRegistration): Promise<void> {
   await db.query(
-    `INSERT INTO siteminder.installations (id, property_code, property_name, api_key, core_base_url, status)
+    `WITH excluded_rows AS (
+       UPDATE siteminder.outbox
+          SET status = CASE WHEN booking_id = ANY ($6::uuid[]) THEN 'not_sent' ELSE 'waiting' END,
+              report_pending = false, next_attempt_at = NULL, claim_token = NULL,
+              attempts = 0, last_error = NULL, first_failed_at = NULL
+        WHERE installation_id = $1 AND acked = 'none'
+          AND (booking_id = ANY ($6::uuid[])) <> (status = 'not_sent')
+     )
+     INSERT INTO siteminder.installations (id, property_code, property_name, api_key, core_base_url, status)
      VALUES ($1, $2, $3, $4, $5, 'active')
      ON CONFLICT (id) DO UPDATE SET
        property_code = EXCLUDED.property_code,
@@ -47,7 +63,7 @@ export async function upsertInstallation(db: Queryable, r: InstallationRegistrat
        api_key = EXCLUDED.api_key,
        core_base_url = EXCLUDED.core_base_url,
        status = 'active'`,
-    [r.installationId, r.propertyCode, r.propertyName, r.apiKey, r.coreBaseUrl],
+    [r.installationId, r.propertyCode, r.propertyName, r.apiKey, r.coreBaseUrl, r.notSentBookingIds ?? []],
   );
 }
 

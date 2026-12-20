@@ -20,7 +20,7 @@ const MAILS_PER_RUN = 50;
  *      between storing the app's report and mailing, or the mail failed) is
  *      emailed now, up to MAILS_PER_RUN a run.
  *
- * Each row is claimed right before its own email (`mailed_at`), so each move
+ * Each row is claimed right before its own email, so each move
  * into "needs attention" is emailed once and a run cut short loses nothing.
  * Schedule it every 5 minutes, like the other jobs:
  *
