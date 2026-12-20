@@ -126,4 +126,17 @@ describeWithDb("clearDates", () => {
       { from: "2031-07-04", to: "2031-07-05", note: "Paint" },
     ]);
   });
+
+  // The second of two hosts reopening dates in one range must wait before it
+  // looks for the range: looking first, it would miss the rows the first one
+  // just split it into, and leave its own date closed.
+  test("the room type or rate plan is locked before its ranges are read", async () => {
+    const sent: string[] = [];
+    const spy = { query: (sql: string, values?: unknown[]) => (sent.push(sql), db.query(sql, values)) } as typeof db;
+    await clearDates(spy, "roomClosure", ids.roomId, "2031-07-03", "2031-07-03");
+    await clearDates(spy, "price", ids.ratePlanId, "2031-07-03", "2031-07-03");
+    expect(sent).toHaveLength(4);
+    expect(sent[0]).toMatch(/FROM rooms WHERE id = \$1 FOR NO KEY UPDATE/);
+    expect(sent[2]).toMatch(/FROM rate_plans WHERE id = \$1 FOR NO KEY UPDATE/);
+  });
 });

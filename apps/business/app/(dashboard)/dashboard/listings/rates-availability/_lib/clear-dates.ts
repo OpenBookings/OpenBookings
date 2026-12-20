@@ -56,8 +56,10 @@ SELECT id FROM cleared`;
  * and time, so changing one night never changes the nights around it. The old
  * row stays, switched off, as the record of what was set.
  *
- * One statement, so it holds or fails as a whole. Returns how many ranges it
- * touched. No authorisation here: the caller checks the target first.
+ * Call it in a transaction: the rate plan (or room type) is locked first, so
+ * two hosts changing dates in one range take turns, and the second sees the
+ * rows the first split it into. Returns how many ranges it touched. No
+ * authorisation here: the caller checks the target first.
  */
 export async function clearDates(
   db: Queryable,
@@ -66,6 +68,9 @@ export async function clearDates(
   start: string,
   end: string,
 ): Promise<number> {
+  const parent = RULES[rule].target === "room_id" ? "rooms" : "rate_plans";
+  // NO KEY: rows that only point at it (a booking's rooms) don't have to wait.
+  await db.query(`SELECT 1 FROM ${parent} WHERE id = $1 FOR NO KEY UPDATE`, [targetId]);
   const { rows } = await db.query(clearDatesSql(rule), [targetId, start, end]);
   return rows.length;
 }
