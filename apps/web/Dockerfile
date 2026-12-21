@@ -29,7 +29,7 @@ RUN bun install --frozen-lockfile
 # `engines.node` in the root package.json.
 # Pinned to a release, not a floating tag: 26.12.1 fixed the Brotli decoder
 # RCE (CVE-2026-111497). Dependabot raises the patch and minor.
-FROM node:26.15.0-alpine AS builder
+FROM node:26.15.1-alpine AS builder
 WORKDIR /app
 
 # This app's own origin.
