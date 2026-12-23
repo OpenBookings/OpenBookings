@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@openbookings/apps-contract": "workspace:*",
-    "@upstash/qstash": "2.12.2",
+    "@upstash/qstash": "2.13.0",
     "fast-xml-parser": "^5.12.1",
     "hono": "^5.0.3",
     "pg": "^8.23.1",
