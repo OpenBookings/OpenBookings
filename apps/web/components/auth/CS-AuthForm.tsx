@@ -6,41 +6,20 @@ import FocusOverlay from "@/components/plug-in/FocusOverlay";
 import { SS_AuthForm } from "./SS-AuthForm";
 import { AuthFormFields, AuthFormPhaseProvider } from "./AuthFormFields";
 import { Kbd } from "@/components/ui/kbd";
+import { authErrorFromUrl, clearAuthErrorFromUrl } from "@/lib/auth/auth-errors";
 
-const NOT_LINKED_MESSAGE =
-    "An account already exists for this email. Sign in with the method you used originally — or, if this email belongs to your host account, use a different address.";
-
-// OAuth failures come back as a full-page redirect to /?error=... . Read during
-// the initial render instead of setting state from an effect: false on the
-// server, and the overlay is portalled, so it contributes no server HTML and
-// there is nothing for hydration to mismatch.
-const isNotLinkedRedirect = () => {
-    if (typeof window === "undefined") return false;
-    return (
-        new URLSearchParams(window.location.search).get("error") ===
-        "account_not_linked"
-    );
-};
-
+// Google, Apple and opened sign-in links that fail come back as a full-page
+// redirect to this page with ?error=<code>. Read during the initial render
+// instead of setting state from an effect: null on the server, and the
+// overlay is portalled, so it contributes no server HTML and there is nothing
+// for hydration to mismatch.
 export function CS_AuthForm() {
-    const [openCSAuthForm, setOpenCSAuthForm] = useState(isNotLinkedRedirect);
-    const [initialError] = useState<string | null>(() =>
-        isNotLinkedRedirect() ? NOT_LINKED_MESSAGE : null,
-    );
+    const [initialError] = useState(authErrorFromUrl);
+    const [openCSAuthForm, setOpenCSAuthForm] = useState(() => initialError !== null);
 
-    // Strip the param so a reload does not reopen the overlay. This touches
+    // Strip it so a reload does not reopen the overlay. This touches
     // history, not state, so it stays out of the render path.
-    useEffect(() => {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get("error") !== "account_not_linked") return;
-        params.delete("error");
-        const query = params.toString();
-        window.history.replaceState(
-            null,
-            "",
-            window.location.pathname + (query ? `?${query}` : ""),
-        );
-    }, []);
+    useEffect(clearAuthErrorFromUrl, []);
 
     return (
         <>
