@@ -123,13 +123,17 @@ describe("parseEnvelope", () => {
       return segments.AvailRequestSegment.HotelSearchCriteria.Criterion.HotelRef["@_HotelCode"] as string;
     };
 
-    it("decodes predefined entities in attributes", () => expect(hotelCode("B&amp;B")).toBe("B&B"));
+    it("decodes predefined entities in attributes", () => {
+      expect(hotelCode("B&amp;B")).toBe("B&B");
+    });
     it("decodes decimal and hex references", () => {
       expect(hotelCode("caf&#233;")).toBe("café");
       expect(hotelCode("caf&#xE9;")).toBe("café");
       expect(hotelCode("&#x1F600;")).toBe("\u{1F600}");
     });
-    it("decodes in a single pass: &amp;lt; is &lt;, not <", () => expect(hotelCode("&amp;lt;")).toBe("&lt;"));
+    it("decodes in a single pass: &amp;lt; is &lt;, not <", () => {
+      expect(hotelCode("&amp;lt;")).toBe("&lt;");
+    });
     it("leaves unknown names and invalid references literal", () => {
       expect(hotelCode("&foo;")).toBe("&foo;");
       expect(hotelCode("&#0;")).toBe("&#0;");
