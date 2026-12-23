@@ -60,4 +60,20 @@ describe("Try a stay", () => {
     expect(r.discount).toBeNull();
     expect(r.beaten).toEqual([]);
   });
+
+  test("the room's lowest price is a line of its own, so the lines still add up", () => {
+    const r = breakDown(nights(2, 10000), [weekend, { ...weekly, adjustment_value: -50, trigger_condition: { min_nights: 2 } }], 2, { arrival: "2027-01-22", bookedOn: "2027-01-20" }, 9000);
+    // (€100 + €30) − 50% = €65 a night, lifted to €90.
+    expect(r.adjustments).toEqual([{ label: "Fri, Sat · per night +€30", amountCents: 6000 }]);
+    expect(r.discount).toEqual({ label: "2+ night discount −50%", amountCents: -13000 });
+    expect(r.lowestPrice).toEqual({ label: "Lowest price", amountCents: 5000 });
+    expect(r.totalCents).toBe(18000);
+  });
+
+  test("a discount the 90% limit cuts is shown without a percentage", () => {
+    const r = breakDown(nights(1, 10000), [{ ...weekend, adjustment_type: "percent", adjustment_value: -80 }, { ...weekly, adjustment_value: -90, trigger_condition: { min_nights: 1 } }], 2, { arrival: "2027-01-22", bookedOn: "2027-01-20" });
+    expect(r.discount).toEqual({ label: "1+ night discount", amountCents: -1000 });
+    expect(r.lowestPrice).toBeNull();
+    expect(r.totalCents).toBe(1000);
+  });
 });

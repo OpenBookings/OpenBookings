@@ -104,6 +104,9 @@ VALUES
    'Loft', 'Not finished yet.', 'double', 'Queen bed', 30, 2, 0, 2, 3, 0, true, 'RSEED0000006')
 ON CONFLICT (id) DO NOTHING;
 
+-- The least a night in the Family Room may cost (0080).
+UPDATE rooms SET min_price_cents = 20000 WHERE id = '5eed2000-0000-4000-8000-000000000003';
+
 INSERT INTO room_images (room_id, url, sort_order, alt_text) VALUES
   ('5eed2000-0000-4000-8000-000000000001', 'https://cdn.openbookings.co/Public/backgrounds/Poland-Warsaw.jpg',        0, 'Classic Double'),
   ('5eed2000-0000-4000-8000-000000000002', 'https://cdn.openbookings.co/Public/backgrounds/Netherlands-Amsterdam.jpg', 0, 'Canal View Double'),

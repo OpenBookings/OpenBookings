@@ -57,6 +57,11 @@ export const PROPERTY_PAGE_TTL = {
  * the year: a cached page is read for up to a day, and "today" depends on the
  * property's zone, so the window is cut to the property's today at render.
  */
+/** A rate's base price as the page shows it. GREATEST skips a room without a lowest price (NULL). */
+const FROM_CENTS = sql.raw(
+  "(CASE WHEN rp.bar_cents > 0 THEN GREATEST(rp.bar_cents, r.min_price_cents) ELSE rp.bar_cents END)",
+);
+
 const FEATURED_OPEN_RUNS = sql.raw(openRunsSql("f.id", "r.id", "CURRENT_DATE - 1", FEATURED_RATE_WINDOW_DAYS + 3));
 
 /**
@@ -130,7 +135,9 @@ export function buildPropertyPageQuery(slug: string) {
             'name', rp.name,
             -- Shown on the featured card, under the rate's name.
             'description', rp.description,
-            'bar_cents', rp.bar_cents,
+            -- Never under the room's lowest price (0080), which itself stays off
+            -- the page. A rate without a price yet keeps 0.
+            'bar_cents', ${FROM_CENTS},
             'currency', rp.currency,
             'is_refundable', rp.is_refundable,
             -- A connected app prices it: the listing never shows bar_cents
@@ -155,7 +162,7 @@ export function buildPropertyPageQuery(slug: string) {
             ),
             'extras', rp.extras,
             'other_inclusion', rp.other_inclusion
-          ) ORDER BY rp.bar_cents ASC)
+          ) ORDER BY ${FROM_CENTS} ASC)
           FROM rate_plans rp WHERE rp.room_id = r.id AND rp.is_active = true AND rp.archived_at IS NULL),
           '[]'::json
         ),

@@ -126,4 +126,18 @@ describeWithDb("search rows", () => {
     expect(r.rate_plan_id).toBe(ids.ratePlanId);
     expect(await price(2)).toBe(38650);
   });
+
+  test("the room's lowest price holds in search, and is not in what guests receive", async () => {
+    await db.query(`UPDATE rooms SET min_price_cents = 11000 WHERE id = $1`, [ids.roomId]);
+    // €140 − 10% stays above it; €100 − 10% is lifted to it.
+    expect(await price(2)).toBe(12600 + 11000);
+    const sent = resolveRoom((await row())!, { adults: 2, children: 0, arrivalDate: CHECK_IN }, "2031-10-01");
+    expect(JSON.stringify(sent)).not.toContain("min_price");
+  });
+
+  test("a hotel on SiteMinder: its price stands, also under the lowest price", async () => {
+    await db.query(`UPDATE rooms SET min_price_cents = 50000 WHERE id = $1`, [ids.roomId]);
+    await manage([CHECK_IN, LAST_NIGHT]);
+    expect(await price(2)).toBe(18650 + 20000);
+  });
 });

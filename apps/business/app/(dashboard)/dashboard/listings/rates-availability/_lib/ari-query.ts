@@ -165,6 +165,8 @@ export interface RateQueryRow {
   plan_min_stay: number;
   plan_max_stay: number | null;
   base_occupancy: number;
+  /** The room's lowest price (0080), or null. Not used on a managed plan. */
+  min_price_cents: number | null;
   /** Room published and plan active: what guests can actually book. */
   on_sale: boolean;
   date: string;
@@ -379,7 +381,7 @@ scope_plans AS (
     rp.includes_breakfast, rp.includes_lunch, rp.includes_dinner,
     rp.min_stay, rp.max_stay,
     (r.is_active AND rp.is_active) AS on_sale,
-    r.id AS room_id, r.name AS room_name, r.base_occupancy,
+    r.id AS room_id, r.name AS room_name, r.base_occupancy, r.min_price_cents,
     ${MANAGED_PROPERTY_SQL} AS managed
   FROM rate_plans rp
   JOIN rooms r      ON r.id = rp.room_id
@@ -402,6 +404,7 @@ SELECT
   CASE WHEN sp.managed THEN 1 ELSE sp.min_stay END    AS plan_min_stay,
   CASE WHEN sp.managed THEN NULL ELSE sp.max_stay END AS plan_max_stay,
   sp.base_occupancy,
+  sp.min_price_cents::int          AS min_price_cents,
   sp.on_sale,
   d.d::text                        AS date,
   price.base_price_cents,
@@ -521,6 +524,18 @@ WITH scope_rooms AS (
   WHERE ${CURRENT_PROPERTY_SQL} AND r.archived_at IS NULL
 ),
 signatures AS (
+  SELECT 'b' || rp.id::text || rp.bar_cents::text AS sig
+  FROM rate_plans rp
+  JOIN scope_rooms sr ON sr.id = rp.room_id
+  WHERE rp.archived_at IS NULL
+
+  UNION ALL
+  SELECT 'm' || r.id::text || r.min_price_cents::text AS sig
+  FROM rooms r
+  JOIN scope_rooms sr ON sr.id = r.id
+  WHERE r.min_price_cents IS NOT NULL
+
+  UNION ALL
   SELECT 'o' || ro.id::text || ro.price_per_night_cents::text || ro.is_active::text
            || ro.start_date::text || ro.end_date::text || ro.priority::text AS sig
   FROM rate_overrides ro
@@ -736,7 +751,12 @@ export function buildRatePlan(dateRows: RateQueryRow[], rules: ModifierWithId[],
         has_override: r.has_override,
       })),
       modifiers,
-      { baseOccupancy: head.base_occupancy, stayLength: ctx.stayLength, today: ctx.today },
+      {
+        baseOccupancy: head.base_occupancy,
+        stayLength: ctx.stayLength,
+        today: ctx.today,
+        minPriceCents: head.managed ? null : head.min_price_cents,
+      },
     );
     for (const night of resolved) resolvedByDate.set(night.date, night);
   }

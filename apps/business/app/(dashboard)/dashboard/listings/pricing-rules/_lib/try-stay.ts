@@ -1,8 +1,9 @@
 import { CURRENT_PROPERTY_SQL, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
 import {
-  discountLabel,
+  LOWEST_PRICE_LABEL,
   isStayDiscount,
   resolveRoom,
+  type AppliedDiscount,
   type Modifier,
   type Night,
   type RoomRow,
@@ -40,6 +41,8 @@ export type TryStayResult =
       discount: TryStayLine | null;
       /** Discounts the stay also qualified for, which the winner beat. */
       beaten: TryStayLine[];
+      /** What the room's lowest price put back on, or null when no night went under it. */
+      lowestPrice: TryStayLine | null;
       totalCents: number;
     }
   | { ok: false; error: string };
@@ -54,7 +57,8 @@ const CURRENT_PLAN = `
   WHERE ${CURRENT_PROPERTY_SQL} AND rp.id = $3`;
 
 const PLAN_SQL = `
-SELECT rp.id::text AS id, rp.bar_cents::float8 AS bar_cents, r.base_occupancy, p.timezone
+SELECT rp.id::text AS id, rp.bar_cents::float8 AS bar_cents, r.base_occupancy,
+       r.min_price_cents::int AS min_price_cents, p.timezone
 FROM rate_plans rp
 JOIN rooms r      ON r.id = rp.room_id
 JOIN properties p ON p.id = r.property_id
@@ -96,9 +100,10 @@ export async function priceTryStay(
 
   if (!propertyId) return { ok: false, error: "Rate plan not found" };
   const scoped = db ?? getPropertyScopedDb(session, propertyId);
-  const plan = await scoped.queryOne<{ id: string; bar_cents: number; base_occupancy: number; timezone: string }>(PLAN_SQL, [
-    input.ratePlanId,
-  ]);
+  const plan = await scoped.queryOne<{ id: string; bar_cents: number; base_occupancy: number; min_price_cents: number | null; timezone: string }>(
+    PLAN_SQL,
+    [input.ratePlanId],
+  );
   if (!plan) return { ok: false, error: "Rate plan not found" };
 
   const [nightRows, modifiers] = await Promise.all([
@@ -116,8 +121,11 @@ export async function priceTryStay(
     base_price_cents: Number(n.base_price_cents),
     has_override: n.has_override,
   }));
-  return { ok: true, ...breakDown(nightList, modifiers.map(numeric), plan.base_occupancy, input) };
+  return { ok: true, ...breakDown(nightList, modifiers.map(numeric), plan.base_occupancy, input, plan.min_price_cents) };
 }
+
+/** "Weekly discount −10%"; without the percentage when the 90% limit cut it short. */
+const discountText = (d: AppliedDiscount) => (d.percent === null ? d.label : `${d.label} −${d.percent}%`);
 
 const numeric = (m: Modifier): Modifier => ({ ...m, adjustment_value: Number(m.adjustment_value) });
 
@@ -127,10 +135,13 @@ export function breakDown(
   modifiers: Modifier[],
   baseOccupancy: number,
   input: Pick<TryStayInput, "arrival" | "bookedOn">,
+  minPriceCents: number | null = null,
 ): Omit<Extract<TryStayResult, { ok: true }>, "ok"> {
-  const price = (mods: Modifier[]) =>
+  // Rule by rule without the lowest price, which would hide what each rule
+  // does; what it puts back is a line of its own, below.
+  const price = (mods: Modifier[], min: number | null = null) =>
     resolveRoom(
-      { base_occupancy: baseOccupancy, nights, modifiers: mods } as unknown as RoomRow,
+      { base_occupancy: baseOccupancy, nights, modifiers: mods, min_price_cents: min } as unknown as RoomRow,
       { adults: baseOccupancy, children: 0, arrivalDate: input.arrival },
       input.bookedOn,
     );
@@ -156,7 +167,7 @@ export function breakDown(
 
   const full = price(sorted);
   const discount = full.discount
-    ? { label: `${full.discount.label} −${full.discount.percent}%`, amountCents: -full.discount.amountCents }
+    ? { label: discountText(full.discount), amountCents: -full.discount.amountCents }
     : null;
 
   // Every discount the stay qualifies for, priced alone on top of the
@@ -165,10 +176,13 @@ export function breakDown(
   for (const rule of discountRules) {
     const alone = price([...adjustmentRules, rule]).discount;
     if (!alone) continue;
-    const label = `${discountLabel(rule)} −${alone.percent}%`;
+    const label = discountText(alone);
     if (discount && label === discount.label) continue;
     beaten.push({ label, amountCents: -alone.amountCents });
   }
+
+  const totalCents = price(sorted, minPriceCents).room_price_cents;
+  const lift = totalCents - full.room_price_cents;
 
   return {
     nights: nights.length,
@@ -177,6 +191,7 @@ export function breakDown(
     adjustments,
     discount,
     beaten,
-    totalCents: full.room_price_cents,
+    lowestPrice: lift > 0 ? { label: LOWEST_PRICE_LABEL, amountCents: lift } : null,
+    totalCents,
   };
 }

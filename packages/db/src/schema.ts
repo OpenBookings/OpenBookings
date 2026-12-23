@@ -259,6 +259,11 @@ export const rooms = pgTable(
     featuredRatePlanId: uuid("featured_rate_plan_id").references((): AnyPgColumn => ratePlans.id, {
       onDelete: "set null",
     }),
+    /**
+     * The least a night here may cost, cents, before extra guests and tourist
+     * tax (0080). NULL = none set. Not used while a connected app sets prices.
+     */
+    minPriceCents: bigint("min_price_cents", { mode: "number" }),
   },
   (table) => [
     index("idx_rooms_hotel_id").on(table.propertyId),
@@ -273,6 +278,7 @@ export const rooms = pgTable(
     check("rooms_extra_child_fee_cents_check", sql`${table.extraChildFeeCents} >= 0`),
     check("rooms_cot_fee_cents_check", sql`${table.cotFeeCents} >= 0`),
     check("rooms_extra_bed_fee_cents_check", sql`${table.extraBedFeeCents} >= 0`),
+    check("rooms_min_price_cents_check", sql`${table.minPriceCents} > 0`),
   ],
 );
 
@@ -352,6 +358,50 @@ export const rateOverrides = pgTable(
   (table) => [
     index("idx_rate_overrides_plan_dates").on(table.ratePlanId, table.startDate, table.endDate),
     check("rate_overrides_price_positive", sql`${table.pricePerNightCents} >= 0`),
+  ],
+);
+
+/**
+ * What a price was before and after a host changed it (0080), so a wrong one
+ * can be put back. Rows of one save share `changeSetId`; date prices get one
+ * row per run of nights with the same old and new price. Written only by the
+ * business app's price-changes.ts; deleted by the host-retention job.
+ */
+export const priceChanges = pgTable(
+  "price_changes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    changeSetId: uuid("change_set_id").notNull(),
+    propertyId: uuid("property_id").notNull().references(() => properties.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id").notNull().references(() => rooms.id, { onDelete: "cascade" }),
+    /** NULL for a lowest price, which is the room's. */
+    ratePlanId: uuid("rate_plan_id").references(() => ratePlans.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"base" | "dates" | "lowest_price">().notNull(),
+    /** Set for date prices only, inclusive. */
+    startDate: date("start_date"),
+    endDate: date("end_date"),
+    /** NULL = there was none of its own. */
+    beforeCents: bigint("before_cents", { mode: "number" }),
+    afterCents: bigint("after_cents", { mode: "number" }),
+    beforeLabel: text("before_label"),
+    afterLabel: text("after_label"),
+    changedBy: text("changed_by").notNull(),
+    undoesChangeSetId: uuid("undoes_change_set_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("price_changes_property_idx").on(table.propertyId, table.createdAt.desc()),
+    index("price_changes_set_idx").on(table.changeSetId),
+    index("price_changes_undoes_idx").on(table.undoesChangeSetId).where(sql`${table.undoesChangeSetId} IS NOT NULL`),
+    index("price_changes_created_idx").on(table.createdAt),
+    check("price_changes_kind_check", sql`${table.kind} IN ('base', 'dates', 'lowest_price')`),
+    check(
+      "price_changes_shape_check",
+      sql`(${table.kind} = 'lowest_price') = (${table.ratePlanId} IS NULL)
+        AND (${table.kind} = 'dates') = (${table.startDate} IS NOT NULL)
+        AND (${table.startDate} IS NULL) = (${table.endDate} IS NULL)
+        AND (${table.startDate} IS NULL OR ${table.endDate} >= ${table.startDate})`,
+    ),
   ],
 );
 

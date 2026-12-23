@@ -20,6 +20,8 @@ import { AriEditDialogs, type DialogState } from "./edit-dialogs";
 import { RangeActionBar } from "./range-action-bar";
 import { roomHasIssues } from "../_lib/runs";
 import { useAriDraft } from "../_lib/use-ari-draft";
+import { PriceHistorySheet } from "../../_components/price-history-sheet";
+import { PriceChangeDialog, priceQuestion, type PriceQuestion } from "../../_components/price-change-dialog";
 import { publishAriChanges } from "../_lib/actions";
 import { changeDates, recordWindow, windowsForDates, type VersionedWindow } from "../_lib/publish-windows";
 import { RATES_CONFIRMATION_REQUIRED } from "../_lib/rates-confirmation";
@@ -105,6 +107,8 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
   const { canEdit } = useEditAccess();
   const mayAddRatePlan = canAddRatePlan ?? canEdit;
   const [publishing, setPublishing] = React.useState(false);
+  // Prices in the draft that move a lot: asked about before anything is published.
+  const [question, setQuestion] = React.useState<PriceQuestion | null>(null);
   const [range, setRange] = React.useState<RangeSelection | null>(null);
   /**
    * Where the next shift-click measures from.
@@ -177,7 +181,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
    * outright if these dates changed while the host was staging, rather than
    * letting one person's sweep silently overwrite another's.
    */
-  const publish = async () => {
+  const publish = async (confirmKey?: string) => {
     // Nothing is staged on a managed hotel, and nothing may be sent from it.
     if (draft.count === 0 || publishing || managed) return;
     setPublishing(true);
@@ -189,6 +193,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           // Should one be missing, the server refuses rather than guessing.
           windows: windowsForDates(loadedWindows, changeDates(draft.changes)),
           changes: draft.changes,
+          confirmKey,
         }),
       { onSettled: () => setPublishing(false) },
     );
@@ -200,6 +205,9 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
 
     if (!result.ok) {
       // The draft is kept: once confirmed, the same publish goes through.
+      const asked = priceQuestion(result);
+      setQuestion(asked);
+      if (asked) return;
       if (result.code === RATES_CONFIRMATION_REQUIRED) setConfirmOpen(true);
       else toast.error(result.error);
       return;
@@ -208,6 +216,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
     // Only now: a draft cleared before the write lands leaves the host with
     // nothing to retry and no record of what they had queued.
     draft.discard();
+    setQuestion(null);
     setSelection(null);
     toast.success(
       `Published ${draft.count} change${draft.count === 1 ? "" : "s"}.`,
@@ -307,7 +316,7 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           canAddRatePlan={mayAddRatePlan}
           draftCount={draft.count}
           publishing={publishing}
-          onPublish={publish}
+          onPublish={() => void publish()}
           onDiscard={draft.discard}
         />
 
@@ -317,35 +326,38 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           floor it is supposed to sit on.
         */}
         <div className="flex min-h-0 flex-1 flex-col px-4 pt-4 lg:px-6 lg:pt-6">
-          <p className="pb-2 text-muted-foreground text-xs">
-            {managed && rates.confirmed ? (
-              <>
-                SiteMinder sets these prices, rooms to sell and restrictions. Change them in SiteMinder. All rates
-                include VAT, plus tourist tax from your rules.{" "}
-                <Link
-                  href="/dashboard/listings/channel-manager"
-                  className="text-foreground underline underline-offset-2 hover:no-underline"
-                >
-                  Channel manager
-                </Link>
-              </>
-            ) : rates.confirmed ? (
-              "All rates include VAT. Guests pay the price shown here, plus tourist tax from your rules."
-            ) : (
-              <>
-                Prices are locked until your organisation confirms that its
-                rates include VAT.{" "}
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0 text-xs text-foreground underline underline-offset-2 hover:no-underline"
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Review
-                </Button>
-              </>
-            )}
-          </p>
+          <div className="flex items-center justify-between gap-4 pb-2">
+            <p className="text-muted-foreground text-xs">
+              {managed && rates.confirmed ? (
+                <>
+                  SiteMinder sets these prices, rooms to sell and restrictions. Change them in SiteMinder. All rates
+                  include VAT, plus tourist tax from your rules.{" "}
+                  <Link
+                    href="/dashboard/listings/channel-manager"
+                    className="text-foreground underline underline-offset-2 hover:no-underline"
+                  >
+                    Channel manager
+                  </Link>
+                </>
+              ) : rates.confirmed ? (
+                "All rates include VAT. Guests pay the price shown here, plus tourist tax from your rules."
+              ) : (
+                <>
+                  Prices are locked until your organisation confirms that its
+                  rates include VAT.{" "}
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0 text-xs text-foreground underline underline-offset-2 hover:no-underline"
+                    onClick={() => setConfirmOpen(true)}
+                  >
+                    Review
+                  </Button>
+                </>
+              )}
+            </p>
+            <PriceHistorySheet managed={managed !== null} />
+          </div>
           <AriGrid
             data={filteredData}
             expandedRooms={expandedRooms}
@@ -392,6 +404,14 @@ export function AriView({ data, startDate, windowDays, rates, managed = null, ca
           toast.success("Confirmed. You can set prices now.");
           startTransition(() => router.refresh());
         }}
+      />
+
+      <PriceChangeDialog
+        question={question}
+        action="Publish"
+        pending={publishing}
+        onCancel={() => setQuestion(null)}
+        onConfirm={(q) => void publish(q.confirmKey)}
       />
 
       <AriEditDialogs

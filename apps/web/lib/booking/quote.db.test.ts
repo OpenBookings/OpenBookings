@@ -479,4 +479,21 @@ describeWithDb("stay quote against Postgres", () => {
     expect(de.snapshot.commissionNetCents).toBe(de.snapshot.commissionCents);
     expect(de.snapshot.commissionVatCents).toBe(0);
   });
+
+  test("no night is quoted or booked under the room's lowest price, and the guest isn't told what it is", async () => {
+    await db.query(`UPDATE rooms SET min_price_cents = 8000 WHERE id = $1`, [ids.roomId]);
+    await db.query(
+      `INSERT INTO rate_modifiers (rate_plan_id, type, trigger_condition, adjustment_type, adjustment_value, is_active, sort_order)
+       VALUES ($1, 'length_of_stay', '{"min_nights": 2}'::jsonb, 'percent', -50, true, 0)`,
+      [ids.ratePlanId],
+    );
+    const q = await quote();
+    const plan = q!.rooms[0].ratePlans[0];
+    expect(plan.nights.map((n) => n.priceCents)).toEqual([8000, 8000, 8000]);
+    expect(plan.discount).toMatchObject({ percent: null, amountCents: 6000 });
+    expect(JSON.stringify(q)).not.toContain("min_price");
+    const booked = await select([double()]);
+    expect(booked).toMatchObject({ ok: true });
+    expect(JSON.stringify(booked)).toContain("24000");
+  });
 });

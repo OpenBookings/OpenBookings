@@ -46,6 +46,8 @@ interface RoomRecord {
   extraBedFeeCents: number | null;
   /** false = a guest gets cots or extra beds, not both. */
   cotAndExtraBedTogether: boolean;
+  /** The least a night here may cost, in cents (0080), or null for none. */
+  minPriceCents: number | null;
   amenityKeys: string[];
   featuredAmenityKeys: string[];
   sortOrder: number;

@@ -105,8 +105,10 @@ describeWithDb("VERSION_SQL", () => {
   }
 
   test("a window with no rules has a stable, non-null version", async () => {
-    expect(await version()).toBe("empty");
-    expect(await version()).toBe("empty");
+    // Not "empty": the base price is part of what the grid shows.
+    const first = await version();
+    expect(first).not.toBe("empty");
+    expect(await version()).toBe(first);
   });
 
   test("the same state digests the same twice", async () => {
@@ -224,13 +226,14 @@ describeWithDb("VERSION_SQL", () => {
     expect(await version()).not.toBe(before);
   });
 
-  test("a different window digests independently", async () => {
+  test("an edit outside the window does not change its version", async () => {
+    const before = await version("2031-04-01", "2031-04-07");
     await db.query(
       `INSERT INTO rate_overrides (rate_plan_id, start_date, end_date, price_per_night_cents)
        VALUES ($1, '2031-03-10', '2031-03-11', 12000)`,
       [ratePlanId],
     );
-    expect(await version("2031-04-01", "2031-04-07")).toBe("empty");
+    expect(await version("2031-04-01", "2031-04-07")).toBe(before);
   });
 
   test("another host's window is not visible", async () => {
@@ -240,5 +243,14 @@ describeWithDb("VERSION_SQL", () => {
       [ratePlanId],
     );
     expect(await version(RANGE_START, RANGE_END, "some-other-host")).toBe("empty");
+  });
+
+  test("a base price or a lowest price changed elsewhere changes the version", async () => {
+    const before = await version();
+    await db.query(`UPDATE rate_plans SET bar_cents = 11000 WHERE id = $1`, [ratePlanId]);
+    const repriced = await version();
+    expect(repriced).not.toBe(before);
+    await db.query(`UPDATE rooms SET min_price_cents = 9000 WHERE id = $1`, [roomId]);
+    expect(await version()).not.toBe(repriced);
   });
 });

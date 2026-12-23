@@ -52,6 +52,13 @@ export const SMALL_HOTEL_ENQUIRY_ACTION = "onboarding.small-hotel-enquiry";
 export const ENQUIRY_NOTE_ACTIONS = [SMALL_HOTEL_ENQUIRY_ACTION] as const;
 export const ENQUIRY_NOTE_RETENTION_YEARS = 2;
 
+/**
+ * The price history (price_changes, 0080): who changed which price, and what
+ * it was before. Kept as long as the security log, which answers the same
+ * question for the rest of the console.
+ */
+export const PRICE_HISTORY_RETENTION_YEARS = 2;
+
 type Query = <T>(text: string, values?: unknown[]) => Promise<T[]>;
 
 /**
@@ -62,11 +69,12 @@ type Query = <T>(text: string, values?: unknown[]) => Promise<T[]>;
  *  - team invitations INVITATION_RETENTION_DAYS after they were answered or
  *    expired (their property choices go with them, ON DELETE CASCADE);
  *  - security-log rows older than SECURITY_LOG_RETENTION_YEARS;
- *  - enquiry notes older than ENQUIRY_NOTE_RETENTION_YEARS.
+ *  - enquiry notes older than ENQUIRY_NOTE_RETENTION_YEARS;
+ *  - price changes older than PRICE_HISTORY_RETENTION_YEARS.
  */
 export async function purgeHostAccountData(
   deps: { query?: Query } = {},
-): Promise<{ sessions: number; invitations: number; securityLog: number; enquiryNotes: number }> {
+): Promise<{ sessions: number; invitations: number; securityLog: number; enquiryNotes: number; priceChanges: number }> {
   const run: Query = deps.query ?? query;
   const sessions = await run<{ id: string }>(
     `DELETE FROM "session" WHERE "expiresAt" < now() RETURNING id`,
@@ -93,10 +101,15 @@ export async function purgeHostAccountData(
       RETURNING id`,
     [ENQUIRY_NOTE_RETENTION_YEARS, [...ENQUIRY_NOTE_ACTIONS]],
   );
+  const priceChanges = await run<{ id: string }>(
+    `DELETE FROM price_changes WHERE created_at < now() - make_interval(years => $1) RETURNING id`,
+    [PRICE_HISTORY_RETENTION_YEARS],
+  );
   return {
     sessions: sessions.length,
     invitations: invitations.length,
     securityLog: securityLog.length,
     enquiryNotes: enquiryNotes.length,
+    priceChanges: priceChanges.length,
   };
 }

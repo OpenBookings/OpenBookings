@@ -35,6 +35,11 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   `app-delivery-watchdog` background job.
   The app removes guests' names from its copy of a booking 30 days after check-out; Privacy
   Policy 2026-12-20 says what SiteMinder gets and how long that copy keeps a name.
+- Price protection: a room can have a lowest price, which no mix of pricing rules and discounts goes
+  under. A base or date price that changes by more than 25% is shown with its old and new price
+  before it is saved, and a price history shows who changed which price, with undo per save. Price
+  changes are deleted after 2 years by the `host-retention` job (Privacy notice for hosts
+  2026-12-20). Needs migration `0080`.
 - Support assistant: answers how-to and policy questions from the help docs, Terms, Privacy
   Policy and Host Agreement, with a link to the exact version it read, and declines questions
   outside OpenBookings in one sentence.

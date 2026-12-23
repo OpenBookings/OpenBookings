@@ -12,13 +12,34 @@ let calls: Call[] = [];
 /** What the Non-refundable check reads: the room's rate plans. Empty unless a test sets it. */
 let roomPlans: Record<string, unknown>[] = [];
 
+/** The room's lowest price; none unless a test sets it. */
+let lowestCents: number | null = null;
+
 const PROP = "11111111-1111-4111-8111-111111111111";
 const PLAN = "44444444-4444-4444-8444-444444444444";
 
 const record = async (sql: string, values: unknown[] = []) => {
   calls.push({ sql, values });
+  // price-changes.ts: the rates a save locks, and the own price of each night.
+  if (sql.includes("r.min_price_cents::float8")) {
+    return (values[0] as string[]).map((id) => ({
+      id,
+      name: "Saver",
+      room_id: "room-1",
+      room_name: "Double",
+      property_id: PROP,
+      is_active: true,
+      bar_cents: 0,
+      min_price_cents: lowestCents,
+      ...roomPlans.find((p) => p.id === id),
+    }));
+  }
+  if (sql.includes("unnest($2::date[])")) return (values[1] as string[]).map((date) => ({ date, cents: null, label: null }));
   if (sql.includes("includes_breakfast")) {
-    if (sql.includes("WHERE id = $1")) return roomPlans.filter((p) => p.id === values[0]).map((p) => ({ ...p, room_id: "room-1" }));
+    if (sql.includes("WHERE id = $1")) {
+      const plan = roomPlans.find((p) => p.id === values[0]) ?? planRow(String(values[0]), "Saver", 0, true);
+      return [{ ...plan, room_id: "room-1" }];
+    }
     return roomPlans;
   }
   if (sql.includes("RETURNING room_id")) return [{ room_id: "room-1" }];
@@ -57,13 +78,21 @@ await mockModules(
     "@openbookings/db": () => ({
       ...realDb,
       query: record,
-      withTransaction: async (fn: (client: unknown) => Promise<unknown>) =>
-        fn({
-          query: async (sql: string, values: unknown[] = []) => {
-            const rows = await record(sql, values);
-            return { rows, rowCount: rows.length };
-          },
-        }),
+      // As Postgres does: what a transaction wrote is gone when it throws.
+      withTransaction: async (fn: (client: unknown) => Promise<unknown>) => {
+        const before = [...calls];
+        try {
+          return await fn({
+            query: async (sql: string, values: unknown[] = []) => {
+              const rows = await record(sql, values);
+              return { rows, rowCount: rows.length };
+            },
+          });
+        } catch (error) {
+          calls = before;
+          throw error;
+        }
+      },
     }),
   },
   ["@/lib/auth"],
@@ -76,6 +105,7 @@ beforeEach(() => {
   calls = [];
   managed = false;
   roomPlans = [];
+  lowestCents = null;
 });
 
 const planRow = (id: string, name: string, bar_cents: number, is_refundable: boolean) => ({
@@ -107,9 +137,77 @@ describe("setBaseRate", () => {
   });
 });
 
+describe("a price that changes a lot", () => {
+  test("a base price is asked about with the old and new price, and saved once confirmed", async () => {
+    roomPlans = [planRow(PLAN, "Flexible", 15000, true)];
+    const asked = await setBaseRate({ ratePlanId: PLAN, bar: "15" });
+    expect(asked).toMatchObject({ ok: false, code: "price_change", changes: [{ beforeCents: 15000, afterCents: 1500 }] });
+    expect(wrote("rate_plans")).toBe(false);
+    const { confirmKey } = asked as { confirmKey: string };
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "15", confirmed: true })).toMatchObject({ code: "price_change" });
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "15", confirmed: true, confirmKey })).toEqual({ ok: true, affected: 1 });
+    expect(wrote("price_changes")).toBe(true);
+  });
+
+  test("with a Non-refundable warning too, both come in one question", async () => {
+    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    const asked = await setBaseRate({ ratePlanId: PLAN, bar: "200" });
+    expect(asked).toMatchObject({
+      code: "price_change",
+      changes: [{ beforeCents: 9000, afterCents: 20000 }],
+      warnings: [{ rateName: "Saver", comparableCents: 19610 }],
+    });
+    const { confirmKey } = asked as { confirmKey: string };
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "200", confirmKey, confirmed: true })).toMatchObject({ ok: true });
+  });
+
+  test("a publish is asked about as a whole: the closure beside the price isn't written either", async () => {
+    roomPlans = [planRow(PLAN, "Flexible", 15000, true)];
+    const input = {
+      propertyId: PROP,
+      windows: [{ from: "2031-07-01", to: "2031-07-07", version: "v1" }],
+      changes: [
+        { type: "closure" as const, ratePlanId: PLAN, dates: ["2031-07-05"] },
+        { type: "price" as const, ratePlanId: PLAN, dates: ["2031-07-01", "2031-07-02"], price: "15" },
+      ],
+    };
+    const asked = await publishAriChanges(input);
+    expect(asked).toMatchObject({
+      ok: false,
+      code: "price_change",
+      changes: [{ start: "2031-07-01", end: "2031-07-02", beforeCents: 15000, afterCents: 1500 }],
+    });
+    expect(wrote("rate_plan_restrictions")).toBe(false);
+    expect(wrote("rate_overrides")).toBe(false);
+    const { confirmKey } = asked as { confirmKey: string };
+    expect(await publishAriChanges({ ...input, confirmKey })).toMatchObject({ ok: true });
+    expect(wrote("rate_plan_restrictions")).toBe(true);
+    expect(wrote("rate_overrides")).toBe(true);
+  });
+
+  test("under the room's lowest price: refused for a base price, a date and a new rate", async () => {
+    lowestCents = 9000;
+    expect(await setBaseRate({ ratePlanId: PLAN, bar: "80", confirmed: true })).toMatchObject({ ok: false, code: "below_lowest" });
+    expect(wrote("rate_plans")).toBe(false);
+    expect(
+      await publishAriChanges({
+        propertyId: PROP,
+        windows: [{ from: "2031-07-01", to: "2031-07-07", version: "v1" }],
+        changes: [{ type: "price", ratePlanId: PLAN, dates: ["2031-07-01"], price: "80" }],
+      }),
+    ).toMatchObject({ ok: false, code: "below_lowest" });
+    expect(wrote("rate_overrides")).toBe(false);
+    roomPlans = [planRow("row-1", "New", 8000, true)];
+    const fresh = { roomId: PLAN, name: "New", bar: "80", currency: "EUR" as const, isRefundable: true, minStay: 1, maxStay: null, confirmed: true };
+    expect(await createRatePlan(fresh)).toMatchObject({ ok: false, code: "below_lowest" });
+    managed = true;
+    expect(await createRatePlan(fresh)).toMatchObject({ ok: true });
+  });
+});
+
 describe("setBaseRate and the Non-refundable comparison (Annex B B.4)", () => {
   test("a non-refundable price at or above its comparable rate is asked about, not written", async () => {
-    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    roomPlans = [planRow(PLAN, "Saver", 19000, false), planRow("flex", "Flexible", 19610, true)];
     const result = await setBaseRate({ ratePlanId: PLAN, bar: "200" });
     expect(result).toMatchObject({
       ok: false,
@@ -120,7 +218,7 @@ describe("setBaseRate and the Non-refundable comparison (Annex B B.4)", () => {
   });
 
   test("confirmed, the same price is saved", async () => {
-    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    roomPlans = [planRow(PLAN, "Saver", 19000, false), planRow("flex", "Flexible", 19610, true)];
     expect(await setBaseRate({ ratePlanId: PLAN, bar: "200", confirmed: true })).toEqual({ ok: true, affected: 1 });
     expect(wrote("rate_plans")).toBe(true);
   });
@@ -134,7 +232,7 @@ describe("setBaseRate and the Non-refundable comparison (Annex B B.4)", () => {
   });
 
   test("below its comparable rate, even by less than 10%, saves without a question", async () => {
-    roomPlans = [planRow(PLAN, "Saver", 9000, false), planRow("flex", "Flexible", 19610, true)];
+    roomPlans = [planRow(PLAN, "Saver", 19000, false), planRow("flex", "Flexible", 19610, true)];
     expect(await setBaseRate({ ratePlanId: PLAN, bar: "190" })).toEqual({ ok: true, affected: 1 });
   });
 });

@@ -47,7 +47,7 @@ import { CELL_STATE_STYLE } from "./cell-states";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DraftEdit } from "../_lib/use-ari-draft";
-import type { PriceStep } from "@openbookings/pricing";
+import { LOWEST_PRICE_LABEL, type PriceStep } from "@openbookings/pricing";
 import { centsToInput, formatCents, roundHalfUp } from "@openbookings/pricing/money";
 import { parseNightPrice } from "../_lib/price-floor";
 
@@ -766,6 +766,7 @@ function stepCaption(step: PriceStep, plan: RatePlanRow): string {
   if (step.op === "set") {
     return `Manual override, replacing the plan rate of ${formatCents(plan.barCents)}`;
   }
+  if (step.label === LOWEST_PRICE_LABEL) return "The least a night in this room may cost";
   // `value` is a percentage on a percent step and cents on every other one.
   if (step.op === "percent") {
     return `Modifier · ${formatAdjustment("percent", step.value)}`;
