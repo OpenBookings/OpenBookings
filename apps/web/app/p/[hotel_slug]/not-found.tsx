@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { NotFoundDoor } from '@/components/door/DoorShell';
+import { NotFoundDoor } from '@/components/door/NotFoundDoor';
 
 export const metadata: Metadata = { title: 'Hotel not found' };
 

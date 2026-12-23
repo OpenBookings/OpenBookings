@@ -27,7 +27,7 @@ function savedBackdrop(): Backdrop | null {
 const noSubscription = () => () => {};
 
 /**
- * The visitor's saved backdrop photo, for the client-rendered error pages.
+ * The visitor's saved backdrop photo, for the error and not-found pages.
  * Read-only, unlike useBackdrop: it never picks or stores a new one, so a
  * failing page can't change the visitor's photo. No saved photo, or one the
  * bundled list doesn't know: the plain dark backdrop.
