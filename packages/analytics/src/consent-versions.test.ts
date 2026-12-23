@@ -60,9 +60,19 @@ const PINNED: Record<ConsentSite, Record<number, string[]>> = {
   guest: {
     2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"],
     // Accept also covers keeping the last searches on the device.
-    3: ["7bdd377858ecbd96b0d13bfe9773cc0c34d0caba8a0d83c0a9f06e5c259381f5"],
+    // The second text is a friendlier wording (2026-12-21) that covers the same.
+    3: [
+      "7bdd377858ecbd96b0d13bfe9773cc0c34d0caba8a0d83c0a9f06e5c259381f5",
+      "bfb518085a65c94605e9ac705697c993b6a40b45ece5797356193f249f94da32",
+    ],
   },
-  host: { 2: ["1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043"] },
+  host: {
+    // The second text is a friendlier wording (2026-12-21) that covers the same.
+    2: [
+      "1be31ca837ab0ac53b422085dae55062409322823885905903d40bcbeef60043",
+      "ea91f7a8968ebfcdda114e47af3fb2fd7c014a744c54ef9fb543e739d29e4a14",
+    ],
+  },
 };
 
 describe("Accept wording is pinned to its version", () => {

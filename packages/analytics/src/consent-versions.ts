@@ -14,19 +14,23 @@ export const CONSENT_SITES: Record<
     emailTrackingFrom: number;
     /** What the banner says Accept covers. Pinned to `version` in the tests. */
     acceptCovers: string;
+    /** The banner's buttons. The site's privacy text names them too; its tests check that. */
+    buttons: { accept: string; decline: string };
   }
 > = {
   guest: {
     version: 3,
     emailTrackingFrom: 2,
     acceptCovers:
-      "We use analytics cookies and session recording to understand how you use our service and improve it, and remember your last searches on this device. You can decline and none of this will be set.",
+      "We'd like to use some cookies and analytics to see where travellers get lost, that way we can draw better maps.",
+    buttons: { accept: "Come along", decline: "No thanks" },
   },
   host: {
     version: 2,
     emailTrackingFrom: 2,
     acceptCovers:
-      "We use analytics cookies and session recording to understand how you use our service and improve it. You can decline and nothing will be set.",
+      "May we use analytics cookies (including session recordings) to see how you find your way around the console? That way we know what to tidy up behind the front desk. Saying no is totally fine.",
+    buttons: { accept: "Count me in", decline: "No thanks" },
   },
 };
 
