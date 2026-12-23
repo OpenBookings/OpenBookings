@@ -24,6 +24,7 @@ import {
     type SocialProvider,
 } from "@/lib/auth/auth-errors";
 import { dismissAuthError, showAuthError } from "./AuthToast";
+import { LastUsedTag, useLastSignIn } from "./LastUsed";
 import { usePasskeySignIn } from "./use-passkey-sign-in";
 
 export type AuthFormCardPhase = "idle" | "sending" | "email_sent" | "social";
@@ -122,6 +123,7 @@ export function AuthFormFields({
     const emailInput = useRef<HTMLInputElement>(null);
     const welcome = useContext(AuthCardWelcomeContext);
 
+    const lastUsed = useLastSignIn();
     const passkey = usePasskeySignIn({
         onSignedIn: () => {
             onSignInSuccess?.();
@@ -264,9 +266,10 @@ export function AuthFormFields({
                         />
                         <Button
                             type="submit"
-                            className="w-full px-4 py-3 sm:px-6 sm:py-4 text-gray-900 transition-all shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] text-sm sm:text-base bg-white/95 hover:bg-white"
+                            className="relative w-full px-4 py-3 sm:px-6 sm:py-4 text-gray-900 transition-all shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] text-sm sm:text-base bg-white/95 hover:bg-white"
                         >
                             Send Magic Link
+                            {lastUsed === "magic-link" ? <LastUsedTag /> : null}
                         </Button>
                     </div>
                 </form>
@@ -280,8 +283,8 @@ export function AuthFormFields({
                     <Button
                         type="button"
                         variant="outline"
-                        className="flex-1 flex items-center justify-center p-2 h-12 min-w-13"
-                        aria-label="Sign in with Apple"
+                        className="relative flex-1 flex items-center justify-center p-2 h-12 min-w-13"
+                        aria-label={lastUsed === "apple" ? "Sign in with Apple, last used" : "Sign in with Apple"}
                         onClick={() => handleSocial("apple")}
                     >
                         <img
@@ -291,25 +294,28 @@ export function AuthFormFields({
                             style={{ filter: "invert(1) grayscale(1) brightness(2)" }}
                             draggable="false"
                         />
+                        {lastUsed === "apple" ? <LastUsedTag /> : null}
                     </Button>
                     <Button
                         type="button"
                         variant="outline"
-                        className="flex-1 flex items-center justify-center p-2 h-12 min-w-13"
-                        aria-label="Sign in with Google"
+                        className="relative flex-1 flex items-center justify-center p-2 h-12 min-w-13"
+                        aria-label={lastUsed === "google" ? "Sign in with Google, last used" : "Sign in with Google"}
                         onClick={() => handleSocial("google")}
                     >
                         <img src="/google_logo.svg" alt="" className="w-6 h-6" draggable="false" />
+                        {lastUsed === "google" ? <LastUsedTag /> : null}
                     </Button>
                     <Button
                         type="button"
                         variant="outline"
-                        className={cn("flex-1 flex items-center justify-center p-2 h-12 min-w-13", flagged === "passkey" && FLAGGED)}
-                        aria-label="Sign in with a passkey"
+                        className={cn("relative flex-1 flex items-center justify-center p-2 h-12 min-w-13", flagged === "passkey" && FLAGGED)}
+                        aria-label={lastUsed === "passkey" ? "Sign in with a passkey, last used" : "Sign in with a passkey"}
                         title="Sign in with a passkey"
                         onClick={handlePasskeyClick}
                     >
                         <KeyRound className="size-5" aria-hidden />
+                        {lastUsed === "passkey" ? <LastUsedTag /> : null}
                     </Button>
                 </div>
             </div>

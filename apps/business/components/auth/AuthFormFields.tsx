@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { authErrorMessage, PRIVATE_ACCOUNT_CODE } from "@/lib/auth/auth-errors";
 import { hasPasskeyHint, rememberPasskey } from "@/lib/passkey-hint";
 import { dismissAuthError, showAuthError } from "./AuthToast";
+import { LastUsedTag, useLastSignIn } from "./LastUsed";
 import { usePasskeySignIn } from "./use-passkey-sign-in";
 
 export type AuthFormCardPhase = "idle" | "sending" | "email_sent";
@@ -82,6 +83,7 @@ export function AuthFormFields({
     const welcome = useContext(AuthCardWelcomeContext);
     const setCardPhase = useContext(AuthFormPhaseContext)?.setPhase;
 
+    const lastUsed = useLastSignIn();
     const passkey = usePasskeySignIn({
         onSignedIn: () => {
             rememberPasskey();
@@ -196,7 +198,9 @@ export function AuthFormFields({
                     <h2 className="text-2xl sm:text-3xl font-bold text-white">Business Portal</h2>
                 ) : null}
                 <form className="w-full" onSubmit={handleSubmit}>
-                    <div className="flex gap-2 w-full">
+                    <div className="relative flex gap-2 w-full">
+                        {/* On the field's corner, clear of the arrow button (2.5rem + the gap). */}
+                        {lastUsed === "magic-link" ? <LastUsedTag className="right-13.5" /> : null}
                         <Input
                             ref={emailInput}
                             id="email"
@@ -236,11 +240,12 @@ export function AuthFormFields({
                             ref={passkeyButton}
                             type="button"
                             variant="outline"
-                            className={cn("w-full flex items-center justify-center gap-3 h-11", flagged === "passkey" && FLAGGED)}
+                            className={cn("relative w-full flex items-center justify-center gap-3 h-11", flagged === "passkey" && FLAGGED)}
                             onClick={handlePasskeyClick}
                         >
                             <KeyRound className="w-5 h-5 shrink-0" aria-hidden="true" />
                             <span>Sign in with a passkey</span>
+                            {lastUsed === "passkey" ? <LastUsedTag /> : null}
                         </Button>
                     </>
                 ) : null}

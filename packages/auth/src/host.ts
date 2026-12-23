@@ -1,7 +1,8 @@
+import { lastSignInOptions } from "./last-sign-in";
 import { alertOwnerEmails } from "./alert-owners";
 import { demoOrgReadError, demoOrgReadRefused, isDemoOrgReadPath, namesOrganization, refuseDemoOrg } from "./demo-org-guard";
 import { betterAuth, APIError } from "better-auth";
-import { magicLink, organization, admin, twoFactor } from "better-auth/plugins";
+import { lastLoginMethod, magicLink, organization, admin, twoFactor } from "better-auth/plugins";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { passkey } from "@better-auth/passkey";
 import { ac, roles } from "@openbookings/authz/permissions";
@@ -394,6 +395,7 @@ export function createHostAuth(config: HostAuthConfig) {
     },
     plugins: [
       magicLink(magicLinkOptions(config)),
+      lastLoginMethod(lastSignInOptions),
       organization({
         ac,
         roles,

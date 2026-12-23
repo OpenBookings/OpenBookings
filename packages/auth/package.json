@@ -13,6 +13,7 @@
     "./same-origin": "./src/same-origin.ts",
     "./magic-link-confirm": "./src/magic-link-confirm.ts",
     "./invitation": "./src/invitation.ts",
+    "./last-sign-in": "./src/last-sign-in.ts",
     "./names": "./src/names.ts",
     "./backup-codes": "./src/backup-codes.ts",
     "./step-up-hooks": "./src/step-up-hooks.ts",
