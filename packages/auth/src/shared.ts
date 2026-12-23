@@ -354,12 +354,16 @@ export function accountTypeHooksForPool(pool: Pool, accountType: string) {
 }
 
 /**
- * Implicit (sign-in-time) account linking is off on both instances: with
+ * Implicit (sign-in-time) account linking is off on the host instance: with
  * hard email exclusivity, an OAuth sign-in on the wrong portal must fail
  * outright instead of Better Auth quietly attaching the OAuth account row to
  * the existing user of the other type before the session hook rejects it —
  * that path leaves an orphan `account` row on a user who never consented to
  * it. Explicit linking via linkSocial() while signed in remains available.
+ *
+ * The guest instance links Google and Apple to an existing guest account
+ * instead, and refuses a host account before any row is written
+ * (social-linking.ts).
  */
 export const accountLinkingOptions = {
   accountLinking: {

@@ -61,6 +61,24 @@ export function passkeyAdded(name: string, securityUrl: string): AccountMail {
   });
 }
 
+const PROVIDER_NAMES = { google: "Google", apple: "Apple" } as const;
+
+/** Google or Apple was added to an account that already existed (packages/auth social-linking.ts). */
+export function signInMethodAdded(provider: keyof typeof PROVIDER_NAMES, securityUrl: string): AccountMail {
+  const name = PROVIDER_NAMES[provider];
+  return compose({
+    subject: `You can now sign in with ${name}`,
+    preheader: `${name} was added to your account.`,
+    eyebrow: "Security",
+    headline: `${name} was added<br />to your account.`,
+    body: `You signed in with ${name}, so it now opens your account too, next to your email links. If that was you, there's nothing to do.`,
+    ctaUrl: securityUrl,
+    ctaLabel: "Review how you sign in",
+    footnote:
+      'Wasn\'t you? Sign out other sessions, then email <a href="mailto:support@openbookings.co" style="color:#AAAAAA;text-decoration:underline;">support@openbookings.co</a>.',
+  });
+}
+
 export async function sendAccountMail(to: string, mail: AccountMail): Promise<void> {
   await getEmailClient().from(sender("security")).to(to).subject(mail.subject).html(mail.html).send();
 }

@@ -255,3 +255,23 @@ describe("guest social providers (GHSA-gv93-27wp-8wff)", () => {
     expect(guest.options.emailVerification?.sendOnSignUp).toBe(false);
   });
 });
+
+// Google or Apple on the guest portal signs in to the guest account that
+// already has the email (social-linking.ts). The host portal links nothing
+// implicitly: nothing may attach a sign-in method to a host account.
+describe("account linking per portal", () => {
+  test("the guest instance links Google and Apple to an existing guest account", () => {
+    const guest = createGuestAuth(base);
+    const linking = guest.options.account?.accountLinking;
+    expect(linking?.enabled).toBe(true);
+    expect(linking?.disableImplicitLinking).toBe(false);
+    expect(linking?.trustedProviders).toEqual([]);
+    expect(typeof guest.options.user?.validateUserInfo).toBe("function");
+    expect(typeof guest.options.databaseHooks?.account?.create?.after).toBe("function");
+  });
+
+  test("the host instance keeps implicit linking off", () => {
+    const host = createHostAuth({ ...base, cookiePrefix: "ob-host" });
+    expect(host.options.account?.accountLinking?.disableImplicitLinking).toBe(true);
+  });
+});
