@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CONSENT_SITES } from "@openbookings/analytics/consent-versions";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
 import {
   APP_GUEST_NAME_RETENTION_DAYS,
@@ -12,7 +13,7 @@ import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MON
 import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-20";
+const CURRENT = "2026-12-21";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -49,6 +50,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-12")).toBeDefined();
     expect(getVersion(doc, "2026-12-15")).toBeDefined();
     expect(getVersion(doc, "2026-12-18")).toBeDefined();
+    expect(getVersion(doc, "2026-12-20")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -272,15 +274,11 @@ describe("current privacy policy content", () => {
       expect(row).toMatch(/\| (Yes|Ja|Oui), (EU\/EEA|EU\/EER|UE\/EEE) \|$/);
     });
 
-    test(`${locale}: Accept and Decline say what happens to recent searches`, () => {
+    test(`${locale}: names the banner's buttons and says what each does to recent searches`, () => {
       const source = read(CURRENT, locale);
       const choice = (label: string) => source.split("\n").find((l) => l.includes(`<Choice label="${label}">`))!;
-      const labels: Record<(typeof LEGAL_LOCALES)[number], readonly [string, string]> = {
-        en: ["Accept", "Decline"],
-        nl: ["Accepteren", "Weigeren"],
-        fr: ["Accepter", "Refuser"],
-      };
-      const [accept, decline] = labels[locale];
+      // The banner is in English only, so every language names its English buttons.
+      const { accept, decline } = CONSENT_SITES.guest.buttons;
       expect(choice(accept)).toMatch(new RegExp(`\\b${MAX_RECENT_SEARCHES}\\b`));
       expect(choice(decline)).toMatch(/search|zoekopdracht|recherche/);
     });

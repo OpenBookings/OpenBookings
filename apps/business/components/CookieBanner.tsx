@@ -26,7 +26,10 @@ export function CookieBanner() {
 
   return createPortal(
     <div className="fixed bottom-4 left-4 z-[2147483647] max-w-sm rounded-xl border border-white/10 bg-neutral-900 p-4 shadow-lg">
-      <p className="text-sm text-neutral-300">
+      <p className="text-sm font-medium text-white">
+        <span aria-hidden>🛎️</span> Ding! Quick question before your shift starts.
+      </p>
+      <p className="mt-1 text-sm text-neutral-300">
         {CONSENT_SITES.host.acceptCovers}{' '}
         <a
           href={`${HOST_PRIVACY_PATH}#cookies`}
@@ -42,13 +45,13 @@ export function CookieBanner() {
           onClick={decline}
           className="flex-1 rounded-lg border border-white/20 px-3 py-1.5 text-sm text-neutral-300 transition-colors hover:border-white/40 hover:text-white"
         >
-          Decline
+          {CONSENT_SITES.host.buttons.decline}
         </button>
         <button
           onClick={accept}
           className="flex-1 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-black transition-colors hover:bg-neutral-200"
         >
-          Accept
+          {CONSENT_SITES.host.buttons.accept}
         </button>
       </div>
     </div>,
