@@ -905,6 +905,26 @@ html[data-nav-hint="in"] .nav-hint-out {
 }
 
 /*
+ * The visitor's backdrop photo. BACKDROP_SCRIPT (packages/images) sets the
+ * variables in <head>. The preview lies under the photo and shows until that
+ * has loaded, so the page never starts black.
+ */
+.backdrop-photo,
+.backdrop-glass {
+  background-position: center;
+  background-size: cover;
+}
+.backdrop-photo {
+  background-image: var(--backdrop-photo, none), var(--backdrop-preview, none);
+}
+.backdrop-glass {
+  background-image: var(--backdrop-glass, none), var(--backdrop-preview, none);
+}
+.backdrop-name::after {
+  content: var(--backdrop-name, "");
+}
+
+/*
  * The door: sign-in confirm, not-found and error pages (components/door/PeepholeDoor.tsx).
  * At rest it shows the last frame: the little face in the lens, smiling.
  * With motion allowed it plays once, about 4.6s, then blinks now and then:

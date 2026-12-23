@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { getBackdrops } from "@openbookings/images/server";
 import { SearchClient } from "./_components/SearchClient";
 
 // The shell is the same for every visitor (results load in the browser from
@@ -16,6 +15,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/search" },
 };
 
-export default async function SearchPage() {
-  return <SearchClient backdrops={await getBackdrops()} />;
+export default function SearchPage() {
+  return <SearchClient />;
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { HOME_WAY_OUT } from '@/components/door/DoorMessage';
-import { NotFoundDoor } from '@/components/door/DoorShell';
+import { NotFoundDoor } from '@/components/door/NotFoundDoor';
 
 export const metadata: Metadata = { title: 'Page not found' };
 

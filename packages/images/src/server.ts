@@ -1,17 +1,15 @@
 import bundledManifest from "../manifest.json";
+import previews from "../previews.json";
 import { BACKDROP_MANIFEST_URL, parseBackdropManifest, pickBackdrop, type Backdrop } from "./backdrops";
 
 const REVALIDATE_SECONDS = 3600;
 const TIMEOUT_MS = 2000;
 
 /**
- * Server-only. Every backdrop in the manifest. Pages that must stay cacheable
- * pass this to `useBackdrop`, which picks one in the browser.
+ * Server-only. Every backdrop in the manifest.
  *
  * If the CDN manifest can't be loaded, this returns the copy bundled with the
- * app, never an empty list. The homepage is prerendered at build time, so an
- * empty list would be baked into the cached page: no photo and a bare
- * "Discover" heading until the next regeneration.
+ * app, never an empty list.
  */
 export async function getBackdrops(): Promise<Backdrop[]> {
   try {
@@ -39,8 +37,11 @@ function bundledBackdrops(reason: string): Backdrop[] {
  * stores the new pick.
  *
  * Reading the cookie makes the page per-visitor, so only use this on pages
- * that are dynamic anyway. Public pages use `getBackdrops` + `useBackdrop`.
+ * that are dynamic anyway, and never in a not-found.tsx: Next renders that
+ * along with cached pages. The guest site uses BACKDROP_SCRIPT everywhere.
  */
 export async function getBackdrop(storedId: string | undefined): Promise<{ backdrop: Backdrop | null; persist: boolean }> {
-  return pickBackdrop(await getBackdrops(), storedId);
+  const { backdrop, persist } = pickBackdrop(await getBackdrops(), storedId);
+  const preview = backdrop && (previews as Record<string, string>)[backdrop.id];
+  return { backdrop: backdrop && preview ? { ...backdrop, preview } : backdrop, persist };
 }

@@ -5,6 +5,8 @@ import { CookieBanner } from "@/components/CookieBanner";
 import { AuthToaster } from "@/components/auth/AuthToast";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { RecentSearchesConsentGate } from "@/components/search/RecentSearchesConsentGate";
+import { BACKDROP_SCRIPT_ID } from "@openbookings/images";
+import { BACKDROP_SCRIPT } from "@openbookings/images/backdrop-script";
 import { NAV_HINT_SCRIPT } from "@/lib/nav-hint";
 import { documentVersionId, getCurrentVersion, getDocument } from "@/lib/legal/documents";
 import { gloock, libreFranklin } from "./fonts";
@@ -54,8 +56,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    // suppressHydrationWarning: the nav-hint script sets an attribute and a CSS
-    // variable on <html> before React hydrates.
+    // suppressHydrationWarning: the scripts below set an attribute and CSS
+    // variables on <html> before React hydrates.
     <html lang="en" className={`dark ${gloock.variable} ${libreFranklin.variable}`} suppressHydrationWarning>
       <head>
         {/* A constant written in lib/nav-hint.ts, with no request or user data
@@ -64,6 +66,9 @@ export default function RootLayout({
             this exists to avoid. */}
         {/* eslint-disable-next-line react/no-danger */}
         <script dangerouslySetInnerHTML={{ __html: NAV_HINT_SCRIPT }} />
+        {/* The same, for the background photo (packages/images/src/backdrop-script.ts). */}
+        {/* eslint-disable-next-line react/no-danger */}
+        <script id={BACKDROP_SCRIPT_ID} dangerouslySetInnerHTML={{ __html: BACKDROP_SCRIPT }} />
       </head>
       <body>
         <NavigationProgress />

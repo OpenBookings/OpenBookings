@@ -31,7 +31,10 @@ export function LoginClient({
 
   return (
     <main className="fixed inset-0 min-h-screen bg-background">
-      <div className="absolute inset-0 bg-black z-0">
+      <div
+        className="absolute inset-0 bg-black z-0"
+        style={backdrop?.preview ? { background: `center / cover url("${backdrop.preview}")` } : undefined}
+      >
         {backdrop && (
           <Image
             src={backdrop.url}

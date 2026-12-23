@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
-import { isTransformable, type Backdrop } from "@openbookings/images";
-import { useBackdrop } from "@openbookings/images/react";
+import { RememberPageBackdrop, usePageBackdrop } from "@openbookings/images/react";
 
 import { SearchBarOverlay } from "@/components/search/SearchBar";
 import { useRecentSearches } from "@/components/search/use-recent-searches";
@@ -14,8 +12,8 @@ import { Nav } from "@/components/nav";
 import { FooterLinks } from "@/components/FooterLinks";
 
 
-export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
-  const backdrop = useBackdrop(backdrops);
+export function HomeClient() {
+  const backdrop = usePageBackdrop();
   const router = useRouter();
   const [checkIn, setCheckIn] = useState("");
   const [checkOut, setCheckOut] = useState("");
@@ -78,17 +76,8 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
       <main className="min-h-screen text-white relative">
         {/* Background Image */}
         <div className="fixed inset-0 bg-black">
-          {backdrop && (
-            <Image
-              src={backdrop.url}
-              alt=""
-              fill
-              sizes="100vw"
-              preload
-              unoptimized={!isTransformable(backdrop.url)}
-              className="object-cover object-center"
-            />
-          )}
+          <div className="backdrop-photo absolute inset-0" />
+          <RememberPageBackdrop />
           <div
             className="absolute inset-0"
             style={{
@@ -105,7 +94,7 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
         <div className="fixed inset-0 flex items-start pt-[22svh] sm:items-center sm:pt-0 justify-center z-10 pointer-events-none">
           <div className="text-center text-balance px-4 sm:translate-y-[12vh]" style={{ textShadow: "0 2px 24px rgba(0,0,0,0.85), 0 1px 6px rgba(0,0,0,0.6)" }}>
             <h1 className="font-serif text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight mb-3 select-none">
-              Discover {backdrop?.name || ""}
+              Discover <span className="backdrop-name" />
             </h1>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight ml-0.5 text-gray-300 select-none">
               Quick, Easy & Open-Source
