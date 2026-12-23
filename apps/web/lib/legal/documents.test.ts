@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONSENT_SITES } from "@openbookings/analytics/consent-versions";
+import { LAST_SIGN_IN_COOKIE, LAST_SIGN_IN_DAYS } from "@openbookings/auth/last-sign-in";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
 import {
   APP_GUEST_NAME_RETENTION_DAYS,
@@ -13,7 +14,7 @@ import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MON
 import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-21";
+const CURRENT = "2026-12-23";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -51,6 +52,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-15")).toBeDefined();
     expect(getVersion(doc, "2026-12-18")).toBeDefined();
     expect(getVersion(doc, "2026-12-20")).toBeDefined();
+    expect(getVersion(doc, "2026-12-21")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -255,7 +257,7 @@ describe("current privacy policy content", () => {
     // apps/web/lib/nav-hint.ts and app/p/[hotel_slug]/_components/use-room-likes.tsx.
     test(`${locale}: lists every cookie and local storage item the site sets`, () => {
       const source = read(CURRENT, locale);
-      for (const name of ["ob_recent_searches", "ob_nav_hint", "ob:pending-room-like", "ob_backdrop"]) {
+      for (const name of ["ob_recent_searches", "ob_nav_hint", "ob:pending-room-like", "ob_backdrop", LAST_SIGN_IN_COOKIE]) {
         expect(source).toContain(`\`${name}\``);
       }
     });
@@ -265,6 +267,18 @@ describe("current privacy policy content", () => {
       const row = read(CURRENT, locale).split("\n").find((l) => l.includes("`ob_backdrop`"))!;
       expect(row).toMatch(/^\| (Functional|Functioneel|Fonctionnel) \|/);
       expect(row).toMatch(/\| 1 (year|jaar|an) \| (No|Nee|Non) \|$/);
+    });
+
+    test(`${locale}: the last sign-in cookie is listed as functional, set without consent, for as long as it lasts`, () => {
+      expect(LAST_SIGN_IN_DAYS).toBe(365);
+      const row = read(CURRENT, locale).split("\n").find((l) => l.includes(`\`${LAST_SIGN_IN_COOKIE}\``))!;
+      expect(row).toMatch(/^\| (Functional|Functioneel|Fonctionnel) \|/);
+      expect(row).toMatch(/\| 1 (year|jaar|an) \| (No|Nee|Non) \|$/);
+    });
+
+    test(`${locale}: nothing but the last sign-in cookie changed from 2026-12-21`, () => {
+      const rest = read(CURRENT, locale).split("\n").filter((l) => !l.includes(`\`${LAST_SIGN_IN_COOKIE}\``));
+      expect(rest).toEqual(read("2026-12-21", locale).split("\n"));
     });
 
     test(`${locale}: states how many recent searches are kept, for how long, and only with consent`, () => {

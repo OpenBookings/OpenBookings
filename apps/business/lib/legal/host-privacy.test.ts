@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONSENT_SITES } from "@openbookings/analytics/consent-versions";
+import { LAST_SIGN_IN_COOKIE, LAST_SIGN_IN_DAYS } from "@openbookings/auth/last-sign-in";
 import {
   CONSENT_RETENTION_YEARS,
   ENQUIRY_NOTE_ACTIONS,
@@ -56,7 +57,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -127,7 +128,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -301,11 +302,6 @@ describe("Privacy notice for hosts 2026-12-20 states the price history", () => {
 describe("Privacy notice for hosts 2026-12-21 names the cookie banner's buttons", () => {
   const body = text("2026-12-21");
 
-  test("the newest version is 2026-12-21 and the current one", () => {
-    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-21");
-    expect(HOST_PRIVACY_VERSION).toBe("2026-12-21");
-  });
-
   test("the current version names both buttons as the banner shows them", () => {
     for (const label of Object.values(CONSENT_SITES.host.buttons)) {
       expect(text(HOST_PRIVACY_VERSION)).toContain(`<Choice label="${label}">`);
@@ -315,5 +311,25 @@ describe("Privacy notice for hosts 2026-12-21 names the cookie banner's buttons"
   test("nothing else changed from 2026-12-20", () => {
     const changed = (b: string) => b.split("\n").filter((l) => !l.includes("<Choice label="));
     expect(changed(body)).toEqual(changed(text("2026-12-20")));
+  });
+});
+
+// The "Last used" tag on the sign-in card (packages/auth/src/last-sign-in.ts).
+describe("Privacy notice for hosts 2026-12-23 lists the last sign-in cookie", () => {
+  const lines = text("2026-12-23").split("\n");
+  const isRow = (l: string) => l.includes(`\`${LAST_SIGN_IN_COOKIE}\``);
+
+  test("the newest version is 2026-12-23 and the current one", () => {
+    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-23");
+    expect(HOST_PRIVACY_VERSION).toBe("2026-12-23");
+  });
+
+  test("as a preference, for as long as it lasts, without consent", () => {
+    expect(LAST_SIGN_IN_DAYS).toBe(365);
+    expect(lines.find(isRow)).toMatch(/^\| Preference \|.*\| 1 year \| No \|$/);
+  });
+
+  test("nothing else changed from 2026-12-21", () => {
+    expect(lines.filter((l) => !isRow(l))).toEqual(text("2026-12-21").split("\n"));
   });
 });

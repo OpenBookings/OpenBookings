@@ -1,10 +1,11 @@
 import { betterAuth } from "better-auth";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
-import { magicLink } from "better-auth/plugins";
+import { lastLoginMethod, magicLink } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
 import { endpointFailed, refusePlainEmailVerification, refuseStalePasskeyRegistration } from "./guest-hooks";
 import { passkeyAccountName } from "./passkey-account-name";
 import { appleUserInfo } from "./apple-user-info";
+import { lastSignInOptions } from "./last-sign-in";
 import { namesFromGoogle } from "./names";
 import {
   accountTypeHooksForPool,
@@ -168,6 +169,7 @@ export function createGuestAuth(config: GuestAuthConfig) {
     },
     plugins: [
       magicLink(magicLinkOptions(config)),
+      lastLoginMethod(lastSignInOptions),
       passkey({
         rpID: new URL(config.baseURL).hostname,
         rpName: "OpenBookings",

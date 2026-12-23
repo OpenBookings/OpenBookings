@@ -1,11 +1,13 @@
 import { createAuthClient } from "better-auth/react";
 import {
+  lastLoginMethodClient,
   magicLinkClient,
   organizationClient,
   twoFactorClient,
   inferAdditionalFields,
 } from "better-auth/client/plugins";
 import { passkeyClient } from "@better-auth/passkey/client";
+import { lastSignInOptions } from "../last-sign-in";
 import { ac, roles } from "@openbookings/authz/permissions";
 
 /**
@@ -18,6 +20,7 @@ export function createHostAuthClient(baseURL: string) {
     baseURL,
     plugins: [
       magicLinkClient(),
+      lastLoginMethodClient({ cookieName: lastSignInOptions.cookieName }),
       organizationClient({ ac, roles }),
       passkeyClient(),
       twoFactorClient(),
