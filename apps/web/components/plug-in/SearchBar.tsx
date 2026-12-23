@@ -50,7 +50,7 @@ function SearchBox({
   recent?: RecentSearchesProp;
 }) {
   const { query, refine } = useSearchBox();
-  const { hits } = useHits<SearchResult>();
+  const { items: hits } = useHits<SearchResult>();
   const [showResults, setShowResults] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const resultsRef = React.useRef<HTMLDivElement>(null);
