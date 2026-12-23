@@ -37,8 +37,8 @@
     "test": "bun test --timeout 30000"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1189.0",
-    "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@openbookings/authz": "workspace:*",
     "@openbookings/db": "workspace:*",
     "@openbookings/mailing": "workspace:*",
@@ -49,7 +49,7 @@
   "devDependencies": {
     "@openbookings/config": "workspace:*",
     "@openbookings/demo": "workspace:*",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",
     "typescript": "^5.9.3"
