@@ -6,6 +6,7 @@
  */
 import { ringDoorbell } from "@openbookings/apps-contract";
 import type { Queryable } from "../reservation-policy";
+import { withoutTrailingSlashes } from "../reviews/trim-slashes";
 import { activeInstallation } from "./installations";
 
 export type Ring = (installationId: string, appKey: string) => Promise<void>;
@@ -32,11 +33,11 @@ export function doorbellFromEnv(env: NodeJS.ProcessEnv): Ring | null {
   const qstashToken = env.QSTASH_TOKEN;
   const siteminderUrl = env.APP_SITEMINDER_URL;
   if (!qstashToken || !siteminderUrl) return null;
-  const qstashUrl = (env.QSTASH_URL || "https://qstash.upstash.io").replace(/\/+$/, "");
+  const qstashUrl = withoutTrailingSlashes(env.QSTASH_URL || "https://qstash.upstash.io");
   return async (installationId, appKey) => {
     const variable = APP_URL_VARIABLE[appKey];
     const appBaseUrl = variable ? env[variable] : undefined;
     if (!appBaseUrl) return;
-    await ringDoorbell({ qstashUrl, qstashToken, appBaseUrl: appBaseUrl.replace(/\/+$/, ""), installationId });
+    await ringDoorbell({ qstashUrl, qstashToken, appBaseUrl: withoutTrailingSlashes(appBaseUrl), installationId });
   };
 }
