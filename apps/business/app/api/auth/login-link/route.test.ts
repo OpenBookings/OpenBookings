@@ -43,7 +43,10 @@ describe("login-link rate limits", () => {
       expect((await post(`other+${i}@example.test`, busyIp)).status).toBe(200);
     }
     for (let i = 0; i < 3; i++) {
-      expect((await post("target@example.test", busyIp)).status).toBe(429);
+      const refused = await post("target@example.test", busyIp);
+      expect(refused.status).toBe(429);
+      // The card picks its words from the code (lib/auth/auth-errors.ts).
+      expect((await refused.json()).code).toBe("rate_limited");
     }
 
     const res = await post("target@example.test", "203.0.113.50");

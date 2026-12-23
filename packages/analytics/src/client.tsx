@@ -376,16 +376,20 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
     setInitialized(true)
   }, [consent])
 
-  if (!initialized) {
-    return <PostHogReadyContext.Provider value={false}>{children}</PostHogReadyContext.Provider>
-  }
-
+  // One tree shape before and after init. Wrapping `children` in a new element
+  // once PostHog starts made React unmount and remount the whole app below it
+  // on every consented page load: typed text was lost, and anything read from
+  // the address on mount (a sign-in ?error=) was read by a copy that then went
+  // away. The provider is there from the start; only the pageview tracker is
+  // added later, in a slot of its own before `children`.
   return (
-    <PostHogReadyContext.Provider value={true}>
+    <PostHogReadyContext.Provider value={initialized}>
       <PHProvider client={posthog}>
-        <Suspense fallback={null}>
-          <PostHogPageView />
-        </Suspense>
+        {initialized ? (
+          <Suspense fallback={null}>
+            <PostHogPageView />
+          </Suspense>
+        ) : null}
         {children}
       </PHProvider>
     </PostHogReadyContext.Provider>

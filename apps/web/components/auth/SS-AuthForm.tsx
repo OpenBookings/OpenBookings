@@ -6,7 +6,7 @@ import {
     CardHeader,
     CardTitle,
 } from "@/components/ui/card"
-import { AuthFormWelcomeTitle } from "./AuthFormFields"
+import { AuthCardWelcomeContext } from "./AuthFormFields"
 
 export function SS_AuthForm({
     children,
@@ -21,12 +21,12 @@ export function SS_AuthForm({
                 {cardAction ? <CardAction>{cardAction}</CardAction> : null}
                 <CardTitle className="flex flex-col items-center">
                     <Image src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png" width={96} height={72} alt="OpenBookings" className="h-8 sm:h-10 md:h-16 w-auto select-none pointer-events-none" draggable="false" style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }} />
-                    <div className="h-4"></div>
-                    <AuthFormWelcomeTitle />
                 </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4 items-center">
-                {children}
+                {/* "Welcome" sits in the form's own layer (AuthFormFields), so a
+                    state like "Check your inbox" takes its place at the same size. */}
+                <AuthCardWelcomeContext.Provider value={true}>{children}</AuthCardWelcomeContext.Provider>
             </CardContent>
         </Card>
     )

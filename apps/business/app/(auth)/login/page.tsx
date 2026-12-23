@@ -8,10 +8,8 @@ import { RememberBackdrop } from "@openbookings/images/react";
 import { resolveCallbackPath } from "@openbookings/auth/callback-url";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { isAuthErrorCode, PRIVATE_ACCOUNT_CODE } from "@/lib/auth/auth-errors";
 import { LoginClient } from "./login-client";
-
-const PRIVATE_ACCOUNT_MESSAGE =
-  "This email address is associated with a private account. Please retry with a business email.";
 
 export default async function LoginPage({
   searchParams,
@@ -52,17 +50,19 @@ export default async function LoginPage({
       const gatePage = decision ? gatePageForStoppedSession(decision, target) : null;
       redirect(gatePage ?? target);
     }
-    // Signed in with a non-business account: show the login form with an
-    // explanation; the client signs the session out so they can retry.
+    // Signed in with a guest account: the card says so ("That's a guest
+    // account"); the client signs the session out so they can retry.
     return (
       <>
-        <LoginClient backdrop={backdrop} initialError={PRIVATE_ACCOUNT_MESSAGE} signOutOnMount />
+        <LoginClient backdrop={backdrop} initialError={PRIVATE_ACCOUNT_CODE} signOutOnMount />
         {remember}
       </>
     );
   }
 
-  const initialError = params.error === "private_account" ? PRIVATE_ACCOUNT_MESSAGE : null;
+  // A sign-in link that failed to open lands here with ?error=<code>
+  // (errorCallbackURL in api/auth/login-link).
+  const initialError = isAuthErrorCode(params.error) ? params.error : null;
 
   return (
     <>

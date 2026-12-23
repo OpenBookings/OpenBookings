@@ -8,6 +8,7 @@ import {
   newEmailVerification,
   passkeyAdded,
   sendAccountMail,
+  signInMethodAdded,
 } from "@/lib/mailing/account-mail";
 import { beforeDeleteGuest } from "@/lib/account/deletion";
 import { cache } from "react";
@@ -40,6 +41,8 @@ export const auth = createGuestAuth({
   beforeDeleteUser: beforeDeleteGuest,
   onPasskeyAdded: ({ email, name }) =>
     sendAccountMail(email, passkeyAdded(name ?? "A new passkey", `${env.AUTH_BASE_URL}/account/security`)),
+  onSocialAccountLinked: ({ email, provider }) =>
+    sendAccountMail(email, signInMethodAdded(provider, `${env.AUTH_BASE_URL}/account/security`)),
 });
 
 /**

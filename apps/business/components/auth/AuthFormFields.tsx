@@ -5,6 +5,7 @@ import {
     useContext,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from "react";
 import posthog from "posthog-js";
@@ -12,6 +13,10 @@ import { ArrowRight, KeyRound, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { authErrorMessage, PRIVATE_ACCOUNT_CODE } from "@/lib/auth/auth-errors";
+import { hasPasskeyHint, rememberPasskey } from "@/lib/passkey-hint";
+import { dismissAuthError, showAuthError } from "./AuthToast";
 import { usePasskeySignIn } from "./use-passkey-sign-in";
 
 export type AuthFormCardPhase = "idle" | "sending" | "email_sent";
@@ -39,67 +44,87 @@ export function AuthFormPhaseProvider({
     );
 }
 
-/** Shown in the card header only while the main sign-in form is visible. */
-export function AuthFormWelcomeTitle() {
-    const ctx = useContext(AuthFormPhaseContext);
-    if (ctx && ctx.phase !== "idle") return null;
-    return (
-        <>
-            <h2 className="text-2xl sm:text-3xl font-bold text-white mb-2">
-                Business Portal
-            </h2>
-        </>
-    );
-}
+/**
+ * Set by SS_AuthForm: the card shows "Business Portal" above the form. It
+ * lives inside the form's layer so the states below take its place instead
+ * of shrinking the card.
+ */
+export const AuthCardWelcomeContext = createContext(false);
+
+/** Red ring on the field or button an error toast is about, until it changes. Never a red block. */
+const FLAGGED = "border-transparent bg-red-500/10 shadow-[inset_0_0_0_1.5px_rgba(248,113,113,0.8)]";
+
+type View =
+    | { kind: "form" }
+    | { kind: "sending" }
+    | { kind: "sent"; email: string }
+    | { kind: "guest"; email: string | null };
 
 export function AuthFormFields({
     initialError,
     offerPasskey = true,
 }: {
+    /**
+     * A sign-in error code to say on arrival (lib/auth/auth-errors.ts): an
+     * opened sign-in link that failed, or `private_account` for a guest.
+     */
     initialError?: string | null;
     /** Off while the page is clearing a session, so the two don't race. */
     offerPasskey?: boolean;
 }) {
     const [email, setEmail] = useState("");
-    const [loading, setLoading] = useState(false);
-    const [magicLinkError, setMagicLinkError] = useState<string | null>(
-        initialError ?? null,
+    const [view, setView] = useState<View>(() =>
+        initialError === PRIVATE_ACCOUNT_CODE ? { kind: "guest", email: null } : { kind: "form" },
     );
-    const [sentEmail, setSentEmail] = useState<string | null>(null);
+    const [flagged, setFlagged] = useState<"email" | "passkey" | null>(null);
+    const emailInput = useRef<HTMLInputElement>(null);
+    const welcome = useContext(AuthCardWelcomeContext);
     const setCardPhase = useContext(AuthFormPhaseContext)?.setPhase;
 
-    const passkey = usePasskeySignIn(offerPasskey);
-    const [passkeyLoading, setPasskeyLoading] = useState(false);
+    const passkey = usePasskeySignIn({
+        enabled: offerPasskey,
+        onSignedIn: (method) => {
+            rememberPasskey();
+            posthog.capture("sign_in_passkey", { method });
+            // A full reload, so the server page sees the new session and
+            // applies its own validated ?redirect= handling.
+            window.location.reload();
+        },
+    });
 
-    const handlePasskeyClick = async () => {
-        setPasskeyLoading(true);
-        setMagicLinkError(null);
-        posthog.capture("sign_in_passkey_clicked");
-        let ok = false;
-        try {
-            ok = await passkey.signIn();
-        } catch {
-            // The request never answered; treated like a failed prompt.
-        }
-        // On success the page reloads; only a failed or dismissed prompt gets here.
-        if (!ok) {
-            setPasskeyLoading(false);
-            setMagicLinkError("Passkey sign-in didn't complete. Try again, or use your email.");
-        }
-    };
+    // Said once, on arrival.
+    useEffect(() => {
+        if (initialError && initialError !== PRIVATE_ACCOUNT_CODE) showAuthError(authErrorMessage(initialError));
+    }, [initialError]);
+
+    // A browser that has signed in with a passkey here before gets the email
+    // field focused, which is where its passkeys are offered. Never the
+    // browser's own passkey window unasked: it covers the card, and Safari
+    // refuses it without a click.
+    useEffect(() => {
+        if (offerPasskey && view.kind === "form" && hasPasskeyHint()) emailInput.current?.focus();
+        // On arrival only.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     useEffect(() => {
         if (!setCardPhase) return;
-        if (loading) setCardPhase("sending");
-        else if (sentEmail) setCardPhase("email_sent");
+        if (view.kind === "sending") setCardPhase("sending");
+        else if (view.kind === "sent") setCardPhase("email_sent");
         else setCardPhase("idle");
-    }, [loading, sentEmail, setCardPhase]);
+    }, [view.kind, setCardPhase]);
+
+    const backToForm = (clearEmail: boolean) => {
+        if (clearEmail) setEmail("");
+        setView({ kind: "form" });
+        requestAnimationFrame(() => emailInput.current?.focus());
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        setLoading(true);
-        setMagicLinkError(null);
-        setSentEmail(null);
+        dismissAuthError();
+        setFlagged(null);
+        setView({ kind: "sending" });
 
         try {
             posthog.capture("magic_link_requested");
@@ -107,127 +132,185 @@ export function AuthFormFields({
             // The proxy parks the destination it blocked in ?redirect= before
             // bouncing the host here, so carry it into the emailed link —
             // otherwise clicking that link lands them back on this form having
-            // lost where they were going. Read straight off the URL to match
-            // how login-client.tsx reads its own params. The value is
-            // untrusted: the route validates it before it reaches the email.
-            const redirectParam = new URLSearchParams(
-                window.location.search,
-            ).get("redirect");
+            // lost where they were going. The value is untrusted: the route
+            // validates it before it reaches the email.
+            const redirectParam = new URLSearchParams(window.location.search).get("redirect");
 
             const response = await fetch("/api/auth/login-link", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(
-                    redirectParam ? { email, callbackURL: redirectParam } : { email },
-                ),
+                body: JSON.stringify(redirectParam ? { email, callbackURL: redirectParam } : { email }),
             });
-
-            const data = await response.json();
+            const data = (await response.json().catch(() => ({}))) as { code?: string; resetTime?: number };
 
             if (!response.ok) {
-                setMagicLinkError(data.error || "Hmmm... try again.");
+                if (data.code === PRIVATE_ACCOUNT_CODE) {
+                    setView({ kind: "guest", email });
+                    return;
+                }
+                showAuthError(authErrorMessage(data.code ?? "send_failed", { resetTime: data.resetTime }));
+                if (data.code === "invalid_email" || data.code === "rate_limited") setFlagged("email");
+                setView({ kind: "form" });
                 return;
             }
 
-            setSentEmail(email);
+            setView({ kind: "sent", email });
             setEmail("");
         } catch {
-            setMagicLinkError("Hmmm... try again.");
-        } finally {
-            setLoading(false);
+            showAuthError(authErrorMessage("send_failed"));
+            setView({ kind: "form" });
         }
     };
 
-    if (loading) {
-        return (
-            <div
-                className="w-full min-h-59.5 flex flex-col justify-center items-center text-center gap-3"
-                role="status"
-                aria-live="polite"
-            >
-                <Loader2 className="size-8 animate-spin text-white/90" aria-hidden="true" />
-                <p className="text-white/85 max-w-xs">Sending your magic link...</p>
-            </div>
-        );
-    }
+    const handlePasskeyClick = async () => {
+        dismissAuthError();
+        setFlagged(null);
+        posthog.capture("sign_in_passkey_clicked");
+        const result = await passkey.signIn();
+        if (result === "unsupported") {
+            showAuthError(authErrorMessage("passkey_unsupported"));
+        } else if (result === "failed") {
+            posthog.capture("sign_in_failed", { provider: "passkey" });
+            showAuthError(authErrorMessage("passkey_failed"));
+            setFlagged("passkey");
+        }
+        // "cancelled": the host closed the browser's window themselves. Not an error.
+    };
 
-    if (sentEmail) {
-        return (
-            <div className="w-full min-h-59.5 flex flex-col justify-center items-center text-center gap-3">
-                <h3 className="text-2xl font-semibold text-white">Email sent successfully</h3>
-                <p className="text-white/85 max-w-xs">Please check your inbox at {sentEmail}</p>
-                <Button
-                    type="button"
-                    variant="outline"
-                    className="mt-2"
-                    onClick={() => setSentEmail(null)}
-                >
-                    Use another email
-                </Button>
-            </div>
-        );
-    }
+    const state: View | { kind: "passkey" } | { kind: "signing-in" } =
+        passkey.phase === "prompt"
+            ? { kind: "passkey" }
+            : passkey.phase === "signing-in"
+              ? { kind: "signing-in" }
+              : view;
+    const showForm = state.kind === "form";
 
     return (
-        <>
-            <form className="w-full" onSubmit={handleSubmit}>
-                <div className="flex flex-col gap-3 w-full">
+        // The form and every state share one grid cell: the card keeps the
+        // form's size whichever is showing, so nothing jumps.
+        <div className="grid w-full [&>*]:col-start-1 [&>*]:row-start-1">
+            <div
+                className={cn("flex w-full flex-col items-center gap-4", !showForm && "invisible")}
+                inert={!showForm}
+            >
+                {welcome ? (
+                    <h2 className="text-2xl sm:text-3xl font-bold text-white">Business Portal</h2>
+                ) : null}
+                <form className="w-full" onSubmit={handleSubmit}>
                     <div className="flex gap-2 w-full">
                         <Input
+                            ref={emailInput}
                             id="email"
                             type="email"
                             placeholder="you@domain.com"
                             required
-                            // "webauthn" lets the browser suggest a passkey here.
+                            // "webauthn": the browser lists passkeys in this field's suggestions.
                             autoComplete="username webauthn"
+                            aria-invalid={flagged === "email" || undefined}
                             value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            className="flex-1 h-10"
+                            onChange={(e) => {
+                                setEmail(e.target.value);
+                                if (flagged === "email") setFlagged(null);
+                            }}
+                            className={cn("flex-1 h-10", flagged === "email" && FLAGGED)}
                         />
                         <Button
                             type="submit"
-                            disabled={loading}
                             size="icon"
                             className="h-10 w-10 shrink-0 bg-white/95 hover:bg-white text-gray-900 shadow-md hover:shadow-lg transition-all hover:scale-[1.04] active:scale-[0.97]"
-                            aria-label="Send magic link"
+                            aria-label="Send sign-in link"
                         >
                             <ArrowRight className="w-4 h-4" />
                         </Button>
                     </div>
-              
-                    {magicLinkError ? (
-                        <p
-                            role="alert"
-                            className="w-full text-center text-sm px-2 py-1.5 rounded-md bg-red-500/20 text-red-100"
-                        >
-                            {magicLinkError}
-                        </p>
-                    ) : null}
-                </div>
-            </form>
+                </form>
 
-            {passkey.supported && offerPasskey ? (
-                <>
-                    <div className="flex items-center w-full gap-2 justify-center">
-                        <Separator className="flex-1 mx-0 bg-white/40" />
-                        <span className="text-white/80 text-sm font-medium">or</span>
-                        <Separator className="flex-1 mx-0 bg-white/40" />
-                    </div>
-
-                    <div className="flex flex-col w-full gap-3">
+                {passkey.supported && offerPasskey ? (
+                    <>
+                        <div className="flex items-center w-full gap-2 justify-center">
+                            <Separator className="flex-1 mx-0 bg-white/40" />
+                            <span className="text-white/80 text-sm font-medium">or</span>
+                            <Separator className="flex-1 mx-0 bg-white/40" />
+                        </div>
                         <Button
                             type="button"
                             variant="outline"
-                            className="w-full flex items-center justify-center gap-3 h-11"
-                            disabled={passkeyLoading}
+                            className={cn("w-full flex items-center justify-center gap-3 h-11", flagged === "passkey" && FLAGGED)}
                             onClick={handlePasskeyClick}
                         >
                             <KeyRound className="w-5 h-5 shrink-0" aria-hidden="true" />
-                            <span>{passkeyLoading ? "Waiting for your passkey..." : "Sign in with a passkey"}</span>
+                            <span>Sign in with a passkey</span>
                         </Button>
-                    </div>
-                </>
+                    </>
+                ) : null}
+            </div>
+
+            {!showForm ? (
+                <div
+                    className="flex w-full flex-col items-center justify-center gap-3 text-center"
+                    role="status"
+                    aria-live="polite"
+                >
+                    <CardState state={state} onBack={backToForm} />
+                </div>
             ) : null}
-        </>
+        </div>
     );
+}
+
+function CardState({
+    state,
+    onBack,
+}: {
+    state: Exclude<View, { kind: "form" }> | { kind: "passkey" } | { kind: "signing-in" };
+    onBack: (clearEmail: boolean) => void;
+}) {
+    switch (state.kind) {
+        case "sending":
+            return (
+                <>
+                    <Loader2 className="size-8 animate-spin text-white/90" aria-hidden="true" />
+                    <p className="text-white/85 max-w-xs">Sending your sign-in link…</p>
+                </>
+            );
+        case "sent":
+            return (
+                <>
+                    <h3 className="text-2xl font-semibold text-white">Check your inbox</h3>
+                    <p className="text-white/85 max-w-xs break-words">We sent a sign-in link to {state.email}.</p>
+                    <Button type="button" variant="outline" className="mt-1 h-10 w-full" onClick={() => onBack(false)}>
+                        Use another email
+                    </Button>
+                </>
+            );
+        case "guest":
+            return (
+                <>
+                    <h3 className="text-2xl font-semibold text-white">That&apos;s a guest account</h3>
+                    <p className="text-white/85 max-w-xs break-words">
+                        {state.email ? `${state.email} is` : "This email is"} for booking stays. The business portal needs your hotel email.
+                    </p>
+                    <Button type="button" variant="outline" className="mt-1 h-10 w-full" onClick={() => onBack(true)}>
+                        Use another email
+                    </Button>
+                </>
+            );
+        case "passkey":
+            return (
+                <>
+                    <span className="grid size-12 place-items-center rounded-full bg-white/10 motion-safe:animate-pulse" aria-hidden>
+                        <KeyRound className="size-6 text-white" />
+                    </span>
+                    <h3 className="text-2xl font-semibold text-white">Use your passkey</h3>
+                    <p className="text-white/85 max-w-xs">Follow your browser&apos;s window to sign in.</p>
+                </>
+            );
+        case "signing-in":
+            return (
+                <>
+                    <Loader2 className="size-8 animate-spin text-white/90" aria-hidden="true" />
+                    <p className="text-white/85 max-w-xs">Signing you in…</p>
+                </>
+            );
+    }
 }

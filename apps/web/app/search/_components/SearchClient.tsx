@@ -91,7 +91,6 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const [openSearchBar, setOpenSearchBar] = useState(false);
   const [openDatePicker, setOpenDatePicker] = useState(false);
   const [openGuestSelector, setOpenGuestSelector] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState("top");
 
   // Resets to the all-in total on every visit; whether to remember it is still open.
@@ -222,7 +221,7 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
       <GlassBackdrop backdrop={backdrop} />
 
       <div className="flex flex-col">
-        <Nav authError={authError} onDismissAuthError={() => setAuthError(null)} />
+        <Nav />
 
         {/* Searchbar + results bar — scrolls with content */}
         <div className="relative z-50 mx-auto w-full max-w-4xl">

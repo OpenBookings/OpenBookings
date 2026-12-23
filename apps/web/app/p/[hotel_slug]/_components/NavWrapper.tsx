@@ -32,7 +32,6 @@ const blurLayers = [
 ];
 
 export function NavWrapper() {
-  const [authError, setAuthError] = useState<string | null>(null);
   // On from the first bit of scrolling, so nothing slides under the logo unblurred.
   const [scrolled, setScrolled] = useState(false);
 
@@ -57,7 +56,7 @@ export function NavWrapper() {
         ))}
         <div className="absolute inset-0 bg-white/3 mask-[linear-gradient(to_bottom,black_0%,transparent_100%)]" />
       </div>
-      <Nav authError={authError} onDismissAuthError={() => setAuthError(null)} />
+      <Nav />
     </>
   );
 }

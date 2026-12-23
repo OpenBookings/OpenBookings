@@ -9,13 +9,8 @@ import { AccountMenu } from "@/components/account/AccountMenu";
 import { userInitials } from "@/lib/account/initials";
 import { writeNavHint } from "@/lib/nav-hint";
 
-interface NavProps {
-  authError?: string | null;
-  onDismissAuthError?: () => void;
-}
-
 /** The Glass top corners: logo (home link) left, account menu or sign-in right. */
-export function Nav({ authError = null, onDismissAuthError }: NavProps) {
+export function Nav() {
   const { data: session, isPending: sessionPending, error: sessionError } = authClient.useSession();
   const user = session?.user ?? null;
   const navInitials = user ? userInitials(user) : null;
@@ -60,15 +55,6 @@ export function Nav({ authError = null, onDismissAuthError }: NavProps) {
 
       {/* Profile in top right corner */}
       <div className="fixed top-0 right-0 p-4 sm:p-6 md:p-8 z-20 flex flex-col items-end justify-center gap-2">
-        {authError && (
-          <div
-            role="alert"
-            className="text-red-200 text-xs bg-black/60 backdrop-blur-sm px-3 py-2 rounded-lg border border-red-400/40 max-w-xs text-right cursor-pointer"
-            onClick={onDismissAuthError}
-          >
-            {authError}
-          </div>
-        )}
         <div className="flex flex-row items-center gap-2 sm:gap-3">
           {user ? (
             <AccountMenu user={user} variant="glass" />

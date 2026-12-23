@@ -1,96 +1,111 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import posthog from "posthog-js";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { authClient } from "@/lib/auth-client";
-import { forgetPasskey, hasPasskeyHint, rememberPasskey } from "@/lib/passkey-hint";
+import { isPasskeyPromptCancelled } from "@/lib/passkey-errors";
 
 const noSubscription = () => () => {};
 
-function finishSignIn(method: "prompt" | "autofill" | "button") {
-  rememberPasskey();
-  posthog.capture("sign_in_passkey", { method });
-  // A full reload, so the server page sees the new session and applies
-  // its own validated ?redirect= handling.
-  window.location.reload();
-}
+/**
+ * idle: the form is there, passkeys are offered in the email field's suggestions.
+ * prompt: the browser's passkey window is open because the host pressed the passkey button.
+ * signing-in: a passkey was accepted; the page is about to load signed in.
+ */
+export type PasskeyPhase = "idle" | "prompt" | "signing-in";
+
+export type PasskeyResult = "signed-in" | "cancelled" | "failed" | "unsupported";
 
 /**
- * Offers passkey sign-in as soon as the login form is on screen, and returns
- * what the "Sign in with a passkey" button needs.
+ * Passkey sign-in for the sign-in card, asked for at the right moments only.
  *
- * `supported` is false on the server and for the first client render, so the
- * button never causes a hydration mismatch, and stays false in browsers
- * without WebAuthn. `signIn` is the explicit, user-started ceremony: it opens
- * the system prompt now (a second ceremony aborts any pending autofill one)
- * and resolves true once the host is signed in, false if they dismissed it or
- * it failed.
+ * The browser's passkey window never opens by itself: it covers the card, and
+ * for a host without a passkey it is a QR-code dialog to dismiss before they
+ * can type (Safari refuses it outright without a click). It opens when the
+ * passkey button is pressed. Until then, and again once that window closes,
+ * passkeys sit in the email field's autofill suggestions, which ask nothing
+ * of anyone who doesn't use them.
  *
- * On load, a browser that has used a passkey here before gets the system prompt
- * straight away. Every other browser gets passkey autofill on the email field
- * instead: opening the prompt for a host with no passkey shows them a
- * QR-code / security-key dialog they have to dismiss before they can type.
- *
- * Declining or failing is never an error — the email form is the fallback and
- * is already there.
+ * Only one passkey request runs at a time in a page: starting the window ends
+ * the suggestions' request, so they are offered again when it closes.
  */
-export function usePasskeySignIn(enabled: boolean) {
+export function usePasskeySignIn({
+  enabled,
+  onSignedIn,
+}: {
+  enabled: boolean;
+  onSignedIn: (method: "autofill" | "button") => void;
+}) {
   // false on the server and during hydration, then the browser's real answer.
   const supported = useSyncExternalStore(
     noSubscription,
     () => typeof window.PublicKeyCredential !== "undefined",
     () => false,
   );
+  const [phase, setPhase] = useState<PasskeyPhase>("idle");
 
-  const signIn = useCallback(async (): Promise<boolean> => {
-    try {
-      const result = await authClient.signIn.passkey();
-      if (result && !result.error) {
-        finishSignIn("button");
-        return true;
-      }
-    } catch {
-      // Treated like a dismissed prompt.
-    }
-    return false;
+  // Each request gets a number; a request that is no longer the latest (the
+  // button started a new one, or the card closed) is ignored when it ends.
+  const latest = useRef(0);
+  const live = useRef(true);
+  const onSignedInRef = useRef(onSignedIn);
+  useEffect(() => {
+    onSignedInRef.current = onSignedIn;
+  });
+
+  /**
+   * Offers passkeys in the email field's suggestions. Resolves true only when
+   * the host picks one and it signs them in; false when it ends any other
+   * way, including being replaced by a newer request.
+   */
+  const requestFromSuggestions = useCallback(async (): Promise<boolean> => {
+    const request = ++latest.current;
+    const available = await window.PublicKeyCredential?.isConditionalMediationAvailable?.().catch(() => false);
+    if (!available || request !== latest.current) return false;
+    const result = await authClient.signIn.passkey({ autoFill: true }).catch(() => null);
+    return request === latest.current && live.current && !!result && !result.error;
   }, []);
 
-  // Once per mount: a second ceremony aborts the first, so a re-run effect
-  // would cancel the prompt the host is looking at.
-  const started = useRef(false);
+  const offerInSuggestions = useCallback(() => {
+    void requestFromSuggestions().then((signedIn) => {
+      if (!signedIn) return;
+      setPhase("signing-in");
+      onSignedInRef.current("autofill");
+    });
+  }, [requestFromSuggestions]);
 
   useEffect(() => {
-    if (!enabled || started.current) return;
-    if (typeof window.PublicKeyCredential === "undefined") return;
-    started.current = true;
-
-    const signedIn = finishSignIn;
-
-    const offerAutofill = async () => {
-      const available =
-        await window.PublicKeyCredential.isConditionalMediationAvailable?.();
-      if (!available) return;
-      // Resolves only when the host picks a passkey from the email field's
-      // suggestions; otherwise it stays pending for the life of the page.
-      const result = await authClient.signIn.passkey({ autoFill: true });
-      if (result && !result.error) signedIn("autofill");
+    const requests = latest;
+    const mounted = live;
+    mounted.current = true;
+    if (enabled && supported) offerInSuggestions();
+    return () => {
+      mounted.current = false;
+      requests.current++;
     };
+  }, [enabled, supported, offerInSuggestions]);
 
-    const run = async () => {
-      if (hasPasskeyHint()) {
-        const result = await authClient.signIn.passkey();
-        if (result && !result.error) return signedIn("prompt");
-        // Dismissed, or the passkey is gone. Stop prompting unasked; the
-        // next passkey sign-in on this browser turns it back on.
-        forgetPasskey();
-      }
-      await offerAutofill();
-    };
+  const signIn = useCallback(async (): Promise<PasskeyResult> => {
+    if (typeof window.PublicKeyCredential === "undefined") return "unsupported";
+    const request = ++latest.current;
+    setPhase("prompt");
+    let outcome: PasskeyResult;
+    try {
+      const result = await authClient.signIn.passkey();
+      if (result && !result.error) outcome = "signed-in";
+      else outcome = isPasskeyPromptCancelled(result?.error) ? "cancelled" : "failed";
+    } catch {
+      outcome = "failed";
+    }
+    if (!live.current) return outcome;
+    if (outcome === "signed-in") {
+      setPhase("signing-in");
+      onSignedInRef.current("button");
+      return outcome;
+    }
+    setPhase("idle");
+    if (request === latest.current && enabled) offerInSuggestions();
+    return outcome;
+  }, [enabled, offerInSuggestions]);
 
-    run().catch(() => {
-      // The email form is still there.
-    });
-  }, [enabled]);
-
-  return { supported, signIn };
+  return { supported, phase, signIn };
 }

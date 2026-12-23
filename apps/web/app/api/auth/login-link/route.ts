@@ -11,17 +11,17 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 })
+    return NextResponse.json({ error: "Invalid request body", code: "invalid_request" }, { status: 400 })
   }
 
   if (!body || typeof body !== "object") {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 })
+    return NextResponse.json({ error: "Invalid request body", code: "invalid_request" }, { status: 400 })
   }
 
   const { email, callbackURL } = body as { email?: unknown; callbackURL?: unknown }
 
   if (!email || typeof email !== "string") {
-    return NextResponse.json({ error: "Email is required" }, { status: 400 })
+    return NextResponse.json({ error: "Email is required", code: "invalid_email" }, { status: 400 })
   }
 
   const atIndex = email.indexOf("@")
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
     atIndex < email.length - 1 &&
     email.indexOf(".", atIndex) > atIndex + 1
   if (!isValidEmail) {
-    return NextResponse.json({ error: "Invalid email format" }, { status: 400 })
+    return NextResponse.json({ error: "Invalid email format", code: "invalid_email" }, { status: 400 })
   }
 
   const normalizedEmail = email.toLowerCase().trim()
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   const ipRateLimit = checkRateLimit(`ip:${getClientIP(request)}`, 5, 10 * 60 * 1000)
   if (!ipRateLimit.allowed) {
     return NextResponse.json(
-      { error: "Too many requests from this IP. Please try again later.", resetTime: ipRateLimit.resetTime },
+      { error: "Too many requests from this IP. Please try again later.", code: "rate_limited", resetTime: ipRateLimit.resetTime },
       { status: 429 }
     )
   }
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     )
     if (existingUser?.account_type && existingUser.account_type !== "private") {
       return NextResponse.json(
-        { error: "This email address is associated with a business account. Please sign in at business.openbookings.co instead." },
+        { error: "This email address is associated with a business account. Please sign in at business.openbookings.co instead.", code: "business_account" },
         { status: 403 }
       )
     }
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
   const emailRateLimit = checkRateLimit(`email:${normalizedEmail}`, 3, 10 * 60 * 1000)
   if (!emailRateLimit.allowed) {
     return NextResponse.json(
-      { error: "Too many requests. Please wait before requesting another link.", resetTime: emailRateLimit.resetTime },
+      { error: "Too many requests. Please wait before requesting another link.", code: "rate_limited", resetTime: emailRateLimit.resetTime },
       { status: 429 }
     )
   }
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (err) {
     console.error("[login-link] signInMagicLink failed:", err)
-    return NextResponse.json({ error: "Failed to send email" }, { status: 500 })
+    return NextResponse.json({ error: "Failed to send email", code: "send_failed" }, { status: 500 })
   }
 
   return NextResponse.json({ success: true })

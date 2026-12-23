@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useEffect, startTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import posthog from "posthog-js";
 import Image from "next/image";
 import { isTransformable, type Backdrop } from "@openbookings/images";
 import { useBackdrop } from "@openbookings/images/react";
@@ -14,15 +13,6 @@ import { searchHref, type SearchCriteria } from "@/lib/search/search-request";
 import { Nav } from "@/components/nav";
 import { FooterLinks } from "@/components/FooterLinks";
 
-const AUTH_ERROR_MESSAGES: Record<string, string> = {
-  ATTEMPTS_EXCEEDED: "Too many sign-in attempts. Please request a new magic link.",
-  INVALID_TOKEN: "This sign-in link has expired or already been used.",
-  TOKEN_NOT_FOUND: "Invalid sign-in link. Please request a new one.",
-  EXPIRED_TOKEN: "This sign-in link has expired. Please request a new one.",
-  USER_NOT_FOUND: "No account found. Please sign up first.",
-  USER_BANNED: "Your account has been suspended. Please contact support.",
-  SOCIAL_ACCOUNT_ALREADY_LINKED: "This account is already linked to another user.",
-};
 
 export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const backdrop = useBackdrop(backdrops);
@@ -34,7 +24,6 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
   const [infants, setInfants] = useState(0);
   const [rooms, setRooms] = useState(1);
   const [destination, setDestination] = useState("");
-  const [authError, setAuthError] = useState<string | null>(null);
 
   const [openSearchBar, setOpenSearchBar] = useState(false);
   const [openDatePicker, setOpenDatePicker] = useState(false);
@@ -81,18 +70,6 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
     });
   }
 
-  // Read auth error from URL on mount, then clean the URL
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const error = params.get("error");
-    if (error) {
-      const msg = AUTH_ERROR_MESSAGES[error] ?? "Sign-in failed. Please try again.";
-      startTransition(() => setAuthError(msg));
-      posthog.capture("auth_error", { error_code: error });
-      router.replace("/");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
 
 
@@ -121,7 +98,7 @@ export function HomeClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
           ></div>
         </div>
 
-        <Nav authError={authError} onDismissAuthError={() => setAuthError(null)} />
+        <Nav />
 
         {/* Main content - CTA slightly below center. On phones the search bar
             stacks and takes the lower half, so the title sits in the upper third. */}

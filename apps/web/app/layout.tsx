@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
 import { CookieBanner } from "@/components/CookieBanner";
+import { AuthToaster } from "@/components/auth/AuthToast";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { RecentSearchesConsentGate } from "@/components/search/RecentSearchesConsentGate";
 import { NAV_HINT_SCRIPT } from "@/lib/nav-hint";
@@ -72,6 +73,7 @@ export default function RootLayout({
             <RecentSearchesConsentGate />
             <CookieBanner />
             {children}
+            <AuthToaster />
           </PostHogProvider>
         </CookieConsentProvider>
       </body>

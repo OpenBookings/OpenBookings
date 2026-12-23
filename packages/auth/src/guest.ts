@@ -7,7 +7,6 @@ import { passkeyAccountName } from "./passkey-account-name";
 import { appleUserInfo } from "./apple-user-info";
 import { namesFromGoogle } from "./names";
 import {
-  accountLinkingOptions,
   accountTypeHooksForPool,
   advancedConfig,
   createAuthPool,
@@ -18,6 +17,12 @@ import {
   type BaseAuthConfig,
 } from "./shared";
 import { GUEST_MAGIC_LINK_CONFIRM_PATH, magicLinkConfirmTarget } from "./magic-link-confirm";
+import {
+  buildGuestLinkValidator,
+  buildSocialLinkedNotifier,
+  guestAccountLinkingOptions,
+  type SocialProvider,
+} from "./social-linking";
 
 export type GuestAuthConfig = BaseAuthConfig & {
   googleClientId?: string;
@@ -39,6 +44,8 @@ export type GuestAuthConfig = BaseAuthConfig & {
   beforeDeleteUser?: (userId: string) => Promise<void>;
   /** After a passkey is stored; failures are logged, never block. */
   onPasskeyAdded?: (input: { email: string; name: string | null }) => Promise<void>;
+  /** After Google or Apple joins an account that already existed; failures are logged, never block. */
+  onSocialAccountLinked?: (input: { email: string; provider: SocialProvider }) => Promise<void>;
 };
 
 function notConfigured(what: string): never {
@@ -59,6 +66,26 @@ function notConfigured(what: string): never {
 export function createGuestAuth(config: GuestAuthConfig) {
   const pool = createAuthPool(config.databaseUrl);
   const secureCookies = config.baseURL.startsWith("https://");
+  const accountTypeHooks = accountTypeHooksForPool(pool, "private");
+  const validateLink = buildGuestLinkValidator(async (userId) => {
+    const result = await pool.query<{ account_type: string | null; deleted: boolean }>(
+      `SELECT account_type, deleted_at IS NOT NULL AS deleted FROM "user" WHERE id = $1`,
+      [userId],
+    );
+    return result.rows[0];
+  });
+  const notifySocialLinked = buildSocialLinkedNotifier(
+    async (userId) => {
+      const result = await pool.query<{ email: string; createdAt: Date }>(
+        `SELECT email, "createdAt" FROM "user" WHERE id = $1`,
+        [userId],
+      );
+      return result.rows[0];
+    },
+    async (input) => {
+      await config.onSocialAccountLinked?.(input);
+    },
+  );
 
   return betterAuth({
     baseURL: config.baseURL,
@@ -66,6 +93,9 @@ export function createGuestAuth(config: GuestAuthConfig) {
     database: pool,
     user: {
       additionalFields: userAdditionalFields,
+      // Google or Apple joining an existing account: never a hotel account
+      // (social-linking.ts).
+      validateUserInfo: validateLink,
       changeEmail: {
         enabled: true,
         sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
@@ -101,9 +131,14 @@ export function createGuestAuth(config: GuestAuthConfig) {
       expiresIn: 60 * 60,
     },
     session: sharedSessionOptions,
-    account: accountLinkingOptions,
+    // Google and Apple sign in to the guest account that already has the
+    // email, and add themselves to it (social-linking.ts).
+    account: guestAccountLinkingOptions,
     advanced: advancedConfig(config.cookiePrefix, secureCookies),
-    databaseHooks: accountTypeHooksForPool(pool, "private"),
+    databaseHooks: {
+      ...accountTypeHooks,
+      account: { create: { after: notifySocialLinked } },
+    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // A magic link opened from outside the app stops at the confirm page
