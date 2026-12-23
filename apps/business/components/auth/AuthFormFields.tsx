@@ -78,14 +78,14 @@ export function AuthFormFields({
     );
     const [flagged, setFlagged] = useState<"email" | "passkey" | null>(null);
     const emailInput = useRef<HTMLInputElement>(null);
+    const passkeyButton = useRef<HTMLButtonElement>(null);
     const welcome = useContext(AuthCardWelcomeContext);
     const setCardPhase = useContext(AuthFormPhaseContext)?.setPhase;
 
     const passkey = usePasskeySignIn({
-        enabled: offerPasskey,
-        onSignedIn: (method) => {
+        onSignedIn: () => {
             rememberPasskey();
-            posthog.capture("sign_in_passkey", { method });
+            posthog.capture("sign_in_passkey");
             // A full reload, so the server page sees the new session and
             // applies its own validated ?redirect= handling.
             window.location.reload();
@@ -97,15 +97,14 @@ export function AuthFormFields({
         if (initialError && initialError !== PRIVATE_ACCOUNT_CODE) showAuthError(authErrorMessage(initialError));
     }, [initialError]);
 
-    // A browser that has signed in with a passkey here before gets the email
-    // field focused, which is where its passkeys are offered. Never the
-    // browser's own passkey window unasked: it covers the card, and Safari
-    // refuses it without a click.
+    // A browser that has signed in with a passkey here before gets the passkey
+    // button focused, so Enter is enough. Never the browser's own passkey
+    // window unasked: it covers the card, and Safari refuses it without a click.
     useEffect(() => {
-        if (offerPasskey && view.kind === "form" && hasPasskeyHint()) emailInput.current?.focus();
-        // On arrival only.
+        if (passkey.supported && offerPasskey && view.kind === "form" && hasPasskeyHint()) passkeyButton.current?.focus();
+        // On arrival only: `supported` turns true once, right after hydration.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [passkey.supported]);
 
     useEffect(() => {
         if (!setCardPhase) return;
@@ -204,8 +203,9 @@ export function AuthFormFields({
                             type="email"
                             placeholder="you@domain.com"
                             required
-                            // "webauthn": the browser lists passkeys in this field's suggestions.
-                            autoComplete="username webauthn"
+                            // Not "username webauthn": those open passkey and password
+                            // lists over the buttons below (see use-passkey-sign-in).
+                            autoComplete="email"
                             aria-invalid={flagged === "email" || undefined}
                             value={email}
                             onChange={(e) => {
@@ -233,6 +233,7 @@ export function AuthFormFields({
                             <Separator className="flex-1 mx-0 bg-white/40" />
                         </div>
                         <Button
+                            ref={passkeyButton}
                             type="button"
                             variant="outline"
                             className={cn("w-full flex items-center justify-center gap-3 h-11", flagged === "passkey" && FLAGGED)}

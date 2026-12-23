@@ -123,7 +123,6 @@ export function AuthFormFields({
     const welcome = useContext(AuthCardWelcomeContext);
 
     const passkey = usePasskeySignIn({
-        enabled: true,
         onSignedIn: () => {
             onSignInSuccess?.();
             // A full load, so every server component sees the new session.
@@ -252,8 +251,9 @@ export function AuthFormFields({
                             type="email"
                             placeholder="you@domain.com"
                             required
-                            // "webauthn": the browser lists passkeys in this field's suggestions.
-                            autoComplete="username webauthn"
+                            // Not "username webauthn": those open passkey and password
+                            // lists over the buttons below (see use-passkey-sign-in).
+                            autoComplete="email"
                             aria-invalid={flagged === "email" || undefined}
                             value={email}
                             onChange={(e) => {

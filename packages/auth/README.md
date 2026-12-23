@@ -60,8 +60,8 @@ no OAuth sign-in.
 
 ## Host sign-in methods
 
-Passkeys (the login page has a "Sign in with a passkey" button next to the
-automatic prompt / autofill) and magic link. Google sign-in for hosts was
+Passkeys (only from the login page's "Sign in with a passkey" button: no
+automatic prompt, no autofill suggestions) and magic link. Google sign-in for hosts was
 removed (migration `0076` deleted the stored host Google `account` rows and
 the Google profile picture; hosts sign in with a magic link to the same
 address, which reaches the same account). There is no
