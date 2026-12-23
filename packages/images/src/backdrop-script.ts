@@ -26,6 +26,10 @@ const photos = parseBackdropManifest(manifest).map(({ id, name, url }) => ({
   preview: (previews as Record<string, string>)[id] ?? "",
 }));
 
+/** A value as a JavaScript literal that is safe inside an inline <script>: it can't close the tag. */
+const literal = (value: unknown) =>
+  JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /**
  * Picks the visitor's backdrop before the first paint. Runs in <head>, so a
  * page can be the same for every visitor, and cached, without showing black
@@ -46,4 +50,4 @@ const photos = parseBackdropManifest(manifest).map(({ id, name, url }) => ({
  * The photos come from the manifest bundled with the app, so a new one shows
  * after a deploy.
  */
-export const BACKDROP_SCRIPT = `try{(function(){var l=${JSON.stringify(photos)},m=document.cookie.match(/(?:^|; )${BACKDROP_COOKIE}=([^;]*)/),b=l.find(function(p){return m&&p.id===m[1]})||l[Math.floor(Math.random()*l.length)];if(!b)return;var s=document.documentElement.style,w=innerWidth*(devicePixelRatio||1),u=function(a,n,q){return b.url.replace("${SIZED}","width="+(a.find(function(x){return x>=n})||a[a.length-1])+",quality="+q+",")},c=function(k,v){s.setProperty("--backdrop-"+k,'url("'+v+'")')},f=u(${JSON.stringify(DEVICE_SIZES)},w,75);if(b.preview)c("preview",b.preview);c("photo",f);c("glass",u(${JSON.stringify([...IMAGE_SIZES, ...DEVICE_SIZES])},w/4,40));s.setProperty("--backdrop-name",JSON.stringify(b.name));var o=window.__obBackdrop={id:b.id,name:b.name,show:function(){o.show=function(){};var i=new Image(),d=function(v){document.documentElement.setAttribute("data-backdrop-photo",v)},r=function(){d("ready")};i.fetchPriority="high";i.src=f;if(i.complete&&i.naturalWidth)d("instant");else i.decode().then(r,function(){})}};if(location.pathname==="/")o.show()})()}catch(e){}`;
+export const BACKDROP_SCRIPT = `try{(function(){var l=${literal(photos)},m=document.cookie.match(/(?:^|; )${BACKDROP_COOKIE}=([^;]*)/),b=l.find(function(p){return m&&p.id===m[1]})||l[Math.floor(Math.random()*l.length)];if(!b)return;var s=document.documentElement.style,w=innerWidth*(devicePixelRatio||1),u=function(a,n,q){return b.url.replace("${SIZED}","width="+(a.find(function(x){return x>=n})||a[a.length-1])+",quality="+q+",")},c=function(k,v){s.setProperty("--backdrop-"+k,'url("'+v+'")')},f=u(${literal(DEVICE_SIZES)},w,75);if(b.preview)c("preview",b.preview);c("photo",f);c("glass",u(${literal([...IMAGE_SIZES, ...DEVICE_SIZES])},w/4,40));s.setProperty("--backdrop-name",JSON.stringify(b.name));var o=window.__obBackdrop={id:b.id,name:b.name,show:function(){o.show=function(){};var i=new Image(),d=function(v){document.documentElement.setAttribute("data-backdrop-photo",v)},r=function(){d("ready")};i.fetchPriority="high";i.src=f;if(i.complete&&i.naturalWidth)d("instant");else i.decode().then(r,function(){})}};if(location.pathname==="/")o.show()})()}catch(e){}`;
