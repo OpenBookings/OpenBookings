@@ -1,0 +1,73 @@
+/**
+ * What the business sign-in card says when signing in fails, in one place.
+ *
+ * Every message is a toast (components/auth/AuthToast.tsx): the bold line says
+ * what to do, the second line says why. Server routes and Better Auth send a
+ * code; the card never shows a server's own wording.
+ *
+ * "That's a guest account" is not here: it is a state of the card, not an
+ * error (components/auth/AuthFormFields.tsx).
+ */
+
+export type AuthErrorMessage = { title: string; description: string };
+
+/** The `?error=` and login-link `code` that mean "this email is a guest account". */
+export const PRIVATE_ACCOUNT_CODE = "private_account";
+
+const GENERIC: AuthErrorMessage = {
+  title: "Try again, or use an email link",
+  description: "Signing in didn't finish. Nothing has changed.",
+};
+
+const NEW_LINK = "Enter your email to get a new link";
+
+const BY_CODE: Record<string, AuthErrorMessage> = {
+  // POST /api/auth/login-link
+  invalid_email: { title: "Check the email address for typos", description: "It's missing a part, like the @ or the domain." },
+  invalid_request: { title: "Reload the page, then try again", description: "The sign-in request didn't go through." },
+  send_failed: { title: "Check your connection, then try again", description: "The sign-in email didn't go out." },
+  // Passkeys
+  passkey_failed: { title: "Try your passkey again, or use an email link", description: "Your passkey didn't sign you in." },
+  passkey_unsupported: { title: "Sign in with an email link instead", description: "This browser can't use passkeys." },
+  // Opening a sign-in link (Better Auth's magic-link verify)
+  EXPIRED_TOKEN: { title: NEW_LINK, description: "That sign-in link has expired." },
+  INVALID_TOKEN: { title: NEW_LINK, description: "That sign-in link was already used." },
+  TOKEN_NOT_FOUND: { title: NEW_LINK, description: "That sign-in link was already used." },
+  ATTEMPTS_EXCEEDED: { title: NEW_LINK, description: "That sign-in link was tried too many times." },
+  USER_NOT_FOUND: { title: NEW_LINK, description: "We couldn't find the account for that link." },
+  user_not_found: { title: NEW_LINK, description: "We couldn't find the account for that link." },
+  USER_BANNED: { title: "Contact support to restore access", description: "This account is suspended." },
+};
+
+/** Other `?error=` codes Better Auth's magic-link verify sends back. They get GENERIC. */
+const OTHER_SIGN_IN_CODES = ["failed_to_create_user", "failed_to_create_session", "new_user_signup_disabled", "internal_server_error"];
+
+/** Whether a login page `?error=` came from signing in. Only known codes. */
+export function isAuthErrorCode(code: string | null | undefined): code is string {
+  return !!code && (code in BY_CODE || code === PRIVATE_ACCOUNT_CODE || OTHER_SIGN_IN_CODES.includes(code));
+}
+
+export function authErrorMessage(
+  code: string | null | undefined,
+  options: { resetTime?: number; now?: number } = {},
+): AuthErrorMessage {
+  if (code === "rate_limited") {
+    const now = options.now ?? Date.now();
+    const minutes = options.resetTime ? Math.max(1, Math.ceil((options.resetTime - now) / 60_000)) : null;
+    return {
+      title: minutes ? `Wait ${minutes} minute${minutes === 1 ? "" : "s"}, then send a new link` : "Wait a few minutes, then send a new link",
+      description: "Too many sign-in links were asked for in a row.",
+    };
+  }
+  return (code && BY_CODE[code]) || GENERIC;
+}
+
+/** Takes a sign-in `?error=` out of the address, so a reload doesn't repeat it. Keeps `?redirect=`. */
+export function clearAuthErrorFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (!isAuthErrorCode(params.get("error"))) return;
+  params.delete("error");
+  params.delete("error_description");
+  const query = params.toString();
+  window.history.replaceState(window.history.state, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+}

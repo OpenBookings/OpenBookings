@@ -7,6 +7,8 @@ import { authClient } from "@/lib/auth-client";
 
 import { SS_AuthForm } from "@/components/auth/SS-AuthForm";
 import { AuthFormFields, AuthFormPhaseProvider } from "@/components/auth/AuthFormFields";
+import { AuthToaster } from "@/components/auth/AuthToast";
+import { clearAuthErrorFromUrl } from "@/lib/auth/auth-errors";
 
 export function LoginClient({
   backdrop,
@@ -23,14 +25,9 @@ export function LoginClient({
     if (signOutOnMount) authClient.signOut();
   }, [signOutOnMount]);
 
-  // Strip ?error=... from the address bar; the message itself came in as a prop.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("error")) {
-      window.history.replaceState({}, "", "/login");
-    }
-  }, []);
-
+  // Strip ?error=... from the address bar (keeping ?redirect=); the code
+  // itself came in as a prop.
+  useEffect(clearAuthErrorFromUrl, []);
 
   return (
     <main className="fixed inset-0 min-h-screen bg-background">
@@ -61,6 +58,7 @@ export function LoginClient({
           </SS_AuthForm>
         </AuthFormPhaseProvider>
       </div>
+      <AuthToaster />
     </main>
   );
 }

@@ -7,7 +7,7 @@ import {
     CardTitle,
 } from "@/components/ui/card"
 import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy"
-import { AuthFormWelcomeTitle } from "./AuthFormFields"
+import { AuthCardWelcomeContext } from "./AuthFormFields"
 
 export function SS_AuthForm({
     children,
@@ -22,12 +22,12 @@ export function SS_AuthForm({
                 {cardAction ? <CardAction>{cardAction}</CardAction> : null}
                 <CardTitle className="flex flex-col items-center">
                     <Image src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png" width={96} height={72} alt="OpenBookings" className="h-8 sm:h-10 md:h-16 w-auto select-none pointer-events-none" draggable="false" style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }} />
-                    <div className="h-4"></div>
-                    <AuthFormWelcomeTitle />
                 </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4 items-center">
-                {children}
+                {/* "Business Portal" sits in the form's own layer (AuthFormFields), so a
+                    state like "Check your inbox" takes its place at the same size. */}
+                <AuthCardWelcomeContext.Provider value={true}>{children}</AuthCardWelcomeContext.Provider>
                 {/* Signing in is also signing up: say what we keep before anyone types an address. */}
                 <p className="text-xs text-muted-foreground text-center">
                     What we keep about you, and why:{" "}
