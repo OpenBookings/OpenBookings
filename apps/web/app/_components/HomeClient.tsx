@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { RememberPageBackdrop, usePageBackdrop } from "@openbookings/images/react";
+import { PhotoBackdrop, usePageBackdrop } from "@openbookings/images/react";
 
 import { SearchBarOverlay } from "@/components/search/SearchBar";
 import { useRecentSearches } from "@/components/search/use-recent-searches";
@@ -76,8 +76,7 @@ export function HomeClient() {
       <main className="min-h-screen text-white relative">
         {/* Background Image */}
         <div className="fixed inset-0 bg-black">
-          <div className="backdrop-photo absolute inset-0" />
-          <RememberPageBackdrop />
+          <PhotoBackdrop />
           <div
             className="absolute inset-0"
             style={{

@@ -60,6 +60,18 @@ export function RememberPageBackdrop() {
   return null;
 }
 
+/** The homepage's full-screen photo, fading in over its blurred preview. */
+export function PhotoBackdrop() {
+  // The script started it on a homepage load; this covers arriving from another page.
+  useEffect(() => window.__obBackdrop?.show(), []);
+
+  return (
+    <div className="backdrop-photo absolute inset-0 overflow-hidden">
+      <RememberPageBackdrop />
+    </div>
+  );
+}
+
 /**
  * For server-rendered pages that pick the backdrop from the cookie themselves:
  * stores a freshly picked id so the next visit shows the same photo. Render it
