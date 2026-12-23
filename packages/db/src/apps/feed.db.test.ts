@@ -317,9 +317,13 @@ describeWithDb("booking change feed", () => {
   test("a booking whose account is gone still appears, booked by \"Guest\"", async () => {
     const { ids, installation } = await setup();
     const a = await confirmed(ids, "2031-06-10");
-    // The real database refuses an orphan; drop the key inside this rolled-back transaction to make one.
-    await db.query(`ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_user_id_fkey`);
+    // The real database refuses an orphan. Skip the foreign-key check for this one UPDATE
+    // (replica mode does not fire triggers, and foreign keys are triggers) rather than dropping
+    // the key: ALTER TABLE takes exclusive locks on bookings and "user", which deadlocked
+    // other packages' DB tests running at the same time.
+    await db.query(`SET LOCAL session_replication_role = replica`);
     await db.query(`UPDATE bookings SET user_id = $2 WHERE id = $1`, [a.bookingId, `test-gone-${crypto.randomUUID()}`]);
+    await db.query(`SET LOCAL session_replication_role = DEFAULT`);
     const got = (await changes(installation, `${await ownTxid()}:0`)).bookings;
     expect(got.map((b) => b.bookingId)).toEqual([a.bookingId]);
     expect(got[0]!.booker).toEqual({ givenName: "", surname: "Guest" });
