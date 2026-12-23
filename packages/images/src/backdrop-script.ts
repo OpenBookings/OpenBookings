@@ -1,0 +1,41 @@
+import manifest from "../manifest.json";
+import previews from "../previews.json";
+import { BACKDROP_COOKIE, parseBackdropManifest } from "./backdrops";
+import { cdnImageUrl, DEVICE_SIZES, IMAGE_SIZES } from "./cdn";
+
+/** What the script leaves on `window` for react.tsx. */
+export type PageBackdrop = { id: string; name: string };
+declare global {
+  interface Window {
+    __obBackdrop?: PageBackdrop;
+  }
+}
+
+const SIZED = "width=1,quality=1,";
+
+const photos = parseBackdropManifest(manifest).map(({ id, name, url }) => ({
+  id,
+  name,
+  // The script fills in the width for this screen.
+  url: cdnImageUrl(url, { width: 1, quality: 1 }),
+  preview: (previews as Record<string, string>)[id] ?? "",
+}));
+
+/**
+ * Picks the visitor's backdrop before the first paint. Runs in <head>, so a
+ * page can be the same for every visitor, and cached, without showing black
+ * until React has loaded.
+ *
+ * It takes the photo saved in the cookie, or a random one, and sets on <html>:
+ * - `--backdrop-preview`: the photo as a tiny inline image, there at once;
+ * - `--backdrop-photo`: the photo at full-screen width (the homepage);
+ * - `--backdrop-glass`: a small version, for under a blur;
+ * - `--backdrop-name`: its name, for CSS `content`.
+ * globals.css (`.backdrop-*`) draws them. Only a photo that a page draws is
+ * downloaded. The cookie is written later, by a page that shows the backdrop
+ * (`RememberPageBackdrop`).
+ *
+ * The photos come from the manifest bundled with the app, so a new one shows
+ * after a deploy.
+ */
+export const BACKDROP_SCRIPT = `try{(function(){var l=${JSON.stringify(photos)},m=document.cookie.match(/(?:^|; )${BACKDROP_COOKIE}=([^;]*)/),b=l.find(function(p){return m&&p.id===m[1]})||l[Math.floor(Math.random()*l.length)];if(!b)return;var s=document.documentElement.style,w=innerWidth*(devicePixelRatio||1),u=function(a,n,q){return b.url.replace("${SIZED}","width="+(a.find(function(x){return x>=n})||a[a.length-1])+",quality="+q+",")},c=function(k,v){s.setProperty("--backdrop-"+k,'url("'+v+'")')},f=u(${JSON.stringify(DEVICE_SIZES)},w,75);if(b.preview)c("preview",b.preview);c("photo",f);c("glass",u(${JSON.stringify([...IMAGE_SIZES, ...DEVICE_SIZES])},w/4,40));s.setProperty("--backdrop-name",JSON.stringify(b.name));window.__obBackdrop={id:b.id,name:b.name};if(location.pathname==="/"){var k=document.createElement("link");k.rel="preload";k.as="image";k.fetchPriority="high";k.href=f;document.head.appendChild(k)}})()}catch(e){}`;

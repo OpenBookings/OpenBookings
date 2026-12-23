@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { CircleCheck, CircleX, Star } from 'lucide-react';
 import { getPool } from '@openbookings/db';
@@ -8,8 +7,6 @@ import { getReviewContext } from '@openbookings/db/reviews';
 import { REFUND_TIMING_LINE } from '@openbookings/pricing';
 import { formatCents } from '@openbookings/pricing/money';
 import { formatStayDate } from '@openbookings/pricing/stay-dates';
-import { BACKDROP_COOKIE } from '@openbookings/images';
-import { getBackdrop } from '@openbookings/images/server';
 import { getServerSession } from '@/lib/auth';
 import { AuthFormFields, AuthFormPhaseProvider } from '@/components/auth/AuthFormFields';
 import { GlassBackdrop } from '@/components/GlassBackdrop';
@@ -47,15 +44,12 @@ export default async function BookingPage({ params }: { params: Promise<{ 'booki
   // redirected to the booking's id; anything that can't be a booking is a 404.
   const path = readBookingPath(raw);
   if (path.kind === 'invalid') notFound();
-  const [session, { backdrop }] = await Promise.all([
-    getServerSession(),
-    cookies().then((c) => getBackdrop(c.get(BACKDROP_COOKIE)?.value)),
-  ]);
+  const session = await getServerSession();
 
   if (!session) {
     return (
       <div className="relative min-h-dvh font-sans text-white">
-        <GlassBackdrop backdrop={backdrop} />
+        <GlassBackdrop />
         <Nav />
         <main className="relative z-10 flex min-h-dvh flex-col items-center justify-center gap-6 px-4">
           <h1 className="text-center font-serif text-3xl">Sign in to see your booking</h1>
@@ -99,7 +93,7 @@ export default async function BookingPage({ params }: { params: Promise<{ 'booki
 
   return (
     <div className="relative min-h-dvh font-sans text-white">
-      <GlassBackdrop backdrop={backdrop} />
+      <GlassBackdrop />
       <Nav />
 
       <EditRoomsProvider>

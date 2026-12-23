@@ -1,16 +1,26 @@
-export type Backdrop = { id: string; name: string; url: string };
+export type Backdrop = {
+  id: string;
+  name: string;
+  url: string;
+  /** The photo as a tiny inline image, to show while it loads. Set by `getBackdrop`. */
+  preview?: string;
+};
 
 const BASE = "https://cdn.openbookings.co/Public/backgrounds";
 
 /**
- * The list of backdrops lives next to the photos, so adding one is an upload
- * plus an edit to this file, with no deploy. Shape:
+ * The list of backdrops, next to the photos. The guest site uses the copy
+ * bundled with the app (manifest.json), so to add a photo: upload it, edit
+ * both copies, run scripts/make-previews.ts and deploy. Shape:
  *   { "backdrops": [{ "id": "italy-rome", "name": "Rome", "file": "Italy-Rome.avif" }] }
  */
 export const BACKDROP_MANIFEST_URL = `${BASE}/manifest.json`;
 
 /** Holds the visitor's backdrop id, so the server can render the same one every visit. */
 export const BACKDROP_COOKIE = "ob_backdrop";
+
+/** The id of the <script> that holds BACKDROP_SCRIPT, so react.tsx can find it. */
+export const BACKDROP_SCRIPT_ID = "backdrop-script";
 
 const ID_PATTERN = /^[a-z0-9-]{1,64}$/;
 

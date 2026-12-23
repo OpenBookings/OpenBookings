@@ -14,8 +14,6 @@ import { useRecentSearches } from "@/components/search/use-recent-searches";
 import type { RecentSearch } from "@/lib/search/recent-searches";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { GlassBackdrop } from "@/components/GlassBackdrop";
-import type { Backdrop } from "@openbookings/images";
-import { useBackdrop } from "@openbookings/images/react";
 import { mapSearchResult, type HotelSearchApiResult } from "@/lib/search-results";
 import {
   isDated,
@@ -60,8 +58,7 @@ function SearchingText({ label }: { label: string }) {
   return slow ? "Still searching. This is taking longer than usual." : label;
 }
 
-function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
-  const backdrop = useBackdrop(backdrops);
+function SearchPageInner() {
   // The URL is the search. Next.js keeps this page mounted when only the query
   // changes, so everything below has to follow it: a new search, and Back.
   const searchKey = useSearchParams().toString();
@@ -218,7 +215,7 @@ function SearchPageInner({ backdrops }: { backdrops: readonly Backdrop[] }) {
 
   return (
     <div className="min-h-screen px-4 py-20 pb-[100px] font-sans sm:px-6">
-      <GlassBackdrop backdrop={backdrop} />
+      <GlassBackdrop />
 
       <div className="flex flex-col">
         <Nav />
@@ -386,11 +383,10 @@ const noop = () => {};
  * page above it browser-only, so without this the prerendered page was empty
  * and visitors saw black until all the JavaScript had run.
  */
-function SearchPageFallback({ backdrops }: { backdrops: readonly Backdrop[] }) {
-  const backdrop = useBackdrop(backdrops);
+function SearchPageFallback() {
   return (
     <div className="min-h-screen px-4 py-20 pb-[100px] font-sans sm:px-6">
-      <GlassBackdrop backdrop={backdrop} />
+      <GlassBackdrop />
       <div className="flex flex-col">
         <Nav />
         <div className="relative z-50 mx-auto w-full max-w-4xl">
@@ -431,10 +427,10 @@ function SearchPageFallback({ backdrops }: { backdrops: readonly Backdrop[] }) {
   );
 }
 
-export function SearchClient({ backdrops }: { backdrops: readonly Backdrop[] }) {
+export function SearchClient() {
   return (
-    <Suspense fallback={<SearchPageFallback backdrops={backdrops} />}>
-      <SearchPageInner backdrops={backdrops} />
+    <Suspense fallback={<SearchPageFallback />}>
+      <SearchPageInner />
     </Suspense>
   );
 }

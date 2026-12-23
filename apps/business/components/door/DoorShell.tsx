@@ -27,7 +27,11 @@ export async function DoorShell({
   return (
     <div className="fixed inset-0 overflow-y-auto bg-background font-sans text-white">
       {/* The login page's backdrop (login-client.tsx). */}
-      <div aria-hidden className="fixed inset-0 bg-black">
+      <div
+        aria-hidden
+        className="fixed inset-0 bg-black"
+        style={backdrop?.preview ? { background: `center / cover url("${backdrop.preview}")` } : undefined}
+      >
         {backdrop && <Image src={backdrop.url} alt="" fill sizes="100vw" preload className="object-cover object-center" />}
         <div
           className="absolute inset-0"

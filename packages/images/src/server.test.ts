@@ -21,8 +21,6 @@ describe("getBackdrops", () => {
     expect(await getBackdrops()).toEqual(parseBackdropManifest(live));
   });
 
-  // The homepage is prerendered at build time. An empty list there gets baked
-  // into the cached page: no photo and a bare "Discover" heading.
   test.each([
     ["the CDN errors", async () => new Response("blocked", { status: 403 })],
     ["the request fails", async () => Promise.reject(new TypeError("fetch failed"))],
