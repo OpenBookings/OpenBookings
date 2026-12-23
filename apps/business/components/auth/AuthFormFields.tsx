@@ -222,7 +222,7 @@ export function AuthFormFields({
                             type="submit"
                             size="icon"
                             className="h-10 w-10 shrink-0 bg-white/95 hover:bg-white text-gray-900 shadow-md hover:shadow-lg transition-all hover:scale-[1.04] active:scale-[0.97]"
-                            aria-label="Send sign-in link"
+                            aria-label={lastUsed === "magic-link" ? "Send sign-in link, last used" : "Send sign-in link"}
                         >
                             <ArrowRight className="w-4 h-4" />
                         </Button>
