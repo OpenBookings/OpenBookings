@@ -909,13 +909,43 @@ html[data-nav-hint="in"] .nav-hint-out {
  * variables in <head>. The preview lies under the photo and shows until that
  * has loaded, so the page never starts black.
  */
-.backdrop-photo,
+.backdrop-photo::before,
+.backdrop-photo::after,
 .backdrop-glass {
   background-position: center;
   background-size: cover;
 }
-.backdrop-photo {
-  background-image: var(--backdrop-photo, none), var(--backdrop-preview, none);
+/* The homepage: the sharp photo fades in over the preview once it has loaded.
+   Opacity only. The glass pages don't fade: the blur on top of them would be
+   redrawn on every frame, for a change nobody can see through it. */
+.backdrop-photo::before,
+.backdrop-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.backdrop-photo::before {
+  /* Smooths the enlarged preview; past the edges, where the blur thins out.
+     Dimmed and more colourful: a blurred light photo looks like white fog. */
+  inset: -48px;
+  background-image: var(--backdrop-preview, none);
+  filter: blur(24px) brightness(0.55) saturate(1.5);
+}
+.backdrop-photo::after {
+  opacity: 0;
+  transition: opacity 0.4s cubic-bezier(0.37, 0, 0.63, 1);
+}
+html[data-backdrop-photo] .backdrop-photo::after {
+  background-image: var(--backdrop-photo, none);
+  opacity: 1;
+}
+html[data-backdrop-photo="instant"] .backdrop-photo::after {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .backdrop-photo::after {
+    transition: none;
+  }
 }
 .backdrop-glass {
   background-image: var(--backdrop-glass, none), var(--backdrop-preview, none);
