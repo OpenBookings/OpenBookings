@@ -1,5 +1,18 @@
 # OpenBookings
 
+## Less is more: keep text to a minimum
+
+In anything people see (screens, emails, dialogs, toasts, empty states), use the least text
+that works. Before adding a line, try leaving it out.
+
+- No subtitles, helper text or descriptions that repeat a title, label or button, or explain
+  what the screen already shows.
+- One short sentence beats two; a clear label beats a sentence.
+- Keep only what is strictly necessary (what someone needs to decide or act, prices and terms
+  we must state, errors) or there for accessibility (labels, alt text, screen-reader text).
+
+Reviewers: flag text that could go.
+
 ## What we say must match what the code does
 
 Hosts and guests rely on what the docs, the legal texts and the site tell them.
