@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftRight } from 'lucide-react';
-import { MAGIC_LINK_EXPIRES_IN_MINUTES, magicLinkEmail, magicLinkVerifyHref } from '@openbookings/auth/magic-link-confirm';
+import { MAGIC_LINK_EXPIRES_IN_MINUTES, magicLinkEmail, magicLinkVerifyParams } from '@openbookings/auth/magic-link-confirm';
 import { Button } from '@/components/ui/button';
 import { auth, getServerSession } from '@/lib/auth';
 import { DoorFrame } from '@/components/door/DoorFrame';
+import { ConfirmButton } from './confirm-button';
 
 // The token is in this page's URL: keep it out of Referer headers and search engines.
 export const metadata: Metadata = { title: 'Sign in', robots: { index: false, follow: false }, referrer: 'no-referrer' };
@@ -24,9 +25,9 @@ export default async function ConfirmSignInPage({
   const params = await searchParams;
   const token = typeof params.token === 'string' ? params.token : '';
   const [email, session] = await Promise.all([magicLinkEmail(auth, token), getServerSession()]);
-  const href = magicLinkVerifyHref(params);
+  const link = magicLinkVerifyParams(params);
 
-  if (!email || !href) {
+  if (!email || !link) {
     return (
       <DoorFrame state="vacant">
         <h1 className="font-serif text-4xl leading-[1.05]">This link has expired</h1>
@@ -57,10 +58,7 @@ export default async function ConfirmSignInPage({
           </span>
         </p>
       ) : null}
-      {/* A plain link, not next/link: no prefetch, and the browser sends it as same-origin. */}
-      <Button asChild className={BUTTON}>
-        <a href={href}>Yes, sign me in</a>
-      </Button>
+      <ConfirmButton params={link} className={BUTTON} />
       <p className="mt-4 text-[13.5px] text-white/55">Not you? Just close this page.</p>
     </DoorFrame>
   );
