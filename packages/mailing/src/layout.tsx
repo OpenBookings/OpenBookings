@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 import type { ReactNode } from "react";
 import { Body, Button, Container, Head, Heading as H, Html, Img, Link, Preview, Section, Text } from "react-email";
 import { BACKGROUND, CREAM, HEADLINES, headlinePicture, type HeadlineId, type Look } from "./headlines";

@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 import { render } from "react-email";
 import { MailLayout, type LayoutProps } from "./layout";
 
