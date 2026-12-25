@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 import { expect, test } from "bun:test";
 import { composeMail, type ComposeInput } from "./compose";
 import { MailLink, Rows } from "./layout";

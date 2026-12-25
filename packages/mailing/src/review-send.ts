@@ -73,7 +73,7 @@ export async function sendReviewMail(mail: ReviewMail, deps: ReviewSendDeps = {}
     const to = await hostRecipients(c.db, { propertyId: mail.propertyId, guestEmail: mail.stays[0]?.guestEmail ?? "", testing: c.testing });
     if (to.length === 0) return; // No owner on file: nobody to warn, and nothing to retry.
     const first = [...mail.stays].sort((a, b) => a.invitesAt.getTime() - b.invitesAt.getTime())[0]!;
-    const message = hostUnconfirmedStays({
+    const message = await hostUnconfirmedStays({
       propertyName: mail.propertyName,
       stays: mail.stays,
       invitesAt: localMoment(first.invitesAt, mail.timeZone),
@@ -91,14 +91,13 @@ export async function sendReviewMail(mail: ReviewMail, deps: ReviewSendDeps = {}
     return;
   }
   const input = {
-    guestFirstName: mail.guestFirstName,
     propertyName: mail.propertyName,
     checkOutDate: mail.checkOutDate,
     reviewUrl: reviewLinkUrl(c.urls.webUrl, mail.token),
     optOutUrl: reviewOptOutUrl(c.urls.webUrl, mail.token),
     closesAt: mail.closesAt,
   };
-  const message = mail.kind === "invitation" ? guestReviewInvitation(input) : guestReviewReminder(input);
+  const message = await (mail.kind === "invitation" ? guestReviewInvitation(input) : guestReviewReminder(input));
   const t = await c.track({ kind: mail.kind === "invitation" ? "review_invitation" : "review_reminder", to: mail.to, html: message.html });
   await c.transport({ from: sender("roy"), to: mail.to, subject: message.subject, html: t.html });
   await t.onSent();
@@ -126,7 +125,7 @@ export async function sendReviewPosted(
       )
     ).rows[0] as { email: string | null; property_name: string } | undefined;
     if (!row?.email) return;
-    const message = guestReviewPosted({ propertyName: row.property_name, manageUrl: reviewManageUrl(c.urls.webUrl, bookingId) });
+    const message = await guestReviewPosted({ propertyName: row.property_name, manageUrl: reviewManageUrl(c.urls.webUrl, bookingId) });
     await c.transport({ from: sender("roy"), to: row.email, ...message });
   } catch (error) {
     i.report?.(error);
@@ -148,7 +147,7 @@ export async function sendReviewReplied(
     const c = resolve(deps);
     const row = (
       await c.db.query(
-        `SELECT u.email, u.first_name AS guest_first_name, rv.guest_user_id, p.name AS property_name, rv.booking_id,
+        `SELECT u.email, rv.guest_user_id, p.name AS property_name, rv.booking_id,
                 (gp.review_emails_opt_out_at IS NOT NULL) AS opted_out,
                 (SELECT COALESCE(rr.masked_body, rr.body) FROM review_replies rr
                   WHERE rr.review_id = rv.id AND rr.author_role = 'host' AND rr.status = 'published'
@@ -163,7 +162,6 @@ export async function sendReviewReplied(
     ).rows[0] as
       | {
           email: string | null;
-          guest_first_name: string | null;
           guest_user_id: string | null;
           property_name: string;
           booking_id: string;
@@ -172,8 +170,7 @@ export async function sendReviewReplied(
         }
       | undefined;
     if (!row?.guest_user_id || !row.email || row.opted_out || !row.reply_body) return;
-    const message = guestReviewReplied({
-      guestFirstName: row.guest_first_name?.trim() || "there",
+    const message = await guestReviewReplied({
       propertyName: row.property_name,
       replyBody: row.reply_body,
       manageUrl: reviewManageUrl(c.urls.webUrl, row.booking_id),
@@ -238,7 +235,7 @@ async function sendNotice(
     const audience = row.author_is_host ? "host" : "guest";
     const noun = item.kind === "review" ? "review" : row.author_is_host ? "reply" : "answer";
     const pageUrl = row.author_is_host ? `${trim(c.urls.businessUrl)}/dashboard/bookings/reviews` : reviewManageUrl(c.urls.webUrl, row.booking_id);
-    const message = build({
+    const message = await build({
       itemKind: item.kind,
       audience,
       propertyName: row.property_name,
@@ -297,7 +294,7 @@ export async function sendRestoredNotice(
     const c = resolve(deps);
     const row = (await c.db.query(AUTHOR_SQL[item.kind], [item.id])).rows[0] as AuthorRow | undefined;
     if (!row?.author_user_id || !row.email || row.status !== "published" || row.moderation.decision !== "kept") return;
-    const message = moderationRestoredNotice({
+    const message = await moderationRestoredNotice({
       itemKind: item.kind,
       audience: row.author_is_host ? "host" : "guest",
       propertyName: row.property_name,
@@ -336,7 +333,7 @@ export async function sendReportReceipt(
 ): Promise<void> {
   try {
     const c = resolve(deps);
-    const message = reportReceived({ propertyName: i.propertyName, itemKind: i.itemKind, reason: i.reason });
+    const message = await reportReceived({ propertyName: i.propertyName, itemKind: i.itemKind, reason: i.reason });
     await c.transport({ from: sender("roy"), to: i.to, ...message });
   } catch (error) {
     o.report?.(error);
@@ -383,7 +380,7 @@ export async function sendReportOutcomes(
       try {
         const to = r.reporter_kind === "host" ? r.user_email : r.reporter_email;
         if (!to) continue;
-        const message = reportOutcome({
+        const message = await reportOutcome({
           upheld,
           propertyName: r.property_name,
           itemKind: r.is_reply ? "reply" : "review",
@@ -439,7 +436,7 @@ export async function sendReportsClosed(
       try {
         const to = r.reporter_kind === "host" ? r.user_email : r.reporter_email;
         if (!to) continue;
-        const message = reportClosed({
+        const message = await reportClosed({
           propertyName: r.property_name,
           itemKind: r.is_reply ? "reply" : "review",
           reason: r.closed_reason,
