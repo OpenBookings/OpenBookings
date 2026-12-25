@@ -205,13 +205,15 @@ const noticeCta = (i: Pick<NoticeInput, "audience" | "itemKind">) => (i.audience
 
 /**
  * The statement of reasons (DSA art. 17), short: how it came up, whether
- * automated means were used, the ground with the rules' titles, and how to object. The page
- * the button opens adds the rules' wording, any note, and what they wrote.
+ * automated means were used, the ground with the rules' titles, and how to
+ * object. `first`: what we did, when it is too long to stand above the button.
+ * The page the button opens adds the rules' wording, any note, and what they wrote.
  */
-function statementDetails(st: StatementOfReasons, extra?: ReactNode) {
+function statementDetails(st: StatementOfReasons, first?: ReactNode, extra?: ReactNode) {
   const rules = st.rules.map((id) => REVIEW_RULES[id].title).join(", ");
   return (
     <>
+      {first}
       <Para>
         <strong>How it came up:</strong> {st.facts}
       </Para>
@@ -256,9 +258,9 @@ export function moderationMaskedNotice(i: NoticeInput): Promise<ActionMail> {
     subject: `Your ${noun} of ${i.propertyName} is live with some parts removed`,
     preheader: "Why, and how to object. Details are on your review page.",
     headline: "partly-removed",
-    facts: [i.statement.restriction, <strong>{i.propertyName}</strong>],
+    facts: ["Shown, with some parts replaced.", <strong>{i.propertyName}</strong>],
     button: { href: i.pageUrl, label: noticeCta(i) },
-    details: statementDetails(i.statement),
+    details: statementDetails(i.statement, <Para>{i.statement.restriction}</Para>),
   });
 }
 
@@ -273,9 +275,9 @@ export function moderationHeldNotice(i: NoticeInput & { viaLink?: boolean }): Pr
     subject: `Your ${noun} of ${i.propertyName} is being checked`,
     preheader: "A person looks at it first. Why, and what happens next.",
     headline: "being-checked",
-    facts: [i.statement.restriction, <strong>{i.propertyName}</strong>],
+    facts: ["Not shown until a person has checked it.", <strong>{i.propertyName}</strong>],
     button: { href: i.pageUrl, label: noticeCta(i) },
-    details: statementDetails(i.statement, i.viaLink && <Small>{NOT_YOU}</Small>),
+    details: statementDetails(i.statement, <Para>{i.statement.restriction}</Para>, i.viaLink && <Small>{NOT_YOU}</Small>),
   });
 }
 
@@ -355,7 +357,9 @@ export function reportReceived(i: { propertyName: string; itemKind: ItemKind; re
     details: (
       <>
         <Para>
-          Your report about a {noun} at <strong>{i.propertyName}</strong>: {reportReasonTitle(i.reason)}
+          Your report about a {noun} at <strong>{i.propertyName}</strong>.
+          <br />
+          You reported it as: {reportReasonTitle(i.reason)}
         </Para>
         <Para>A person at OpenBookings will check it against our review rules{illegal && " and the law"}. It stays visible while we check.</Para>
       </>

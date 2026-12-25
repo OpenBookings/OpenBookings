@@ -89,7 +89,7 @@ export function renderSecurityAlert(alert: SecurityAlert, at: Date = new Date())
     details: (
       <>
         <Facts rows={rows} />
-        <Para>Don't recognise it? Sign that session out, then email us.</Para>
+        <Para>{"Don't recognise it? Sign that session out, then email us."}</Para>
         <Small>Sent to the account holder and every owner.</Small>
       </>
     ),

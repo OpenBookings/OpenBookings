@@ -43,11 +43,10 @@ export function renderSignRequest(mail: SignRequestMail, appUrl: string = APP_UR
     details: (
       <>
         <Para>
-          {host} asked you, {mail.signerName}, to accept it on the company's behalf. Accepting makes it binding on the company. Read it first: the
-          link opens the full text.
+          {`${host} asked you, ${mail.signerName}, to accept it on the company's behalf. Accepting makes it binding on the company. Read it first: the link opens the full text.`}
         </Para>
         <Small>
-          The link works until {expiry.format(mail.expiresAt)} and only for you; don't forward it. Not expecting this? Ignore it and nothing happens.
+          {`The link works until ${expiry.format(mail.expiresAt)} and only for you; don't forward it. Not expecting this? Ignore it and nothing happens.`}
         </Small>
         {/* The signer has no account: this is where they learn what we keep (GDPR art. 14). */}
         {privacyLink(appUrl)}

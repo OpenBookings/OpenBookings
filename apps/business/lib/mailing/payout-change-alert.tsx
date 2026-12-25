@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import { composeMail, getEmailClient, Para, sender } from "@openbookings/mailing"
 
 export type PayoutChange = {
@@ -79,14 +80,14 @@ export async function renderPayoutChangeAlert(
     preheader: `The bank account payouts are sent to ${VERB[change.change]} in Stripe.`,
     headline: "payout-changed",
     facts: [
-      <strong>{change.organisationName}</strong>,
-      <>
+      <strong key="who">{change.organisationName}</strong>,
+      <Fragment key="what">
         Bank account {VERB[change.change]}
         {account && <br />}
         {account}
         <br />
         {when}
-      </>,
+      </Fragment>,
     ],
     details: (
       <>

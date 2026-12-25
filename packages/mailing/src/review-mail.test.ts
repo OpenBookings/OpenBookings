@@ -189,7 +189,7 @@ describe("moderation mails", () => {
     const rule = await read(reportReceived, { propertyName: "Hotel <Test>", itemKind: "review", reason: "abuse" });
     expect(rule.subject).toBe("We received your report about Hotel <Test>");
     expect(rule.html).toContain("Hotel &lt;Test&gt;");
-    expect(rule.html).toContain(REVIEW_RULES.abuse.title);
+    expect(rule.html).toContain(`You reported it as: ${REVIEW_RULES.abuse.title}`);
     expect(rule.html).toContain("A person at OpenBookings will check it");
     expect(rule.html).toContain("We'll email you the outcome");
     const illegal = await read(reportReceived, { propertyName: "Hotel", itemKind: "reply", reason: "illegal" });
@@ -223,5 +223,10 @@ describe("moderation mails", () => {
     expect(at("Removed: your review is no longer shown.")).toBeLessThan(at(">See your review<"));
     expect(at(">See your review<")).toBeLessThan(at("How it came up:"));
     expect(at("How it came up:")).toBeGreaterThan(-1);
+    // A held or partly removed one has a long explanation: a short line above the button, all of it below.
+    const st = statementOfReasons({ state: "held", deadline: new Date(), publishesAtDeadline: true, rules: ["abuse"], checkRan: true }, "review");
+    const held = (await read(moderationHeldNotice, { ...notice, statement: st })).html;
+    expect(held.indexOf("Not shown until a person has checked it.")).toBeLessThan(held.indexOf(">See your review<"));
+    expect(held.indexOf("If nobody has by the deadline")).toBeGreaterThan(held.indexOf(">See your review<"));
   });
 });

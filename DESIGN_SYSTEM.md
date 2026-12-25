@@ -435,7 +435,7 @@ The spectrum is pastel on purpose: L 77–91%, C ≈ 0.1. Do not raise the chrom
 **Rules**
 
 1. **Light, not paint.** The spectrum appears as hairlines, arcs and halos. It never fills a section, card, or button.
-2. **Large areas stay neutral.** Page and section backgrounds use `--mk-bg*`. No section takes on a full colour. A tinted section stands out as the odd one out (tried with sea-glass on Rate Lock, then removed). To set a section apart, add a faint pool of light, not a colour.
+2. **Large areas stay neutral.** Page and section backgrounds use `--mk-bg*`. No section takes on a full colour. A tinted section stands out as the odd one out (tried with sea-glass on Rate Lock, then removed). To set a section apart, add a faint pool of light, not a colour. One exception: the booking confirmation and the new-booking email open in full burgundy (`BACKGROUND` in `packages/mailing/src/headlines.ts`). Every other email is night.
 3. **Large glows use the light end only.** Radial glows behind the hero, Rate Lock and the closing card use `--mk-glow-light` / `-mint` / `-sky`. Never coral or lilac, because big warm or purple glows make the whole page read red/purple.
 4. **Spread it out.** Colour must not pool in one corner. Every ring has its own start angle (`--arc-from`), and one arc per ring is enough. Two arcs per ring was tried and was too much.
 5. **One lead moment per view.** Each screenful has one obvious spectrum moment: the rings in the hero, the bar in the calculator, the hairline on the closing card. Anything else nearby (ring dots) stays quieter than the lead, and the rest are single-colour accents.

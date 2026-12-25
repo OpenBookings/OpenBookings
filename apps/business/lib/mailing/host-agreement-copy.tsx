@@ -68,7 +68,7 @@ export async function renderAgreementCopy(
           ]}
         />
         <Para>The full text of that version is attached ({filename}). Keep this email with your records.</Para>
-        <Small>Didn't accept this? Reply to this email.</Small>
+        <Small>{"Didn't accept this? Reply to this email."}</Small>
         <Small>
           What we keep about you, and why: <MailLink href={`${appUrl}${HOST_PRIVACY_PATH}`}>{HOST_PRIVACY_TITLE}</MailLink>
         </Small>

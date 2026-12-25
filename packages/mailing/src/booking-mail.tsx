@@ -54,7 +54,8 @@ export function nightRuns(nights: { date: string; priceCents: number }[]): { lab
     else runs.push({ from: n.date, count: 1, priceCents: n.priceCents });
   }
   return runs.map((r) => ({
-    label: `${formatStayDate(r.from)} · ${r.count === 1 ? "1 night" : `${r.count} nights × ${euro(r.priceCents)}`}`,
+    // Hard spaces: on a phone the line breaks after the date, not inside the sum.
+    label: `${formatStayDate(r.from)} · ${r.count === 1 ? "1 night" : `${r.count} nights × ${euro(r.priceCents)}`.replaceAll(" ", "\u00a0")}`,
     amountCents: r.count * r.priceCents,
   }));
 }

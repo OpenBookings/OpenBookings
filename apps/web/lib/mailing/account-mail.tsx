@@ -1,6 +1,6 @@
 import { composeMail, getEmailClient, Para, sender, Small, type ActionMail } from "@openbookings/mailing";
 
-const NOT_YOU = <Small>Didn't ask for this? Ignore this email and nothing changes. Worried? Email us.</Small>;
+const NOT_YOU = <Small>{"Didn't ask for this? Ignore this email and nothing changes. Worried? Email us."}</Small>;
 
 /** Sent to the CURRENT address: confirm the move before anything changes. */
 export function emailChangeConfirmation(newEmail: string, url: string): Promise<ActionMail> {
@@ -16,7 +16,7 @@ export function emailChangeConfirmation(newEmail: string, url: string): Promise<
     button: { href: url, label: "Confirm the change" },
     details: (
       <>
-        <Para>Next, we'll send a link to the new address.</Para>
+        <Para>{"Next, we'll send a link to the new address."}</Para>
         {NOT_YOU}
       </>
     ),
@@ -64,7 +64,7 @@ export function passkeyAdded(name: string, securityUrl: string): Promise<ActionM
       </>,
     ],
     button: { href: securityUrl, label: "Review your passkeys" },
-    details: <Para>Wasn't you? Remove the passkey and sign out other sessions, then email us.</Para>,
+    details: <Para>{"Wasn't you? Remove the passkey and sign out other sessions, then email us."}</Para>,
   });
 }
 
@@ -79,7 +79,7 @@ export function signInMethodAdded(provider: keyof typeof PROVIDER_NAMES, securit
     headline: "sign-in-added",
     facts: [`You can now sign in with ${name}.`],
     button: { href: securityUrl, label: "Review how you sign in" },
-    details: <Para>Wasn't you? Sign out other sessions, then email us.</Para>,
+    details: <Para>{"Wasn't you? Sign out other sessions, then email us."}</Para>,
   });
 }
 

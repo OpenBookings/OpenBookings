@@ -18,7 +18,7 @@ import {
   type RefundIssuedReason,
 } from "./booking-mail";
 import { formatStayDate, mailCents } from "./format";
-import type { ActionMail } from "./action-mail";
+import type { ActionMail } from "./compose";
 import { trackMail, type EmailKind } from "./tracking";
 
 export type { RefundIssuedReason };
