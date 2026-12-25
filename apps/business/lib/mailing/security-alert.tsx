@@ -1,11 +1,8 @@
-import { escapeHtml, getEmailClient, loadTemplate, sender } from "@openbookings/mailing"
+import { composeMail, Facts, getEmailClient, Para, sender, Small, type ActionMail } from "@openbookings/mailing"
 import type { SecurityAlert, SignInLocation } from "@openbookings/auth/host"
 import { describeDevice } from "@/lib/device"
 
 const SECURITY_URL = "https://business.openbookings.co/account/security"
-
-const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif"
-const MONO = "'Nimbus Mono PS','Courier New',monospace"
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" })
 
@@ -52,55 +49,51 @@ export function describeTime(at: Date, timezone: string | null): string {
   return format("UTC")
 }
 
-function detailRow(label: string, value: string, note?: string | null): string {
-  const noteHtml = note
-    ? `<br/><span style="font-family:${MONO};font-size:11px;color:#666666;">${escapeHtml(note)}</span>`
-    : ""
-  return `<tr>
-    <td class="ob-detail-label" style="padding:14px 12px 14px 0;width:96px;vertical-align:top;text-align:left;font-family:${SANS};font-size:10px;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;color:#555555;line-height:20px;">${escapeHtml(label)}</td>
-    <td style="padding:14px 0;vertical-align:top;text-align:left;font-family:${SANS};font-size:14px;color:#DDDDDD;line-height:20px;">${escapeHtml(value)}${noteHtml}</td>
-  </tr>`
-}
-
-const divider = `<tr><td colspan="2" style="height:1px;line-height:1px;font-size:0;background-color:rgba(255,255,255,0.06);">&nbsp;</td></tr>`
-
-/** Subject and body for one alert; pure, so it can be previewed and tested. */
-export function renderSecurityAlert(
-  alert: SecurityAlert,
-  at: Date = new Date()
-): { subject: string; html: string } {
+/** Subject and body for one alert. Sends nothing, so it can be previewed and tested. */
+export function renderSecurityAlert(alert: SecurityAlert, at: Date = new Date()): Promise<ActionMail> {
   const device = describeDevice(alert.userAgent)
   const location = describeLocation(alert.location)
   const time = describeTime(at, alert.location?.timezone ?? null)
+  const ip = alert.ip ? `IP ${alert.ip}` : null
 
-  const rows = [
-    detailRow("Account", alert.userEmail),
-    detailRow("Device", device),
-    location
-      ? detailRow("Location", location, alert.ip ? `IP ${alert.ip}` : null)
-      : alert.ip
-        ? detailRow("IP address", alert.ip)
-        : null,
-    detailRow("Time", time),
-  ].filter((row): row is string => row !== null)
+  const rows: [string, React.ReactNode][] = [
+    ["Account", alert.userEmail],
+    ["Device", device],
+  ]
+  if (location) {
+    rows.push([
+      "Location",
+      <>
+        {location}
+        {ip && <br />}
+        {ip}
+      </>,
+    ])
+  } else if (alert.ip) rows.push(["IP address", alert.ip])
+  rows.push(["Time", time])
 
-  // detailRows is markup built above (each cell already escaped); everything
-  // else is plain text that loadTemplate escapes itself.
-  const html = loadTemplate(
-    "security-alert",
-    {
-      preheader: [device, location].filter(Boolean).join(" · "),
-      detailRows: rows.join(divider),
-      securityUrl: SECURITY_URL,
-    },
-    { htmlSlots: ["detailRows"] },
-  )
-
-  const subject = location
-    ? `New sign-in from ${device} in ${location}`
-    : `New sign-in from ${device}`
-
-  return { subject, html }
+  return composeMail({
+    subject: location ? `New sign-in from ${device} in ${location}` : `New sign-in from ${device}`,
+    preheader: [device, location].filter(Boolean).join(" · "),
+    headline: "new-sign-in",
+    facts: [
+      <>
+        <strong>{device}</strong>
+        {location && <br />}
+        {location}
+        <br />
+        {time}
+      </>,
+    ],
+    button: { href: SECURITY_URL, label: "Check your account" },
+    details: (
+      <>
+        <Facts rows={rows} />
+        <Para>Don't recognise it? Sign that session out, then email us.</Para>
+        <Small>Sent to the account holder and every owner.</Small>
+      </>
+    ),
+  })
 }
 
 /**
@@ -110,7 +103,7 @@ export function renderSecurityAlert(
  */
 export async function sendSecurityAlert(alert: SecurityAlert): Promise<void> {
   const recipients = new Set([alert.userEmail, ...alert.ownerEmails])
-  const { subject, html } = renderSecurityAlert(alert)
+  const { subject, html } = await renderSecurityAlert(alert)
 
   await Promise.allSettled(
     [...recipients].map((to) =>

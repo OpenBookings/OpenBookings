@@ -39,7 +39,7 @@ describe("sendSupportReplyNotification tracking", () => {
     const log: string[] = [];
     const sent: Sent[] = [];
     await sendSupportReplyNotification(payload, { track: tracker(log), claim, getClient: fakeClient(log, sent) });
-    const plain = renderSupportReplyEmail({ firstName: "Olga", reference: 7, url: "https://business.example/support?ticket=t-1" });
+    const plain = await renderSupportReplyEmail({ firstName: "Olga", reference: 7, url: "https://business.example/support?ticket=t-1" });
     expect(sent[0].html!.endsWith("<!--support_reply:host@hotel.nl-->")).toBe(true);
     expect(sent[0].text).toBe(plain.text);
     expect(log).toEqual(["send", "onSent"]);

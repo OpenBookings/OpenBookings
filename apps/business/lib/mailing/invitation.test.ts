@@ -48,33 +48,30 @@ const tracker = (log: string[]): typeof trackMail => async ({ kind, to, html }) 
 });
 
 describe("renderInvitation", () => {
-  test("names the organisation and the role by its label", () => {
-    const { subject, html } = renderInvitation(invite, "https://business.example");
+  test("names the organisation and the role by its label", async () => {
+    const { subject, html } = await renderInvitation(invite, "https://business.example");
     expect(subject).toContain("Hotel <script>");
     expect(html).toContain("Front desk");
     expect(html).toContain("10 November");
+    expect(html).toContain("new@hotel.nl");
   });
 
-  test("escapes names that came from people", () => {
-    const { html } = renderInvitation(invite, "https://business.example");
+  test("escapes names that came from people", async () => {
+    const { html } = await renderInvitation(invite, "https://business.example");
     expect(html).not.toContain("<script>");
     expect(html).toContain("Hotel &lt;script&gt;");
     expect(html).toContain("Olga &quot;O&quot; Owner");
   });
 
-  test("leaves no template placeholder unfilled", () => {
-    expect(renderInvitation(invite, "https://business.example").html).not.toContain("{{");
-  });
-
-  test("links to the invite page on our own origin", () => {
+  test("links to the invite page on our own origin", async () => {
     expect(invitationUrl("abc 123", "https://business.example")).toBe("https://business.example/invite/abc%20123");
-    expect(renderInvitation(invite, "https://business.example").html).toContain(
+    expect((await renderInvitation(invite, "https://business.example")).html).toContain(
       "https://business.example/invite/abc%20123",
     );
   });
 
-  test("links the Privacy notice for hosts: the invitee learns here what we keep about them", () => {
-    expect(renderInvitation(invite, "https://business.example").html).toMatch(
+  test("links the Privacy notice for hosts: the invitee learns here what we keep about them", async () => {
+    expect((await renderInvitation(invite, "https://business.example")).html).toMatch(
       /<a href="https:\/\/business\.example\/legal\/host-privacy"[^>]*>Privacy notice for hosts<\/a>/,
     );
   });

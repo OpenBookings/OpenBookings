@@ -185,6 +185,8 @@ describeWithDb("emailing issued invoices", () => {
     expect(m.subject).toBe("[TEST] Your OpenBookings commission invoice OB-2100-0042 (October 2100)");
     expect(m.text).toContain("this would have gone to Hotel BV");
     expect(m.html).toContain("this would have gone to Hotel BV");
+    // The note is in the page, not in front of it.
+    expect(m.html.startsWith("<!DOCTYPE")).toBe(true);
     expect(m.text).not.toContain("billing@hotel.test");
     expect(m.idempotencyKey).toBe(id);
   });

@@ -1,5 +1,5 @@
 import type { Queryable } from "@openbookings/db";
-import { escapeHtml } from "@openbookings/mailing";
+import { composeMail, Para } from "@openbookings/mailing";
 import type { Period } from "../period";
 import { formatMonth } from "../render/document";
 import type { ObjectStore } from "./store";
@@ -22,13 +22,14 @@ export type InvoiceMailer = (m: InvoiceMail) => Promise<{ messageId: string }>;
  * The wording of the email for one invoice or credit note. It says what the
  * document is for, that the commission was already collected per booking
  * through Stripe so there is nothing to pay, and where the files also live.
- * Nothing about guests is in it.
+ * Nothing about guests is in it. `testNote` opens a test version.
  */
-export function invoiceEmail(input: { number: string; docType: "invoice" | "credit_note"; periodStart: string }): {
-  subject: string;
-  html: string;
-  text: string;
-} {
+export async function invoiceEmail(input: {
+  number: string;
+  docType: "invoice" | "credit_note";
+  periodStart: string;
+  testNote?: string;
+}): Promise<{ subject: string; html: string; text: string }> {
   const month = formatMonth(input.periodStart);
   const credit = input.docType === "credit_note";
   const noun = credit ? "credit note" : "invoice";
@@ -42,11 +43,17 @@ export function invoiceEmail(input: { number: string; docType: "invoice" | "cred
         `Attached is invoice ${input.number} for OpenBookings' commission on ${month}.`,
         "This commission was already collected per booking through Stripe, so there is nothing to pay.",
       ];
-  const closing = [
-    `The PDF and a per-booking specification (CSV) are attached. You can also find them in OpenBookings Business under Finance → Billing.`,
-  ];
-  const text = [...lines, ...closing, "OpenBookings"].join("\n\n");
-  const html = `<p>${[...lines, ...closing].map(escapeHtml).join("</p>\n<p>")}</p>\n<p>OpenBookings</p>`;
+  const closing =
+    "The PDF and a per-booking specification (CSV) are attached. You can also find them in OpenBookings Business under Finance → Billing.";
+  const note = input.testNote ? [input.testNote] : [];
+  const text = [...note, ...lines, closing, "OpenBookings"].join("\n\n");
+  const { html } = await composeMail({
+    subject,
+    preheader: `${lines[0]} There is nothing to pay.`,
+    headline: credit ? "credit-note" : "invoice",
+    facts: [...note, `${input.number}, ${month}`, "Nothing to pay"],
+    details: Para({ children: `${lines[1]} ${closing}` }),
+  });
   return { subject, html, text };
 }
 
@@ -68,15 +75,8 @@ type Row = {
   legal_name: string | null;
 };
 
-/** The test version of an email: `[TEST] ` subject and a first line naming the host it would have gone to. */
-function asTest(email: { subject: string; html: string; text: string }, legalName: string | null) {
-  const note = `TEST SEND: this would have gone to ${legalName?.trim() || "the host"}.`;
-  return {
-    subject: `[TEST] ${email.subject}`,
-    text: `${note}\n\n${email.text}`,
-    html: `<p>${escapeHtml(note)}</p>\n${email.html}`,
-  };
-}
+/** The first line of a test version: which host it would have gone to. */
+const testNote = (legalName: string | null) => `TEST SEND: this would have gone to ${legalName?.trim() || "the host"}.`;
 
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
@@ -118,10 +118,17 @@ export async function runDeliver(
     }
     try {
       const [pdf, csv] = await Promise.all([deps.store.get(inv.pdf_key), deps.store.get(inv.csv_key)]);
-      const email = invoiceEmail({ number: inv.number, docType: inv.doc_type, periodStart: inv.period_start });
+      const test = deps.testRecipient !== undefined;
+      const email = await invoiceEmail({
+        number: inv.number,
+        docType: inv.doc_type,
+        periodStart: inv.period_start,
+        ...(test ? { testNote: testNote(inv.legal_name) } : {}),
+      });
       const { messageId } = await deps.mail({
         to: deps.testRecipient ?? to,
-        ...(deps.testRecipient ? asTest(email, inv.legal_name) : email),
+        ...email,
+        subject: test ? `[TEST] ${email.subject}` : email.subject,
         attachments: [
           { filename: `${inv.number}.pdf`, base64: toBase64(pdf), contentType: "application/pdf" },
           { filename: `${inv.number}-specification.csv`, base64: toBase64(csv), contentType: "text/csv" },
