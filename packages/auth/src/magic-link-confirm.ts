@@ -10,9 +10,13 @@
  * A link opened from outside the app (webmail, a mail app, a chat, another
  * site) is therefore sent to a confirm page first. That page names the
  * account the link signs in to, warns when another account is signed in, and
- * continues to the verify URL from the app's own origin, which is let
- * through. The link is not used up until then, so mail scanners that open
- * links no longer burn it either.
+ * its button posts back to the app (confirmMagicLink), which signs in. The
+ * link is not used up until then, so mail scanners that open links no longer
+ * burn it either.
+ *
+ * The button is a fetch, not a link to the verify URL: Safari doesn't
+ * reliably send `Sec-Fetch-Site: same-origin` when a link is followed, so
+ * a link there came straight back to the confirm page.
  *
  * Requests without fetch metadata (server-side calls, tests, old browsers)
  * go through unchanged: there is no reliable signal to act on.
@@ -50,15 +54,63 @@ export function magicLinkConfirmTarget(
   return to.toString();
 }
 
-/** The same-origin verify URL the confirm page's Continue button opens. */
-export function magicLinkVerifyHref(params: Record<string, string | string[] | undefined>): string | null {
-  const out = new URLSearchParams();
+export type MagicLinkVerifyParams = Partial<Record<(typeof VERIFY_PARAMS)[number], string>> & { token: string };
+
+/** The verify parameters among `params`, or null without a token. */
+export function magicLinkVerifyParams(params: Record<string, unknown>): MagicLinkVerifyParams | null {
+  const out: Partial<MagicLinkVerifyParams> = {};
   for (const key of VERIFY_PARAMS) {
     const value = params[key];
-    if (typeof value === "string" && value) out.set(key, value);
+    if (typeof value === "string" && value) out[key] = value;
   }
-  if (!out.get("token")) return null;
-  return `/api/auth${MAGIC_LINK_VERIFY_PATH}?${out.toString()}`;
+  return out.token ? { ...out, token: out.token } : null;
+}
+
+type MagicLinkVerifier = {
+  handler(request: Request): Promise<Response>;
+  $context: Promise<{ baseURL: string }>;
+};
+
+/**
+ * Whether the confirm page itself sent this POST. Page script can forge
+ * neither header, so either one is enough: browsers differ in which they send
+ * from a page with a no-referrer policy (this one) and what they put in it.
+ */
+function sentByOwnPage(headers: Headers, origin: string): boolean {
+  return headers.get("sec-fetch-site") === "same-origin" || headers.get("origin") === origin;
+}
+
+/**
+ * Handles the confirm page's button: signs in with the link and answers
+ * `{ url }`, where the browser goes next (a link that no longer works goes to
+ * its errorCallbackURL). Runs the real verify endpoint through the router, so
+ * its callback URL checks, hooks and rate limit all apply.
+ */
+export async function confirmMagicLink(auth: MagicLinkVerifier, request: Request): Promise<Response> {
+  const { baseURL } = await auth.$context;
+  if (!sentByOwnPage(request.headers, new URL(baseURL).origin)) {
+    return Response.json({ code: "cross_origin" }, { status: 403 });
+  }
+  const body: unknown = await request.json().catch(() => null);
+  const params = body && typeof body === "object" ? magicLinkVerifyParams(body as Record<string, unknown>) : null;
+  if (!params) return Response.json({ code: "invalid_request" }, { status: 400 });
+
+  // The guest's or host's own headers: cookies, IP address and user agent.
+  const headers = new Headers(request.headers);
+  headers.delete("content-type");
+  headers.delete("content-length");
+  headers.set("sec-fetch-site", "same-origin");
+  const verified = await auth.handler(
+    new Request(`${baseURL}${MAGIC_LINK_VERIFY_PATH}?${new URLSearchParams(params)}`, { headers }),
+  );
+
+  const url = verified.headers.get("location");
+  const answer = url
+    ? Response.json({ url })
+    : Response.json({ code: "verify_failed" }, { status: verified.status >= 400 ? verified.status : 500 });
+  answer.headers.set("cache-control", "no-store");
+  for (const cookie of verified.headers.getSetCookie()) answer.headers.append("set-cookie", cookie);
+  return answer;
 }
 
 type VerificationLookup = {

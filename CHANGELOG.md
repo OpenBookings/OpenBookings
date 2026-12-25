@@ -122,6 +122,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Fixed
 
+- Sign-in links: "Yes, sign me in" came back to the same page in Safari, on the business app and the
+  guest site.
 - Checkout: long room facts wrapped off the screen on narrow phones, and the country select zoomed
   the page in on iOS.
 - Docs site: the animated hero stayed blank in development ("shader compile failed: null"),
