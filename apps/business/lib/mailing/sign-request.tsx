@@ -36,7 +36,7 @@ export function renderSignRequest(mail: SignRequestMail, appUrl: string = APP_UR
     headline: "agreement-request",
     facts: [
       <>
-        The {HOST_AGREEMENT_TITLE} for <strong>{mail.legalCompanyName}</strong>
+        The OpenBookings {HOST_AGREEMENT_TITLE} for <strong>{mail.legalCompanyName}</strong>
       </>,
     ],
     button: { href: signRequestUrl(mail.token, appUrl), label: "Read and accept" },

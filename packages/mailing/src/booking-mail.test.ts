@@ -265,6 +265,9 @@ test("a cancellation refund Stripe refused is not promised", async () => {
   expect(failed.html).toContain("We couldn't refund €50.00 yet. We're on it.");
   expect(failed.html).not.toContain("on its way");
   expect(failed.html).not.toContain("No refund is due");
+  const sentOnly = await read(guestBookingCancelled, { propertyName: "Hotel", rooms: ["A"], refund: "€50.00", cancelsBooking: true, bookingUrl: "https://web.test/b" });
+  expect(failed.html).toContain("You don't need to do anything.");
+  expect(sentOnly.html).not.toContain("You don't need to do anything.");
   // Part went, part did not: both are said.
   const mixed = await read(guestBookingCancelled, { propertyName: "Hotel", rooms: ["A", "B"], refund: "€30.00", refundFailed: "€20.00", cancelsBooking: true, bookingUrl: "https://web.test/b" });
   expect(mixed.html).toContain("on its way");
@@ -280,6 +283,7 @@ test("a refund outside a cancellation names why and how much", async () => {
   expect(refused.subject).toBe("About your refund: Hotel");
   expect(refused.html).toContain("We couldn't refund");
   expect(refused.html).not.toContain("on its way");
+  expect(refused.html).toContain("You don't need to do anything.");
 });
 
 test("refund mails give the same timing as the booking page", async () => {

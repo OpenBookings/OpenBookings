@@ -230,6 +230,7 @@ export function guestBookingCancelled(i: {
         <Para>Cancelled: {i.rooms.join(", ")}.</Para>
         {!i.cancelsBooking && <Para>The rest of your booking stands.</Para>}
         {i.refund && <Para>{REFUND_TIMING_LINE}</Para>}
+        {i.refundFailed && <Para>You don't need to do anything.</Para>}
       </>
     ),
   });
@@ -270,6 +271,7 @@ export function guestRefundIssued(i: {
       <>
         <Para>{REFUND_INTRO[i.reason](i.propertyName)}</Para>
         {i.refund && <Para>{REFUND_TIMING_LINE}</Para>}
+        {i.refundFailed && <Para>You don't need to do anything.</Para>}
       </>
     ),
   });

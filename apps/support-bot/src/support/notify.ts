@@ -65,12 +65,12 @@ export async function sendSupportReplyNotification(
     return;
   }
   const url = `${env.businessAppUrl}/support?ticket=${encodeURIComponent(claim.ticket_id)}`;
-  const { subject, html, text } = await renderSupportReplyEmail({
-    firstName: claim.first_name,
-    reference: claim.conversation_id,
-    url,
-  });
   try {
+    const { subject, html, text } = await renderSupportReplyEmail({
+      firstName: claim.first_name,
+      reference: claim.conversation_id,
+      url,
+    });
     const tracked = await track({ kind: "support_reply", to: claim.email, html });
     await getClient()
       .from(sender("support"))

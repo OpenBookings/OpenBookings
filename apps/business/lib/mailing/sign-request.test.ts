@@ -15,7 +15,7 @@ const { subject, html } = await renderSignRequest(mail, "https://b.example.test"
 describe("renderSignRequest", () => {
   test("names the agreement and the company", () => {
     expect(subject).toBe("Accept the Host Agreement for De <Gouden> Leeuw & Co B.V.");
-    expect(html).toContain("The Host Agreement for <strong>De &lt;Gouden&gt; Leeuw &amp; Co B.V.</strong>");
+    expect(html).toContain("The OpenBookings Host Agreement for <strong>De &lt;Gouden&gt; Leeuw &amp; Co B.V.</strong>");
   });
 
   test("says who asked, that it binds the company, and until when the link works", () => {

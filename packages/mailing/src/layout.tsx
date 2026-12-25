@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 import { Body, Button, Container, Head, Heading as H, Html, Img, Link, Preview, Section, Text } from "react-email";
 import { BACKGROUND, CREAM, HEADLINES, headlinePicture, type HeadlineId, type Look } from "./headlines";
 
+/** Named, never loaded: Google Fonts would hand the reader's IP address to Google. Without them the next font shows. */
 const SANS = "'Libre Franklin', Helvetica, Arial, sans-serif";
 const SERIF = "Gloock, Georgia, serif";
 const INK = "#16161a";
 const LOGO = "https://cdn.openbookings.co/Public/Openbookings-logo-v2.png";
-const FONTS = "https://fonts.googleapis.com/css2?family=Gloock&family=Libre+Franklin:wght@400;500;600&display=swap";
 
 /** The block under the button: cream on a colour email, the floor of the room on a night one. */
 const DETAILS = {
@@ -21,7 +21,7 @@ type On = { on?: Look };
 /** A small heading in the details. */
 export function Heading({ children }: { children: ReactNode }) {
   return (
-    <H as="h2" style={{ margin: "0 0 12px", fontFamily: SERIF, fontWeight: 400, fontSize: 26, lineHeight: 1.2 }}>
+    <H as="h2" style={{ margin: "0 0 12px", fontFamily: SERIF, fontWeight: 400, fontSize: 26, lineHeight: 1.2, wordBreak: "break-word" }}>
       {children}
     </H>
   );
@@ -29,7 +29,7 @@ export function Heading({ children }: { children: ReactNode }) {
 
 /** A paragraph in the details. */
 export function Para({ children }: { children: ReactNode }) {
-  return <Text style={{ margin: "0 0 16px", fontFamily: SANS, fontSize: 15, lineHeight: 1.6 }}>{children}</Text>;
+  return <Text style={{ margin: "0 0 16px", fontFamily: SANS, fontSize: 15, lineHeight: 1.6, wordBreak: "break-word" }}>{children}</Text>;
 }
 
 /** Small print in the details. */
@@ -66,6 +66,7 @@ export function Rows({ rows, on = "night" }: On & { rows: MailRow[] }) {
             fontSize: 15,
             lineHeight: 1.6,
             verticalAlign: "top",
+            wordBreak: "break-word",
             padding: r.kind === "note" ? "0 0 4px" : r.kind === "terms" ? "0 0 12px" : "8px 0",
             ...(r.kind === "room" ? { fontWeight: 600, paddingTop: i ? 24 : 0, paddingBottom: 0 } : {}),
             ...(r.kind === "note" ? { color: muted } : {}),
@@ -133,7 +134,6 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="color-scheme" content="dark" />
-        <link rel="stylesheet" href={FONTS} />
       </Head>
       <Preview>{preheader}</Preview>
       <Body style={{ margin: 0, padding: 0, backgroundColor: background }}>
@@ -151,7 +151,7 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
               />
             </H>
             {facts.map((fact, i) => (
-              <Text key={i} style={{ margin: `${i ? 16 : picture.lines === 2 ? 30 : 24}px 0 0`, fontFamily: SANS, fontSize: 18, lineHeight: 1.6, color: CREAM }}>
+              <Text key={i} style={{ margin: `${i ? 16 : picture.lines === 2 ? 30 : 24}px 0 0`, fontFamily: SANS, fontSize: 18, lineHeight: 1.6, color: CREAM, wordBreak: "break-word" }}>
                 {fact}
               </Text>
             ))}

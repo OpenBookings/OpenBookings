@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { expect, test } from "bun:test";
 import { composeMail, type ComposeInput } from "./compose";
-import { MailLink, Rows } from "./layout";
+import { Heading, MailLink, Para, Rows } from "./layout";
 import { readable } from "./test-html";
 import { instrumentHtml } from "./tracking/instrument";
 
@@ -77,4 +77,30 @@ test("a row without an amount fills the line, one with an amount keeps it whole"
   expect(html).toContain("#6d2236");
   // the night's light grey can't be read on cream
   expect(html).not.toContain("#b4b6c9");
+});
+
+test("nothing is loaded from another company: that would give it the reader's IP address", async () => {
+  const { html } = await composeMail(input);
+  const loaded = [...html.matchAll(/<(?:img|link)[^>]*(?:src|href)="([^"]*)"/g)].map((m) => new URL(m[1]!).host);
+  expect(loaded.length).toBeGreaterThan(0);
+  for (const host of loaded) expect(host).toBe("cdn.openbookings.co");
+  expect(html).not.toMatch(/@import|@font-face|googleapis/);
+});
+
+test("a long address or error text breaks instead of widening the email", async () => {
+  const long = "x".repeat(60);
+  const { html } = await composeMail({
+    ...input,
+    facts: [long],
+    details: (
+      <>
+        <Heading>{long}</Heading>
+        <Para>{long}</Para>
+        <Rows rows={[{ label: long, amount: "€1.00" }]} />
+      </>
+    ),
+  });
+  const holders = [...html.matchAll(new RegExp(`<(?:p|h2|td)([^>]*)>${long}`, "g"))];
+  expect(holders).toHaveLength(4);
+  for (const [, attributes] of holders) expect(attributes).toContain("word-break:break-word");
 });
