@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import type { ReactNode } from "react";
 import { Body, Button, Container, Head, Heading as H, Html, Img, Link, Preview, Section, Text } from "react-email";
-import { BACKGROUND, CREAM, HEADLINES, headlinePicture, type HeadlineId, type Look } from "./headlines";
+import { BACKGROUND, CREAM, HEADLINES, headlinePicture, pictureUrl, type HeadlineId, type Look } from "./headlines";
 
 /** Named, never loaded: Google Fonts would hand the reader's IP address to Google. Without them the next font shows. */
 const SANS = "'Libre Franklin', Helvetica, Arial, sans-serif";
@@ -124,10 +124,11 @@ export type LayoutProps = {
   details?: ReactNode;
 };
 
-/** Every email: a poster (logo, headline, facts, one button), then the details. */
+/** Every email: a poster (logo, headline, facts, one button, sometimes a picture), then the details. */
 export function MailLayout({ preheader, headline, facts, button, details }: LayoutProps) {
   const { look } = HEADLINES[headline];
   const picture = headlinePicture(headline);
+  const art = pictureUrl(headline);
   const background = BACKGROUND[look];
   return (
     <Html lang="en">
@@ -138,7 +139,7 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
       <Preview>{preheader}</Preview>
       <Body style={{ margin: 0, padding: 0, backgroundColor: background }}>
         <Container style={{ width: "100%", maxWidth: 480, margin: "0 auto", backgroundColor: background, color: CREAM }}>
-          <Section style={{ padding: "28px 28px 56px" }}>
+          <Section style={{ padding: art ? "28px 28px 40px" : "28px 28px 56px" }}>
             <Img src={LOGO} alt="OpenBookings" width={60} style={{ height: "auto", fontFamily: SANS, fontSize: 9, color: CREAM }} />
             <H as="h1" style={{ margin: "44px 0 0" }}>
               {/* The alt text is styled: it is the headline when pictures are off. */}
@@ -164,6 +165,7 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
               </Button>
             )}
           </Section>
+          {art && <Img src={art} alt="" width={480} style={{ width: "100%", height: "auto" }} />}
           <Section style={{ padding: "44px 28px 36px", backgroundColor: DETAILS[look].background, color: DETAILS[look].text }}>
             {details}
             <Small on={look}>

@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { composeMail, type ComposeInput } from "./compose";
 import { Heading, MailLink, Para, Rows } from "./layout";
 import { readable } from "./test-html";
@@ -13,6 +13,10 @@ const input: ComposeInput = {
   button: { href: "https://openbookings.co/a?x=1&y=2", label: "Go" },
   details: <MailLink href="https://openbookings.co/other">o</MailLink>,
 };
+
+beforeEach(() => {
+  delete process.env.EMAIL_PICTURES_URL;
+});
 
 test("what people typed is shown as typed, never as markup", async () => {
   const { subject, html } = await composeMail(input);
@@ -103,4 +107,23 @@ test("a long address or error text breaks instead of widening the email", async 
   const holders = [...html.matchAll(new RegExp(`<(?:p|h2|td)([^>]*)>${long}`, "g"))];
   expect(holders).toHaveLength(4);
   for (const [, attributes] of holders) expect(attributes).toContain("word-break:break-word");
+});
+
+test("the picture comes from the folder in EMAIL_PICTURES_URL, between the button and the details", async () => {
+  process.env.EMAIL_PICTURES_URL = " https://cdn.example/art/ ";
+  const { html } = await composeMail(input);
+  const img = html.match(/<img[^>]*cdn\.example[^>]*>/)![0];
+  expect(img).toContain('src="https://cdn.example/art/sign-in.jpg"');
+  // Decoration: a screen reader skips it, and with pictures off nothing shows.
+  expect(img).toContain('alt=""');
+  expect(html.indexOf(">Go<")).toBeLessThan(html.indexOf(img));
+  expect(html.indexOf(img)).toBeLessThan(html.indexOf("https://openbookings.co/other"));
+});
+
+test("no folder set, or bad news: no picture", async () => {
+  const pictures = (html: string) => [...html.matchAll(/<img/g)].length;
+  expect(pictures((await composeMail(input)).html)).toBe(2);
+  process.env.EMAIL_PICTURES_URL = "https://cdn.example/art";
+  for (const headline of ["booking-cancelled", "refund-delayed", "review-removed", "delete-account", "payout-changed", "ticket-replied"] as const)
+    expect(pictures((await composeMail({ ...input, headline })).html)).toBe(2);
 });

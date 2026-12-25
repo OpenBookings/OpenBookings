@@ -32,7 +32,7 @@ export async function renderSupportReplyEmail(input: {
   const { html } = await composeMail({
     subject,
     preheader: "Open the ticket to read it and answer.",
-    headline: "replied",
+    headline: "ticket-replied",
     facts: [`Your support ticket #${input.reference}`],
     button: { href: input.url, label: "Open the ticket" },
     details: Para({ children: note }),

@@ -129,6 +129,11 @@
     "width": 296,
     "height": 59
   },
+  "ticket-replied": {
+    "text": "They replied.",
+    "width": 296,
+    "height": 59
+  },
   "not-arrived": {
     "text": "Did they\narrive?",
     "width": 277,

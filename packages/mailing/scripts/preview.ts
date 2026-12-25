@@ -4,6 +4,7 @@
  *   bun run preview
  *
  * Every name and amount is made up. The headlines show once they are on the CDN.
+ * EMAIL_PICTURES_URL can be a local folder here: file:///path/to/pictures.
  */
 import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE, statementOfReasons, TOURIST_TAX_LINE } from "@openbookings/pricing";
 import { mkdirSync, writeFileSync } from "node:fs";
