@@ -10,7 +10,8 @@
   },
   "scripts": {
     "test": "bun test --timeout 30000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "headlines": "bun scripts/render-headlines.ts"
   },
   "dependencies": {
     "@openbookings/analytics": "workspace:*",
