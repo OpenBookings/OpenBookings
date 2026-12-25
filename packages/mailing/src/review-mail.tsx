@@ -124,7 +124,7 @@ export function guestReviewReplied(i: {
   return composeMail({
     subject: `${i.propertyName} replied to your review`,
     preheader: "Read their reply, and answer it if you like.",
-    headline: "review-replied",
+    headline: "replied",
     facts: [
       <>
         <strong>{i.propertyName}</strong> answered your review.

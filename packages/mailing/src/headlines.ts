@@ -38,7 +38,7 @@ export const HEADLINES = {
   "review-invitation": { text: "Sleep well?", look: "night" },
   "review-reminder": { text: "Still time.", look: "night" },
   "review-posted": { text: "Thank you.", look: "night" },
-  "review-replied": { text: "They replied.", look: "night" },
+  replied: { text: "They replied.", look: "night" },
   "not-arrived": { text: "Did they\narrive?", look: "night" },
   "review-removed": { text: "Review\nremoved.", look: "night" },
   "reply-removed": { text: "Reply\nremoved.", look: "night" },
