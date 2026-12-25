@@ -15,6 +15,22 @@ const DETAILS = {
   night: { background: "#1d2036", text: CREAM, muted: "#b4b6c9", line: "#3a3e5c" },
 } as const satisfies Record<Look, Record<string, string>>;
 
+/**
+ * Gmail on iPhone inverts every colour in dark mode, but not pictures or
+ * gradients. So a dark background is also a gradient, and the text on it sits
+ * in two layers that turn the inverted colours back (in light mode they change
+ * nothing). A picture inside them would come out inverted. Only Gmail puts a
+ * <u> before the body, so only Gmail reads this.
+ * https://www.hteumeuleu.com/2021/fixing-gmail-dark-mode-css-blend-modes/
+ */
+const GMAIL_DARK = ["screen", "difference"].map((mode) => `u + .body .gmail-${mode} { background: #000; mix-blend-mode: ${mode}; }`).join("\n");
+const keepDark = (color: string) => ({ backgroundColor: color, backgroundImage: `linear-gradient(${color},${color})` });
+const KeepText = ({ children }: { children: ReactNode }) => (
+  <div className="gmail-screen">
+    <div className="gmail-difference">{children}</div>
+  </div>
+);
+
 /** Next's server code has no React context, so the two colour emails pass `on="colour"` themselves. */
 type On = { on?: Look };
 
@@ -130,15 +146,26 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
   const picture = headlinePicture(headline);
   const art = pictureUrl(headline);
   const background = BACKGROUND[look];
+  const below = (
+    <>
+      {details}
+      <Small on={look}>
+        Questions? <Support />
+        <br />
+        OpenBookings B.V., the Netherlands
+      </Small>
+    </>
+  );
   return (
     <Html lang="en">
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <meta name="color-scheme" content="dark" />
+        <style>{GMAIL_DARK}</style>
       </Head>
       <Preview>{preheader}</Preview>
-      <Body style={{ margin: 0, padding: 0, backgroundColor: background }}>
-        <Container style={{ width: "100%", maxWidth: 480, margin: "0 auto", backgroundColor: background, color: CREAM }}>
+      <Body className="body" style={{ margin: 0, padding: 0, ...keepDark(background) }}>
+        <Container style={{ width: "100%", maxWidth: 480, margin: "0 auto", ...keepDark(background), color: CREAM }}>
           <Section style={{ padding: art ? "28px 28px 40px" : "28px 28px 56px" }}>
             <Img src={LOGO} alt="OpenBookings" width={60} style={{ height: "auto", fontFamily: SANS, fontSize: 9, color: CREAM }} />
             <H as="h1" style={{ margin: "44px 0 0" }}>
@@ -151,28 +178,25 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
                 style={{ maxWidth: "100%", height: "auto", fontFamily: SERIF, fontWeight: 400, fontSize: 40, lineHeight: 1.1, color: CREAM }}
               />
             </H>
-            {facts.map((fact, i) => (
-              <Text key={i} style={{ margin: `${i ? 16 : picture.lines === 2 ? 30 : 24}px 0 0`, fontFamily: SANS, fontSize: 18, lineHeight: 1.6, color: CREAM, wordBreak: "break-word" }}>
-                {fact}
-              </Text>
-            ))}
-            {button && (
-              <Button
-                href={button.href}
-                style={{ display: "block", marginTop: 36, padding: "18px 24px", borderRadius: 10, backgroundColor: CREAM, color: INK, fontFamily: SANS, fontSize: 17, fontWeight: 600, textAlign: "center" }}
-              >
-                {button.label}
-              </Button>
-            )}
+            <KeepText>
+              {facts.map((fact, i) => (
+                <Text key={i} style={{ margin: `${i ? 16 : picture.lines === 2 ? 30 : 24}px 0 0`, fontFamily: SANS, fontSize: 18, lineHeight: 1.6, color: CREAM, wordBreak: "break-word" }}>
+                  {fact}
+                </Text>
+              ))}
+              {button && (
+                <Button
+                  href={button.href}
+                  style={{ display: "block", marginTop: 36, padding: "18px 24px", borderRadius: 10, backgroundColor: CREAM, color: INK, fontFamily: SANS, fontSize: 17, fontWeight: 600, textAlign: "center" }}
+                >
+                  {button.label}
+                </Button>
+              )}
+            </KeepText>
           </Section>
           {art && <Img src={art} alt="" width={480} style={{ width: "100%", height: "auto" }} />}
-          <Section style={{ padding: "44px 28px 36px", backgroundColor: DETAILS[look].background, color: DETAILS[look].text }}>
-            {details}
-            <Small on={look}>
-              Questions? <Support />
-              <br />
-              OpenBookings B.V., the Netherlands
-            </Small>
+          <Section style={{ padding: "44px 28px 36px", color: DETAILS[look].text, ...(look === "night" ? keepDark(DETAILS.night.background) : { backgroundColor: DETAILS.colour.background }) }}>
+            {look === "night" ? <KeepText>{below}</KeepText> : below}
           </Section>
         </Container>
       </Body>

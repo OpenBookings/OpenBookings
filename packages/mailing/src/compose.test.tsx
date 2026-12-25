@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { composeMail, type ComposeInput } from "./compose";
 import { Heading, MailLink, Para, Rows } from "./layout";
 import { readable } from "./test-html";
@@ -126,4 +126,36 @@ test("no folder set, or bad news: no picture", async () => {
   process.env.EMAIL_PICTURES_URL = "https://cdn.example/art";
   for (const headline of ["booking-cancelled", "refund-delayed", "review-removed", "delete-account", "payout-changed", "ticket-replied"] as const)
     expect(pictures((await composeMail({ ...input, headline })).html)).toBe(2);
+});
+
+describe("Gmail on iPhone inverts colours in dark mode, never pictures or gradients", () => {
+  /** What sits inside the layers that turn the text back. */
+  const layered = (html: string) => [...html.matchAll(/<div class="gmail-screen"><div class="gmail-difference">([\s\S]*?)<\/div><\/div>/g)].map((m) => m[1]!);
+
+  test("the text and the button are turned back, the pictures are left out", async () => {
+    process.env.EMAIL_PICTURES_URL = "https://cdn.example/art";
+    const { html } = await composeMail(input);
+    const [poster, details, ...more] = layered(html);
+    expect(more).toEqual([]);
+    expect(poster).toContain("&lt;b&gt;&amp;");
+    expect(poster).toContain(">Go<");
+    expect(details).toContain("https://openbookings.co/other");
+    expect(`${poster}${details}`).not.toContain("<img");
+    expect(html).toContain("linear-gradient(#12141f,#12141f)");
+    expect(html).toContain("linear-gradient(#1d2036,#1d2036)");
+  });
+
+  test("only Gmail reads the rules: its body follows a <u>", async () => {
+    const { html } = await composeMail(input);
+    expect(html).toStartWith("<!DOCTYPE html><html");
+    expect(html).toMatch(/<body class="body"/);
+    for (const mode of ["screen", "difference"]) expect(html).toContain(`u + .body .gmail-${mode} { background: #000; mix-blend-mode: ${mode}; }`);
+  });
+
+  test("the cream details may turn dark: they hold no picture", async () => {
+    const { html } = await composeMail({ ...input, headline: "booking-confirmed" });
+    expect(layered(html)).toHaveLength(1);
+    expect(html).toContain("linear-gradient(#6d2236,#6d2236)");
+    expect(html).not.toContain("linear-gradient(#f4efe6");
+  });
 });
