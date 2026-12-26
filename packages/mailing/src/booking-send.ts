@@ -18,7 +18,7 @@ import {
   type RefundIssuedReason,
 } from "./booking-mail";
 import { formatStayDate, mailCents } from "./format";
-import type { ActionMail } from "./action-mail";
+import type { ActionMail } from "./compose";
 import { trackMail, type EmailKind } from "./tracking";
 
 export type { RefundIssuedReason };
@@ -233,18 +233,18 @@ export async function sendBookingConfirmed(bookingId: string, deps: SendDeps = {
   });
   const stayRules = [rules.earlyDeparture, ...(b.tourist_tax_cents > 0 ? [rules.touristTax] : []), rules.noShow];
   await deliverAll([
-    () =>
+    async () =>
       deliver(
         c,
         [b.guestEmail],
-        guestBookingConfirmed({ ...shared, seller, bookingUrl: bookingUrl(c, bookingId), stayRules }),
+        await guestBookingConfirmed({ ...shared, seller, bookingUrl: bookingUrl(c, bookingId), stayRules }),
         "booking_confirmed_guest",
       ),
     async () =>
       deliver(
         c,
         await hostsOf(c, b.property_id, b.guestEmail),
-        hostNewBooking({ ...shared, guestName: b.guestName, commissionCents: b.commission_cents, reservationsUrl: reservationsUrl(c) }),
+        await hostNewBooking({ ...shared, guestName: b.guestName, commissionCents: b.commission_cents, reservationsUrl: reservationsUrl(c) }),
         "booking_new_host",
       ),
   ]);
@@ -269,7 +269,7 @@ export async function sendOversoldRefunded(intentId: string, deps: SendDeps = {}
   await deliver(
     c,
     [row.guestEmail],
-    guestOversoldRefunded({ propertyName: row.property_name, amount: mailCents(row.total_cents), searchUrl: `${trim(c.urls.webUrl)}/search` }),
+    await guestOversoldRefunded({ propertyName: row.property_name, amount: mailCents(row.total_cents), searchUrl: `${trim(c.urls.webUrl)}/search` }),
   );
 }
 
@@ -325,11 +325,11 @@ export async function sendBookingCancelled(
     if (!row) throw new Error(`Booking ${bookingId} not found for its cancellation email`);
     const { cancelsBooking } = cancelled;
     await deliverAll([
-      () =>
+      async () =>
         deliver(
           c,
           [row.guestEmail],
-          guestBookingCancelled({
+          await guestBookingCancelled({
             propertyName: row.property_name,
             rooms: row.rooms,
             ...refundAmounts(cancelled.refundTotalCents, cancelled.refundFailedCents ?? 0),
@@ -341,7 +341,7 @@ export async function sendBookingCancelled(
         deliver(
           c,
           await hostsOf(c, row.property_id, row.guestEmail),
-          hostBookingCancelled({
+          await hostBookingCancelled({
             propertyName: row.property_name,
             guestName: row.guestName,
             rooms: row.rooms,
@@ -401,7 +401,7 @@ export async function sendRefundIssued(
     await deliver(
       c,
       [row.guestEmail],
-      guestRefundIssued({ propertyName: row.property_name, reason: issued.reason, ...amounts, bookingUrl: bookingUrl(c, bookingId) }),
+      await guestRefundIssued({ propertyName: row.property_name, reason: issued.reason, ...amounts, bookingUrl: bookingUrl(c, bookingId) }),
     );
   } catch (error) {
     try {
@@ -453,7 +453,7 @@ export async function sendChannelDeliveryFailed(bookingId: string, detail: strin
   await deliver(
     c,
     await hostsOf(c, row.property_id, row.guestEmail),
-    hostChannelDeliveryFailed({
+    await hostChannelDeliveryFailed({
       propertyName: row.property_name,
       reference: bookingReference(bookingId),
       appName: (row.app_key && APP_NAMES[row.app_key]) || "your channel manager",

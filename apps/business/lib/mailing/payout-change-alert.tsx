@@ -1,4 +1,5 @@
-import { escapeHtml, getEmailClient, sender } from "@openbookings/mailing"
+import { Fragment } from "react"
+import { composeMail, getEmailClient, Para, sender } from "@openbookings/mailing"
 
 export type PayoutChange = {
   organisationName: string
@@ -26,19 +27,20 @@ function countryName(code: string | null): string | null {
 
 /**
  * Subject and body for the notice sent when a host's payout bank account is
- * added, changed or removed in Stripe. Pure, so it can be tested and previewed.
+ * added, changed or removed in Stripe. Sends nothing, so it can be tested and
+ * previewed.
  *
  * Bank details are changed in the host's own Stripe Dashboard, where
  * OpenBookings cannot prevent a takeover of the host's Stripe login. Telling
  * every owner is the control that is left: a change nobody made gets noticed.
  *
- * Deliberately no sign-in link: a security email that trains people to click
+ * Deliberately no button and no sign-in link: a security email that trains people to click
  * through to a login page is the phishing template.
  */
-export function renderPayoutChangeAlert(
+export async function renderPayoutChangeAlert(
   change: PayoutChange,
   at: Date = new Date()
-): { subject: string; text: string; html: string } {
+): Promise<{ subject: string; text: string; html: string }> {
   const subject = `The payout bank account for ${change.organisationName} ${VERB[change.change]}`
 
   const account = [
@@ -57,20 +59,43 @@ export function renderPayoutChangeAlert(
     timeZoneName: "short",
   }).format(at)
 
-  const lines = [
+  const nothingToDo = "If you or a colleague did this, there is nothing to do."
+  const notYou =
+    "If this was not you: go to dashboard.stripe.com directly (type the address, do not follow a link), check the bank account under Settings, change your Stripe password and turn on two-step authentication. Then write to support@openbookings.co so we can help."
+
+  const text = [
     `The bank account that ${change.organisationName}'s payouts are sent to ${VERB[change.change]} in Stripe.`,
     account ? `Account: ${account}` : null,
     `When: ${when}`,
     "",
-    "If you or a colleague did this, there is nothing to do.",
+    nothingToDo,
     "",
-    "If this was not you: go to dashboard.stripe.com directly (type the address, do not follow a link), check the bank account under Settings, change your Stripe password and turn on two-step authentication. Then write to support@openbookings.co so we can help.",
-  ].filter((line): line is string => line !== null)
+    notYou,
+  ]
+    .filter((line) => line !== null)
+    .join("\n")
 
-  const text = lines.join("\n")
-  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:14px;line-height:22px;color:#111111;">${lines
-    .map((line) => (line === "" ? "<br/>" : `<p style="margin:0 0 8px;">${escapeHtml(line)}</p>`))
-    .join("")}</div>`
+  const { html } = await composeMail({
+    subject,
+    preheader: `The bank account payouts are sent to ${VERB[change.change]} in Stripe.`,
+    headline: "payout-changed",
+    facts: [
+      <strong key="who">{change.organisationName}</strong>,
+      <Fragment key="what">
+        Bank account {VERB[change.change]}
+        {account && <br />}
+        {account}
+        <br />
+        {when}
+      </Fragment>,
+    ],
+    details: (
+      <>
+        <Para>{nothingToDo}</Para>
+        <Para>{notYou}</Para>
+      </>
+    ),
+  })
 
   return { subject, text, html }
 }
@@ -80,7 +105,7 @@ export async function sendPayoutChangeAlert(
   ownerEmails: string[],
   change: PayoutChange
 ): Promise<void> {
-  const { subject, html } = renderPayoutChangeAlert(change)
+  const { subject, html } = await renderPayoutChangeAlert(change)
   await Promise.allSettled(
     [...new Set(ownerEmails)].map((to) =>
       getEmailClient().from(sender("security")).to(to).subject(subject).html(html).send()

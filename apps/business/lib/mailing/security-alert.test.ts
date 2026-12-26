@@ -51,17 +51,20 @@ describe("describeTime", () => {
 })
 
 describe("renderSecurityAlert", () => {
-  test("summarises the device and never dumps the raw user-agent", () => {
-    const { subject, html } = renderSecurityAlert(alert, at)
+  test("summarises the device and never dumps the raw user-agent", async () => {
+    const { subject, html } = await renderSecurityAlert(alert, at)
     expect(subject).toBe("New sign-in from Chrome on macOS in Amsterdam, Netherlands")
     expect(html).toContain("Chrome on macOS")
     expect(html).toContain("IP 203.0.113.7")
     expect(html).not.toContain("AppleWebKit")
-    expect(html).not.toContain("{{")
+    expect(html).toContain("anna@hotel.nl")
+    // What, where and when are above the button.
+    expect(html.indexOf("16:03")).toBeGreaterThan(-1)
+    expect(html.indexOf("16:03")).toBeLessThan(html.indexOf(">Check your account<"))
   })
 
-  test("escapes header-derived values", () => {
-    const { html } = renderSecurityAlert(
+  test("escapes header-derived values", async () => {
+    const { html } = await renderSecurityAlert(
       { ...alert, location: { ...alert.location!, city: "<script>x</script>" } },
       at
     )
@@ -69,8 +72,8 @@ describe("renderSecurityAlert", () => {
     expect(html).toContain("&lt;script&gt;")
   })
 
-  test("shows a bare IP row when there's no location", () => {
-    const { subject, html } = renderSecurityAlert({ ...alert, location: null }, at)
+  test("shows a bare IP row when there's no location", async () => {
+    const { subject, html } = await renderSecurityAlert({ ...alert, location: null }, at)
     expect(subject).toBe("New sign-in from Chrome on macOS")
     expect(html).toContain("IP address")
     expect(html).not.toContain("Location")

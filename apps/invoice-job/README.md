@@ -57,6 +57,7 @@ INVOICE_DB_ENV=production|test bun run apps/invoice-job/src/main.ts --step=<step
 | `SLACK_WEBHOOK_URL` | draft, store, deliver | Optional Slack incoming webhook: the run report summary, and alerts for file conflicts and failed sends. |
 | `LETTERMINT_PROJECT_TOKEN` | draft, deliver | Lettermint project token: the run report and the invoice emails. |
 | `EMAIL_DOMAIN` | draft, deliver | Optional sending domain, as for the other apps (`@openbookings/mailing`). Invoices come from `billing@`, the run report from `noreply@`. |
+| `EMAIL_PICTURES_URL` | deliver | Optional folder with the pictures in the emails, as for the other apps. |
 | `INVOICE_TEST_RECIPIENT` | deliver | Required in test mode, ignored in live mode. The one address every invoice email goes to, marked `[TEST]`. |
 | `SELLER_LEGAL_NAME` | issue, preview | OpenBookings' legal name on every invoice. |
 | `SELLER_ADDRESS` | issue, preview | Address lines separated by newlines (or a literal `\n`), ending with "postcode city". The country is always the Netherlands. |

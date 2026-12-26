@@ -6,24 +6,31 @@
     ".": "./src/index.ts",
     "./booking-send": "./src/booking-send.ts",
     "./review-send": "./src/review-send.ts",
-    "./tracking": "./src/tracking/index.ts"
+    "./tracking": "./src/tracking/index.ts",
+    "./test-html": "./src/test-html.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "headlines": "bun scripts/render-headlines.ts",
+    "preview": "bun scripts/preview.ts"
   },
   "dependencies": {
     "@openbookings/analytics": "workspace:*",
     "@openbookings/db": "workspace:*",
     "@openbookings/demo": "workspace:*",
     "@openbookings/pricing": "workspace:*",
-    "lettermint": "^3.4.0"
+    "lettermint": "^3.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-email": "^6.11.23"
   },
   "devDependencies": {
     "@openbookings/config": "workspace:*",
     "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.0",
     "pg": "^8.23.1",
     "typescript": "^5.9.3"
   }

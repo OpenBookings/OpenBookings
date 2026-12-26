@@ -8,7 +8,6 @@ const urls = { webUrl: "https://openbookings.co", businessUrl: "https://business
 
 type Row = {
   email: string | null;
-  guest_first_name: string | null;
   guest_user_id: string | null;
   property_name: string;
   booking_id: string;
@@ -18,7 +17,6 @@ type Row = {
 
 const base: Row = {
   email: "anna@example.com",
-  guest_first_name: "Anna de",
   guest_user_id: "g1",
   property_name: "Canal House",
   booking_id: "b1",
@@ -50,15 +48,8 @@ describe("sendReviewReplied", () => {
     expect(sent[0]!.to).toBe("anna@example.com");
     expect(sent[0]!.from).toBe("Roy at OpenBookings <roy@openbookings.co>");
     expect(sent[0]!.subject).toBe("Canal House replied to your review");
-    expect(sent[0]!.html).toContain("Hi Anna de,");
     expect(sent[0]!.html).toContain("Thank you, Anna.");
     expect(sent[0]!.html).toContain("https://openbookings.co/bookings/b1/review");
-  });
-
-  test("greets with 'there' when the guest has no first name", async () => {
-    const { sent, run } = setup({ ...base, guest_first_name: "" });
-    await run();
-    expect(sent[0]!.html).toContain("Hi there,");
   });
 
   test("sends nothing when the guest turned review emails off", async () => {
@@ -249,8 +240,8 @@ describe("decision notices", () => {
     expect(sent[0]!.html).toContain("Our automatic check flagged it when it was posted.");
     expect(sent[0]!.html).toContain("your review isn");
     expect(sent[1]!.html).toContain("your answer isn");
-    expect(sent[0]!.html).not.toMatch(/Didn(&#39;|&#x27;|')t write this/);
-    expect(sent[1]!.html).toMatch(/Didn(&#39;|&#x27;|')t write this/);
+    expect(sent[0]!.html).not.toContain("Didn&#x27;t write this?");
+    expect(sent[1]!.html).toContain("Didn&#x27;t write this?");
   });
 
   test("restored notice: only for an item published and kept again", async () => {
@@ -375,7 +366,7 @@ describe("sendReportOutcomes", () => {
     rows[1] = { ...rows[1]!, reason_kind: "illegal" };
     const { sent, go } = run(false);
     await go();
-    expect(sent.find((m) => m.to === "pat@example.com")!.html).toContain("decided it isn't illegal");
+    expect(sent.find((m) => m.to === "pat@example.com")!.html).toContain("decided it isn&#x27;t illegal");
     rows[1] = { ...rows[1]!, reason_kind: "rule" };
   });
 

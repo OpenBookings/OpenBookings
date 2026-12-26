@@ -1,0 +1,187 @@
+{
+  "booking-confirmed": {
+    "text": "Pack your\nbags.",
+    "width": 303,
+    "height": 144
+  },
+  "new-booking": {
+    "text": "You’ve got\nguests.",
+    "width": 303,
+    "height": 139
+  },
+  "booking-cancelled": {
+    "text": "Booking\ncancelled.",
+    "width": 301,
+    "height": 144
+  },
+  "rooms-cancelled": {
+    "text": "Rooms\ncancelled.",
+    "width": 301,
+    "height": 144
+  },
+  "oversold": {
+    "text": "Rooms just\ntaken.",
+    "width": 301,
+    "height": 132
+  },
+  "refund-sent": {
+    "text": "Refund on\nits way.",
+    "width": 300,
+    "height": 139
+  },
+  "refund-delayed": {
+    "text": "Refund\ndelayed.",
+    "width": 266,
+    "height": 153
+  },
+  "delivery-failed": {
+    "text": "Didn’t get\nthrough.",
+    "width": 303,
+    "height": 149
+  },
+  "sign-in": {
+    "text": "Come on in.",
+    "width": 283,
+    "height": 61
+  },
+  "verify-email": {
+    "text": "One last\nstep.",
+    "width": 263,
+    "height": 153
+  },
+  "change-email": {
+    "text": "New email?",
+    "width": 268,
+    "height": 61
+  },
+  "delete-account": {
+    "text": "Delete your\naccount?",
+    "width": 298,
+    "height": 123
+  },
+  "passkey-added": {
+    "text": "Passkey\nadded.",
+    "width": 253,
+    "height": 153
+  },
+  "sign-in-added": {
+    "text": "Sign-in\nadded.",
+    "width": 217,
+    "height": 153
+  },
+  "new-sign-in": {
+    "text": "Was this you?",
+    "width": 304,
+    "height": 59
+  },
+  "join-team": {
+    "text": "Join the\nteam.",
+    "width": 246,
+    "height": 153
+  },
+  "payout-changed": {
+    "text": "Payout\nchange.",
+    "width": 247,
+    "height": 153
+  },
+  "agreement-request": {
+    "text": "Read and\naccept.",
+    "width": 295,
+    "height": 153
+  },
+  "agreement-accepted": {
+    "text": "Accepted.",
+    "width": 235,
+    "height": 61
+  },
+  "agreement-copy": {
+    "text": "Your copy.",
+    "width": 253,
+    "height": 61
+  },
+  "invoice": {
+    "text": "Your invoice.",
+    "width": 297,
+    "height": 59
+  },
+  "credit-note": {
+    "text": "Your credit\nnote.",
+    "width": 300,
+    "height": 127
+  },
+  "review-invitation": {
+    "text": "Sleep well?",
+    "width": 251,
+    "height": 61
+  },
+  "review-reminder": {
+    "text": "Still time.",
+    "width": 219,
+    "height": 61
+  },
+  "review-posted": {
+    "text": "Thank you.",
+    "width": 267,
+    "height": 61
+  },
+  "replied": {
+    "text": "They replied.",
+    "width": 296,
+    "height": 59
+  },
+  "ticket-replied": {
+    "text": "They replied.",
+    "width": 296,
+    "height": 59
+  },
+  "not-arrived": {
+    "text": "Did they\narrive?",
+    "width": 277,
+    "height": 153
+  },
+  "review-removed": {
+    "text": "Review\nremoved.",
+    "width": 297,
+    "height": 149
+  },
+  "reply-removed": {
+    "text": "Reply\nremoved.",
+    "width": 297,
+    "height": 149
+  },
+  "partly-removed": {
+    "text": "Partly\nremoved.",
+    "width": 297,
+    "height": 149
+  },
+  "being-checked": {
+    "text": "Being\nchecked.",
+    "width": 284,
+    "height": 153
+  },
+  "restored": {
+    "text": "It’s back.",
+    "width": 205,
+    "height": 61
+  },
+  "report-received": {
+    "text": "Report\nreceived.",
+    "width": 290,
+    "height": 153
+  },
+  "report-closed": {
+    "text": "Report\nclosed.",
+    "width": 223,
+    "height": 153
+  },
+  "report-removed": {
+    "text": "Removed.",
+    "width": 236,
+    "height": 61
+  },
+  "report-kept": {
+    "text": "It stays.",
+    "width": 176,
+    "height": 61
+  }
+}

@@ -31,14 +31,14 @@ const record: AgreementCopyRecord = {
 const input = { record, legalCompanyName: `De "Gouden" Leeuw <Hotels> B.V.`, copyHtml: "<!doctype html><p>Full text</p>" };
 
 describe("renderAgreementCopy", () => {
-  test("the subject names the version and the company", () => {
-    expect(renderAgreementCopy(input, "https://b.example.test").subject).toBe(
+  test("the subject names the version and the company", async () => {
+    expect((await renderAgreementCopy(input, "https://b.example.test")).subject).toBe(
       `Your copy of the Host Agreement 1.6 for De "Gouden" Leeuw <Hotels> B.V.`,
     );
   });
 
-  test("the record is in the body, with the company and the signer escaped", () => {
-    const { html } = renderAgreementCopy(input, "https://b.example.test");
+  test("the record is in the body, with the company and the signer escaped", async () => {
+    const { html } = await renderAgreementCopy(input, "https://b.example.test");
     expect(html).toContain("De &quot;Gouden&quot; Leeuw &lt;Hotels&gt; B.V.");
     expect(html).not.toContain("<Hotels>");
     expect(html).toContain("Jane &lt;b&gt;de Vries&lt;/b&gt;, General manager (jane@example.test)");
@@ -49,21 +49,21 @@ describe("renderAgreementCopy", () => {
     expect(html).toContain("https://b.example.test/legal/host-agreement/v/1.6");
   });
 
-  test("the full text is attached as an HTML file named after the version", () => {
-    const { attachment } = renderAgreementCopy(input);
+  test("the full text is attached as an HTML file named after the version", async () => {
+    const { attachment } = await renderAgreementCopy(input);
     expect(attachment.filename).toBe("host-agreement-v1.6.html");
     expect(attachment.contentType).toBe("text/html");
     expect(Buffer.from(attachment.content, "base64").toString("utf8")).toBe(input.copyHtml);
   });
 
-  test("someone who accepted through a link is told so, and not sent to a portal they can't open", () => {
-    const { html } = renderAgreementCopy({ ...input, record: { ...record, signedVia: "link" } }, "https://b.example.test");
+  test("someone who accepted through a link is told so, and not sent to a portal they can't open", async () => {
+    const { html } = await renderAgreementCopy({ ...input, record: { ...record, signedVia: "link" } }, "https://b.example.test");
     expect(html).toContain("Through a personal link the host sent");
     expect(html).not.toContain("/legal/host-agreement/v/1.6");
   });
 
-  test("no tracking pixel", () => {
-    expect(renderAgreementCopy(input).html).not.toMatch(/track|pixel/i);
+  test("no tracking pixel", async () => {
+    expect((await renderAgreementCopy(input)).html).not.toMatch(/track|pixel/i);
   });
 });
 

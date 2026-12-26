@@ -17,6 +17,10 @@
     "packages/*": {
       "entry": ["scripts/**/*.ts"]
     },
+    "packages/mailing": {
+      "entry": ["scripts/**/*.ts"],
+      "ignoreBinaries": ["magick"]
+    },
     "packages/db": {
       "drizzle": false,
       "entry": ["scripts/**/*.ts", "seed/**/*.ts", "drizzle.config.ts"]

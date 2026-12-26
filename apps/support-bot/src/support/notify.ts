@@ -1,5 +1,5 @@
 import { claimSupportReplyNotification } from "@openbookings/db";
-import { escapeHtml, getEmailClient, sender } from "@openbookings/mailing";
+import { composeMail, getEmailClient, Para, sender } from "@openbookings/mailing";
 import { trackMail } from "@openbookings/mailing/tracking";
 import { env } from "../env";
 import { reportError } from "../observability";
@@ -12,33 +12,31 @@ import { trace } from "../trace";
  * conversations hold guest personal data and stay inside the signed-in app.
  * Only the ticket reference and a link.
  */
-export function renderSupportReplyEmail(input: {
+export async function renderSupportReplyEmail(input: {
   firstName: string | null;
   reference: number;
   url: string;
-}): { subject: string; text: string; html: string } {
+}): Promise<{ subject: string; text: string; html: string }> {
   const subject = `New reply on your support ticket #${input.reference}`;
   const greeting = input.firstName?.trim() ? `Hi ${input.firstName.trim()},` : "Hi,";
-  const lines = [
+  const note = "You get at most one of these emails per ticket per hour. Answer in OpenBookings Business so your reply lands on the ticket.";
+  const text = [
     greeting,
     "",
     `There is a new reply on your OpenBookings support ticket #${input.reference}.`,
     "Open the ticket in OpenBookings Business to read it and answer:",
     input.url,
     "",
-    "You get at most one of these emails per ticket per hour. Answer in OpenBookings Business so your reply lands on the ticket.",
-  ];
-  const text = lines.join("\n");
-  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;font-size:14px;line-height:22px;color:#111111;">${lines
-    .map((line) => {
-      if (line === "") return "<br/>";
-      if (line === input.url) {
-        const href = escapeHtml(input.url);
-        return `<p style="margin:0 0 8px;"><a href="${href}" style="color:#3e63dd;">Open ticket #${input.reference}</a></p>`;
-      }
-      return `<p style="margin:0 0 8px;">${escapeHtml(line)}</p>`;
-    })
-    .join("")}</div>`;
+    note,
+  ].join("\n");
+  const { html } = await composeMail({
+    subject,
+    preheader: "Open the ticket to read it and answer.",
+    headline: "ticket-replied",
+    facts: [`Your support ticket #${input.reference}`],
+    button: { href: input.url, label: "Open the ticket" },
+    details: Para({ children: note }),
+  });
   return { subject, text, html };
 }
 
@@ -67,12 +65,12 @@ export async function sendSupportReplyNotification(
     return;
   }
   const url = `${env.businessAppUrl}/support?ticket=${encodeURIComponent(claim.ticket_id)}`;
-  const { subject, html, text } = renderSupportReplyEmail({
-    firstName: claim.first_name,
-    reference: claim.conversation_id,
-    url,
-  });
   try {
+    const { subject, html, text } = await renderSupportReplyEmail({
+      firstName: claim.first_name,
+      reference: claim.conversation_id,
+      url,
+    });
     const tracked = await track({ kind: "support_reply", to: claim.email, html });
     await getClient()
       .from(sender("support"))

@@ -1,10 +1,10 @@
 import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE } from "@openbookings/pricing";
-import { escapeHtml } from "./template";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedProperty } from "@openbookings/db/testing";
 import type { trackMail } from "./tracking";
+import { readable } from "./test-html";
 import { sendBookingCancelled, sendBookingConfirmed, sendChannelDeliveryFailed, sendOversoldRefunded, sendRefundIssued, type SendDeps } from "./booking-send";
 
 let db: Client;
@@ -12,7 +12,7 @@ let sent: { to: string; subject: string; html: string }[];
 
 const urls = { webUrl: "https://web.test", businessUrl: "https://biz.test" };
 const transport: NonNullable<SendDeps["transport"]> = async (m) => {
-  sent.push(m);
+  sent.push({ ...m, html: readable(m.html) });
 };
 const deps = (extra: SendDeps = {}): SendDeps => ({ db, transport, urls, testing: false, ...extra });
 const one = async <T,>(sql: string, values: unknown[] = []) => (await db.query(sql, values)).rows[0] as T;
@@ -85,8 +85,8 @@ describeWithDb("booking emails against Postgres", () => {
     expect(guestMail.html).toContain(`https://web.test/bookings/${bookingId}`);
     expect(sent.find((m) => m.to !== guestEmail)!.html).toContain("https://biz.test/dashboard/bookings/reservations");
     // What leaving early and a no-show cost, kept with the confirmation (CRD art. 8(7)).
-    expect(guestMail.html).toContain(escapeHtml(EARLY_DEPARTURE_LINE));
-    expect(guestMail.html).toContain(escapeHtml(NO_SHOW_LINE));
+    expect(guestMail.html).toContain(EARLY_DEPARTURE_LINE);
+    expect(guestMail.html).toContain(NO_SHOW_LINE);
   });
 
   test("the confirmation itemises the stay from what the booking stored", async () => {
@@ -135,15 +135,15 @@ describeWithDb("booking emails against Postgres", () => {
     await db.query(`UPDATE reservations SET full_refund_until = '2000-01-01T00:00:00Z' WHERE id = $1`, [reservationIds[1]]);
     await sendBookingConfirmed(bookingId, deps());
     const html = sent.find((m) => m.to === guestEmail)!.html;
-    expect(html).toContain("free cancellation until Wed 11 Mar 2099, 15:00 (property&#39;s local time)");
-    expect(html).toContain("free cancellation period has passed");
-    expect(html).not.toContain("non-refundable");
+    expect(html).toContain("Free cancellation until Wed 11 Mar 2099, 15:00 (property's local time)");
+    expect(html).toContain("Free cancellation period has passed");
+    expect(html).not.toContain("Non-refundable");
   });
 
   test("a non-refundable room says so", async () => {
     await db.query(`UPDATE reservations SET cancellation_tier = 'non_refundable', full_refund_until = NULL WHERE id = $1`, [reservationIds[1]]);
     await sendBookingConfirmed(bookingId, deps());
-    expect(sent.find((m) => m.to === guestEmail)!.html).toContain("non-refundable");
+    expect(sent.find((m) => m.to === guestEmail)!.html).toContain("Non-refundable");
   });
 
   test("cots, extra beds and infants are in both mails, with what is left to pay at the hotel", async () => {
