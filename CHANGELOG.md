@@ -70,6 +70,10 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Changed
 
+- Emails have a new layout, built with React Email in `packages/mailing`: a headline, the key facts
+  and one button first, the details underneath. Headlines are pictures from the CDN.
+  `EMAIL_PICTURES_URL` optionally names a folder with a picture per email; without it, emails have
+  none.
 - Leaving early (Annex B B.5.2): the hotel decides how much of the unused nights' room price to
   refund, from nothing to all of it, in **Guest left early**; the next 7 nights are no longer kept
   automatically. Guests read it on the property page, at checkout (the leave-early step is back)
