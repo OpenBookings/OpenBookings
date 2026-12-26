@@ -71,6 +71,23 @@ function globe() {
   return g.getImageData(0, 0, W, H).data;
 }
 
+/* the logo's gradient, read off at the middle of each row */
+function rowInks(rows: number, oy: number, ch: number) {
+  const c = document.createElement("canvas");
+  c.width = 1;
+  c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  const ink = g.createLinearGradient(0, GLOBE_Y, 0, GLOBE_Y + GLOBE);
+  for (const [at, colour] of GLOBE_STOPS) ink.addColorStop(at, colour);
+  g.fillStyle = ink;
+  g.fillRect(0, 0, 1, H);
+  const px = g.getImageData(0, 0, 1, H).data;
+  return Array.from({ length: rows }, (_, j) => {
+    const k = Math.floor(oy + (j + 0.5) * ch) * 4;
+    return `rgb(${px[k]} ${px[k + 1]} ${px[k + 2]})`;
+  });
+}
+
 /* how much of the cell centred on (x, y) the stripes cover */
 function cover(px: Uint8ClampedArray, x: number, y: number, cw: number, ch: number) {
   const x0 = Math.max(0, Math.round(x - cw / 2)), x1 = Math.min(W, Math.round(x + cw / 2));
@@ -118,6 +135,8 @@ export function ASCIIWake({
     heat: new Float32Array(0),
     /* how much of each cell the shape covers, 0 outside to 1 */
     mask: new Float32Array(0),
+    /* the logo's colour for each row */
+    inks: [] as string[],
     /* the hand: where it is, where it was last stamped, and how
        present it is (for the lean, which follows it out) */
     hx: -999, hy: -999, lx: NaN, ly: NaN, near: 0, inside: false,
@@ -148,6 +167,7 @@ export function ASCIIWake({
     s.mask = new Float32Array(s.cols * s.rows);
     /* the grid centred in the block, whatever is left over split */
     const ox = (s.ox = (W - s.cols * s.cw) / 2), oy = (s.oy = (H - s.rows * s.ch) / 2);
+    s.inks = rowInks(s.rows, oy, s.ch);
     const px = globe();
     for (let j = 0; j < s.rows; j++) {
       for (let i = 0; i < s.cols; i++) {
@@ -189,16 +209,11 @@ export function ASCIIWake({
     const g = c.getContext("2d")!;
     g.setTransform(s.ratio, 0, 0, s.ratio, 0, 0);
     g.clearRect(0, 0, W, H);
-    /* one ink for everything: the logo's gradient, laid over the whole
-       globe so a glyph takes the colour of where it stands, or the
-       theme's own */
-    if (knobs.current.tint === "logo") {
-      const ink = g.createLinearGradient(0, GLOBE_Y, 0, GLOBE_Y + GLOBE);
-      for (const [at, colour] of GLOBE_STOPS) ink.addColorStop(at, colour);
-      g.fillStyle = ink;
-    } else {
-      g.fillStyle = getComputedStyle(c).color;
-    }
+    /* one ink for everything, the theme's own; or the logo's, one plain
+       colour a row. Not a gradient fill: the browser would work it out
+       again for each of a thousand dots, every frame */
+    const logo = knobs.current.tint === "logo";
+    if (!logo) g.fillStyle = getComputedStyle(c).color;
     /* the resting dot: a real circle rather than a full stop, so
        it can be bigger than the face draws one */
     /* a halftone: the dot's AREA follows the density. It stops short of
@@ -230,6 +245,7 @@ export function ASCIIWake({
       return { x: r.x, y: r.y, R: 8 + e * 260, amp: 0.6 * (1 - p) * (1 - p) * Math.min(1, p * 6) };
     });
     for (let j = 0; j < s.rows; j++) {
+      if (logo) g.fillStyle = s.inks[j];
       const y = s.oy + (j + 0.5) * s.ch;
       for (let i = 0; i < s.cols; i++) {
         const k = j * s.cols + i;
