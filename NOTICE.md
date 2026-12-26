@@ -26,8 +26,7 @@ Apache Software Foundation's Individual Contributor License Agreement.
 
 ### ASCII wake
 
-`apps/business/components/business/ASCIIWake.tsx` and its styles in
-`apps/business/app/globals.css` are adapted from [ASCII wake](https://bencho.dev/blocks/ascii-wake)
+`apps/docs/components/ascii-wake.tsx` and its styles in `apps/docs/app/global.css` are adapted from [ASCII wake](https://bencho.dev/blocks/ascii-wake)
 by Bencho, under the MIT License:
 
 > Copyright (c) 2026 Lorenzo Cabra

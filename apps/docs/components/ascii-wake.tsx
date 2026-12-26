@@ -1,12 +1,7 @@
-"use client";
+'use client';
 
-import { type PointerEvent, useEffect, useRef } from "react";
-import {
-  HEIGHT as GLOBE_H,
-  STOPS as GLOBE_STOPS,
-  STRIPES as GLOBE_STRIPES,
-  WIDTH as GLOBE_W,
-} from "@/components/dashboard/ob-globe";
+import { type PointerEvent, useEffect, useRef } from 'react';
+import { GLOBE_HEIGHT, GLOBE_STOPS, GLOBE_STRIPES, GLOBE_WIDTH } from '@/lib/logo-globe';
 
 /* Adapted from "ASCII wake" by Bencho (https://bencho.dev/blocks/ascii-wake).
    MIT, Copyright (c) 2026 Lorenzo Cabra. Licence text: NOTICE.md.
@@ -36,16 +31,17 @@ import {
    flickers between neighbouring characters the way a terminal
    redraw does. The cold field never flickers. */
 
+/* the block's own units; it is shown at whatever width it is given */
 const W = 300;
 const H = 340;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 /* lightest to densest; the first is always a blank */
 export const RAMPS: Record<string, string[]> = {
-  Classic: [" ", ".", ":", "-", "=", "+", "*", "#", "%", "@"],
-  Blocks: [" ", "·", "░", "▒", "▓", "█"],
-  Dots: [" ", "·", "•", "●"],
-  Binary: [" ", ".", ":", "0", "1"],
+  Classic: [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'],
+  Blocks: [' ', '·', '░', '▒', '▓', '█'],
+  Dots: [' ', '·', '•', '●'],
+  Binary: [' ', '.', ':', '0', '1'],
 };
 
 /* ── the shape: the globe from the logo ─────────────────────
@@ -54,18 +50,18 @@ export const RAMPS: Record<string, string[]> = {
    0 to 1, so a stripe's edge and its thin tail come out as smaller
    dots rather than as steps. */
 const GLOBE = 310;
-const SCALE = GLOBE / GLOBE_H;
-const GLOBE_X = (W - GLOBE_W * SCALE) / 2;
+const SCALE = GLOBE / GLOBE_HEIGHT;
+const GLOBE_X = (W - GLOBE_WIDTH * SCALE) / 2;
 const GLOBE_Y = (H - GLOBE) / 2;
 /* less cover than this is a stray speck beside a stripe, not its edge */
 const SPECK = 0.12;
 
 /* the stripes as pixels: one alpha byte in four, W by H */
 function globe() {
-  const c = document.createElement("canvas");
+  const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
-  const g = c.getContext("2d", { willReadFrequently: true })!;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
   g.setTransform(SCALE, 0, 0, SCALE, GLOBE_X, GLOBE_Y);
   for (const d of GLOBE_STRIPES) g.fill(new Path2D(d));
   return g.getImageData(0, 0, W, H).data;
@@ -73,10 +69,10 @@ function globe() {
 
 /* the logo's gradient, read off at the middle of each row */
 function rowInks(rows: number, oy: number, ch: number) {
-  const c = document.createElement("canvas");
+  const c = document.createElement('canvas');
   c.width = 1;
   c.height = H;
-  const g = c.getContext("2d", { willReadFrequently: true })!;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
   const ink = g.createLinearGradient(0, GLOBE_Y, 0, GLOBE_Y + GLOBE);
   for (const [at, colour] of GLOBE_STOPS) ink.addColorStop(at, colour);
   g.fillStyle = ink;
@@ -108,7 +104,7 @@ const RING_S = 2.2;
 
 export function ASCIIWake({
   /* the ramp of glyphs */
-  glyphs = "Classic",
+  glyphs = 'Classic',
   /* how big a character is, px */
   size = 7,
   /* how wide the wake is, 0..100 */
@@ -117,20 +113,19 @@ export function ASCIIWake({
   trail = 1.2,
   /* how far the glyphs lean toward the hand, 0..100 */
   pull = 40,
-  /* the logo's gradient, or the page's text colour */
-  tint = "logo",
+  className = '',
 }: {
   glyphs?: string;
   size?: number;
   reach?: number;
   trail?: number;
   pull?: number;
-  tint?: "logo" | "text";
+  className?: string;
 } = {}) {
   const cv = useRef<HTMLCanvasElement>(null);
-  const knobs = useRef({ glyphs, reach, trail, pull, tint });
+  const knobs = useRef({ glyphs, reach, trail, pull });
   const st = useRef({
-    cols: 0, rows: 0, cw: 0, ch: 0, ox: 0, oy: 0, font: "",
+    cols: 0, rows: 0, cw: 0, ch: 0, ox: 0, oy: 0, font: '',
     /* the wake, one number per cell */
     heat: new Float32Array(0),
     /* how much of each cell the shape covers, 0 outside to 1 */
@@ -151,7 +146,8 @@ export function ASCIIWake({
     const s = st.current;
     const c = cv.current;
     if (!c) return;
-    const r = Math.min(2, window.devicePixelRatio || 1);
+    /* as many pixels as it is shown at, so it stays sharp at any width */
+    const r = (Math.min(2, window.devicePixelRatio || 1) * c.clientWidth) / W;
     s.ratio = r;
     c.width = Math.round(W * r);
     c.height = Math.round(H * r);
@@ -206,14 +202,9 @@ export function ASCIIWake({
     const s = st.current;
     const c = cv.current;
     if (!c || !s.cols) return;
-    const g = c.getContext("2d")!;
+    const g = c.getContext('2d')!;
     g.setTransform(s.ratio, 0, 0, s.ratio, 0, 0);
     g.clearRect(0, 0, W, H);
-    /* one ink for everything, the theme's own; or the logo's, one plain
-       colour a row. Not a gradient fill: the browser would work it out
-       again for each of a thousand dots, every frame */
-    const logo = knobs.current.tint === "logo";
-    if (!logo) g.fillStyle = getComputedStyle(c).color;
     /* the resting dot: a real circle rather than a full stop, so
        it can be bigger than the face draws one */
     /* a halftone: the dot's AREA follows the density. It stops short of
@@ -222,8 +213,8 @@ export function ASCIIWake({
        in the logo rather than as the wake thickening */
     const dot = Math.min(s.cw, s.ch) * 0.34;
     g.font = s.font;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
     const ramp = RAMPS[knobs.current.glyphs] ?? RAMPS.Classic;
     const top = ramp.length - 1;
     /* the lean: up to most of a cell toward the hand, fading with
@@ -245,7 +236,10 @@ export function ASCIIWake({
       return { x: r.x, y: r.y, R: 8 + e * 260, amp: 0.6 * (1 - p) * (1 - p) * Math.min(1, p * 6) };
     });
     for (let j = 0; j < s.rows; j++) {
-      if (logo) g.fillStyle = s.inks[j];
+      /* the logo's gradient, one plain colour a row. Not a gradient fill:
+         the browser would work it out again for each of a thousand dots,
+         every frame */
+      g.fillStyle = s.inks[j];
       const y = s.oy + (j + 0.5) * s.ch;
       for (let i = 0; i < s.cols; i++) {
         const k = j * s.cols + i;
@@ -331,15 +325,24 @@ export function ASCIIWake({
   };
 
   useEffect(() => {
-    build();
-    paint();
+    const c = cv.current;
+    if (!c) return;
+    /* reports once at the start, then whenever the width changes */
+    const ro = new ResizeObserver(() => {
+      if (!c.clientWidth) return;
+      build();
+      paint();
+      c.classList.add('is-ready');
+    });
+    ro.observe(c);
+    return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size]);
   useEffect(() => {
-    knobs.current = { glyphs, reach, trail, pull, tint };
+    knobs.current = { glyphs, reach, trail, pull };
     paint();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [glyphs, reach, trail, pull, tint]);
+  }, [glyphs, reach, trail, pull]);
   useEffect(() => {
     const s = st.current;
     return () => { cancelAnimationFrame(s.raf); s.raf = 0; };
@@ -373,8 +376,8 @@ export function ASCIIWake({
 
   return (
     <div
-      className="asc"
-      style={{ width: W, height: H }}
+      className={`asc ${className}`}
+      style={{ aspectRatio: `${W} / ${H}` }}
       onPointerEnter={(e) => { const s = st.current; s.lx = NaN; move(e); }}
       onPointerMove={move}
       onPointerLeave={() => { const s = st.current; s.inside = false; s.lx = NaN; run(); }}
@@ -384,17 +387,16 @@ export function ASCIIWake({
         st.current.rings.push({ x, y, t: 0 });
         run();
       }}
-      role="img"
-      aria-label="OpenBookings"
+      aria-hidden="true"
     >
-      <canvas ref={cv} className="asc-canvas" style={{ width: W, height: H }} aria-hidden="true" />
+      <canvas ref={cv} className="asc-canvas" />
     </div>
   );
 }
 
-/* reduced motion: the globe stays the still logo (DESIGN_SYSTEM.md §3.5, rule 8) */
+/* reduced motion: the globe stays the still logo */
 function stillPlease() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /* a stable 0..1 per cell per deal, so the shimmer is noise that
