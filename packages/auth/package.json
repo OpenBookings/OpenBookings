@@ -8,6 +8,7 @@
     "./host": "./src/host.ts",
     "./client/guest": "./src/client/guest.ts",
     "./client/host": "./src/client/host.ts",
+    "./client/magic-link": "./src/client/magic-link.ts",
     "./callback-url": "./src/callbackUrl.ts",
     "./env": "./src/env.ts",
     "./same-origin": "./src/same-origin.ts",
