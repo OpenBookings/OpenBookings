@@ -13,8 +13,18 @@ const REACT_MARKERS = /<!--(?: |\/?\$|\w+)-->/g;
 /** Gmail turns this one into the <u> that GMAIL_DARK in layout.tsx looks for; React Email writes a longer one. */
 const DOCTYPE = /^<!DOCTYPE[^>]*>/;
 
+/** Until none are left: taking one out can join the text around it into a new one. */
+function withoutReactMarkers(html: string): string {
+  let before: string;
+  do {
+    before = html;
+    html = html.replace(REACT_MARKERS, "");
+  } while (html !== before);
+  return html;
+}
+
 /** Renders one email. React escapes everything a guest or host typed. */
 export async function composeMail({ subject, ...layout }: ComposeInput): Promise<ActionMail> {
   const html = await render(<MailLayout {...layout} />);
-  return { subject, html: html.replace(DOCTYPE, "<!DOCTYPE html>").replace(REACT_MARKERS, "") };
+  return { subject, html: withoutReactMarkers(html.replace(DOCTYPE, "<!DOCTYPE html>")) };
 }

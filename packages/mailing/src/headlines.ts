@@ -64,7 +64,7 @@ export function headlinePicture(id: HeadlineId): HeadlinePicture {
   const { text, width, height } = sizes[id];
   return {
     src: `https://cdn.openbookings.co/Public/email/${id}-${PICTURE_VERSION}.png`,
-    alt: text.replace("\n", " "),
+    alt: text.replaceAll("\n", " "),
     width,
     height,
     lines: text.includes("\n") ? 2 : 1,

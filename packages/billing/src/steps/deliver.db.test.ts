@@ -121,7 +121,7 @@ describeWithDb("emailing issued invoices", () => {
       },
     ]);
     expect(m.text).toContain("October 2100");
-    expect(m.text).toContain("nothing to pay");
+    expect(m.text).toContain("Nothing to pay");
     expect(m.html).toContain("Finance");
     expect(await stateOf(id)).toEqual({ status: "sent", has_sent_at: true, email_message_id: "msg-1" });
   });

@@ -37,16 +37,16 @@ export async function invoiceEmail(input: {
   const lines = credit
     ? [
         `Attached is credit note ${input.number} for OpenBookings' commission on ${month}.`,
-        "It corrects commission that was already collected per booking through Stripe and has been refunded to you in the same way, so there is nothing to pay.",
+        "It corrects commission that was already collected per booking through Stripe and has been refunded to you in the same way.",
       ]
     : [
         `Attached is invoice ${input.number} for OpenBookings' commission on ${month}.`,
-        "This commission was already collected per booking through Stripe, so there is nothing to pay.",
+        "This commission was already collected per booking through Stripe.",
       ];
   const closing =
     "The PDF and a per-booking specification (CSV) are attached. You can also find them in OpenBookings Business under Finance → Billing.";
   const note = input.testNote ? [input.testNote] : [];
-  const text = [...note, ...lines, closing, "OpenBookings"].join("\n\n");
+  const text = [...note, ...lines, "Nothing to pay.", closing, "OpenBookings"].join("\n\n");
   const { html } = await composeMail({
     subject,
     preheader: `${lines[0]} There is nothing to pay.`,

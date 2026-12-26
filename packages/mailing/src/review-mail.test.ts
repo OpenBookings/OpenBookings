@@ -190,7 +190,7 @@ describe("moderation mails", () => {
     expect(rule.subject).toBe("We received your report about Hotel <Test>");
     expect(rule.html).toContain("Hotel &lt;Test&gt;");
     expect(rule.html).toContain(`You reported it as: ${REVIEW_RULES.abuse.title}`);
-    expect(rule.html).toContain("A person at OpenBookings will check it");
+    expect(rule.html).toContain("A person will check it");
     expect(rule.html).toContain("We'll email you the outcome");
     const illegal = await read(reportReceived, { propertyName: "Hotel", itemKind: "reply", reason: "illegal" });
     expect(illegal.html).toContain("Illegal content");

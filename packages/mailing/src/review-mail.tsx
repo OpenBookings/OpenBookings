@@ -361,7 +361,7 @@ export function reportReceived(i: { propertyName: string; itemKind: ItemKind; re
           <br />
           You reported it as: {reportReasonTitle(i.reason)}
         </Para>
-        <Para>A person at OpenBookings will check it against our review rules{illegal && " and the law"}. It stays visible while we check.</Para>
+        <Para>It stays visible while we check it against our review rules{illegal && " and the law"}.</Para>
       </>
     ),
   });

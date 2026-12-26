@@ -9,7 +9,7 @@ test("every headline has a picture that fits a 360px phone", () => {
     const p = headlinePicture(id);
     expect(p.width, id).toBeGreaterThan(0);
     expect(p.width, id).toBeLessThanOrEqual(304);
-    expect(p.alt).toBe(HEADLINES[id].text.replace("\n", " "));
+    expect(p.alt).toBe(HEADLINES[id].text.replaceAll("\n", " "));
     expect(p.src).toBe(`https://cdn.openbookings.co/Public/email/${id}-v1.png`);
   }
 });
