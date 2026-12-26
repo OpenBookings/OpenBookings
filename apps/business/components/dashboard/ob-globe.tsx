@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
  * `OB-LOGO-LIGHT.png`, in top-to-bottom order, in the logo's own gradient.
  * These are brand-mark colours, sampled from the logo, not UI tokens.
  */
-const VIEW_BOX = "0 0 78.27 100.0";
-const HEIGHT = 100.0;
+export const WIDTH = 78.27;
+export const HEIGHT = 100;
 
-const STRIPES = [
+export const STRIPES = [
   "M60.4 6.6C56.1 5.4 53.2 3.5 53.2 1.9C53.2 1.0 53.0 1.0 56.7 2.1C60.2 3.1 60.1 3.0 59.4 3.4C58.1 4.1 59.1 5.2 62.1 6.4C62.8 6.7 63.4 6.9 63.4 6.9C63.7 7.2 61.7 6.9 60.4 6.6Z",
   "M63.8 14.4C49.7 13.2 37.3 5.5 42.0 0.9L42.6 0.4L45.8 0.5C47.6 0.6 49.0 0.7 49.1 0.7C49.1 0.8 48.9 1.1 48.5 1.4C44.4 5.0 52.0 11.3 63.9 14.0C65.0 14.2 66.0 14.5 66.1 14.5C66.1 14.6 66.1 14.6 63.8 14.4Z",
   "M63.5 24.0C44.2 21.5 27.2 12.0 30.0 5.3C30.8 3.6 31.3 3.2 34.7 2.3C38.3 1.3 38.2 1.3 37.1 2.5C31.1 9.1 45.2 19.4 66.0 23.6C67.4 23.9 68.7 24.2 68.8 24.2C69.3 24.4 65.6 24.2 63.5 24.0Z",
@@ -23,7 +23,7 @@ const STRIPES = [
   "M48.5 99.3C34.8 97.9 21.0 92.0 15.0 85.0C13.4 83.1 13.4 82.8 15.0 84.3C23.0 91.8 36.4 97.3 49.9 98.5C52.9 98.8 60.3 98.7 62.4 98.3C63.9 98.0 64.4 98.0 63.4 98.3C59.9 99.4 53.7 99.8 48.5 99.3Z",
 ] as const;
 
-const STOPS: ReadonlyArray<readonly [number, string]> = [
+export const STOPS: ReadonlyArray<readonly [number, string]> = [
   [0.0047, "#ed705c"],
   [0.0873, "#ed875b"],
   [0.1698, "#eea15b"],
@@ -48,7 +48,7 @@ export function ObGlobe({ animated = false, className }: { animated?: boolean; c
   // useId can contain characters that break `url(#…)` in some browsers.
   const id = `ob-globe-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
-    <svg viewBox={VIEW_BOX} className={cn("overflow-visible", className)} aria-hidden focusable="false">
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className={cn("overflow-visible", className)} aria-hidden focusable="false">
       <defs>
         <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={HEIGHT}>
           {STOPS.map(([offset, color]) => (

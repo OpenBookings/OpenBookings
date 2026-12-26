@@ -552,6 +552,23 @@
   }
 }
 
+/* ══ ASCII wake (components/business/ASCIIWake.tsx) ════════
+ * From Bencho, MIT: see NOTICE.md. */
+.asc {
+  position: relative;
+  cursor: pointer;
+  /* pan-y, not none: a finger that lands here can still scroll the page. */
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.asc-canvas {
+  display: block;
+  color: var(--foreground);
+}
+
 /* Custom scrollbar for search results */
 @layer utilities {
   .custom-scrollbar::-webkit-scrollbar {
