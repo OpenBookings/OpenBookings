@@ -1,7 +1,7 @@
 import type { CachedTurn } from "@openbookings/db";
 import { type AgentOutcome, type AgentProfile, type ChatFn, runAgentLoop } from "../agent/loop";
 import { searchHelp, type KnowledgeIndex } from "../knowledge";
-import { helpContentsNote } from "../host/prompt";
+import { helpContentsNote, todayNote } from "../host/prompt";
 import { HOST_AGENT } from "../host/tools";
 import { unsupportedAmount } from "../reply-check";
 import type { BehaviourCase } from "./behaviour-set";
@@ -40,7 +40,7 @@ export function caseTurns(c: BehaviourCase): CachedTurn[] {
 /** Runs one case through the agent loop, then the amount check process.ts applies before posting. */
 export async function runCase(c: BehaviourCase, chat: ChatFn, knowledge: KnowledgeIndex): Promise<AgentOutcome> {
   const turns = caseTurns(c);
-  const outcome = await runAgentLoop({ turns, chat, profile: evalProfile(knowledge, c), toolContext: null });
+  const outcome = await runAgentLoop({ turns, chat, profile: evalProfile(knowledge, c), toolContext: null, contextNote: todayNote(new Date()) });
   const posted = postedText(outcome);
   const amount = posted ? unsupportedAmount(posted, outcome.toolLog, turns.map((t) => t.content)) : null;
   if (!amount) return outcome;

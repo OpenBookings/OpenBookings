@@ -11,7 +11,7 @@
  * Runs the first model in AI_MODELS unless --model names one; run every model
  * before it goes into AI_MODELS. Needs that provider's key. The booking and payment lookups
  * are fakes; docs search is the real one over this checkout. Nothing touches
- * the database, Stripe or Chatwoot. 29 cases, a few cents per run.
+ * the database, Stripe or Chatwoot. 35 cases, a few cents per run.
  *
  * Exits 1 when a case fails. Read the printed answers too: the checks catch
  * clear failures, not a vague answer.

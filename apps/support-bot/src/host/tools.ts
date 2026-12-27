@@ -14,7 +14,8 @@ import {
 import { euros, paymentView } from "../amounts";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
-import { findHostBooking, listHostBookings, type HostBooking } from "./queries";
+import { hostButtons } from "./actions";
+import { findHostBooking, HOST_BOOKINGS_LIMIT, listHostBookings, type HostBooking } from "./queries";
 import { policyView } from "../policy-view";
 
 /**
@@ -69,6 +70,7 @@ function bookingView(b: HostBooking) {
     cancelled_at: b.cancelled_at,
     cancellation_reason: b.cancellation_reason,
     has_payment: Boolean(b.stripe_payment_intent_id),
+    buttons_for_host: hostButtons(b, new Date()),
     rooms: b.rooms.map((room) => ({
       room: room.room_name,
       rate_plan: room.rate_plan_name,
@@ -86,7 +88,13 @@ const getBookingArgs = z.object({
   booking_reference: z
     .string()
     .optional()
-    .describe("The booking reference, e.g. OB-B7B0-2A1C (the full booking UUID also works). Omit to list recent bookings."),
+    .describe("The booking reference, e.g. OB-B7B0-2A1C (the full booking UUID also works). Omit it to search by guest_name or stay_date, or to list recent bookings."),
+  guest_name: z.string().trim().min(2).max(100).optional().describe("The guest's name or part of it, when the host gives no reference."),
+  stay_date: z
+    .string()
+    .refine((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.slice(0, 10) === d, "Must be a real date, YYYY-MM-DD")
+    .optional()
+    .describe("A date of the stay (arrival, departure or in between) as YYYY-MM-DD, when the host gives no reference."),
 });
 
 const bookingRefArgs = z.object({
@@ -96,7 +104,7 @@ const bookingRefArgs = z.object({
 export const HOST_TOOLS = {
   get_booking: {
     description:
-      "Look up one of the host's bookings by reference, or omit the reference to list their most recent bookings. Lookups are automatically limited to the properties this host can access. Returns status, dates, guest name, amounts and rooms.",
+      "Look up one of the host's bookings by reference, or, without one, by guest name and/or a date of the stay. With no arguments it lists their most recent bookings. Lookups are automatically limited to the properties this host can access. Returns status, dates, guest name, amounts, rooms, the cancellation rules that booking was made under, and the buttons the host still has for it.",
     schema: getBookingArgs,
     execute: async (args: z.infer<typeof getBookingArgs>, ctx: HostToolContext) => {
       if (!ctx.hostUserId) return NO_VERIFIED_HOST;
@@ -105,10 +113,26 @@ export const HOST_TOOLS = {
         if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
         return match.kind === "found" ? { found: true, booking: bookingView(match.booking) } : NO_MATCHING_BOOKING;
       }
-      const rows = await listHostBookings(ctx.hostUserId, ctx.organizationId);
-      return rows.length > 0
-        ? { found: true, bookings: rows.map(bookingView) }
-        : { found: false, note: "No bookings on this host's properties yet." };
+      const searching = Boolean(args.guest_name || args.stay_date);
+      const rows = await listHostBookings(ctx.hostUserId, ctx.organizationId, {
+        guestName: args.guest_name,
+        stayDate: args.stay_date,
+      });
+      if (rows.length === 0) {
+        return {
+          found: false,
+          note: searching
+            ? "No booking on this host's properties matches that name and date. Ask the host to check them, or for the reference shown on the booking."
+            : "No bookings on this host's properties yet.",
+        };
+      }
+      return {
+        found: true,
+        bookings: rows.map(bookingView),
+        ...(rows.length === HOST_BOOKINGS_LIMIT
+          ? { note: `Only the ${HOST_BOOKINGS_LIMIT} most recently made are listed; there may be more. If the right one isn't here, ask for the reference.` }
+          : {}),
+      };
     },
   },
   get_payment_status: {

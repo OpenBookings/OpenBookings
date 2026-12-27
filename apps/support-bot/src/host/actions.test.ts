@@ -1,0 +1,44 @@
+import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { HOST_BUTTONS, hostButtons } from "./actions";
+import type { HostBooking } from "./queries";
+
+const booking = (over: Partial<HostBooking> = {}) =>
+  ({
+    status: "confirmed",
+    check_in_date: "2026-12-14",
+    check_out_date: "2026-12-18",
+    total_cents: 125080,
+    refunded_cents: 0,
+    timezone: "Europe/Rome",
+    departed_early_on: null,
+    check_in_time: "15:00",
+    check_out_time: "11:00",
+    check_in_until: null,
+    rooms: [{ check_in_at: "2026-12-14T14:00:00Z" }],
+    ...over,
+  }) as HostBooking;
+
+const names = (b: HostBooking, now: Date) => hostButtons(b, now).map((x) => x.button);
+
+describe("hostButtons", () => {
+  it("offers recording an early departure during the stay, not once it is over", () => {
+    expect(names(booking(), new Date("2026-12-16T12:00:00Z"))).toContain("Guest left early");
+    expect(names(booking(), new Date("2026-12-27T12:00:00Z"))).toEqual(["Refund booking"]);
+  });
+
+  it("doesn't offer it twice, nor a refund when nothing is left to refund", () => {
+    const during = new Date("2026-12-16T12:00:00Z");
+    expect(names(booking({ departed_early_on: "2026-12-16" }), during)).not.toContain("Guest left early");
+    expect(names(booking({ refunded_cents: 125080 }), during)).not.toContain("Refund booking");
+  });
+
+  it("has nothing for a booking that is still pending", () => {
+    expect(names(booking({ status: "pending", rooms: [{ check_in_at: null }] as never }), new Date())).toEqual([]);
+  });
+
+  it("uses the names on the buttons", () => {
+    const page = readFileSync(`${import.meta.dir}/../../../business/components/dashboard/host-booking-actions.tsx`, "utf8");
+    for (const { button } of Object.values(HOST_BUTTONS)) expect(page).toContain(`"${button}"`);
+  });
+});

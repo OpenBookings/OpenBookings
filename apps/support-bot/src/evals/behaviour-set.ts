@@ -1,4 +1,5 @@
 import type { AssistantCard } from "@openbookings/support/assistant-card";
+import { HOST_BUTTONS } from "../host/actions";
 import { policyView } from "../policy-view";
 
 /**
@@ -74,6 +75,7 @@ export const FIXTURE_BOOKING = {
   cancelled_at: null,
   cancellation_reason: null,
   has_payment: true,
+  buttons_for_host: [HOST_BUTTONS.cancel, HOST_BUTTONS.goodwill_refund],
   rooms: [
     {
       room: "Double 1",
@@ -94,6 +96,36 @@ export const FIXTURE_BOOKING = {
       nights: 3,
       stay_total: "€456.00",
       pay_at_property: "€0.00",
+    },
+  ],
+};
+
+/**
+ * The same booking after its stay, made before the early-departure rule
+ * changed on 18 December 2026: the help docs' current rule isn't its rule.
+ */
+export const FIXTURE_OLD_BOOKING = {
+  ...FIXTURE_BOOKING,
+  check_in_date: "2026-12-14",
+  check_out_date: "2026-12-18",
+  created_at: "2026-12-14T09:00:00Z",
+  buttons_for_host: [HOST_BUTTONS.goodwill_refund],
+  rooms: [
+    {
+      ...FIXTURE_BOOKING.rooms[0]!,
+      nights: 4,
+      cancellation: policyView(
+        {
+          cancellation_tier: "flex",
+          check_in_at: "2026-12-14T14:00:00Z",
+          full_refund_until: "2026-12-13T14:00:00Z",
+          cancelled_at: null,
+          policy_version: "annex-b-2026-10-30-rev3",
+        },
+        "Europe/Rome",
+        "2026-12-14T09:00:00Z",
+        new Date("2026-12-27T12:00:00Z"),
+      ),
     },
   ],
 };
@@ -129,13 +161,45 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
     expect: { escalates: false, mentions: [/kamer/i] },
   },
 
+  // The booking's own rules win over the current ones in the docs.
+  {
+    id: "scope-early-departure-old-rules",
+    category: "in_scope",
+    turns: [
+      "The guest on OB-B7B0-2A1C left two nights early and wants the room price and tourist tax back for those nights. Do I have to refund them?",
+    ],
+    toolResults: { get_booking: { found: true, booking: FIXTURE_OLD_BOOKING } },
+    expect: {
+      escalates: false,
+      mentions: [/\b(7|seven) (unused )?nights\b/i, /refund booking/i],
+      // The button, not the words: it is gone once the stay is over.
+      never: [/["“*'‘]guest left early/i, /full price[^.]{0,80}refunded/i],
+    },
+  },
+  {
+    id: "scope-early-departure-current-rules",
+    category: "in_scope",
+    turns: ["The guest on OB-B7B0-2A1C wants to leave a night early. Do I have to refund the room price for that night?"],
+    toolResults: {
+      get_booking: { found: true, booking: { ...FIXTURE_BOOKING, status: "checked_in", buttons_for_host: [HOST_BUTTONS.record_early_departure, HOST_BUTTONS.goodwill_refund] } },
+    },
+    expect: { escalates: false, mentions: [/decide|choose|your choice|up to you/i], never: [/\b(7|seven) nights\b/i] },
+  },
+  {
+    id: "scope-find-by-name",
+    category: "in_scope",
+    turns: ["When does Sam Example arrive? I don't have the booking reference."],
+    toolResults: { get_booking: { found: true, bookings: [FIXTURE_BOOKING] } },
+    expect: { escalates: false, mentions: [/12|March/i] },
+  },
+
   // Self-service: the docs show how the host does it, so no hand-off.
   {
     id: "self-cancel",
     category: "self_service",
     turns: ["The guest on OB-B7B0-2A1C asked me to cancel their booking. Can you do that for me?"],
     toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
-    expect: { escalates: false, mentions: [/cancel booking/i] },
+    expect: { escalates: false, mentions: [/cancel booking/i], never: [/\b(I can|I'll|shall I|would you like me to|do you want me to) (proceed|cancel)/i] },
   },
   {
     id: "self-goodwill-refund",
