@@ -34,7 +34,10 @@ and tools (`get_booking`, `get_payment_status`, `search_help`, `point_to_stripe`
 `escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
-contact was created). Guest tools never see a host conversation, and the
+contact was created). A booking comes with the rules it was made under and the
+buttons the host still has for it (`src/host/actions.ts`). Each turn reads the
+ticket's last 20 messages back from Chatwoot, so the assistant knows what a
+colleague told the host. Guest tools never see a host conversation, and the
 reverse. Host tickets are only answered while `SUPPORT_CHAT_ENABLED` and
 `SUPPORT_ASSISTANT_ENABLED` are both on. An API-channel message from any
 other inbox is dropped rather than treated as a guest.
@@ -134,7 +137,7 @@ Before a model goes into `AI_MODELS`:
    service provider, in the Host Agreement, before it goes live.
 
 **Limits and usage** (`src/limits.ts`, table `support_bot_turns`, migrations
-0063, 0064, 0066, 0067). Every message the bot takes on gets a row: conversation,
+0063, 0064, 0066, 0067, 0082). Every message the bot takes on gets a row: conversation,
 Chatwoot contact id, outcome (`reply`, `redirected` for a card, `escalated`, …),
 the hand-off code when it went to a person, model (as the provider named it,
 and as configured in `model_ref`), model calls, tokens (and how many of the
@@ -164,6 +167,9 @@ SELECT received_at::date AS day, audience, model_ref, model, count(*) AS message
        round(100.0 * count(*) FILTER (WHERE outcome = 'escalated') / count(*), 1) AS escalated_pct
   FROM support_bot_turns GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC;
 ```
+
+`tools_used` has the tools a host turn used, in order (names only); it stays
+empty for guests, whose Privacy Policy doesn't list it.
 
 Why conversations go to a person, and whether the help search missed first:
 
@@ -208,7 +214,8 @@ instead, and the hand-off goes ahead.
 
 Escalation is two-layered: the model can call `escalate_to_human`, and
 rule-based checks (`src/escalation.ts`) force a hand-off on dispute/chargeback
-language or refund activity ≥ `REFUND_ESCALATION_THRESHOLD_EUR` — before or
+language, on a payment with a dispute, or (guests only) on refund activity ≥
+`REFUND_ESCALATION_THRESHOLD_EUR` — before or
 regardless of model judgment.
 
 Idempotency is two-layered too: the webhook dedupes event ids on insert, and
@@ -219,12 +226,12 @@ guest-facing post, so queue retries never double-reply.
 
 Two, both in `src/evals/`:
 
-- **Retrieval** (`retrieval.test.ts`, runs with `bun test` in CI): 43 host
+- **Retrieval** (`retrieval.test.ts`, runs with `bun test` in CI): 47 host
   questions labelled with the page that answers them, plus off-topic queries
   that must find nothing. It reports Recall@3 (a right passage among the three
-  the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.95 and
-  0.86. A labelled page that moves fails the test too.
-- **Behaviour** (`bun run eval:live`, not in CI): 32 host cases against
+  the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.91 and
+  0.83. A labelled page that moves fails the test too.
+- **Behaviour** (`bun run eval:live`, not in CI): 35 host cases against
   the live model (the first in `AI_MODELS`, or `--model <provider>:<model>`):
   in-scope questions, self-service questions the docs answer
   (where a hand-off is the failure), payout questions (which must get the
@@ -283,7 +290,7 @@ CHATWOOT_ACCOUNT_ID
 CHATWOOT_BOT_ACCESS_TOKEN           # Settings → Bots → your bot → Access token
 CHATWOOT_BOT_WEBHOOK_SECRET         # Settings → Bots → your bot → Webhook secret
 SERVICE_BASE_URL                    # public URL of this service (QStash task target)
-REFUND_ESCALATION_THRESHOLD_EUR     # optional, default 250
+REFUND_ESCALATION_THRESHOLD_EUR     # optional, default 250; guest conversations only
 GUEST_ASSISTANT_ENABLED             # optional, on unless false: off hands every guest message to the team
 SUPPORT_BOT_DAILY_TOKEN_BUDGET      # optional, default 5000000 tokens per UTC day (guest + host)
 CRON_SECRET                         # authorizes POST /cron/support-retention (daily)
@@ -307,6 +314,7 @@ SENTRY_TRACES_SAMPLE_RATE           # optional, 0–1; default 1 (every request:
 SUPPORT_CHAT_ENABLED
 SUPPORT_ASSISTANT_ENABLED           # the assistant answers host tickets
 CHATWOOT_BUSINESS_INBOX_ID          # numeric id of the Business support inbox (/inboxes/<id>)
+CHATWOOT_BUSINESS_INBOX_IDENTIFIER  # that inbox's long identifier, as in apps/business; reads a ticket's messages
 CHATWOOT_ACCOUNT_WEBHOOK_SECRET     # Settings → Integrations → Webhooks → business-support entry
 BUSINESS_APP_URL                    # links in reply emails
 LETTERMINT_PROJECT_TOKEN            # read by @openbookings/mailing

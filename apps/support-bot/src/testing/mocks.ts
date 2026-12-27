@@ -1,6 +1,7 @@
 import { mock } from "bun:test";
 import type { CachedTurn, SupportReservation } from "@openbookings/db";
 import type { PaymentSummary } from "@openbookings/stripe";
+import type { ChatwootMessage } from "@openbookings/support";
 
 /**
  * Shared test doubles for `@openbookings/db`, the Stripe payment lookup and the
@@ -47,6 +48,7 @@ export type FakeTurn = {
   helpSearches?: number;
   helpSearchMisses?: number;
   modelRef?: string | null;
+  toolsUsed?: string[];
 };
 export const botTurns: FakeTurn[] = [];
 /** Times pruneSupportBotData ran. */
@@ -64,6 +66,8 @@ export const chatwootRetentionState = {
 };
 /** In-memory stand-in for support_context_cache. */
 export const contextCache = new Map<number, CachedTurn[]>();
+/** What Chatwoot has of a host ticket, by conversation id; an Error makes the read fail. Unset: the host has no contact. */
+export const hostMessages = new Map<number, ChatwootMessage[] | Error>();
 /** In-memory stand-in for the bookings a reservation lookup can reach, by reference. */
 export const reservations = new Map<string, FakeReservation>();
 /**
@@ -116,6 +120,7 @@ export function resetMocks(): void {
   stripePayment.summary = null;
   processedEvents.clear();
   contextCache.clear();
+  hostMessages.clear();
   reservations.clear();
   guestUsers.clear();
   chatwootCalls.length = 0;
@@ -286,6 +291,7 @@ mock.module("@openbookings/db", () => ({
       helpSearches?: number;
       helpSearchMisses?: number;
       modelRef?: string | null;
+      toolsUsed?: string[];
     },
   ) => {
     const row = botTurns.find((r) => r.eventId === eventId);
@@ -310,6 +316,9 @@ mock.module("@openbookings/db", () => ({
     return { contexts: 1, turns: 2, events: 3 };
   },
 
+  SUPPORT_CONTEXT_RETENTION_HOURS: 24,
+  getSupportContact: async (userId: string) =>
+    hostMessages.size > 0 ? { user_id: userId, chatwoot_contact_id: 1, source_id: `src-${userId}`, pubsub_token: "pub" } : null,
   getConversationCache: async (conversationId: number) => contextCache.get(conversationId) ?? null,
   setConversationCache: async (conversationId: number, turns: CachedTurn[]) => {
     contextCache.set(conversationId, turns);
@@ -350,6 +359,11 @@ mock.module("../chatwoot/client", () => ({
     },
   },
   getConversationMessages: async () => [],
+  listContactMessages: async (_sourceId: string, conversationId: number) => {
+    const messages = hostMessages.get(conversationId) ?? [];
+    if (messages instanceof Error) throw messages;
+    return messages;
+  },
   getConversationStatus: async (conversationId: number) => {
     const status = conversationStatuses.get(conversationId) ?? "pending";
     if (status instanceof Error) throw status;

@@ -651,6 +651,7 @@ SERVICE_BASE_URL=https://support-bot.example.com
 SUPPORT_CHAT_ENABLED=true
 SUPPORT_ASSISTANT_ENABLED=false
 CHATWOOT_BUSINESS_INBOX_ID=<the number from /inboxes/… in the address bar>
+CHATWOOT_BUSINESS_INBOX_IDENTIFIER=<the same value as in the host dashboard>
 CHATWOOT_ACCOUNT_WEBHOOK_SECRET=<Settings → Integrations → Webhooks → your webhook → secret>
 # The host dashboard's public address, for the links in reply emails.
 BUSINESS_APP_URL=https://business.example.com
@@ -668,7 +669,7 @@ QSTASH_NEXT_SIGNING_KEY=<…>
 ```
 
 Two values are easy to swap. **`CHATWOOT_BUSINESS_INBOX_ID`** is the short *number*;
-the host dashboard's `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` is the long *string*. And the bot has
+`CHATWOOT_BUSINESS_INBOX_IDENTIFIER` is the long *string*, the same in the host dashboard and the bot. And the bot has
 **two** webhook secrets: the Agent Bot's (`CHATWOOT_BOT_WEBHOOK_SECRET`) and the account
 webhook's (`CHATWOOT_ACCOUNT_WEBHOOK_SECRET`).
 
@@ -888,7 +889,7 @@ version control, move the values into a password manager, and delete the file.
 | Agent Bot access token | Settings → Bots → your bot → Access token | `CHATWOOT_BOT_ACCESS_TOKEN` | both |
 | Agent Bot webhook secret | Settings → Bots → your bot → Webhook secret | `CHATWOOT_BOT_WEBHOOK_SECRET` | support bot |
 | Inbox ID (a number) | Business support settings → `/inboxes/<id>` in the address bar | `CHATWOOT_BUSINESS_INBOX_ID` | support bot |
-| Inbox identifier (a long string) | Business support → Configuration → Inbox identifier | `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` | host dashboard |
+| Inbox identifier (a long string) | Business support → Configuration → Inbox identifier | `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` | both |
 | HMAC token | Business support → Configuration → Identity validation | `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN` | host dashboard |
 | Account webhook secret | Settings → Integrations → Webhooks → your webhook | `CHATWOOT_ACCOUNT_WEBHOOK_SECRET` | support bot |
 

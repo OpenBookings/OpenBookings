@@ -3,10 +3,12 @@ import {
   finishSupportBotTurn,
   findSupportTicketByConversation,
   getConversationCache,
+  getSupportContact,
   hasRepliedToEvent,
   lastSupportBotModelRef,
   markEventReplied,
   setConversationCache,
+  SUPPORT_CONTEXT_RETENTION_HOURS,
   type CachedTurn,
 } from "@openbookings/db";
 import type { PaymentSummary } from "@openbookings/stripe";
@@ -14,6 +16,7 @@ import {
   getConversationMessages,
   getConversationStatus,
   handOffToHuman,
+  listContactMessages,
   postCardMessage,
   postReply,
   setTypingStatus,
@@ -40,14 +43,14 @@ import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { escalationNote } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
-import { hostTicketNote } from "./host/prompt";
+import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
 import { HOST_AGENT } from "./host/tools";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
 
-/** Cached context is considered fresh for this long; older → refetch from Chatwoot. */
-const CONTEXT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+/** Cached context is used until it is due for deletion. */
+const CONTEXT_CACHE_TTL_MS = SUPPORT_CONTEXT_RETENTION_HOURS * 60 * 60 * 1000;
 
 /** How many prior turns to feed the model. */
 const MAX_CONTEXT_TURNS = 20;
@@ -112,6 +115,41 @@ async function fetchTurnsFromChatwoot(conversationId: number): Promise<CachedTur
       role: m.message_type === 0 ? "user" : "assistant",
       content: m.content!,
     }));
+}
+
+/**
+ * A host ticket's conversation as Chatwoot has it, up to the message being
+ * answered (left out here): what the host, the assistant and the support team
+ * wrote, whenever that was. Null when it can't be read; the cache then stands
+ * in, which holds only what the assistant itself saw in the last day.
+ */
+async function hostHistory(payload: ProcessConversationPayload): Promise<CachedTurn[] | null> {
+  const { conversationId, messageId, hostUserId, eventId } = payload;
+  try {
+    const contact = hostUserId ? await getSupportContact(hostUserId) : null;
+    if (!contact) return null;
+    const messages = await listContactMessages(contact.source_id, conversationId);
+    return messages
+      .filter((m) => m.content && !m.private && (m.message_type === 0 || m.message_type === 1))
+      // A later message of the host's gets its own turn; replies stay, whenever they came.
+      .filter((m) => m.message_type === 1 || m.id < messageId)
+      .map((m): CachedTurn => {
+        if (m.message_type === 0) return { role: "user", content: m.content! };
+        const byPerson = m.sender?.type === "user";
+        return { role: "assistant", content: byPerson ? `${SUPPORT_TEAM_MARKER} ${m.content}` : m.content! };
+      });
+  } catch (err) {
+    console.error("Reading the messages of conversation %d failed", conversationId, String(err).slice(0, 120));
+    reportError(err, { area: "history", conversationId, eventId });
+    return null;
+  }
+}
+
+/** The marker is for the model to read. In a reply it would pass the assistant off as a person. */
+function withoutTeamMarker(outcome: AgentOutcome): AgentOutcome {
+  const clean = (text: string) => text.replaceAll(SUPPORT_TEAM_MARKER, "").trim();
+  if (outcome.kind === "reply") return { ...outcome, text: clean(outcome.text) };
+  return outcome.reply ? { ...outcome, reply: clean(outcome.reply) } : outcome;
 }
 
 /**
@@ -190,6 +228,7 @@ export async function processConversation(
       helpSearches: searches.searches,
       helpSearchMisses: searches.misses,
       toolCalls: toolLog.length,
+      toolsUsed: isHost ? toolLog.map((e) => e.name) : [],
       latencyMs: Date.now() - startedAt,
     }).catch((err) => {
       console.error("Recording usage for %s failed", eventId, err);
@@ -249,8 +288,12 @@ export async function processConversation(
     return;
   }
 
-  const cached = await getConversationCache(conversationId, CONTEXT_CACHE_TTL_MS);
-  let turns = cached ?? (await fetchTurnsFromChatwoot(conversationId));
+  // A host ticket is read back from Chatwoot each time, so the assistant also
+  // knows what a colleague told the host. Guests' conversations can't be (see
+  // fetchTurnsFromChatwoot), so those run on the cache.
+  const history = isHost ? await hostHistory(payload) : null;
+  const cached = history ? null : await getConversationCache(conversationId, CONTEXT_CACHE_TTL_MS);
+  let turns = history ?? cached ?? (await fetchTurnsFromChatwoot(conversationId));
   trace("process", "context loaded", {
     source: cached ? "cache" : "chatwoot",
     turns: turns.length,
@@ -286,14 +329,14 @@ export async function processConversation(
     return;
   }
 
-  // Rule-driven safety net #2: payment lookups revealing a dispute or large
-  // refund force escalation regardless of what the model would do. Same rule
-  // for guests and hosts.
+  // Rule-driven safety net #2: a payment lookup revealing a dispute, or for a
+  // guest a large refund, forces escalation regardless of what the model would
+  // do. A host asking about a refund they made gets an answer.
   const onToolResult = (toolName: string, result: unknown) => {
     if (toolName !== "get_payment_status") return null;
     const summary = result as Partial<PaymentSummary>;
     if (typeof summary?.status !== "string" || typeof summary.amount !== "number") return null;
-    return paymentTriggersEscalation(summary as PaymentSummary, env.refundEscalationThresholdEur);
+    return paymentTriggersEscalation(summary as PaymentSummary, isHost ? Infinity : env.refundEscalationThresholdEur);
   };
 
   // The model this conversation is on. Read before the typing indicator goes
@@ -339,7 +382,7 @@ export async function processConversation(
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
             toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId },
-            contextNote: payload.ticket ? hostTicketNote(payload.ticket) : undefined,
+            contextNote: [todayNote(new Date()), payload.ticket && hostTicketNote(payload.ticket)].filter(Boolean).join("\n\n"),
             onToolResult,
           })
         : await runTurn({
@@ -370,6 +413,8 @@ export async function processConversation(
   } finally {
     await setTypingStatus(conversationId, false).catch(() => {});
   }
+
+  if (isHost) outcome = withoutTeamMarker(outcome);
 
   // Lookups from attempts on models that failed before another one answered.
   // The usage record and the hand-off note count them; the amount check below

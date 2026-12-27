@@ -41,6 +41,7 @@ const QUEUE_REQUIRED = ["QSTASH_TOKEN", "QSTASH_CURRENT_SIGNING_KEY", "QSTASH_NE
 /** Needed only while host support is switched on (SUPPORT_CHAT_ENABLED). */
 const SUPPORT_REQUIRED = [
   "CHATWOOT_BUSINESS_INBOX_ID",
+  "CHATWOOT_BUSINESS_INBOX_IDENTIFIER", // read by @openbookings/support, for the ticket's messages
   "CHATWOOT_ACCOUNT_WEBHOOK_SECRET",
   "BUSINESS_APP_URL",
   "LETTERMINT_PROJECT_TOKEN", // read by @openbookings/mailing
@@ -279,9 +280,10 @@ export const env = {
     return required("BUSINESS_APP_URL").replace(/\/$/, "");
   },
   /**
-   * Refunds at or above this amount (euros) force escalation to a human
-   * before the model ever sees the request — real financial exposure is not
-   * left to model judgment.
+   * On guest conversations, refunds at or above this amount (euros) force
+   * escalation to a human before the model answers — real financial exposure
+   * is not left to model judgment. Host tickets only hand off on a dispute: a
+   * refund the host made themselves is theirs to ask about.
    */
   get refundEscalationThresholdEur() {
     return parseRefundThreshold(process.env.REFUND_ESCALATION_THRESHOLD_EUR);
