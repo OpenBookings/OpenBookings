@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from '@openbookings/site-config';
 import Link from 'next/link';
 import type { GuestNotice } from '@/app/review/_lib/author-notice';
 
@@ -46,12 +47,12 @@ function Statement({ notice }: { notice: GuestNotice }) {
 
 /** How to object, with support's address as a link (its subject names the booking), and court. */
 function Objection({ notice }: { notice: GuestNotice }) {
-  const [before, after] = notice.statement.redress.split('support@openbookings.co');
+  const [before, after] = notice.statement.redress.split(SUPPORT_EMAIL);
   return (
     <p className="text-[13px] leading-normal text-white/65">
       {before}
       <a href={notice.objection.href} className={LINK}>
-        support@openbookings.co
+        {SUPPORT_EMAIL}
       </a>
       {after}
     </p>

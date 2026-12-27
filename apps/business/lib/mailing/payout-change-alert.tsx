@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@openbookings/site-config"
 import { Fragment } from "react"
 import { composeMail, getEmailClient, Para, sender } from "@openbookings/mailing"
 
@@ -61,7 +62,7 @@ export async function renderPayoutChangeAlert(
 
   const nothingToDo = "If you or a colleague did this, there is nothing to do."
   const notYou =
-    "If this was not you: go to dashboard.stripe.com directly (type the address, do not follow a link), check the bank account under Settings, change your Stripe password and turn on two-step authentication. Then write to support@openbookings.co so we can help."
+    `If this was not you: go to dashboard.stripe.com directly (type the address, do not follow a link), check the bank account under Settings, change your Stripe password and turn on two-step authentication. Then write to ${SUPPORT_EMAIL} so we can help.`
 
   const text = [
     `The bank account that ${change.organisationName}'s payouts are sent to ${VERB[change.change]} in Stripe.`,

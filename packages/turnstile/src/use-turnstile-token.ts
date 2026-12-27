@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TurnstileAction } from './actions';
+import { publicEnv } from '@openbookings/site-config';
+import { turnstileDisabled, type TurnstileAction } from './actions';
 
 /**
  * Mints a Turnstile token for one surface (`action`): checkout, the review
@@ -19,7 +20,10 @@ import type { TurnstileAction } from './actions';
 
 /** The widget registered for this project. Public. */
 const SITE_KEY =
-  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '0x4AAAAAACgQ1RzP_I4Cne2S';
+  publicEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY) ?? '0x4AAAAAACgQ1RzP_I4Cne2S';
+
+/** Sent where the check is off; the server doesn't look at it then. */
+const NO_CHECK_TOKEN = 'turnstile-disabled';
 
 const SCRIPT_ID = 'cf-turnstile-api';
 const ONLOAD_CALLBACK = '__cfTurnstileOnLoad';
@@ -152,6 +156,10 @@ export function useTurnstileToken({ enabled, action }: TurnstileOptions): Turnst
 
   useEffect(() => {
     if (!enabled) return;
+    if (turnstileDisabled()) {
+      setToken(NO_CHECK_TOKEN);
+      return;
+    }
     let active = true;
 
     loadTurnstile()
@@ -214,6 +222,10 @@ export function useTurnstileToken({ enabled, action }: TurnstileOptions): Turnst
 
   const reset = useCallback(() => {
     setToken(null);
+    if (turnstileDisabled()) {
+      setLoadAttempt((n) => n + 1);
+      return;
+    }
     const id = widgetIdRef.current;
     if (!id && latest.current.failed) setLoadAttempt((n) => n + 1);
     // Before the widget's own reset, which may report a new failure right away.

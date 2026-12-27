@@ -25,6 +25,10 @@ function createClient(): S3Client {
   return new S3Client({
     region: R2_REGION,
     endpoint: S3_ENDPOINT,
+    // Storage on one hostname (MinIO, RustFS): the bucket goes in the path, not in a
+    // subdomain. The SDK also signs the checksum of an empty body into an upload link;
+    // R2 lets that pass, these refuse the photo over it.
+    ...(process.env.R2_FORCE_PATH_STYLE === "true" && { forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED" as const }),
     credentials: {
       accessKeyId: process.env.R2_ACCESS_KEY_ID!,
       secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,

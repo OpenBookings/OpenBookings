@@ -1,5 +1,6 @@
 "use server";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import { getServerSession } from "@/lib/auth";
 import { SMALL_HOTEL_ENQUIRY_ACTION, query, queryOne, withTransaction, type Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
@@ -145,7 +146,7 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
     return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
   }
   if (step === "hotel" && (validated.data as { rooms: number }).rooms < MIN_HOTEL_ROOMS) {
-    const error = `OpenBookings is for hotels with ${MIN_HOTEL_ROOMS} rooms or more for now.`;
+    const error = `${BRAND_NAME} is for hotels with ${MIN_HOTEL_ROOMS} rooms or more for now.`;
     return { ok: false, error, fieldErrors: { rooms: error } };
   }
 
@@ -396,7 +397,7 @@ export async function provisionStripeAccount(): Promise<string> {
   // changed afterwards, so it is never defaulted.
   if (!hotelCountry) throw new Error("Hotel country is missing");
   const country = euPropertyCountry(hotelCountry);
-  if (!country) throw new Error("OpenBookings is only for properties in the EU");
+  if (!country) throw new Error(`${BRAND_NAME} is only for properties in the EU`);
 
   const accountId = await createConnectAccount({
     email: session.user.email,

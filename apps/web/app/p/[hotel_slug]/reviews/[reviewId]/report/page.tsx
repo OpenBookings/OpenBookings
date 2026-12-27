@@ -1,3 +1,4 @@
+import { BRAND_NAME } from '@openbookings/site-config';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -77,7 +78,7 @@ export default async function ReportReviewPage({ params, searchParams }: { param
           </span>
         </blockquote>
         <p className="text-[15px] leading-relaxed text-white/65">
-          A person at OpenBookings checks it against our{' '}
+          A person at {BRAND_NAME} checks it against our{' '}
           <Link href="/legal/review-rules" className="underline underline-offset-4 hover:text-white">
             review rules
           </Link>

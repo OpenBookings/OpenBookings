@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@openbookings/authz": "workspace:*",
-    "@openbookings/db": "workspace:*"
+    "@openbookings/db": "workspace:*",
+    "@openbookings/site-config": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19"

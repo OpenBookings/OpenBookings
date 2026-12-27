@@ -1,5 +1,6 @@
 "use client";
 
+import { DOCS_URL } from "@openbookings/site-config";
 import { CountBadge } from "@/components/ui/status-badge";
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -104,13 +105,15 @@ export function ReviewsView({ reviews }: { reviews: HostReview[] }) {
             Guests get an invite about {REVIEW_OPENS_AFTER_LABEL} after check-out. Their reviews land here for you to reply to.
           </EmptyDescription>
         </EmptyHeader>
-        <EmptyContent>
-          <Button asChild variant="outline" size="sm">
-            <a href="https://docs.openbookings.co/business/reviews" target="_blank" rel="noreferrer">
-              How reviews work
-            </a>
-          </Button>
-        </EmptyContent>
+        {DOCS_URL && (
+          <EmptyContent>
+            <Button asChild variant="outline" size="sm">
+              <a href={`${DOCS_URL}/business/reviews`} target="_blank" rel="noreferrer">
+                How reviews work
+              </a>
+            </Button>
+          </EmptyContent>
+        )}
       </Empty>
     );
   }

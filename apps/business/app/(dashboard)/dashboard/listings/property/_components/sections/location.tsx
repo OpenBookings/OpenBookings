@@ -1,5 +1,6 @@
 "use client";
 
+import { publicEnv } from "@openbookings/site-config";
 import * as React from "react";
 import type { MapMouseEvent } from "maplibre-gl";
 import { toast } from "sonner";
@@ -57,7 +58,7 @@ const HIGHLIGHT_ICONS = [
   "TreePine", "Train", "Plane", "Bus", "Car", "Bike", "MapPin",
 ] as const;
 
-const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_API_KEY ?? "";
+const MAPTILER_KEY = publicEnv("NEXT_PUBLIC_MAPTILER_API_KEY", process.env.NEXT_PUBLIC_MAPTILER_API_KEY) ?? "";
 /** A typed address is placed once the host pauses, not per keystroke. */
 const LOCATE_DEBOUNCE_MS = 800;
 

@@ -1,3 +1,4 @@
+import { BUSINESS_URL, hostOf } from "@openbookings/site-config"
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { checkRateLimit, getClientIP } from "@/lib/rateLimit"
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest) {
     )
     if (existingUser?.account_type && existingUser.account_type !== "private") {
       return NextResponse.json(
-        { error: "This email address is associated with a business account. Please sign in at business.openbookings.co instead.", code: "business_account" },
+        { error: `This email address is associated with a business account. Please sign in at ${hostOf(BUSINESS_URL)} instead.`, code: "business_account" },
         { status: 403 }
       )
     }

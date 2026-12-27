@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { composeMail, getEmailClient, MailLink, Para, sender, Small, type ActionMail } from "@openbookings/mailing";
 import { HOST_AGREEMENT_TITLE } from "@openbookings/authz/host-agreement";
 import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy";
@@ -32,11 +33,11 @@ export function renderSignRequest(mail: SignRequestMail, appUrl: string = APP_UR
   const host = mail.hostName ? `${mail.hostName} (${mail.hostEmail})` : mail.hostEmail;
   return composeMail({
     subject: `Accept the ${HOST_AGREEMENT_TITLE} for ${mail.legalCompanyName}`,
-    preheader: `${mail.hostName || mail.hostEmail} asked you to accept it on OpenBookings.`,
+    preheader: `${mail.hostName || mail.hostEmail} asked you to accept it on ${BRAND_NAME}.`,
     headline: "agreement-request",
     facts: [
       <>
-        The OpenBookings {HOST_AGREEMENT_TITLE} for <strong>{mail.legalCompanyName}</strong>
+        The {BRAND_NAME} {HOST_AGREEMENT_TITLE} for <strong>{mail.legalCompanyName}</strong>
       </>,
     ],
     button: { href: signRequestUrl(mail.token, appUrl), label: "Read and accept" },

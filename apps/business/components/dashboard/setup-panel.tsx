@@ -1,5 +1,6 @@
 "use client";
 
+import { SUPPORT_EMAIL } from "@openbookings/site-config";
 import { Check, ChevronRight, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ import { stillNeeded, type ChecklistRow, type GoLiveBlocker, type StripeState } 
 import { cn } from "@/lib/utils";
 import { runAction } from "@/lib/run-action";
 
-const SUPPORT_MAILTO = "mailto:support@openbookings.co";
+const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;
 
 /** What the Overview passes down: GoLiveState without the server-only bits. */
 export type SetupPanelData = {

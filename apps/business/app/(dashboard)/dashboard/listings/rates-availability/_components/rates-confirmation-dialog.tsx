@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { RATES_TAX_INCLUSIVE_STATEMENT } from "@openbookings/authz/rates-doc";
@@ -67,7 +68,7 @@ export function RatesConfirmationDialog({
           <DialogDescription>
             Guests pay the price you enter plus the tourist tax from your
             property&apos;s Tourist tax rules, shown as one all-in price.
-            OpenBookings adds nothing else, so the rate has to already include
+            {" "}{BRAND_NAME} adds nothing else, so the rate has to already include
             VAT and any other mandatory fees.
           </DialogDescription>
         </DialogHeader>
@@ -91,7 +92,7 @@ export function RatesConfirmationDialog({
           <p className="text-muted-foreground text-sm">
             {hasOrganisation
               ? "Prices cannot be changed until this is confirmed. Ask an owner or admin of your organisation to confirm it."
-              : "Prices cannot be changed until this is confirmed, and this property is not linked to an organisation yet, so nobody can confirm it. Please contact OpenBookings support."}
+              : `Prices cannot be changed until this is confirmed, and this property is not linked to an organisation yet, so nobody can confirm it. Please contact ${BRAND_NAME} support.`}
           </p>
         )}
 

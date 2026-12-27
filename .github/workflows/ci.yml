@@ -1131,3 +1131,14 @@ jobs:
           .github/scripts/prune-registry.sh openbookings-siteminder                        || failed=1
           .github/scripts/prune-registry.sh openbookings-invoice-job                       || failed=1
           exit "$failed"
+
+  # The images for people who run OpenBookings themselves. After the release,
+  # so they never hold one up, and a version that did not hold is not published.
+  self-host-images:
+    name: Self-host images
+    needs: [detect, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.detect.outputs.publish == 'true' }}
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/self-host-images.yml

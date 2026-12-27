@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { AGE_RANGES, type TouristTaxRule } from "@openbookings/pricing";
 import { formatCents, parseEuroInput } from "@openbookings/pricing/money";
@@ -124,7 +125,7 @@ export function ExampleCalculator({ rules, commissionRate, defaultArrival }: Exa
         <Row
           label={
             <span className="text-muted-foreground">
-              OpenBookings commission · {percent(commissionRate)} of the room price
+              {BRAND_NAME} commission · {percent(commissionRate)} of the room price
             </span>
           }
           value={`−${money(result.commissionCents)}`}
@@ -138,7 +139,7 @@ export function ExampleCalculator({ rules, commissionRate, defaultArrival }: Exa
 
       <p className="text-muted-foreground text-xs">
         Before Stripe&apos;s payment fees. The {money(result.touristTax.totalCents)} tourist tax is
-        yours to pay to your town; OpenBookings never takes commission on it.
+        yours to pay to your town; {BRAND_NAME} never takes commission on it.
       </p>
     </Card>
   );

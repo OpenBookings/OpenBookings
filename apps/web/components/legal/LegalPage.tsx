@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { BRAND_NAME, OPERATOR_LEGAL_URLS, SELF_HOSTED } from "@openbookings/site-config";
+import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
@@ -50,6 +51,7 @@ async function resolve({ locale, doc: slug, version }: Params) {
 }
 
 export async function generateLegalMetadata(params: Params): Promise<Metadata> {
+  if (SELF_HOSTED) return {};
   const resolved = await resolve(params);
   if (!resolved) return {};
 
@@ -68,7 +70,7 @@ export async function generateLegalMetadata(params: Params): Promise<Metadata> {
   const canonicalLocale = ownPage ? locale : doc.fallbackLocale;
 
   return {
-    title: `${title} | OpenBookings`,
+    title: `${title} | ${BRAND_NAME}`,
     alternates: {
       canonical: `/legal/${canonicalLocale}/${doc.slug}`,
       languages: Object.fromEntries(
@@ -106,7 +108,15 @@ function localisedMdxComponents(locale: LegalLocale): MDXComponents {
   };
 }
 
+/** These texts are OpenBookings B.V.'s. A self-hosted site sends people to its operator's own, or shows none. */
+function operatorDocument(slug: string): never {
+  const url = slug === "terms" || slug === "privacy" ? OPERATOR_LEGAL_URLS[slug] : undefined;
+  if (!url) notFound();
+  redirect(url);
+}
+
 export async function renderLegalPage(params: Params) {
+  if (SELF_HOSTED) operatorDocument(params.doc);
   const resolved = await resolve(params);
   if (!resolved) notFound();
 

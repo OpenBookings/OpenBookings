@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@openbookings/site-config";
 /**
  * The four onboarding steps, in order. Each is a page at /onboarding/<step>.
  * The old wizard's slugs (core-info, address, legal, stripe) redirect.
@@ -38,4 +39,4 @@ export const STEP_SUBTITLES: Record<OnboardingStep, string> = {
 };
 
 /** Where onboarding's "Email support" links go. */
-export const SUPPORT_MAILTO = "mailto:support@openbookings.co";
+export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;

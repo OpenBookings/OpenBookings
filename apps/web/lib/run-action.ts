@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { unstable_rethrow } from "next/navigation";
 
 /**
@@ -6,7 +7,7 @@ import { unstable_rethrow } from "next/navigation";
  * from the action's own validation errors, which the action returns itself.
  */
 export const CONNECTION_ERROR =
-  "We couldn't reach OpenBookings. Check your connection and try again. What you typed is still here.";
+  `We couldn't reach ${BRAND_NAME}. Check your connection and try again. What you typed is still here.`;
 
 export type ActionOutcome<T> =
   | { ok: true; value: T }

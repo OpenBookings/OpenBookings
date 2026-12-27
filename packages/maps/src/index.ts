@@ -1,3 +1,5 @@
+import { publicEnv } from "@openbookings/site-config";
+
 /**
  * The one place the map tile vendor is decided, shared by both apps. MapTiler
  * is the only vendor: when its configuration is missing the map shows a
@@ -15,11 +17,9 @@ export function maptilerStyleUrl(
   return `https://api.maptiler.com/maps/${encodeURIComponent(id)}/style.json?key=${encodeURIComponent(key)}`;
 }
 
-// Referenced as literal `process.env.NEXT_PUBLIC_*` so Next inlines them into
-// the client bundle; a dynamic lookup would be undefined in the browser.
 export const DEFAULT_MAP_STYLE = maptilerStyleUrl(
-  process.env.NEXT_PUBLIC_MAPTILER_STYLE_ID,
-  process.env.NEXT_PUBLIC_MAPTILER_API_KEY,
+  publicEnv("NEXT_PUBLIC_MAPTILER_STYLE_ID", process.env.NEXT_PUBLIC_MAPTILER_STYLE_ID),
+  publicEnv("NEXT_PUBLIC_MAPTILER_API_KEY", process.env.NEXT_PUBLIC_MAPTILER_API_KEY),
 );
 
 /**

@@ -1,3 +1,4 @@
+import { BRAND_NAME, SUPPORT_EMAIL } from "@openbookings/site-config";
 /**
  * Review and reply moderation: the rules, the deadline and the masking of
  * flagged text. Moderation is about the words only. The score is never part of
@@ -262,16 +263,16 @@ export type StatementOfReasons = {
 
 /** The way to object, the same everywhere (Terms 10.12, Host Agreement 6.5). */
 export const MODERATION_REDRESS =
-  "Think we got it wrong? Reply to our email, or write to support@openbookings.co, and a person will look at it again. If they agree, we put it back and tell you. You can also take the matter to court.";
+  `Think we got it wrong? Reply to our email, or write to ${SUPPORT_EMAIL}, and a person will look at it again. If they agree, we put it back and tell you. You can also take the matter to court.`;
 
-const NO_AUTOMATED_DECISION = "A person at OpenBookings decided to remove it. No automated means were used to make that decision.";
+const NO_AUTOMATED_DECISION = `A person at ${BRAND_NAME} decided to remove it. No automated means were used to make that decision.`;
 
 export function statementOfReasons(notice: AuthorNotice, noun: "review" | "reply" | "answer"): StatementOfReasons {
   const redress = MODERATION_REDRESS;
   switch (notice.state) {
     case "held":
       return {
-        restriction: `Held: your ${noun} isn't shown until a person at OpenBookings has checked it.${
+        restriction: `Held: your ${noun} isn't shown until a person at ${BRAND_NAME} has checked it.${
           notice.publishesAtDeadline
             ? ` If nobody has by the deadline, it is published with the flagged parts replaced by "${MASKED_TEXT}".`
             : ""

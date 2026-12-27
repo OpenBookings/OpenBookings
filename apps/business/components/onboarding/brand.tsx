@@ -1,7 +1,8 @@
+import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 
-const OPENBOOKINGS_MARK = "https://cdn.openbookings.co/Public/Openbookings-logo-v2.png";
+const OPENBOOKINGS_MARK = BRAND_LOGO_URL;
 
 /** The OpenBookings mark and name, top left of every onboarding screen. */
 export function OnboardingBrand({ className }: { className?: string }) {
@@ -16,7 +17,7 @@ export function OnboardingBrand({ className }: { className?: string }) {
         className="pointer-events-none h-6 w-auto"
         draggable={false}
       />
-      OpenBookings
+      {BRAND_NAME}
     </div>
   );
 }

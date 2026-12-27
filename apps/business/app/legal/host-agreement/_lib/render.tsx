@@ -1,6 +1,7 @@
+import { SELF_HOSTED } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_AGREEMENT_VERSION, hostAgreementUrl } from "@openbookings/authz/host-agreement";
 import { LegalDocument } from "@/components/legal/LegalDocument";
 import { getServerSession } from "@/lib/auth";
 import { getHostAgreementVersion } from "@/lib/legal/host-agreement";
@@ -24,6 +25,12 @@ export const hostAgreementMetadata: Metadata = {
 
 export async function renderHostAgreement(version: string, returnTo: string) {
   await requireBusinessSession(returnTo);
+
+  if (SELF_HOSTED) {
+    const url = hostAgreementUrl();
+    if (!url) notFound();
+    redirect(url);
+  }
 
   const entry = getHostAgreementVersion(version);
   if (!entry) notFound();

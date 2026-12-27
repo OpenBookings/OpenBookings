@@ -1,3 +1,4 @@
+import { BRAND_NAME, SUPPORT_EMAIL } from '@openbookings/site-config';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -23,7 +24,7 @@ const CLOSED: Record<string, string> = REVIEW_CLOSED_MESSAGES;
 /** When moderation has nothing to say (guestNotice): published as written or kept, or hidden. */
 const STATUS: Record<string, string> = {
   published: 'Posted on the property page.',
-  hidden: 'Hidden by OpenBookings. Email support@openbookings.co to object.',
+  hidden: `Hidden by ${BRAND_NAME}. Email ${SUPPORT_EMAIL} to object.`,
 };
 
 /**

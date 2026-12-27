@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { z } from "zod";
 import { EU_COUNTRY_CODES } from "@openbookings/billing/vat";
 import {
@@ -284,7 +285,7 @@ const euCountry = (label: string) =>
     .trim()
     .min(1, `${label} is required`)
     .transform((v) => v.toUpperCase())
-    .refine((v) => EU_COUNTRY_CODES.includes(v), "OpenBookings is for companies and hotels in the EU");
+    .refine((v) => EU_COUNTRY_CODES.includes(v), `${BRAND_NAME} is for companies and hotels in the EU`);
 
 const coordinates = z
   .tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])

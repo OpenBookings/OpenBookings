@@ -24,7 +24,7 @@
  * Turnstile has no reCAPTCHA-style score: the answer is a boolean.
  */
 
-import type { TurnstileAction } from './actions';
+import { turnstileDisabled, type TurnstileAction } from './actions';
 
 export { TURNSTILE_ACTIONS, type TurnstileAction } from './actions';
 
@@ -79,6 +79,10 @@ export type TurnstileDeps = {
  *   refused       Cloudflare, the action or the hostname said no
  *   unavailable   Cloudflare didn't give an answer we could read
  *   unconfigured  this deployment has no secret, a wrong one, or no approved hostnames
+ *
+ * A self-hosted site can go without the check, but only by saying so
+ * (NEXT_PUBLIC_TURNSTILE_DISABLED): then every request passes. Forgotten keys
+ * stay `unconfigured`, which refuses.
  */
 export type TurnstileOutcome = 'passed' | 'missing' | 'refused' | 'unavailable' | 'unconfigured';
 
@@ -116,6 +120,7 @@ export async function checkTurnstile(
   action: TurnstileAction,
   deps: TurnstileDeps = {}
 ): Promise<TurnstileOutcome> {
+  if (turnstileDisabled()) return 'passed';
   const secret = 'secret' in deps ? deps.secret : process.env.TURNSTILE_SECRET;
   const hostnames = expectedHostnames('hostnames' in deps ? deps.hostnames : process.env.TURNSTILE_HOSTNAMES);
   const fetchFn = deps.fetchFn ?? fetch;

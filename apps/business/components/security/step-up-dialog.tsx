@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
@@ -164,7 +165,7 @@ function StepUpBody({
               <label htmlFor="step-up-code" className="text-sm text-muted-foreground">
                 {mode === "totp"
                   ? "Enter the 6-digit code from your authenticator app"
-                  : "Enter one of your authenticator app's recovery codes (not an OpenBookings backup code). Each one works once."}
+                  : `Enter one of your authenticator app's recovery codes (not an ${BRAND_NAME} backup code). Each one works once.`}
               </label>
               <div className="flex gap-2">
                 <Input

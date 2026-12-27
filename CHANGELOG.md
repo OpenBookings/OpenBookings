@@ -26,6 +26,10 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - Addresses our email provider no longer delivers to (after a bounce or a spam complaint) are known to
   the apps through `/api/lettermint/webhook`, stored as hashes in `email_suppressions`. Both sign-in
   forms say so instead of "check your inbox", and the team page marks an invitation "Not delivered".
+- `self-host/`: run your own platform with Docker. `./setup.sh` asks for your domains, Stripe and mail
+  server and starts everything; `./setup.sh --demo` tries it on your computer. Your own name, logo,
+  legal documents and commission rate are settings.
+- `EMAIL_TRANSPORT=smtp`, to send email through any mail server.
 - Self-hosting documentation, organised as tutorials, how-to guides, reference and explanation.
 - Docs site: a changelog for hosts at `/changelog`, with the newest entries on the home page. Each
   pull request has a `## Release note` (a title and text for hosts, or `None`), checked by the

@@ -1,5 +1,6 @@
 "use client";
 
+import { publicEnv } from "@openbookings/site-config";
 import * as React from "react";
 import { BuildingIcon, CheckIcon, MapPinIcon, PencilIcon, SearchIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { AlertDescription } from "@/components/ui/alert";
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { searchProperty, type AddressCandidate, type AddressFields } from "../_lib/address-lookup";
 import { COUNTRIES, countryName } from "../_lib/countries";
 
-const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_API_KEY ?? "";
+const MAPTILER_KEY = publicEnv("NEXT_PUBLIC_MAPTILER_API_KEY", process.env.NEXT_PUBLIC_MAPTILER_API_KEY) ?? "";
 const SEARCH_DEBOUNCE_MS = 400;
 
 export type AddressValue = AddressFields & { addressLine2: string };

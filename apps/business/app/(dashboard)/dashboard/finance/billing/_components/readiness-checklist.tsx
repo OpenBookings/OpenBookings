@@ -1,3 +1,4 @@
+import { SUPPORT_EMAIL } from "@openbookings/site-config";
 import { Check, Circle } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ReadinessItem } from "@openbookings/billing/readiness";
@@ -16,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 function fixLink(item: ReadinessItem, propertyId: string): string {
   switch (item) {
     case "stripe_account":
-      return "mailto:support@openbookings.co?subject=Connect%20Stripe";
+      return `mailto:${SUPPORT_EMAIL}?subject=Connect%20Stripe`;
     case "stripe_charges":
       return STRIPE_DASHBOARD_URL;
     case "rates_confirmed":

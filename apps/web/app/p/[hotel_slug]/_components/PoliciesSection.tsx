@@ -1,3 +1,4 @@
+import { BRAND_NAME, WEB_URL } from "@openbookings/site-config";
 import { cdnImageUrl } from "@openbookings/images";
 import {
   LogIn, LogOut, Clock, XCircle, CreditCard, Baby, BedDouble, AlertCircle, Dog, Info,
@@ -236,7 +237,7 @@ export function PoliciesSection({
           <div className={finePrint.length > 0 ? "border-t border-white/6 mt-6 pt-6" : ""}>
             <p className="text-xs uppercase tracking-[0.18em] text-white/50 mb-3">Legal information</p>
             <p className="text-sm text-white/60 leading-relaxed">
-              OpenBookings acts as Online Travel Agent and payment intermediary on behalf of{" "}
+              {BRAND_NAME} acts as Online Travel Agent and payment intermediary on behalf of{" "}
               {legalName}.
               <br />
               Your reservation is a direct contract with {legalName}.{" "}
@@ -246,7 +247,7 @@ export function PoliciesSection({
 
           <div className="border-t border-white/6 mt-6 pt-5">
             <a
-              href="https://openbookings.co"
+              href={WEB_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="text-sm text-white/45 hover:text-white/70 transition-colors underline underline-offset-3 decoration-white/20 hover:decoration-white/45"
