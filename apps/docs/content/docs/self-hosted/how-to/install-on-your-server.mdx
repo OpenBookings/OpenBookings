@@ -1,0 +1,122 @@
+---
+title: Install on your own server
+description: Try OpenBookings on your computer, or run your own booking platform with Docker.
+---
+
+One script starts everything: the guest site, the host dashboard, the database, photo storage, the
+scheduled jobs and HTTPS.
+
+## Try it on your computer
+
+You need [Docker](https://docs.docker.com/engine/install/) with Compose, and about 2 GB of free memory.
+
+```bash
+curl -fsSL https://github.com/OpenBookings/OpenBookings/releases/latest/download/self-host.tar.gz | tar xz
+cd openbookings
+./setup.sh --demo
+```
+
+The script prints the addresses. Every email the demo sends, sign-in links included, arrives in its
+own inbox at `http://localhost:8025`. The sample hotels and accounts are described in
+[Test data](/self-hosted/reference/test-data). Use Chrome or Firefox: Safari doesn't keep you signed in
+on `http://*.localhost`.
+
+To book a room as well, give the demo a Stripe test account and a connected account that can take
+charges ([Take a test payment](/self-hosted/how-to/take-a-test-payment)):
+
+```bash
+STRIPE_SECRET_KEY=sk_test_... \
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_... \
+STRIPE_CONNECT_ACCOUNT_ID=acct_... ./setup.sh --demo
+```
+
+Remove the demo and its data with `docker compose down --volumes` and delete `.env`.
+
+## Run your own platform
+
+### What you need
+
+- A server with Docker, 4 GB of memory, and ports 80 and 443 free.
+- Two domain names that point to it: one for guests, one for hosts.
+- A Stripe account with [Connect](https://dashboard.stripe.com/connect) switched on. Every hotel gets
+  its own connected account.
+- A mail server that sends your email (SMTP).
+- Your own terms, privacy policy and agreement with hosts, published somewhere. The ones in this
+  repository are OpenBookings B.V.'s and are never shown on your site.
+- Your own name and logo. See the
+  [trademark policy](https://github.com/OpenBookings/OpenBookings/blob/main/TRADEMARKS.md).
+
+### Install
+
+```bash
+curl -fsSL https://github.com/OpenBookings/OpenBookings/releases/latest/download/self-host.tar.gz | tar xz
+cd openbookings
+./setup.sh
+```
+
+The script asks for the above, makes the passwords, adds the webhooks to Stripe and starts the sites.
+HTTPS certificates are requested on the first visit and renewed for you.
+
+Then sign in on the host dashboard and add the first hotel.
+
+### Settings
+
+Everything is in `.env`. After a change, run `./setup.sh` again. Useful additions, all in the
+[environment variables reference](/self-hosted/reference/environment-variables):
+
+- **Bot protection.** It is off after installing. For a public site, create a Cloudflare Turnstile
+  widget, set `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` and `TURNSTILE_HOSTNAMES`, and
+  remove `NEXT_PUBLIC_TURNSTILE_DISABLED`.
+- **Maps.** `NEXT_PUBLIC_MAPTILER_API_KEY` and `NEXT_PUBLIC_MAPTILER_STYLE_ID`.
+- **Your look.** `NEXT_PUBLIC_BRAND_LOGO_URL` and `NEXT_PUBLIC_BACKDROP_URL` (the background photo).
+
+## Upgrade
+
+Make a backup first. Then, in the folder that contains `openbookings`, download again and start:
+
+```bash
+curl -fsSL https://github.com/OpenBookings/OpenBookings/releases/latest/download/self-host.tar.gz | tar xz
+cd openbookings
+./setup.sh
+```
+
+Your settings and data stay, and the database is upgraded before the new version starts. Every
+[release](https://github.com/OpenBookings/OpenBookings/releases) has its own `self-host.tar.gz`.
+Going back to an older version is only safe with the backup from before the upgrade.
+
+## Back up
+
+Keep three things, off the server: the database, the photos and `.env`.
+
+```bash
+docker compose exec -T postgres pg_dump -U openbookings -Fc openbookings > database.dump
+docker compose exec -T storage tar c -C /data . > photos.tar
+cp .env env.backup
+```
+
+To restore on a new server, download the same version, put `.env`, `database.dump` and `photos.tar` in
+`openbookings` and run there:
+
+```bash
+docker compose run --rm setup
+docker compose exec -T postgres pg_restore -U openbookings -d openbookings --clean --if-exists --single-transaction < database.dump
+docker compose exec -T storage tar x -C /data < photos.tar
+docker compose restart storage
+./setup.sh
+```
+
+## What isn't included
+
+- **Commission invoices.** The commission is taken in Stripe, but the monthly invoice to each hotel
+  is not made: the [invoice job](/self-hosted/how-to/schedule-the-background-jobs#the-monthly-invoice-job)
+  assumes a Dutch company.
+- **The admin console, live messages, the support assistant and SiteMinder.** Messages between guests
+  and hosts work, and appear when the page checks for new ones.
+- **Smaller versions of photos.** Photos are served as they were uploaded.
+- **Automatic review checks**, unless you add a Mistral key. Without one, a review waits up to 72 hours.
+
+## Build the images yourself
+
+In a clone of the repository, `self-host/setup.sh --build` builds them from your copy of the code
+instead of downloading them. If you changed the code, set `NEXT_PUBLIC_SOURCE_CODE_URL` to where your
+version is published: the AGPL asks you to offer it to your visitors.

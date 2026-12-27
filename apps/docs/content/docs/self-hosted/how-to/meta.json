@@ -1,6 +1,7 @@
 {
   "title": "How-to guides",
   "pages": [
+    "install-on-your-server",
     "reset-the-test-database",
     "sign-in-without-email",
     "take-a-test-payment",

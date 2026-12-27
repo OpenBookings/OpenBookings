@@ -28,9 +28,23 @@ A [Turborepo](https://turborepo.com) monorepo, run with [Bun](https://bun.sh).
 | `apps/siteminder` | The optional SiteMinder channel-manager app | 3006 |
 | `apps/invoice-job` | The monthly commission-invoice job (a Bun CLI) | — |
 | `packages/*` | Shared code: `db`, `auth`, `authz`, `billing`, `pricing`, `stripe`, `mailing`, `messaging`, … | — |
+| `self-host/` | Docker setup for running your own platform | — |
 | `testing/` | A local Postgres, a schema snapshot and seed data for trying the apps | 5433 |
 
-## Quick start
+## Run it yourself
+
+With Docker, on your computer with sample hotels:
+
+```bash
+curl -fsSL https://github.com/OpenBookings/OpenBookings/releases/latest/download/self-host.tar.gz | tar xz
+cd openbookings
+./setup.sh --demo
+```
+
+Without `--demo` it sets up your own platform on your own domains. See
+[Install on your own server](./apps/docs/content/docs/self-hosted/how-to/install-on-your-server.mdx).
+
+## Quick start for development
 
 You need [Bun](https://bun.sh) 1.3, Node.js 26.12 or newer, and Docker.
 
