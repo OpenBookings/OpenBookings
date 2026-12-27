@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Building2, Server } from 'lucide-react';
-import { InkField } from '@/components/ink-field';
+import { ASCIIWake } from '@/components/ascii-wake';
 import { LatestChanges } from '@/components/changelog';
 import { changelogEntries, getChangelog } from '@/lib/changelog';
 
@@ -31,25 +31,9 @@ export default async function HomePage() {
 
   return (
     <main className="flex flex-1 flex-col">
-      <section className="relative isolate flex min-h-[min(84vh,46rem)] items-end overflow-hidden">
-        <InkField
-          className="ink-canvas pointer-events-none absolute inset-0 size-full"
-          speed={1.0}
-          cursorInfluence={0.55}
-          width={0.5}
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: [
-              'linear-gradient(103deg, var(--color-fd-background) 0%, var(--color-fd-background) 46%, color-mix(in oklab, var(--color-fd-background) 70%, transparent) 60%, transparent 82%)',
-              'linear-gradient(to top, var(--color-fd-background) 0%, transparent 34%)',
-            ].join(', '),
-          }}
-        />
-
-        <div className="relative mx-auto w-full max-w-6xl px-6 pt-40 pb-20 md:pb-28">
+      <section className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-6 pt-16 pb-20 md:min-h-[min(84vh,46rem)] md:flex-row md:items-center md:justify-between md:pb-16">
+        <ASCIIWake className="-ml-5 w-52 shrink-0 md:order-last md:-mr-8 md:ml-0 md:w-[min(42%,28rem)]" />
+        <div>
           <p className="font-body text-fd-foreground/70 text-xs tracking-[0.22em] uppercase">
             OpenBookings · Documentation
           </p>
