@@ -27,10 +27,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.30",
+    "@better-auth/passkey": "1.7.32",
     "@openbookings/authz": "workspace:*",
     "@openbookings/mode": "workspace:*",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.32",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
