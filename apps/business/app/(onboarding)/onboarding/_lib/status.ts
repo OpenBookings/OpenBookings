@@ -1,4 +1,5 @@
 import { queryOne } from "@openbookings/db";
+import { currentLegal, type InForce } from "@openbookings/site-config/legal";
 import { retrieveConnectAccount } from "@openbookings/stripe";
 import { getOnboardingFacts, isFormerOwner } from "@/lib/onboarding-facts";
 import { summariseStripeAccount, type StripeAccountSummary } from "@/lib/stripe-readiness";
@@ -18,6 +19,8 @@ export interface OnboardingRow {
    * migration 0072 removes them).
    */
   wizardFinished: boolean;
+  /** The Host Agreement in force, or null when that can't be told. */
+  agreement: InForce | null;
 }
 
 /** What the onboarding pages need to route a user. */
@@ -39,7 +42,7 @@ export interface OnboardingStatus {
 /** The user's wizard row and the facts around it. */
 export async function getOnboardingContext(userId: string): Promise<OnboardingContext> {
   const facts = await getOnboardingFacts(userId);
-  const [row, formerOwner] = await Promise.all([
+  const [row, formerOwner, agreement] = await Promise.all([
     facts.wizard
       ? queryOne<{ step_data: OnboardingStepData | null; sign_request_open: boolean }>(
           `SELECT ho.step_data,
@@ -53,6 +56,7 @@ export async function getOnboardingContext(userId: string): Promise<OnboardingCo
       : null,
     // Only matters without a wizard row and without a completed organisation.
     facts.wizard || facts.hasCompletedOrg ? false : isFormerOwner(userId),
+    facts.wizard ? currentLegal("host-agreement") : null,
   ]);
   return {
     row: facts.wizard
@@ -62,6 +66,7 @@ export async function getOnboardingContext(userId: string): Promise<OnboardingCo
           step_data: row?.step_data ?? {},
           signRequestOpen: row?.sign_request_open ?? false,
           wizardFinished: facts.wizard.finished,
+          agreement,
         }
       : null,
     hasCompletedOrg: facts.hasCompletedOrg,
@@ -73,6 +78,7 @@ export async function getOnboardingContext(userId: string): Promise<OnboardingCo
 export function rowProgress(row: OnboardingRow, detailsSubmitted?: boolean | null): OnboardingProgress {
   return deriveProgress({
     stepData: row.step_data,
+    agreement: row.agreement,
     completedSteps: row.completed_steps,
     signRequestOpen: row.signRequestOpen,
     detailsSubmitted,

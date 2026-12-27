@@ -676,6 +676,7 @@ jobs:
             # gets both because the two apps link at each other.
             NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
             NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
+            NEXT_PUBLIC_LEGAL_SITE_URL=${{ vars.NEXT_PUBLIC_LEGAL_SITE_URL }}
 
             # App specific Args
             NEXT_PUBLIC_REALTIME_WORKER_URL=${{ vars.NEXT_PUBLIC_BUSINESS_REALTIME_WORKER_URL }}

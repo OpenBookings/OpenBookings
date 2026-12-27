@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-onboarding";
-import { currentHostAgreement } from "@/lib/legal/host-agreement";
 import { loadSignRequestByToken } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { OnboardingBrand } from "@/components/onboarding/brand";
-import { AgreementDocument } from "@/app/(onboarding)/onboarding/_components/agreement-document";
-import { agreementMdxComponents } from "@/app/(onboarding)/onboarding/_components/agreement-mdx";
+import { AgreementText } from "@/app/(onboarding)/onboarding/_components/agreement-text";
 import { AgreementColumns, InShort } from "@/app/(onboarding)/onboarding/_components/agreement-parts";
 import { SignerAccept } from "./client";
 
@@ -32,7 +30,8 @@ type Props = { params: Promise<{ token: string }> };
  */
 export default async function SignPage({ params }: Props) {
   const { token } = await params;
-  const request = await loadSignRequestByToken(signRequestDeps(), token);
+  const deps = signRequestDeps();
+  const request = await loadSignRequestByToken(deps, token);
 
   if (!request) {
     return (
@@ -45,34 +44,31 @@ export default async function SignPage({ params }: Props) {
     );
   }
 
-  const entry = currentHostAgreement();
-  const { default: Body } = await entry.load();
+  const agreement = await deps.agreement();
 
   return (
     <Frame>
       <div className="grid gap-2.5">
         <h1 className="font-serif text-[30px] leading-[1.1] md:text-[38px]">Host Agreement</h1>
         <p className="text-[15px] text-muted-foreground">
-          You&apos;re accepting for {request.legalCompanyName}, asked by {request.hostName}. Version {entry.version}.
+          You&apos;re accepting for {request.legalCompanyName}, asked by {request.hostName}.{agreement ? ` Version ${agreement.version}.` : null}
         </p>
       </div>
       <AgreementColumns
-        document={
-          <AgreementDocument>
-            <Body components={agreementMdxComponents} />
-          </AgreementDocument>
-        }
+        document={<AgreementText agreement={agreement} />}
         side={
-          <>
-            {entry.inShort?.length ? <InShort lines={entry.inShort} /> : null}
-            <SignerAccept
-              token={token}
-              version={entry.version}
-              signer={{ name: request.signerName, role: request.signerRole }}
-              company={request.legalCompanyName}
-              hostName={request.hostName}
-            />
-          </>
+          agreement ? (
+            <>
+              {agreement.inShort.length > 0 ? <InShort lines={agreement.inShort} /> : null}
+              <SignerAccept
+                token={token}
+                version={agreement.version}
+                signer={{ name: request.signerName, role: request.signerRole }}
+                company={request.legalCompanyName}
+                hostName={request.hostName}
+              />
+            </>
+          ) : null
         }
       />
     </Frame>

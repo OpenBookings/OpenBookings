@@ -1,4 +1,3 @@
-import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import type { LegalNBoringData } from "@/app/(onboarding)/onboarding/_lib/step-data";
 
 /** A query runner: the pool's `query`, or a transaction client's. */
@@ -11,7 +10,7 @@ export type RunQuery = <T = unknown>(text: string, values?: unknown[]) => Promis
  *
  * Callers decide first (decideHostAgreementSignature) on a read of the row;
  * the read and this write are not one statement. The WHERE makes the write
- * itself refuse to replace an acceptance of the current version that landed in
+ * itself refuse to replace an acceptance of the same version that landed in
  * between (a double click from two tabs, or the host and their signer at the
  * same moment). Returns whether this write recorded the acceptance.
  */
@@ -31,7 +30,7 @@ export async function writeAgreementRecord(
        step_data = host_onboarding.step_data || $2::jsonb
      WHERE host_onboarding.step_data #>> '{legal-n-boring,hostAgreement,docId}' IS DISTINCT FROM $3
      RETURNING user_id`,
-    [userId, JSON.stringify({ "legal-n-boring": legal }), HOST_AGREEMENT_DOC_ID],
+    [userId, JSON.stringify({ "legal-n-boring": legal }), legal.hostAgreement?.docId],
   );
   return written.length > 0;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 import { formatAcceptedAt, renderAgreementCopy, sendAgreementCopy, type AgreementCopyRecord } from "./host-agreement-copy";
 
 type Sent = Record<string, unknown[]>;
@@ -22,7 +23,8 @@ function fakeClient(sent: Sent[]) {
 const record: AgreementCopyRecord = {
   signedAt: "2026-12-11T14:32:05.000Z",
   signerIp: "203.0.113.7",
-  version: "1.6",
+  version: "2.0",
+  documentUrl: AGREEMENT.url,
   signerName: "Jane <b>de Vries</b>",
   signerRole: "General manager",
   signerEmail: "jane@example.test",
@@ -33,7 +35,7 @@ const input = { record, legalCompanyName: `De "Gouden" Leeuw <Hotels> B.V.`, cop
 describe("renderAgreementCopy", () => {
   test("the subject names the version and the company", async () => {
     expect((await renderAgreementCopy(input, "https://b.example.test")).subject).toBe(
-      `Your copy of the Host Agreement 1.6 for De "Gouden" Leeuw <Hotels> B.V.`,
+      `Your copy of the Host Agreement 2.0 for De "Gouden" Leeuw <Hotels> B.V.`,
     );
   });
 
@@ -46,20 +48,19 @@ describe("renderAgreementCopy", () => {
     expect(html).toContain("11 Dec 2026, 14:32 UTC");
     expect(html).toContain("203.0.113.7");
     expect(html).toContain("In the OpenBookings business portal");
-    expect(html).toContain("https://b.example.test/legal/host-agreement/v/1.6");
+    expect(html).toContain(AGREEMENT.url);
   });
 
   test("the full text is attached as an HTML file named after the version", async () => {
     const { attachment } = await renderAgreementCopy(input);
-    expect(attachment.filename).toBe("host-agreement-v1.6.html");
-    expect(attachment.contentType).toBe("text/html");
-    expect(Buffer.from(attachment.content, "base64").toString("utf8")).toBe(input.copyHtml);
+    expect(attachment!.filename).toBe("host-agreement-v2.0.html");
+    expect(attachment!.contentType).toBe("text/html");
+    expect(Buffer.from(attachment!.content, "base64").toString("utf8")).toBe(input.copyHtml);
   });
 
-  test("someone who accepted through a link is told so, and not sent to a portal they can't open", async () => {
+  test("someone who accepted through a link is told so", async () => {
     const { html } = await renderAgreementCopy({ ...input, record: { ...record, signedVia: "link" } }, "https://b.example.test");
     expect(html).toContain("Through a personal link the host sent");
-    expect(html).not.toContain("/legal/host-agreement/v/1.6");
   });
 
   test("no tracking pixel", async () => {
@@ -74,36 +75,65 @@ describe("formatAcceptedAt", () => {
 });
 
 describe("sendAgreementCopy", () => {
-  test("sends one email per address, from legal@, with the attachment", async () => {
+  const send = { record, legalCompanyName: "Acme", to: ["host@example.test"], copyUrl: AGREEMENT.copyUrl };
+  const answers = (...statuses: number[]) => {
+    const asked: string[] = [];
+    const fetch = (async (url: string) => {
+      asked.push(url);
+      return new Response("<p>text</p>", { status: statuses[asked.length - 1] });
+    }) as unknown as typeof globalThis.fetch;
+    return { fetch, asked };
+  };
+
+  test("sends one email per address, from legal@, with the text attached", async () => {
     const sent: Sent[] = [];
-    const ok = await sendAgreementCopy(
-      { record, legalCompanyName: "Acme", to: ["host@example.test", "HOST@example.test", "signer@example.test"] },
-      { getClient: fakeClient(sent), loadCopy: async () => "<p>text</p>" },
-    );
-    expect(ok).toBe(true);
+    const { fetch, asked } = answers(200);
+    const to = ["host@example.test", "HOST@example.test", "signer@example.test"];
+    expect(await sendAgreementCopy({ ...send, to }, { getClient: fakeClient(sent), fetch })).toBe(true);
+    expect(asked).toEqual([AGREEMENT.copyUrl!]);
     expect(sent.map((m) => m.to?.[0])).toEqual(["host@example.test", "signer@example.test"]);
     expect(String(sent[0]!.from?.[0])).toMatch(/^OpenBookings Legal <legal@/);
-    expect(sent[0]!.attach?.[0]).toMatchObject({ filename: "host-agreement-v1.6.html", contentType: "text/html" });
+    expect(sent[0]!.attach?.[0]).toMatchObject({
+      filename: "host-agreement-v2.0.html",
+      contentType: "text/html",
+      content: Buffer.from("<p>text</p>").toString("base64"),
+    });
   });
 
-  test("never throws: a failed send or a missing copy is logged and reported", async () => {
+  test("a failed fetch is tried once more", async () => {
+    const sent: Sent[] = [];
+    const { fetch, asked } = answers(503, 200);
+    await sendAgreementCopy(send, { getClient: fakeClient(sent), fetch });
+    expect(asked).toHaveLength(2);
+    expect(sent[0]!.attach).toBeDefined();
+  });
+
+  test("when the copy can't be fetched twice, the email still goes out with a link", async () => {
+    const sent: Sent[] = [];
     const errors: unknown[] = [];
-    const log = (_m: string, d: unknown) => errors.push(d);
-    expect(
-      await sendAgreementCopy({ record, legalCompanyName: "Acme", to: ["a@example.test"] }, { loadCopy: async () => null, log }),
-    ).toBe(false);
-    expect(
-      await sendAgreementCopy(
-        { record, legalCompanyName: "Acme", to: ["a@example.test"] },
-        {
-          loadCopy: async () => "<p>text</p>",
-          getClient: () => {
-            throw new Error("no transport");
-          },
-          log,
-        },
-      ),
-    ).toBe(false);
-    expect(errors).toHaveLength(2);
+    const { fetch, asked } = answers(503, 503);
+    expect(await sendAgreementCopy(send, { getClient: fakeClient(sent), fetch, log: (_m, d) => errors.push(d) })).toBe(true);
+    expect(asked).toHaveLength(2);
+    expect(sent[0]!.attach).toBeUndefined();
+    expect(String(sent[0]!.html?.[0])).toContain(AGREEMENT.url);
+    expect(String(sent[0]!.html?.[0])).not.toContain("attached");
+    expect(errors).toHaveLength(1);
+  });
+
+  test("an operator's own agreement is linked, and nothing is fetched", async () => {
+    const sent: Sent[] = [];
+    const { fetch, asked } = answers();
+    expect(await sendAgreementCopy({ ...send, copyUrl: null }, { getClient: fakeClient(sent), fetch })).toBe(true);
+    expect(asked).toEqual([]);
+    expect(sent[0]!.attach).toBeUndefined();
+  });
+
+  test("never throws: a failed send is logged and reported", async () => {
+    const errors: unknown[] = [];
+    const getClient = () => {
+      throw new Error("no transport");
+    };
+    expect(await sendAgreementCopy(send, { getClient, fetch: answers(200).fetch, log: (_m, d) => errors.push(d) })).toBe(false);
+    expect(errors).toHaveLength(1);
   });
 });

@@ -22,6 +22,11 @@ const CHATWOOT_CONNECT = chatwootOrigin ? ` ${chatwootOrigin.replace(/^http/, "w
 // Cloudflare Turnstile on the sign-in form: a script, and an iframe for the challenge.
 const TURNSTILE_SRC = "https://challenges.cloudflare.com";
 
+// The Host Agreement is shown in a frame from the legal site.
+const LEGAL_FRAME = process.env.NEXT_PUBLIC_LEGAL_SITE_URL
+  ? ` ${new URL(process.env.NEXT_PUBLIC_LEGAL_SITE_URL).origin}`
+  : "";
+
 // The R2 host in connect-src is wildcarded over its first label because the
 // S3 SDK signs virtual-hosted-style URLs, so browser uploads go to
 // `<bucket>.<account>.eu.r2.cloudflarestorage.com`, not to the bare R2_ENDPOINT
@@ -41,7 +46,7 @@ const ContentSecurityPolicy = `
   base-uri 'self';
   form-action 'self';
   upgrade-insecure-requests; block-all-mixed-content;
-  frame-src 'self' https://connect-js.stripe.com https://js.stripe.com ${TURNSTILE_SRC};
+  frame-src 'self' https://connect-js.stripe.com https://js.stripe.com ${TURNSTILE_SRC}${LEGAL_FRAME};
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client, type PoolClient } from "pg";
-import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 import { applyPendingMigrations } from "@openbookings/db/testing";
 import { CONNECT_OWNER_METADATA_KEY } from "@openbookings/stripe";
 import { completeOnboardingFor, type CompleteOnboardingDeps } from "./complete";
@@ -11,8 +11,8 @@ const describeWithDb = connectionString ? describe : describe.skip;
 const agreement = {
   signedAt: "2026-12-11T10:00:00.000Z",
   signerIp: "198.51.100.9",
-  docId: HOST_AGREEMENT_DOC_ID,
-  version: HOST_AGREEMENT_VERSION,
+  docId: AGREEMENT.docId,
+  version: AGREEMENT.version,
   documentUrl: "/legal/host-agreement/v/x",
   signerName: "Dirk Director",
   signerRole: "Director",
@@ -51,6 +51,7 @@ describeWithDb("completeOnboardingFor against Postgres", () => {
         throw error;
       }
     },
+    agreement: AGREEMENT,
     retrieveAccount: async (id: string) => ({ id, ...account }) as never,
   });
 
@@ -124,7 +125,7 @@ describeWithDb("completeOnboardingFor against Postgres", () => {
     const consent = await db.query(
       `SELECT signer_full_name, signer_email, signed_via, signer_ip, document_url, signed_by_user_id
          FROM org_consent WHERE organization_id = $1 AND doc_id = $2`,
-      [orgId, HOST_AGREEMENT_DOC_ID],
+      [orgId, AGREEMENT.docId],
     );
     expect(consent.rows).toEqual([
       {
@@ -202,6 +203,11 @@ describeWithDb("completeOnboardingFor against Postgres", () => {
     const h = await host({ "legal-n-boring": {} });
     expect(await completeOnboardingFor(deps(), h)).toEqual({ ok: false, reason: "agreement" });
     expect(await wizardRow(h.id)).toBe(1);
+  });
+
+  test("a host who accepted can finish while the legal site can't be reached", async () => {
+    const h = await host();
+    expect((await completeOnboardingFor({ ...deps(), agreement: null }, h)).ok).toBe(true);
   });
 
   test("refused while the agreement waits for someone else", async () => {

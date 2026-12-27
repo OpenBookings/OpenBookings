@@ -1,20 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mockModules } from "@/lib/mock-modules";
+import type { InForce } from "@openbookings/site-config/legal";
+import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 
 let request: unknown = null;
+let agreement: InForce | null = AGREEMENT;
 
 await mockModules(import.meta.dir, {
-  // The text is MDX, which only Next compiles; a stub stands in.
-  "@/lib/legal/host-agreement": () => ({
-    currentHostAgreement: () => ({
-      version: "1.6",
-      inShort: ["Guests pay you directly", "4.5% of the room price incl. VAT", "Never on tourist tax", "Ranked by price, nothing for sale"],
-      load: async () => ({ default: () => "AGREEMENT-TEXT", title: "Host Agreement" }),
-    }),
-  }),
   "@/lib/onboarding/sign-requests": () => ({ loadSignRequestByToken: async () => request }),
-  "@/lib/onboarding/sign-request-deps": () => ({ signRequestDeps: () => ({}) }),
+  "@/lib/onboarding/sign-request-deps": () => ({ signRequestDeps: () => ({ agreement: async () => agreement }) }),
   "./actions": () => ({ acceptAsSigner: async () => ({ ok: true }) }),
 });
 
@@ -24,6 +19,7 @@ const page = async () => renderToStaticMarkup(await SignPage({ params: Promise.r
 
 beforeEach(() => {
   request = null;
+  agreement = AGREEMENT;
 });
 
 describe("the signer's page", () => {
@@ -32,13 +28,14 @@ describe("the signer's page", () => {
       signerName: "Piet Bakker",
       signerRole: "Director",
       legalCompanyName: "De Gouden Leeuw Hotels B.V.",
-      docId: "host-agreement@1.6",
+      docId: AGREEMENT.docId,
       hostName: "Jane de Vries",
       expiresAt: new Date("2026-12-25T10:00:00Z"),
     };
-    const shown = text(await page());
+    const html = await page();
+    const shown = text(html);
     expect(shown).toContain("You're accepting for De Gouden Leeuw Hotels B.V., asked by Jane de Vries.");
-    expect(shown).toContain("AGREEMENT-TEXT");
+    expect(html).toContain(`<iframe title="Host Agreement" src="${AGREEMENT.copyUrl}"`);
     expect(shown).toContain("In short");
     expect(shown).toContain("Piet Bakker , Director for De Gouden Leeuw Hotels B.V.");
     expect(shown).toContain("I'm authorised to sign");
@@ -48,10 +45,11 @@ describe("the signer's page", () => {
   });
 
   test("an unknown, used or expired link says only that", async () => {
-    const shown = text(await page());
+    const html = await page();
+    const shown = text(html);
     expect(shown).toContain("This link has expired");
     expect(shown).toContain("Ask the person who sent it to send a new one.");
-    expect(shown).not.toContain("AGREEMENT-TEXT");
+    expect(html).not.toContain("<iframe");
   });
 
   test("never indexed", () => {

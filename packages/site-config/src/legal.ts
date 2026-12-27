@@ -1,5 +1,3 @@
-import { publicEnv } from "./public-env";
-
 /** The legal documents OpenBookings publishes, by their address on the legal site (apps/legal). */
 export const LEGAL_SLUGS = ["terms", "privacy", "host-agreement", "host-privacy"] as const;
 export type LegalSlug = (typeof LEGAL_SLUGS)[number];
@@ -24,11 +22,11 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** Spelled out because Next only writes a public setting into the build where it sees its full name. */
 const settings = (): Env => ({
-  NEXT_PUBLIC_LEGAL_SITE_URL: publicEnv("NEXT_PUBLIC_LEGAL_SITE_URL", process.env.NEXT_PUBLIC_LEGAL_SITE_URL),
-  NEXT_PUBLIC_TERMS_URL: publicEnv("NEXT_PUBLIC_TERMS_URL", process.env.NEXT_PUBLIC_TERMS_URL),
-  NEXT_PUBLIC_PRIVACY_URL: publicEnv("NEXT_PUBLIC_PRIVACY_URL", process.env.NEXT_PUBLIC_PRIVACY_URL),
-  NEXT_PUBLIC_HOST_PRIVACY_URL: publicEnv("NEXT_PUBLIC_HOST_PRIVACY_URL", process.env.NEXT_PUBLIC_HOST_PRIVACY_URL),
-  NEXT_PUBLIC_HOST_AGREEMENT_VERSION: publicEnv("NEXT_PUBLIC_HOST_AGREEMENT_VERSION", process.env.NEXT_PUBLIC_HOST_AGREEMENT_VERSION),
+  NEXT_PUBLIC_LEGAL_SITE_URL: process.env.NEXT_PUBLIC_LEGAL_SITE_URL,
+  NEXT_PUBLIC_TERMS_URL: process.env.NEXT_PUBLIC_TERMS_URL,
+  NEXT_PUBLIC_PRIVACY_URL: process.env.NEXT_PUBLIC_PRIVACY_URL,
+  NEXT_PUBLIC_HOST_PRIVACY_URL: process.env.NEXT_PUBLIC_HOST_PRIVACY_URL,
+  NEXT_PUBLIC_HOST_AGREEMENT_VERSION: process.env.NEXT_PUBLIC_HOST_AGREEMENT_VERSION,
   HOST_AGREEMENT_URL: process.env.HOST_AGREEMENT_URL,
 });
 

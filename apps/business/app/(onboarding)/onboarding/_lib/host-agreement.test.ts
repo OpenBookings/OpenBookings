@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { AGREEMENT, NEWER_AGREEMENT } from "@/lib/onboarding/example-agreement";
 import {
   decideHostAgreementSignature,
   isCurrentHostAgreement,
@@ -14,9 +14,8 @@ const signer: AgreementSigner = {
   via: "self",
   legalCompanyName: "Acme Hotels BV",
 };
-const URL_ = "https://example.test/host-agreement-v1.2";
 const now = new Date("2026-11-16T10:00:00.000Z");
-const input = { signer, ip: "203.0.113.7", now, documentUrl: URL_ };
+const input = { signer, ip: "203.0.113.7", now, agreement: AGREEMENT };
 
 describe("decideHostAgreementSignature", () => {
   test("a first acceptance stores the version, doc id, URL, time, IP, and who accepted for whom and how", () => {
@@ -26,9 +25,9 @@ describe("decideHostAgreementSignature", () => {
     expect(d.record).toEqual({
       signedAt: now.toISOString(),
       signerIp: "203.0.113.7",
-      docId: HOST_AGREEMENT_DOC_ID,
-      version: HOST_AGREEMENT_VERSION,
-      documentUrl: URL_,
+      docId: AGREEMENT.docId,
+      version: AGREEMENT.version,
+      documentUrl: AGREEMENT.url,
       signerName: "Jane Doe",
       signerRole: "Director",
       signerEmail: "jane@example.test",
@@ -36,7 +35,7 @@ describe("decideHostAgreementSignature", () => {
       legalCompanyName: "Acme Hotels BV",
     });
     expect(d.data).toEqual({ hostAgreement: d.record });
-    expect(isCurrentHostAgreement(d.data.hostAgreement)).toBe(true);
+    expect(isCurrentHostAgreement(d.data.hostAgreement, AGREEMENT)).toBe(true);
   });
 
   test("someone the host asked is recorded as accepting through a link", () => {
@@ -78,21 +77,32 @@ describe("decideHostAgreementSignature", () => {
         documentUrl: "https://example.test/v1.1",
       },
     };
-    expect(isCurrentHostAgreement(legal.hostAgreement)).toBe(false);
+    expect(isCurrentHostAgreement(legal.hostAgreement, AGREEMENT)).toBe(false);
     const d = decideHostAgreementSignature(legal, input);
     expect(d.kind).toBe("sign");
-    if (d.kind === "sign") expect(d.record.docId).toBe(HOST_AGREEMENT_DOC_ID);
+    if (d.kind === "sign") expect(d.record.docId).toBe(AGREEMENT.docId);
   });
 
   test("a legacy unversioned record does not count as accepting", () => {
     const legal = { hostAgreement: { signedAt: "2026-01-01T00:00:00.000Z", signerIp: "x" } };
-    expect(isCurrentHostAgreement(legal.hostAgreement)).toBe(false);
+    expect(isCurrentHostAgreement(legal.hostAgreement, AGREEMENT)).toBe(false);
     expect(decideHostAgreementSignature(legal, input).kind).toBe("sign");
   });
 
   test("nothing is recorded while no text is published", () => {
-    expect(decideHostAgreementSignature({} as HostAgreementState, { ...input, documentUrl: null })).toEqual({
+    expect(decideHostAgreementSignature({} as HostAgreementState, { ...input, agreement: null })).toEqual({
       kind: "unavailable",
     });
+  });
+});
+
+describe("isCurrentHostAgreement", () => {
+  test("an earlier acceptance still counts when the legal site can't be reached", () => {
+    expect(isCurrentHostAgreement({ signedAt: "", signerIp: "", docId: AGREEMENT.docId }, null)).toBe(true);
+    expect(isCurrentHostAgreement(undefined, null)).toBe(false);
+  });
+
+  test("a newer version has to be accepted again", () => {
+    expect(isCurrentHostAgreement({ signedAt: "", signerIp: "", docId: AGREEMENT.docId }, NEWER_AGREEMENT)).toBe(false);
   });
 });

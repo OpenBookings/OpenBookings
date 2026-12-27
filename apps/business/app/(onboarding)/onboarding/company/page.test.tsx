@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mockModules } from "@/lib/mock-modules";
-import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
+import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 import type { OnboardingStepData } from "../_lib/step-data";
 
 let stepData: OnboardingStepData = {};
@@ -16,7 +16,7 @@ await mockModules(import.meta.dir, {
   "@/lib/auth": () => ({ getServerSession: async () => ({ user: { id: "u-1" } }) }),
   "../_lib/status": () => ({
     getOnboardingContext: async () => ({
-      row: { completed_steps: [], stripe_account_id: null, step_data: stepData, signRequestOpen: false, wizardFinished: false },
+      row: { completed_steps: [], stripe_account_id: null, step_data: stepData, signRequestOpen: false, wizardFinished: false, agreement: AGREEMENT },
       hasCompletedOrg: false,
       formerOwner: false,
     }),
@@ -142,8 +142,8 @@ describe("the company step", () => {
       company: { legalName: "Leeuw B.V.", fullName: "Jane de Vries" },
       "legal-n-boring": {
         hostAgreement: {
-          docId: HOST_AGREEMENT_DOC_ID,
-          version: HOST_AGREEMENT_DOC_ID.split("@")[1],
+          docId: AGREEMENT.docId,
+          version: AGREEMENT.version,
           signedAt: "2026-12-11T10:00:00Z",
           ip: "127.0.0.1",
         } as never,

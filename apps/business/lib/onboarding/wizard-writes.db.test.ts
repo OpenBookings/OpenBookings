@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import type { Queryable } from "@openbookings/db";
-import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 import { applyPendingMigrations } from "@openbookings/db/testing";
 import { LOCKED_MESSAGE, writeCompanyStep } from "./wizard-writes";
 
@@ -17,8 +17,8 @@ const company = {
 const acceptance = {
   signedAt: "2026-12-11T10:00:00.000Z",
   signerIp: "198.51.100.9",
-  docId: HOST_AGREEMENT_DOC_ID,
-  version: HOST_AGREEMENT_VERSION,
+  docId: AGREEMENT.docId,
+  version: AGREEMENT.version,
   documentUrl: "/legal/host-agreement/v/x",
   signerName: "Dirk Director",
   signerRole: "Director",
@@ -80,14 +80,14 @@ describeWithDb("writeCompanyStep against Postgres", () => {
     // The caller read nothing first: the acceptance a signer wrote a moment
     // ago is in the row the write locks, and that is what decides.
     const userId = await host({ company, "legal-n-boring": { hostAgreement: acceptance } });
-    const result = await writeCompanyStep(transaction, userId, { legalName: "Renamed BV" }, false);
+    const result = await writeCompanyStep(transaction, userId, { legalName: "Renamed BV" }, false, AGREEMENT);
     expect(result).toEqual({ ok: false, locked: { legalName: LOCKED_MESSAGE } });
     expect((await companyOf(userId)).legalName).toBe("Lock Test Hotels BV");
   });
 
   test("the check reads the row under its lock, in the same transaction as the write", async () => {
     const userId = await host({ company });
-    expect(await writeCompanyStep(transaction, userId, { legalName: "Renamed BV" }, false)).toEqual({ ok: true });
+    expect(await writeCompanyStep(transaction, userId, { legalName: "Renamed BV" }, false, AGREEMENT)).toEqual({ ok: true });
     expect(statements[0]).toMatch(/^SELECT step_data FROM host_onboarding WHERE user_id = \$1 FOR UPDATE$/);
     expect(statements[1]).toStartWith("INSERT INTO host_onboarding");
     expect((await companyOf(userId)).legalName).toBe("Renamed BV");
@@ -95,7 +95,7 @@ describeWithDb("writeCompanyStep against Postgres", () => {
 
   test("fields the agreement doesn't name still save after acceptance", async () => {
     const userId = await host({ company, "legal-n-boring": { hostAgreement: acceptance } });
-    expect(await writeCompanyStep(transaction, userId, { vatNumber: "NL000099998B57" }, false)).toEqual({ ok: true });
+    expect(await writeCompanyStep(transaction, userId, { vatNumber: "NL000099998B57" }, false, AGREEMENT)).toEqual({ ok: true });
     expect((await companyOf(userId)).vatNumber).toBe("NL000099998B57");
   });
 
@@ -105,7 +105,7 @@ describeWithDb("writeCompanyStep against Postgres", () => {
       `INSERT INTO "user" (id, name, email, "emailVerified", account_type) VALUES ($1, 'Gina', $2, true, 'business')`,
       [id, `${id}@example.test`],
     );
-    expect(await writeCompanyStep(transaction, id, {}, false)).toEqual({ ok: true });
+    expect(await writeCompanyStep(transaction, id, {}, false, AGREEMENT)).toEqual({ ok: true });
     expect(await companyOf(id)).toEqual({});
   });
 });
