@@ -115,5 +115,6 @@ if (dryRun) {
 
 const notesFile = join(mkdtempSync(join(tmpdir(), 'release-')), 'notes.md');
 writeFileSync(notesFile, body);
-await $`gh release create ${version} --target ${sha} --title ${version} --notes-file ${notesFile}`;
+// Not "latest" yet: self-host-images.yml marks it once people can install it.
+await $`gh release create ${version} --target ${sha} --title ${version} --notes-file ${notesFile} --latest=false`;
 console.log(`Published release ${version} with ${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} for hosts.`);
