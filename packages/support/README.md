@@ -29,7 +29,7 @@ Turn on `SUPPORT_CHAT_ENABLED` first. Only turn on `SUPPORT_ASSISTANT_ENABLED` o
 
 - **Identity validation.** Contact creation needs a valid `identifier_hash`. A wrong or missing hash is refused (Chatwoot answers 500, not 401), and so is an attempt to take over another user's identifier.
 - **Custom attributes.** The public create-conversation call stores `custom_attributes` but doesn't return them. The Application API's `custom_attributes` call **replaces** the whole set unless sent with `merge: true`; our helper always merges.
-- **Agent Bot tokens** may only call: conversation show/create/update/toggle_status/toggle_typing_status/custom_attributes, message create, assignments and labels. They **can't list messages**, so the bot starts from the current message when it has no cached history.
+- **Agent Bot tokens** may only call: conversation show/create/update/toggle_status/toggle_typing_status/custom_attributes, message create, assignments and labels. They **can't list messages**, so the bot reads a host ticket through the Client API, as the host (`listMessages`: the last 20 public messages). A guest's widget conversation can't be read that way; there it relies on its own copy of the last 24 hours.
 - **Attachments.** Multipart `attachments[]` works on the public create-message call.
 - **Starting status.** New conversations start as **`open`** until an Agent Bot is attached to the inbox. Attach it (step 2), or the bot never sees a `pending` ticket.
 - **Resolved tickets.** A message posted after resolve is accepted and **reopens** the conversation, even with "allow messages after resolved" unset. The business server checks Chatwoot's status before every send and refuses resolved tickets.
@@ -104,7 +104,7 @@ Each Chatwoot value is named after the screen it comes from:
 | `CHATWOOT_BOT_ACCESS_TOKEN` | Settings → Bots → your bot → Access token | bot, business |
 | `CHATWOOT_BOT_WEBHOOK_SECRET` | Settings → Bots → your bot → Webhook secret | bot |
 | `CHATWOOT_BUSINESS_INBOX_ID` | Business support inbox → `/inboxes/<id>` in the URL | bot |
-| `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` | Business support inbox → Configuration → Inbox identifier | business |
+| `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` | Business support inbox → Configuration → Inbox identifier | bot, business |
 | `CHATWOOT_BUSINESS_INBOX_HMAC_TOKEN` | Business support inbox → Configuration → Identity validation → HMAC token | business |
 | `CHATWOOT_ACCOUNT_WEBHOOK_SECRET` | Settings → Integrations → Webhooks → the `/webhooks/business-support` entry | bot |
 

@@ -32,7 +32,9 @@ describe("policyView", () => {
     const old = policyView({ ...snapshotted, policy_version: "annex-b-2026-10-30-rev3" }, "Europe/Amsterdam", null, NOW);
     expect(old.no_show).toBe("If you don't show up, nothing is refunded, tourist tax included.");
     expect(old.leaving_early).toBe("If you leave early, the next 7 nights are charged and any nights after that are refunded.");
+    expect(old.older_rules).toContain("leaves 7 or fewer nights early gets none of the room price back");
     const kept = policyView({ ...snapshotted, keeps_unstayed_tax: true }, "Europe/Amsterdam", null, NOW);
+    expect(kept).not.toHaveProperty("older_rules");
     expect(kept.no_show).toBe("If you don't show up, the room price isn't refunded, and neither is tourist tax the town charges on nights not stayed.");
     expect(kept.tourist_tax).toContain("also charges tourist tax on nights that are paid for but not stayed");
   });

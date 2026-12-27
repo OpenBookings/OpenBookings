@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { chatwootCalls, resetMocks, sqlCalls, sqlResults, supportTickets, typingCalls } from "../testing/mocks";
+import { botTurns, chatwootCalls, contextCache, hostMessages, resetMocks, sqlCalls, sqlResults, stripePayment, supportTickets, typingCalls } from "../testing/mocks";
 import type { ChatFn, ChatResponse } from "../agent/loop";
 
 const { HOST_AGENT, HOST_TOOLS } = await import("./tools");
@@ -119,6 +119,29 @@ describe("host tools", () => {
     expect(sqlCalls[0]!.text).toContain("p.organization_id = $3");
   });
 
+  it("finds bookings by guest name and stay date, inside the same scope", async () => {
+    sqlResults.push([bookingRow()]);
+    const args = HOST_TOOLS.get_booking.schema.parse({ guest_name: " de Vries 100%_ ", stay_date: "2026-11-02" });
+    expect(await HOST_TOOLS.get_booking.execute(args, ctx)).toMatchObject({ found: true, bookings: [{ guest_name: "Emma de Vries" }] });
+    const call = sqlCalls[0]!;
+    // Every word must match, and what the host typed is never a wildcard.
+    expect(call.values).toEqual(["user_host_1", 5, "org_a", ["%de%", "%Vries%", "%100\\%\\_%"], "2026-11-02"]);
+    expect(call.text).toContain("u.name ILIKE ALL($4::text[])");
+    expect(call.text).toContain("$5::date BETWEEN b.check_in_date AND b.check_out_date");
+    expect(call.text).toContain("p.organization_id = $3");
+    expect(call.text).toContain("property_access");
+  });
+
+  it("refuses a date that doesn't exist, and says when a list may be incomplete", async () => {
+    for (const stay_date of ["2026-02-31", "14 December", "2026-13-01"]) {
+      expect(HOST_TOOLS.get_booking.schema.safeParse({ stay_date }).success).toBe(false);
+    }
+    sqlResults.push(Array.from({ length: 5 }, () => bookingRow()));
+    expect(await HOST_TOOLS.get_booking.execute({ stay_date: "2026-11-02" }, ctx)).toMatchObject({ note: expect.stringContaining("may be more") });
+    sqlResults.push([]);
+    expect(await HOST_TOOLS.get_booking.execute({ guest_name: "Nobody" }, ctx)).toMatchObject({ found: false, note: expect.stringContaining("matches") });
+  });
+
   it("offers no guest tools", () => {
     const names = HOST_AGENT.toolSchemas().map((t) => t.function.name);
     expect(names).toEqual(["get_booking", "get_payment_status", "search_help", "point_to_stripe", "escalate_to_human"]);
@@ -176,6 +199,7 @@ describe("host pipeline", () => {
     // The docs' contents next: the same for every ticket, so the prompt cache keeps it.
     expect(first[1]!.content).toContain("What the help docs, the Host Agreement and the Privacy notice for hosts cover");
     expect(first[1]!.content).toContain("My payout hasn't arrived");
+    expect(first[2]!.content).toContain(`Today is ${new Date().toISOString().slice(0, 10)}.`);
     expect(first[2]!.content).toContain("Ticket category chosen by the host: payments");
     expect(sqlCalls[0]!.values[0]).toBe("user_host_1");
     expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "Booking #0a1b2c3d is confirmed." }]);
@@ -183,6 +207,71 @@ describe("host pipeline", () => {
       { conversationId: 88, on: true },
       { conversationId: 88, on: false },
     ]);
+  });
+
+  const said = (id: number, type: 0 | 1, content: string, sender?: "user" | "agent_bot") => ({
+    id, content, message_type: type, created_at: id, sender: { type: sender ?? "contact" },
+  });
+  const turnsSeen = (fn: { seen: unknown[] }) =>
+    (fn.seen[0] as Array<{ role: string; content: string }>).filter((m) => m.role !== "system").map((m) => [m.role, m.content]);
+
+  it("reads the ticket back from Chatwoot, a colleague's replies included, over its own copy", async () => {
+    contextCache.set(88, [{ role: "user", content: "stale copy" }]);
+    hostMessages.set(88, [
+      said(1, 0, "Can you refund this?"),
+      said(2, 1, "Roy passed this on.", "agent_bot"),
+      said(3, 1, "Done, we refunded it.", "user"),
+      said(7, 0, "When does it arrive?"),
+      // Written while this one waited: answered in its own turn.
+      said(8, 0, "Hello?"),
+    ]);
+    const fn = chat([{ content: "[OpenBookings support team] Within 10 days." }]);
+    await processConversation({ ...payload, eventId: "message_created:30", content: "When does it arrive?" }, { chat: fn });
+    expect(turnsSeen(fn)).toEqual([
+      ["user", "Can you refund this?"],
+      ["assistant", "Roy passed this on."],
+      ["assistant", "[OpenBookings support team] Done, we refunded it."],
+      ["user", "When does it arrive?"],
+    ]);
+    // Roy never signs as the team.
+    expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "Within 10 days." }]);
+  });
+
+  it("falls back to its own copy when Chatwoot can't be read", async () => {
+    contextCache.set(88, [{ role: "user", content: "Earlier question" }, { role: "assistant", content: "Earlier answer" }]);
+    hostMessages.set(88, new Error("Chatwoot Client API GET failed: 500"));
+    const fn = chat([{ content: "ok" }]);
+    await processConversation({ ...payload, eventId: "message_created:31", content: "And now?" }, { chat: fn });
+    expect(turnsSeen(fn).map(([, content]) => content)).toEqual(["Earlier question", "Earlier answer", "And now?"]);
+  });
+
+  it("answers about a large refund, but still hands off a dispute", async () => {
+    supportTickets.set(88, { id: "t-1", organization_id: "org_a", opened_by_user_id: "user_host_1", status: "open" });
+    const paid = bookingRow({ stripe_payment_intent_id: "pi_1", stripe_account_id: "acct_1" });
+    const summary = {
+      paymentIntentId: "pi_1", status: "succeeded", amount: 125080, currency: "eur", amountRefunded: 125080,
+      fullyRefunded: true, disputed: false, refunds: [],
+    };
+    const lookup = () => ({ content: null, toolCalls: [{ id: "c1", function: { name: "get_payment_status", arguments: { booking_reference: "0a1b2c3d" } } }] });
+    const ask = { ...payload, content: "Did the refund go through?" };
+
+    stripePayment.summary = summary;
+    sqlResults.push([paid]);
+    const { recordSupportBotTurn } = await import("@openbookings/db");
+    await recordSupportBotTurn({ eventId: "message_created:32", conversationId: 88, contactId: null, audience: "host" });
+    await processConversation({ ...ask, eventId: "message_created:32" }, { chat: chat([
+      { content: null, toolCalls: [{ id: "c0", function: { name: "refund for Emma de Vries", arguments: {} } }] },
+      lookup(),
+      { content: "Yes, €1,250.80 was refunded." },
+    ]) });
+    expect(chatwootCalls.map((c) => c.kind)).toEqual(["reply"]);
+    // A made-up tool name is the model's own text, so it isn't recorded.
+    expect(botTurns[0]).toMatchObject({ outcome: "reply", toolsUsed: ["get_payment_status"] });
+
+    stripePayment.summary = { ...summary, disputed: true };
+    sqlResults.push([paid]);
+    await processConversation({ ...ask, eventId: "message_created:33" }, { chat: chat([lookup()]) });
+    expect(chatwootCalls.at(-1)).toMatchObject({ kind: "handoff", content: "dispute" });
   });
 
   it("guest tool names don't resolve for a host", async () => {

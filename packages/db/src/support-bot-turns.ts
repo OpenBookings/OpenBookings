@@ -74,6 +74,15 @@ export async function supportBotTokensSince(since: Date): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
+/** Exported for its database test. */
+export const FINISH_TURN_SQL = `UPDATE support_bot_turns
+    SET outcome = $2, model_calls = $3, prompt_tokens = $4, completion_tokens = $5,
+        tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9,
+        handoff_reason = $10, help_searches = $11, help_search_misses = $12, model_ref = $13,
+        tools_used = $14,
+        finished_at = now()
+  WHERE event_id = $1 AND finished_at IS NULL`;
+
 /** Close a turn: how it ended and what it cost. Only the first close counts. */
 export async function finishSupportBotTurn(
   eventId: string,
@@ -94,16 +103,13 @@ export async function finishSupportBotTurn(
     /** The configured model that served it, `<provider>:<model id>` from AI_MODELS (0067). */
     modelRef?: string | null;
     toolCalls: number;
+    /** The tools used, in order (0082): host turns only, see the migration. */
+    toolsUsed?: string[];
     latencyMs: number;
   },
 ): Promise<void> {
   await query(
-    `UPDATE support_bot_turns
-        SET outcome = $2, model_calls = $3, prompt_tokens = $4, completion_tokens = $5,
-            tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9,
-            handoff_reason = $10, help_searches = $11, help_search_misses = $12, model_ref = $13,
-            finished_at = now()
-      WHERE event_id = $1 AND finished_at IS NULL`,
+    FINISH_TURN_SQL,
     [
       eventId,
       f.outcome,
@@ -118,6 +124,7 @@ export async function finishSupportBotTurn(
       f.helpSearches ?? 0,
       f.helpSearchMisses ?? 0,
       f.modelRef ?? null,
+      f.toolsUsed ?? [],
     ],
   );
 }
@@ -142,8 +149,8 @@ export async function lastSupportBotModelRef(conversationId: number): Promise<st
  * these numbers literally; apps/web/lib/legal/documents.test.ts checks them.
  *
  * The context cache is the assistant's working copy of a conversation's
- * recent messages; the bot reads it for 6 hours (CONTEXT_CACHE_TTL_MS in
- * apps/support-bot) and nothing needs it after that. The conversation itself
+ * recent messages. The bot uses it for this long at most, and nothing needs it
+ * after that. The conversation itself
  * stays in Chatwoot until SUPPORT_CONVERSATION_RETENTION_YEARS after its last
  * message (support-tickets.ts).
  */

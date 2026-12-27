@@ -47,6 +47,15 @@ export type HostBooking = {
   property_name: string;
   timezone: string;
   confirmed_at: string | null;
+  /** For what can still be done with the booking (./actions). Times are HH:MM. */
+  departed_early_on: string | null;
+  check_in_time: string | null;
+  check_out_time: string | null;
+  check_in_until: string | null;
+  /** Refunds so far, in cents, as the Reservations page counts them: without failed ones. */
+  refunded_cents: number;
+  /** Refunds that failed or haven't gone through yet: the page then offers a retry. */
+  unsettled_refunds: number;
   rooms: HostBookingRoom[];
 };
 
@@ -68,6 +77,12 @@ const SELECT = `
     p.name AS property_name,
     p.timezone,
     b.confirmed_at::text AS confirmed_at,
+    b.departed_early_on::text AS departed_early_on,
+    to_char(p.check_in_time, 'HH24:MI') AS check_in_time,
+    to_char(p.check_out_time, 'HH24:MI') AS check_out_time,
+    to_char(p.check_in_until, 'HH24:MI') AS check_in_until,
+    COALESCE((SELECT SUM(rf.amount_cents) FROM refunds rf WHERE rf.booking_id = b.id AND rf.status <> 'failed'), 0)::int AS refunded_cents,
+    (SELECT COUNT(*) FROM refunds rf WHERE rf.booking_id = b.id AND rf.status IN ('pending', 'failed'))::int AS unsettled_refunds,
     COALESCE(
       (
         SELECT json_agg(json_build_object(
@@ -100,6 +115,9 @@ export function normalizeBookingReference(raw: string): string | null {
   return parseBookingReference(raw);
 }
 
+/** Bookings one listing returns at most. */
+export const HOST_BOOKINGS_LIMIT = 5;
+
 export type HostBookingMatch =
   | { kind: "found"; booking: HostBooking }
   | { kind: "none" }
@@ -125,21 +143,39 @@ export async function findHostBooking(
   return { kind: "found", booking: rows[0]! };
 }
 
+/** Each word must appear in the name, taken literally: `%` and `_` are no wildcards. */
+function likePattern(word: string): string {
+  return `%${word.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
 /**
  * The host's most recent bookings across the properties they can read, inside
  * the ticket's organization only (a host in two orgs never sees both at once).
+ * Optionally only those whose guest's name has every word of `guestName`, or
+ * whose stay includes `stayDate` (YYYY-MM-DD, arrival and departure day too).
  */
 export async function listHostBookings(
   userId: string,
   organizationId: string | null,
-  limit = 5,
+  filter: { guestName?: string; stayDate?: string } = {},
+  limit = HOST_BOOKINGS_LIMIT,
 ): Promise<HostBooking[]> {
   if (!userId || !organizationId) return [];
+  const values: unknown[] = [userId, limit, organizationId];
+  let where = "";
+  if (filter.guestName) {
+    values.push(filter.guestName.split(/\s+/).filter(Boolean).map(likePattern));
+    where += ` AND u.name ILIKE ALL($${values.length}::text[])`;
+  }
+  if (filter.stayDate) {
+    values.push(filter.stayDate);
+    where += ` AND $${values.length}::date BETWEEN b.check_in_date AND b.check_out_date`;
+  }
   return query<HostBooking>(
     `${SELECT}
-     WHERE ${propertyReadAccessSql("$1")} AND p.organization_id = $3
+     WHERE ${propertyReadAccessSql("$1")} AND p.organization_id = $3${where}
      ORDER BY b.created_at DESC
      LIMIT $2`,
-    [userId, limit, organizationId],
+    values,
   );
 }

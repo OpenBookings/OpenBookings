@@ -17,7 +17,7 @@ export const HANDOFF_REASONS = [
   "not_answered",
   /** The host needs something changed; the assistant can only look things up. */
   "needs_action",
-  /** A dispute, a chargeback or a large refund: always a person. */
+  /** A dispute or a chargeback: always a person. */
   "dispute",
   /** A lookup the answer needed failed. */
   "lookup_failed",
@@ -41,7 +41,7 @@ export const HANDOFF_REASON_TEXT: Record<HandoffReason, string> = {
   asked_for_person: "You asked for a person.",
   not_answered: "You said his answer didn't help.",
   needs_action: "This needs someone who can make changes.",
-  dispute: "Disputes and large refunds always go to a person.",
+  dispute: "Disputes always go to a person.",
   lookup_failed: "One of his lookups didn't work, so a person will check it.",
   check_amount: "He wasn't sure of an amount, so a person will check it.",
   cant_answer: "He couldn't find the answer.",

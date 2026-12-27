@@ -4,7 +4,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
-import { LAST_MODEL_REF_SQL } from "./support-bot-turns";
+import { FINISH_TURN_SQL, LAST_MODEL_REF_SQL } from "./support-bot-turns";
 import { applyPendingMigrations, connectionString, describeWithDb } from "./testing/db-harness";
 
 describeWithDb("support bot turns: the conversation's model", () => {
@@ -41,6 +41,13 @@ describeWithDb("support bot turns: the conversation's model", () => {
     await turn("t:3", 990001, 10, null);
     await turn("t:4", 990002, 5, "mistral:mistral-small-2603");
     expect(await modelOf(990001)).toBe("scaleway:llama-3.3-70b-instruct");
+  });
+
+  test("closing a turn keeps the tools it used, in order", async () => {
+    await turn("t:9", 990004, 1, null);
+    await db.query(FINISH_TURN_SQL, ["t:9", "reply", 3, 100, 10, 2, 900, 0, null, null, 1, 0, null, ["get_booking", "search_help"]]);
+    const { rows } = await db.query("SELECT outcome, tools_used FROM support_bot_turns WHERE event_id = 't:9'");
+    expect(rows[0]).toEqual({ outcome: "reply", tools_used: ["get_booking", "search_help"] });
   });
 
   test("a new conversation has none", async () => {

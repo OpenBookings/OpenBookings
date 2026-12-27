@@ -57,7 +57,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27", "2026-12-28"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -128,7 +128,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27", "2026-12-28"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -335,11 +335,6 @@ describe("Privacy notice for hosts 2026-12-27 states the addresses we can't emai
   const body = text("2026-12-27");
   const isNew = (l: string) => l.startsWith("| Addresses we can't email") || l.startsWith("If an email to you bounces");
 
-  test("the newest version is 2026-12-27 and the current one", () => {
-    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-27");
-    expect(HOST_PRIVACY_VERSION).toBe("2026-12-27");
-  });
-
   test("kept unreadable until the address works again; Lettermint keeps its own", () => {
     expect(row(body, "Addresses we can't email")).toContain("| Until they can receive email again |");
     expect(body).toContain("We store the address scrambled, not readable.");
@@ -349,5 +344,20 @@ describe("Privacy notice for hosts 2026-12-27 states the addresses we can't emai
   test("nothing else changed from 2026-12-23", () => {
     const filled = (b: string) => b.split("\n").filter((l) => l !== "" && !isNew(l));
     expect(filled(body)).toEqual(filled(text("2026-12-23")));
+  });
+});
+
+// support_bot_turns.tools_used (0082): the names of the tools, nothing else.
+describe("Privacy notice for hosts 2026-12-28 states that Roy's lookups are recorded", () => {
+  const body = text("2026-12-28");
+
+  test("the newest version is 2026-12-28 and the current one", () => {
+    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-28");
+    expect(HOST_PRIVACY_VERSION).toBe("2026-12-28");
+  });
+
+  test("which lookups, never the text; nothing else changed from 2026-12-27", () => {
+    expect(body).toContain("how it ended, which of its lookups it used (such as a booking or the help pages) and how much processing it took. That record holds none of the text.");
+    expect(body.replace("how it ended, which of its lookups it used (such as a booking or the help pages) and", "how it ended and")).toBe(text("2026-12-27"));
   });
 });
