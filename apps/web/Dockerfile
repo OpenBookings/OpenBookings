@@ -1,5 +1,5 @@
 # ---------- Pruner ----------
-FROM oven/bun:1.4-alpine AS pruner
+FROM oven/bun:1.5-alpine AS pruner
 WORKDIR /app
 COPY . .
 # Pinned: the pruner has no node_modules, so an unpinned `bunx turbo` would
@@ -7,7 +7,7 @@ COPY . .
 RUN bunx turbo@2.11.14 prune @openbookings/web --docker
 
 # ---------- Installer ----------
-FROM oven/bun:1.4-alpine AS installer
+FROM oven/bun:1.5-alpine AS installer
 # Floor, not an exact pin: Alpine drops old -rN revisions when the repo
 # rotates, which turns an exact pin into a sudden 404 on an unrelated day.
 RUN apk add --no-cache 'openssl>=3.5.7'
@@ -96,7 +96,7 @@ RUN --mount=type=secret,id=sentry_auth_token \
     cd apps/web && npm run build
 
 # ---------- Production ----------
-FROM oven/bun:1.4-alpine AS production
+FROM oven/bun:1.5-alpine AS production
 RUN apk add --no-cache 'openssl>=3.5.7'
 WORKDIR /app
 ENV NODE_ENV=production
@@ -114,7 +114,7 @@ EXPOSE 8080
 CMD ["sh", "-c", "HOSTNAME=0.0.0.0 exec bun apps/web/server.js"]
 
 # ---------- Self-host ----------
-FROM oven/bun:1.4-alpine AS self-host-start
+FROM oven/bun:1.5-alpine AS self-host-start
 WORKDIR /app
 COPY --from=builder /app/ .
 RUN bun build apps/web/scripts/self-host-start.ts --target=bun --outfile=/self-host-start.js
