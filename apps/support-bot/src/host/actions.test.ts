@@ -10,6 +10,7 @@ const booking = (over: Partial<HostBooking> = {}) =>
     check_out_date: "2026-12-18",
     total_cents: 125080,
     refunded_cents: 0,
+    unsettled_refunds: 0,
     timezone: "Europe/Rome",
     departed_early_on: null,
     check_in_time: "15:00",
@@ -31,6 +32,11 @@ describe("hostButtons", () => {
     const during = new Date("2026-12-16T12:00:00Z");
     expect(names(booking({ departed_early_on: "2026-12-16" }), during)).not.toContain("Guest left early");
     expect(names(booking({ refunded_cents: 125080 }), during)).not.toContain("Refund booking");
+  });
+
+  it("offers to retry a refund that didn't go through", () => {
+    const after = new Date("2026-12-27T12:00:00Z");
+    expect(names(booking({ unsettled_refunds: 1 }), after)).toEqual(["Refund booking", "Retry refund"]);
   });
 
   it("has nothing for a booking that is still pending", () => {

@@ -54,6 +54,8 @@ export type HostBooking = {
   check_in_until: string | null;
   /** Refunds so far, in cents, as the Reservations page counts them: without failed ones. */
   refunded_cents: number;
+  /** Refunds that failed or haven't gone through yet: the page then offers a retry. */
+  unsettled_refunds: number;
   rooms: HostBookingRoom[];
 };
 
@@ -80,6 +82,7 @@ const SELECT = `
     to_char(p.check_out_time, 'HH24:MI') AS check_out_time,
     to_char(p.check_in_until, 'HH24:MI') AS check_in_until,
     COALESCE((SELECT SUM(rf.amount_cents) FROM refunds rf WHERE rf.booking_id = b.id AND rf.status <> 'failed'), 0)::int AS refunded_cents,
+    (SELECT COUNT(*) FROM refunds rf WHERE rf.booking_id = b.id AND rf.status IN ('pending', 'failed'))::int AS unsettled_refunds,
     COALESCE(
       (
         SELECT json_agg(json_build_object(

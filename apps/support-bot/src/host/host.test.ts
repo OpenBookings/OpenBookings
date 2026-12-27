@@ -259,8 +259,13 @@ describe("host pipeline", () => {
     sqlResults.push([paid]);
     const { recordSupportBotTurn } = await import("@openbookings/db");
     await recordSupportBotTurn({ eventId: "message_created:32", conversationId: 88, contactId: null, audience: "host" });
-    await processConversation({ ...ask, eventId: "message_created:32" }, { chat: chat([lookup(), { content: "Yes, €1,250.80 was refunded." }]) });
+    await processConversation({ ...ask, eventId: "message_created:32" }, { chat: chat([
+      { content: null, toolCalls: [{ id: "c0", function: { name: "refund for Emma de Vries", arguments: {} } }] },
+      lookup(),
+      { content: "Yes, €1,250.80 was refunded." },
+    ]) });
     expect(chatwootCalls.map((c) => c.kind)).toEqual(["reply"]);
+    // A made-up tool name is the model's own text, so it isn't recorded.
     expect(botTurns[0]).toMatchObject({ outcome: "reply", toolsUsed: ["get_payment_status"] });
 
     stripePayment.summary = { ...summary, disputed: true };

@@ -45,6 +45,7 @@ import {
   ENQUIRY_NOTE_RETENTION_YEARS,
   PRICE_HISTORY_RETENTION_YEARS,
   SECURITY_LOG_RETENTION_YEARS,
+  SUPPORT_CONTEXT_RETENTION_HOURS,
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
 import {
@@ -484,6 +485,10 @@ describe("host onboarding and going live", () => {
     expect(stated.length).toBeGreaterThan(0);
     const wrong = stated.filter((s) => Number(s.groups.find(Boolean)) !== MIN_HOTEL_ROOMS);
     expect(wrong.map((s) => s.where)).toEqual([]);
+  });
+
+  test("the limits page states how long the assistant's working copy is kept", () => {
+    expect(page("business/look-it-up/limits.mdx")).toContain(`His working copy of them is kept for ${SUPPORT_CONTEXT_RETENTION_HOURS} hours.`);
   });
 
   test("no page names another photo minimum", () => {

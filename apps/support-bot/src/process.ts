@@ -44,7 +44,7 @@ import { escalationNote } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
-import { HOST_AGENT } from "./host/tools";
+import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
@@ -228,7 +228,8 @@ export async function processConversation(
       helpSearches: searches.searches,
       helpSearchMisses: searches.misses,
       toolCalls: toolLog.length,
-      toolsUsed: isHost ? toolLog.map((e) => e.name) : [],
+      // The model can call a tool that doesn't exist, and that name is its own text: only ours are kept.
+      toolsUsed: isHost ? toolLog.map((e) => e.name).filter((name) => Object.hasOwn(HOST_TOOLS, name)) : [],
       latencyMs: Date.now() - startedAt,
     }).catch((err) => {
       console.error("Recording usage for %s failed", eventId, err);
