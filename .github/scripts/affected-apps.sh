@@ -8,7 +8,7 @@
 #
 # What Turborepo cannot see stays a path rule in ci.yml's `detect` job:
 # ci.yml, .github/scripts, the root package.json and turbo.json (every app),
-# and the docs and legal texts the support bot searches.
+# and the help docs the support bot searches.
 #
 # Fails safe: without a usable base commit, or when Turborepo errors, every app
 # counts as affected.

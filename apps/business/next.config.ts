@@ -106,15 +106,6 @@ const nextConfig: NextConfig = {
 
   async headers() {
     return [
-      // Host-only legal texts: kept out of search engines and shared caches
-      // even if a response ever escaped the sign-in check.
-      {
-        source: "/legal/:path*",
-        headers: [
-          { key: "X-Robots-Tag", value: "noindex, nofollow" },
-          { key: "Cache-Control", value: "private, no-store" },
-        ],
-      },
       {
         source: "/(.*)",
         headers: [

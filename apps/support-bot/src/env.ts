@@ -226,17 +226,9 @@ export const env = {
   get dailyTokenBudget() {
     return parseTokenBudget(process.env.SUPPORT_BOT_DAILY_TOKEN_BUDGET);
   },
-  /**
-   * Public URLs the support knowledge links to (src/knowledge). Defaults are
-   * the production sites; a self-hosted install sets its own.
-   */
-  get knowledgeUrls() {
-    const url = (value: string | undefined, fallback: string) => (value?.trim() || fallback).replace(/\/$/, "");
-    return {
-      docs: url(process.env.DOCS_URL, "https://docs.openbookings.co"),
-      web: url(process.env.NEXT_PUBLIC_WEB_URL, "https://openbookings.co"),
-      business: url(process.env.BUSINESS_APP_URL, "https://business.openbookings.co"),
-    };
+  /** The help docs' public URL, for the links the assistants give (src/knowledge). */
+  get docsUrl() {
+    return (process.env.DOCS_URL?.trim() || "https://docs.openbookings.co").replace(/\/$/, "");
   },
   /** The assistant answers host tickets. Off: host messages are left to people. */
   get supportAssistantEnabled() {

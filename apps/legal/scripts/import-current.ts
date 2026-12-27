@@ -12,7 +12,8 @@ import { getPayload } from "payload";
 import { fromMarkdown, toMarkdown } from "@/lib/editor";
 import { amsterdamToday } from "@/lib/in-force";
 import { LEGAL_NUMBERS, numberProblems } from "@/lib/numbers";
-import { headingId, renderText } from "@/lib/render";
+import { headingId } from "@openbookings/site-config/legal";
+import { renderText } from "@/lib/render";
 import config from "@/payload.config";
 
 const FILES: Record<LegalSlug, string> = {

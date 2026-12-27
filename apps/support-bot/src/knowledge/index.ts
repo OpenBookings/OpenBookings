@@ -1,4 +1,5 @@
 import { env } from "../env";
+import { reportError } from "../observability";
 import type { KnowledgeIndex } from "./search";
 import { loadKnowledge, type Knowledge } from "./sources";
 
@@ -6,17 +7,28 @@ export { type KnowledgeChunk, KnowledgeIndex } from "./search";
 
 let knowledge: Knowledge | undefined;
 
-/**
- * The indexed knowledge, read once per process. The entrypoint calls this at
- * startup so a missing source fails the boot (like a missing variable) rather
- * than leaving a bot that silently knows nothing.
- */
+/** The indexed knowledge. The entrypoint loads it before the first request. */
 export function getKnowledge(): Knowledge {
-  knowledge ??= loadKnowledge(env.knowledgeUrls);
+  if (!knowledge) throw new Error("The support knowledge is not loaded");
   return knowledge;
 }
 
-/** Tests only: search a fixed index instead of the repository's files. */
+/**
+ * Load the knowledge, at startup and then every hour, so a newly published
+ * legal text reaches the bot. A failure at startup throws, so the boot fails
+ * (like a missing variable) rather than leaving a bot that silently knows
+ * nothing. Later on the bot keeps what it has.
+ */
+export async function refreshKnowledge(load: () => Promise<Knowledge> = () => loadKnowledge(env.docsUrl)): Promise<void> {
+  try {
+    knowledge = await load();
+  } catch (err) {
+    if (!knowledge) throw err;
+    reportError(err, { area: "knowledge" });
+  }
+}
+
+/** Tests only: search a fixed index instead of the real sources. */
 export function setKnowledgeForTests(k: Knowledge | undefined): void {
   knowledge = k;
 }

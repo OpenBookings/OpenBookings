@@ -454,13 +454,9 @@ jobs:
             support:
               - *shared
               - 'apps/support-bot/**'
-              # What the assistants search (apps/support-bot/src/knowledge):
-              # a docs or legal change must reach the bot's image too.
+              # The help docs the host assistant searches are in the bot's image
+              # (apps/support-bot/src/knowledge).
               - 'apps/docs/content/docs/business/**'
-              - 'apps/business/content/legal/host-agreement/**'
-              - 'apps/business/content/legal/host-privacy/**'
-              - 'apps/web/content/legal/**'
-              - 'apps/web/lib/legal/documents.ts'
             siteminder:
               - *shared
               - 'apps/siteminder/**'
@@ -607,6 +603,7 @@ jobs:
             # gets both because the two apps link at each other.
             NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
             NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
+            NEXT_PUBLIC_LEGAL_SITE_URL=${{ vars.NEXT_PUBLIC_LEGAL_SITE_URL }}
 
             # App specific Args
             #

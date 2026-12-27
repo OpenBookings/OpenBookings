@@ -1,18 +1,9 @@
 import { convertLexicalToHTML, type HTMLConvertersFunction } from "@payloadcms/richtext-lexical/html";
 import { convertLexicalToPlaintext } from "@payloadcms/richtext-lexical/plaintext";
+import { headingId } from "@openbookings/site-config/legal";
 import type { SerializedEditorState, SerializedLexicalNode } from "@payloadcms/richtext-lexical/lexical";
 
 export type Heading = { id: string; title: string };
-
-/** A heading's address on the page: its title, without the number, which moves when a section is added. */
-export function headingId(heading: string): string {
-  return heading
-    .replace(/^\d+\.(\d+\.?)*\s+/, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
-    .trim()
-    .replace(/\s+/g, "-");
-}
 
 const plain = (children: SerializedLexicalNode[]) =>
   convertLexicalToPlaintext({ data: { root: { children } } as unknown as SerializedEditorState }).trim();

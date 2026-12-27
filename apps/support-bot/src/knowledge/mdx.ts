@@ -1,13 +1,10 @@
+import { headingId } from "@openbookings/site-config/legal";
+
 /**
- * MDX → plain sections the search can index and the model can read. Our MDX
- * comes in two shapes:
- *
- *  - help docs and the Host Agreement: markdown headings (`##`, `###`);
- *  - the guest legal texts: `<Section id="…" number="…" title="…">` blocks.
- *
- * Both are flattened to `{ heading, anchor, text }`. JSX tags are dropped and
- * their children kept (a `<Callout>` warning is often the most useful line on
- * a page); links keep their words, not their targets.
+ * MDX (help docs) and Markdown (legal texts) → plain sections the search can
+ * index and the model can read: `{ heading, anchor, text }`. JSX tags are
+ * dropped and their children kept (a `<Callout>` warning is often the most
+ * useful line on a page); links keep their words, not their targets.
  */
 
 export type MdxSection = {
@@ -77,16 +74,12 @@ function frontmatterTitle(source: string): { title: string | null; body: string 
   return { title, body: source.slice(m[0].length) };
 }
 
-function exportedTitle(body: string): string | null {
-  return /^export const title = "([^"]+)";?$/m.exec(body)?.[1] ?? null;
-}
-
 function stripModuleLines(body: string): string {
   return body.replace(/^(import|export) .*$/gm, "");
 }
 
-/** Pages built from markdown headings. Text before the first heading is the intro. */
-function headingSections(body: string, introHeading: string): MdxSection[] {
+/** Text before the first heading is the intro. */
+function headingSections(body: string, introHeading: string, anchorOf: (heading: string) => string): MdxSection[] {
   const sections: MdxSection[] = [];
   let heading = introHeading;
   let anchor: string | null = null;
@@ -102,7 +95,7 @@ function headingSections(body: string, introHeading: string): MdxSection[] {
     if (h) {
       flush();
       heading = plainText(h[2]!);
-      anchor = slugify(heading);
+      anchor = anchorOf(heading);
       lines = [];
     } else {
       lines.push(line);
@@ -112,30 +105,19 @@ function headingSections(body: string, introHeading: string): MdxSection[] {
   return sections;
 }
 
-/** Pages built from `<Section id number title>` blocks (the guest legal texts). */
-function sectionBlocks(body: string, introHeading: string): MdxSection[] {
-  const sections: MdxSection[] = [];
-  const re = /<Section\s+([^>]*)>([\s\S]*?)<\/Section>/g;
-  const attr = (attrs: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(attrs)?.[1] ?? null;
-  const first = body.search(/<Section\s/);
-  const intro = plainText(first === -1 ? body : body.slice(0, first));
-  if (intro) sections.push({ heading: introHeading, anchor: null, text: intro });
-  for (const m of body.matchAll(re)) {
-    const attrs = m[1]!;
-    const number = attr(attrs, "number");
-    const title = attr(attrs, "title") ?? "";
-    const text = plainText(m[2]!);
-    if (text) sections.push({ heading: number ? `${number}. ${title}` : title, anchor: attr(attrs, "id"), text });
-  }
-  return sections;
+export function parseMdx(source: string, fallbackTitle: string): MdxPage {
+  const { title: fmTitle, body } = frontmatterTitle(source);
+  const title = fmTitle ?? fallbackTitle;
+  return { title, sections: headingSections(stripModuleLines(body), title, slugify) };
 }
 
-export function parseMdx(source: string, fallbackTitle: string): MdxPage {
-  const { title: fmTitle, body: afterFrontmatter } = frontmatterTitle(source);
-  const title = fmTitle ?? exportedTitle(afterFrontmatter) ?? fallbackTitle;
-  const body = stripModuleLines(afterFrontmatter);
-  const sections = /<Section\s/.test(body) ? sectionBlocks(body, title) : headingSections(body, title);
-  return { title, sections };
+/**
+ * A legal text as the legal site gives it: Markdown under one `# Title`. Only
+ * its main sections are split: a question's words are often spread over one.
+ */
+export function parseLegal(text: string, title: string): MdxPage {
+  const body = text.replace(/^# .*\n/, "").replace(/^#{3,} /gm, "");
+  return { title, sections: headingSections(body, title, headingId) };
 }
 
 /**

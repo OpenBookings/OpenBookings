@@ -21,12 +21,12 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
-import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { commissionSplit } from "@openbookings/billing/commission";
 import { confirmBookingPolicy } from "@openbookings/db";
 import { loadBookingState, planCancellation } from "@openbookings/db/booking-lifecycle";
+import { currentLegal } from "@openbookings/site-config/legal";
 import { PENDING_MIGRATIONS, pendingMigrationSql } from "../../packages/db/src/testing/pending-migrations";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
 import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
@@ -231,6 +231,7 @@ async function main(): Promise<void> {
       [RATES_TAX_INCLUSIVE_DOC_ID],
     );
     // The open sign request: for the current agreement, expiring like a fresh one.
+    const agreement = await currentLegal("host-agreement");
     await db.query(
       `INSERT INTO host_agreement_sign_requests
          (requested_by_user_id, signer_name, signer_role, signer_email, legal_company_name, doc_id,
@@ -238,7 +239,7 @@ async function main(): Promise<void> {
        VALUES ('seed-user-onboarding', 'Joris Peeters', 'Director', 'signer@openbookings.test',
                'Harbour Light Hotels B.V.', $1, $2, now() - interval '1 day', now() - interval '1 day',
                now() - interval '1 day' + make_interval(days => $3))`,
-      [HOST_AGREEMENT_DOC_ID, createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
+      [agreement?.docId ?? "host-agreement@2.0", createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
     );
     const account = process.env.STRIPE_CONNECT_ACCOUNT_ID?.trim();
     if (account) {

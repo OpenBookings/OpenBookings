@@ -128,12 +128,7 @@ export const config = {
     // The passkey gate's own pages: they need a sign-in, and are never
     // redirected by the gate (lib/security/gate-redirect.ts).
     "/security/:path*",
-    // The Host Agreement is for signed-in hosts only. Its pages check the
-    // session again themselves (app/legal/host-agreement/_lib/render.tsx).
-    // The Privacy notice for hosts (/legal/host-privacy) is left out on
-    // purpose: invitees and new hosts must be able to read it before they
-    // have an account.
-    "/legal/host-agreement/:path*",
+    // Not /legal: it only sends people to the texts, which are public.
     // Not /sign: the page someone a host asks to accept the Host Agreement
     // opens from their email (app/sign/[token]). They have no account; the
     // token in the link is the key (lib/onboarding/sign-requests.ts).

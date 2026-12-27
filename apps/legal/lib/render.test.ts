@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import type { SerializedEditorState } from "@payloadcms/richtext-lexical/lexical";
-import { copyHtml, headingId, renderText } from "./render";
+import { copyHtml, renderText } from "./render";
 
 process.env.PAYLOAD_SECRET ??= "test";
 const { fromMarkdown, toMarkdown } = await import("./editor");
@@ -25,13 +25,6 @@ describe("a text as a page", () => {
   let text: SerializedEditorState;
   beforeAll(async () => {
     text = await fromMarkdown(MARKDOWN);
-  });
-
-  test("a heading's address is its title without the number", () => {
-    expect(headingId("8. Cancellations, changes and refunds")).toBe("cancellations-changes-and-refunds");
-    expect(headingId("11.2 Messages and content")).toBe("messages-and-content");
-    expect(headingId("Children's privacy")).toBe("childrens-privacy");
-    expect(headingId("24 hours")).toBe("24-hours");
   });
 
   test("links inside the text land on a heading, and no two headings share an address", () => {

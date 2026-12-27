@@ -49,12 +49,26 @@ function webAddress(value: unknown): string | null {
 
 const legalSite = (env: Env) => webAddress(env.NEXT_PUBLIC_LEGAL_SITE_URL?.trim())?.replace(/\/+$/, "") ?? null;
 
-/** Where a document is read; asks nothing. Null when nothing is set, or an operator's address is malformed. */
-export function legalUrl(slug: LegalSlug, env: Env = settings()): string | null {
+/**
+ * Where a document is read, or one version of it; asks nothing. An operator's
+ * document has one address, whatever the version. Null when nothing is set, or
+ * an operator's address is malformed.
+ */
+export function legalUrl(slug: LegalSlug, { env = settings(), version }: { env?: Env; version?: string } = {}): string | null {
   const own = operatorSetting(slug, env);
   if (own) return webAddress(own);
   const site = legalSite(env);
-  return site && `${site}/${slug}`;
+  return site && `${site}/${slug}${version ? `/v/${encodeURIComponent(version)}` : ""}`;
+}
+
+/** A heading's address on the legal site: its title, without the number, which moves when a section is added. */
+export function headingId(heading: string): string {
+  return heading
+    .replace(/^\d+\.(\d+\.?)*\s+/, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .trim()
+    .replace(/\s+/g, "-");
 }
 
 /** A legal text that counts now. `docId` is what an acceptance or a cookie choice stores. */
@@ -71,13 +85,14 @@ export type InForce = {
 /**
  * The version in force. Null when there is none, or when the legal site can't
  * be reached: never throws, so a page that only mentions a text still loads.
+ * `timeoutMs` is how long that page waits for it.
  */
 export async function currentLegal(
   slug: LegalSlug,
-  { env = settings(), fetch: get = fetch }: { env?: Env; fetch?: typeof fetch } = {},
+  { env = settings(), fetch: get = fetch, timeoutMs = 3000 }: { env?: Env; fetch?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<InForce | null> {
   if (operatorSetting(slug, env)) {
-    const url = legalUrl(slug, env);
+    const url = legalUrl(slug, { env });
     if (!url) return null;
     const isAgreement = slug === "host-agreement";
     const version = isAgreement ? env.NEXT_PUBLIC_HOST_AGREEMENT_VERSION?.trim() || "1" : "operator";
@@ -88,7 +103,7 @@ export async function currentLegal(
   if (!site) return null;
   try {
     // `next`: in the apps Next keeps the answer for five minutes, and the last good one while the site is down.
-    const init = { signal: AbortSignal.timeout(3000), next: { revalidate: 300 } } as RequestInit;
+    const init = { signal: AbortSignal.timeout(timeoutMs), next: { revalidate: 300 } } as RequestInit;
     const response = await get(`${site}/current.json`, init);
     if (!response.ok) throw new Error(`it answered ${response.status}`);
     const current = ((await response.json()) as CurrentLegalFile)[slug]?.current;

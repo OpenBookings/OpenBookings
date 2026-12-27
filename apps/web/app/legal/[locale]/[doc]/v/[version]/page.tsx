@@ -1,24 +1,8 @@
-import type { Metadata } from "next";
-import {
-  generateLegalMetadata,
-  legalVersionStaticParams,
-  renderLegalPage,
-} from "@/components/legal/LegalPage";
+import { redirectToLegal } from "../../../../redirect";
 
-type Props = { params: Promise<{ locale: string; doc: string; version: string }> };
+export const dynamic = "force-dynamic";
 
-export function generateStaticParams() {
-  return legalVersionStaticParams();
-}
-
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  return generateLegalMetadata(await params);
-}
-
-/**
- * Pinned-version route. A superseded policy stays readable here because it is
- * the text that governs anything agreed while it was in force.
- */
-export default async function LegalDocumentVersionPage({ params }: Props) {
-  return renderLegalPage(await params);
+export default async function LegalDocumentVersionPage({ params }: { params: Promise<{ doc: string; version: string }> }) {
+  const { doc, version } = await params;
+  redirectToLegal(doc, version);
 }

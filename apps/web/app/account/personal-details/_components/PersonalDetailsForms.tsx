@@ -266,9 +266,9 @@ export function PersonalDetailsForm({
             Only the properties you book see these details.{" "}
             <br />
             Please read our{" "}
-            <Link href="/legal/en/privacy" className="text-foreground underline underline-offset-2">
+            <a href="/legal/en/privacy" target="_blank" rel="noopener noreferrer" className="text-foreground underline underline-offset-2">
               privacy policy
-            </Link>
+            </a>
             {" "}for more information.
           </span>
         </p>
