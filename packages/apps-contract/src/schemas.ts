@@ -211,6 +211,6 @@ export type InstallationRegistration = z.infer<typeof InstallationRegistrationSc
 
 /**
  * How many days after check-out an app may keep a guest's name in its own copy
- * of a booking. The Privacy Policy states this number (apps/web/lib/legal/documents.test.ts).
+ * of a booking. The Privacy Policy states this number.
  */
 export const APP_GUEST_NAME_RETENTION_DAYS = 30;

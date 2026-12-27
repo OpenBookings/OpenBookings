@@ -5,22 +5,11 @@ import { useEffect, useState } from "react";
 type Entry = { id: string; label: string };
 
 /**
- * Table of contents for a legal document.
- *
- * Entries are read from the rendered DOM rather than from a maintained list,
- * because that list would otherwise have to be duplicated and kept in sync for
- * every language. Each `<Section>` renders `<section id>` containing an `<h2>`,
- * so the headings are discoverable without the document declaring them twice.
- *
- * The read is deferred to an animation frame: it waits until layout has settled
- * before measuring, and it keeps the state update out of the effect body so
- * mounting does not trigger a cascading render.
- *
- * The entry labels therefore come out in the document's language for free. The
- * heading and the landmark label do not, so they are passed in already
- * translated — this is a client component, so it cannot read them itself.
+ * The page's sections. Read from the rendered page rather than from a list,
+ * which would have to be kept in step with it. In an animation frame: layout
+ * has settled by then, and mounting doesn't trigger a cascading render.
  */
-export function LegalTOC({ heading, navLabel }: { heading: string; navLabel: string }) {
+export function TableOfContents() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [active, setActive] = useState<string>("");
 
@@ -61,9 +50,9 @@ export function LegalTOC({ heading, navLabel }: { heading: string; navLabel: str
   if (entries.length === 0) return null;
 
   return (
-    <nav aria-label={navLabel}>
+    <nav aria-label="Table of contents">
       <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-white/30">
-        {heading}
+        On this page
       </p>
       <ul className="space-y-1">
         {entries.map(({ id, label }) => (

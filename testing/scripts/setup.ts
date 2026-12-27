@@ -230,7 +230,8 @@ async function main(): Promise<void> {
        VALUES ('seed-org-lantern', $1, 'seed-user-owner', 'Sanne de Vries', 'Owner', now() - interval '118 days')`,
       [RATES_TAX_INCLUSIVE_DOC_ID],
     );
-    // The open sign request: for the current agreement, expiring like a fresh one.
+    // The open sign request: for the agreement in force (without settings here,
+    // the one in apps/business/.env.example), expiring like a fresh one.
     const agreement = await currentLegal("host-agreement");
     await db.query(
       `INSERT INTO host_agreement_sign_requests
@@ -239,7 +240,7 @@ async function main(): Promise<void> {
        VALUES ('seed-user-onboarding', 'Joris Peeters', 'Director', 'signer@openbookings.test',
                'Harbour Light Hotels B.V.', $1, $2, now() - interval '1 day', now() - interval '1 day',
                now() - interval '1 day' + make_interval(days => $3))`,
-      [agreement?.docId ?? "host-agreement@2.0", createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
+      [agreement?.docId ?? "operator-host-agreement@1", createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
     );
     const account = process.env.STRIPE_CONNECT_ACCOUNT_ID?.trim();
     if (account) {

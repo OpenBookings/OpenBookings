@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 import path from "path";
 import { withSentryConfig } from "@sentry/nextjs/config";
-import createMDX from "@next/mdx";
 import { DEVICE_SIZES, IMAGE_QUALITIES, IMAGE_SIZES } from "@openbookings/images";
 
 // `eval` is only needed by the dev-time React Refresh runtime, and the
@@ -50,7 +49,7 @@ const ContentSecurityPolicy = `
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/support", "@openbookings/turnstile"],
+  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/site-config", "@openbookings/support", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 
@@ -138,17 +137,7 @@ const nextConfig: NextConfig = {
   },
 };
 
-// The Host Agreement lives in `content/legal` as MDX, imported by the
-// `/legal/host-agreement` routes. Set up as in apps/web: only the `.mdx`
-// loader is registered (pages stay .tsx), and `remark-gfm` is named as a
-// string because Turbopack serialises the MDX config to its Rust side.
-const withMDX = createMDX({
-  options: {
-    remarkPlugins: [["remark-gfm", {}]],
-  },
-});
-
-export default withSentryConfig(withMDX(nextConfig), {
+export default withSentryConfig(nextConfig, {
   org: "openbookings",
   project: "openbookings-business",
   authToken: process.env.SENTRY_AUTH_TOKEN,
