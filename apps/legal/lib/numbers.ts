@@ -31,13 +31,26 @@ export const LEGAL_NUMBERS = {
   supportBotDays: { label: "Support bot days", documents: ["privacy", "host-privacy"] },
 } as const satisfies Record<string, { label: string; documents: readonly LegalSlug[] }>;
 
-/** Why this text and these numbers don't belong together. Empty when they do. */
+/** How a text writes each unit after its number; a key's last word is its unit. Also after "thirty (30)". */
+const UNITS = {
+  Percent: String.raw`\s?(?:%|per ?cent\b)`,
+  Hours: String.raw`[\s-]hours?\b`,
+  Days: String.raw`[\s-](?:(?:calendar|business|working) )?days?\b`,
+  Months: String.raw`[\s-]months?\b`,
+  Years: String.raw`[\s-]years?\b`,
+};
+
+/**
+ * Why this text and these numbers don't belong together. Empty when they do.
+ * shortcut: a figure the text also uses for another rule ("30 days") can't be told apart.
+ */
 export function numberProblems(slug: LegalSlug, text: string, numbers: Record<string, number>): string[] {
   return Object.entries(LEGAL_NUMBERS).flatMap(([key, { label, documents }]) => {
     if (!(documents as readonly LegalSlug[]).includes(slug)) return [];
     const value = numbers[key];
     if (value === undefined) return [`${label} is missing`];
-    const whole = new RegExp(`(?<!\\d|\\d[.,])${String(value).replace(".", "\\.")}(?!\\d|[.,]\\d)`);
-    return whole.test(text) ? [] : [`${label}: ${value} is not in the text`];
+    const unit = key.match(/[A-Z][a-z]+$/)![0] as keyof typeof UNITS;
+    const stated = new RegExp(`(?<!\\d|\\d[.,])${String(value).replace(".", "\\.")}\\)?${UNITS[unit]}`, "i");
+    return stated.test(text) ? [] : [`${label}: ${value} ${unit.toLowerCase()} is not in the text`];
   });
 }

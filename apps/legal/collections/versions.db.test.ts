@@ -12,7 +12,7 @@ const day = (offset: number) => amsterdamToday(new Date(Date.now() + offset * DA
 const privacyNumbers = Object.entries(LEGAL_NUMBERS)
   .filter(([, n]) => (n.documents as readonly string[]).includes("privacy"))
   .map(([key], i) => ({ key, value: 100 + i }));
-const privacyText = privacyNumbers.map((n) => `${n.value} days`).join(", ");
+const privacyText = privacyNumbers.map((n) => `${n.value} ${n.key.match(/[A-Z][a-z]+$/)![0].toLowerCase()}`).join(", ");
 
 describeWithDb("versions of a legal text", () => {
   let payload: Payload;
