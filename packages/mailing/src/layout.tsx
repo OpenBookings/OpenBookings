@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { BRAND_COMPANY, BRAND_LOGO_URL, BRAND_NAME, SELF_HOSTED, SUPPORT_EMAIL } from "@openbookings/site-config";
 import type { ReactNode } from "react";
 import { Body, Button, Container, Head, Heading as H, Html, Img, Link, Preview, Section, Text } from "react-email";
 import { BACKGROUND, CREAM, HEADLINES, headlinePicture, pictureUrl, type HeadlineId, type Look } from "./headlines";
@@ -7,7 +8,7 @@ import { BACKGROUND, CREAM, HEADLINES, headlinePicture, pictureUrl, type Headlin
 const SANS = "'Libre Franklin', Helvetica, Arial, sans-serif";
 const SERIF = "Gloock, Georgia, serif";
 const INK = "#16161a";
-const LOGO = "https://cdn.openbookings.co/Public/Openbookings-logo-v2.png";
+const LOGO = BRAND_LOGO_URL;
 
 /** The block under the button: cream on a colour email, the floor of the room on a night one. */
 const DETAILS = {
@@ -61,7 +62,7 @@ export function MailLink({ href, children }: { href: string; children: ReactNode
   );
 }
 
-export const Support = () => <MailLink href="mailto:support@openbookings.co">support@openbookings.co</MailLink>;
+export const Support = () => <MailLink href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</MailLink>;
 
 export type MailRow = {
   label: ReactNode;
@@ -140,7 +141,10 @@ export type LayoutProps = {
   details?: ReactNode;
 };
 
-/** Every email: a poster (logo, headline, facts, one button, sometimes a picture), then the details. */
+/**
+ * Every email: a poster (logo, headline, facts, one button, sometimes a picture), then the details.
+ * The headline pictures are on our CDN, so a self-hosted site sends its headlines as text.
+ */
 export function MailLayout({ preheader, headline, facts, button, details }: LayoutProps) {
   const { look } = HEADLINES[headline];
   const picture = headlinePicture(headline);
@@ -152,7 +156,7 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
       <Small on={look}>
         Questions? <Support />
         <br />
-        OpenBookings B.V., the Netherlands
+        {BRAND_COMPANY}
       </Small>
     </>
   );
@@ -167,17 +171,25 @@ export function MailLayout({ preheader, headline, facts, button, details }: Layo
       <Body className="body" style={{ margin: 0, padding: 0, ...keepDark(background) }}>
         <Container style={{ width: "100%", maxWidth: 480, margin: "0 auto", ...keepDark(background), color: CREAM }}>
           <Section style={{ padding: art ? "28px 28px 40px" : "28px 28px 56px" }}>
-            <Img src={LOGO} alt="OpenBookings" width={60} style={{ height: "auto", fontFamily: SANS, fontSize: 9, color: CREAM }} />
-            <H as="h1" style={{ margin: "44px 0 0" }}>
-              {/* The alt text is styled: it is the headline when pictures are off. */}
-              <Img
-                src={picture.src}
-                alt={picture.alt}
-                width={picture.width}
-                height={picture.height}
-                style={{ maxWidth: "100%", height: "auto", fontFamily: SERIF, fontWeight: 400, fontSize: 40, lineHeight: 1.1, color: CREAM }}
-              />
-            </H>
+            <Img src={LOGO} alt={BRAND_NAME} width={60} style={{ height: "auto", fontFamily: SANS, fontSize: 9, color: CREAM }} />
+            {SELF_HOSTED ? (
+              <KeepText>
+                <H as="h1" style={{ margin: "44px 0 0", fontFamily: SERIF, fontWeight: 400, fontSize: 40, lineHeight: 1.1, color: CREAM }}>
+                  {picture.alt}
+                </H>
+              </KeepText>
+            ) : (
+              <H as="h1" style={{ margin: "44px 0 0" }}>
+                {/* The alt text is styled: it is the headline when pictures are off. */}
+                <Img
+                  src={picture.src}
+                  alt={picture.alt}
+                  width={picture.width}
+                  height={picture.height}
+                  style={{ maxWidth: "100%", height: "auto", fontFamily: SERIF, fontWeight: 400, fontSize: 40, lineHeight: 1.1, color: CREAM }}
+                />
+              </H>
+            )}
             <KeepText>
               {facts.map((fact, i) => (
                 <Text key={i} style={{ margin: `${i ? 16 : picture.lines === 2 ? 30 : 24}px 0 0`, fontFamily: SANS, fontSize: 18, lineHeight: 1.6, color: CREAM, wordBreak: "break-word" }}>
