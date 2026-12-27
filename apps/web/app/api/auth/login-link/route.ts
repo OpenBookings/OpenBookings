@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { checkRateLimit, getClientIP } from "@/lib/rateLimit"
-import { queryOne } from "@openbookings/db"
+import { query, queryOne } from "@openbookings/db"
+import { suppressedEmails } from "@openbookings/db/email-suppressions"
 import { emailDomainAcceptsMail } from "@openbookings/mailing/email-domain"
 import { allowLogin } from "@openbookings/turnstile/login"
 import { resolveCallbackURL } from "@openbookings/auth/callback-url"
@@ -58,6 +59,16 @@ export async function POST(request: NextRequest) {
 
   if (!(await emailDomainAcceptsMail(normalizedEmail))) {
     return NextResponse.json({ error: "This address can't receive email", code: "undeliverable_email" }, { status: 422 })
+  }
+
+  // Our email provider drops what we send to these without an error, so
+  // "check your inbox" would be about an email that never comes.
+  try {
+    if ((await suppressedEmails([normalizedEmail], query)).size > 0) {
+      return NextResponse.json({ error: "We can't reach this address", code: "blocked_email" }, { status: 422 })
+    }
+  } catch {
+    // If the DB check fails, send: at worst the email doesn't arrive.
   }
 
   // Block sign-in attempts from business accounts before sending the link

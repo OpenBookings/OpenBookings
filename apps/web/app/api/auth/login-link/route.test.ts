@@ -13,7 +13,13 @@ mock.module("@/lib/auth", () => ({
     },
   },
 }));
-mock.module("@openbookings/db", () => ({ queryOne: async () => null }));
+mock.module("@openbookings/db", () => ({ query: async () => [], queryOne: async () => null }));
+mock.module("@openbookings/db/email-suppressions", () => ({
+  suppressedEmails: async (emails: string[]) => {
+    if (emails[0]?.startsWith("db-down")) throw new Error("database is down");
+    return new Set(emails.filter((e) => e.startsWith("bounced")));
+  },
+}));
 mock.module("@openbookings/analytics/server", () => ({
   getPostHogClient: () => {
     analyticsCalls.push("getPostHogClient");
@@ -84,6 +90,20 @@ describe("login-link email domain", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).code).toBe("undeliverable_email");
     expect(sentTo).not.toContain("jan@gmail.con");
+  });
+});
+
+describe("login-link blocked addresses", () => {
+  it("sends nothing to an address our provider won't deliver to, and says so", async () => {
+    const res = await post("bounced@example.test", "192.0.2.92");
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("blocked_email");
+    expect(sentTo).not.toContain("bounced@example.test");
+  });
+
+  it("sends when it can't tell", async () => {
+    expect((await post("db-down@example.test", "192.0.2.93")).status).toBe(200);
+    expect(sentTo).toContain("db-down@example.test");
   });
 });
 

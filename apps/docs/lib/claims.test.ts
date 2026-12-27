@@ -430,6 +430,8 @@ describe("what we keep about the people in the console", () => {
     expect(text).toContain(`Team invitations are deleted ${INVITATION_RETENTION_DAYS} days after they're accepted or expire`);
     expect(text).toContain(`The security log (sign-ins, team changes, payout account changes, opened guest details and changes to security settings) is kept for ${SECURITY_LOG_RETENTION_YEARS} years`);
     expect(text).toContain(`Support conversations are deleted ${SUPPORT_CONVERSATION_RETENTION_YEARS} years after their last message`);
+    // email_suppressions (0081): Lettermint's webhook removes the row when it lifts the block.
+    expect(text).toContain("A note that we can't email an address is kept until it can receive email again.");
     expect(text).toContain("Your answers while setting up a hotel are deleted when setup finishes.");
     expect(text).toContain(
       `A request for someone else to accept the Host Agreement is deleted when they accept it, or when its link expires, ${SIGN_REQUEST_TTL_DAYS} days after the last email.`,

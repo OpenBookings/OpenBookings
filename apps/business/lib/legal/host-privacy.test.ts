@@ -57,7 +57,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -128,7 +128,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -319,11 +319,6 @@ describe("Privacy notice for hosts 2026-12-23 lists the last sign-in cookie", ()
   const lines = text("2026-12-23").split("\n");
   const isRow = (l: string) => l.includes(`\`${LAST_SIGN_IN_COOKIE}\``);
 
-  test("the newest version is 2026-12-23 and the current one", () => {
-    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-23");
-    expect(HOST_PRIVACY_VERSION).toBe("2026-12-23");
-  });
-
   test("as a preference, for as long as it lasts, without consent", () => {
     expect(LAST_SIGN_IN_DAYS).toBe(365);
     expect(lines.find(isRow)).toMatch(/^\| Preference \|.*\| 1 year \| No \|$/);
@@ -331,5 +326,28 @@ describe("Privacy notice for hosts 2026-12-23 lists the last sign-in cookie", ()
 
   test("nothing else changed from 2026-12-21", () => {
     expect(lines.filter((l) => !isRow(l))).toEqual(text("2026-12-21").split("\n"));
+  });
+});
+
+// email_suppressions (0081): written by Lettermint's webhook, which also
+// deletes the row when the block is lifted.
+describe("Privacy notice for hosts 2026-12-27 states the addresses we can't email", () => {
+  const body = text("2026-12-27");
+  const isNew = (l: string) => l.startsWith("| Addresses we can't email") || l.startsWith("If an email to you bounces");
+
+  test("the newest version is 2026-12-27 and the current one", () => {
+    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-27");
+    expect(HOST_PRIVACY_VERSION).toBe("2026-12-27");
+  });
+
+  test("kept unreadable until the address works again; Lettermint keeps its own", () => {
+    expect(row(body, "Addresses we can't email")).toContain("| Until they can receive email again |");
+    expect(body).toContain("We store the address scrambled, not readable.");
+    expect(body).toContain("Lettermint keeps its own record, also after your account is deleted");
+  });
+
+  test("nothing else changed from 2026-12-23", () => {
+    const filled = (b: string) => b.split("\n").filter((l) => l !== "" && !isNew(l));
+    expect(filled(body)).toEqual(filled(text("2026-12-23")));
   });
 });

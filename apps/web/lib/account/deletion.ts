@@ -1,6 +1,7 @@
 import { APIError } from "better-auth";
 import { withTransaction } from "@openbookings/db";
 import { tombstoneEmail } from "@openbookings/db/deleted-users";
+import { forgetSuppressedEmail } from "@openbookings/db/email-suppressions";
 import { anonymizeGuestReviews } from "@openbookings/db/reviews";
 import { REDACTED_MESSAGE_BODY } from "@openbookings/messaging/redaction";
 
@@ -120,6 +121,8 @@ export async function deleteGuestAccount(userId: string, run: Run, today: string
   // value). A literal substring test: in LIKE, the `_` or `%` an address may
   // hold would match other people's links too.
   await run(`DELETE FROM verification WHERE strpos(value, to_json($1::text)::text) > 0`, [user.email]);
+  // Our note that email to the address didn't arrive (0081). Lettermint keeps its own.
+  await forgetSuppressedEmail(user.email, run);
   // Sessions, sign-in accounts, passkeys, guest_profile, likes and support contact go with it (CASCADE).
   await run(`DELETE FROM "user" WHERE id = $1`, [userId]);
   return { tombstoneId };

@@ -179,7 +179,7 @@ export function AuthFormFields({
                     return;
                 }
                 showAuthError(authErrorMessage(data.code ?? "send_failed", { resetTime: data.resetTime }));
-                if (data.code === "invalid_email" || data.code === "undeliverable_email" || data.code === "rate_limited") setFlagged("email");
+                if (data.code === "invalid_email" || data.code === "undeliverable_email" || data.code === "blocked_email" || data.code === "rate_limited") setFlagged("email");
                 setView({ kind: "form" });
                 return;
             }

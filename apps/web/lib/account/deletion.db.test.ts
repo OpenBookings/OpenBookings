@@ -7,6 +7,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedGuest, seedProperty } from "@openbookings/db/testing";
+import { addSuppression, suppressedEmails } from "@openbookings/db/email-suppressions";
 import { deleteGuestAccount } from "./deletion";
 
 describeWithDb("deleteGuestAccount against Postgres", () => {
@@ -33,6 +34,14 @@ describeWithDb("deleteGuestAccount against Postgres", () => {
   });
   afterEach(async () => {
     await db.query("ROLLBACK");
+  });
+
+  test("forgets that we couldn't email the address, and nobody else's", async () => {
+    const { email } = (await one<{ email: string }>(`SELECT email FROM "user" WHERE id = $1`, [guest]))!;
+    await addSuppression({ id: "theirs", type: "email", value: email, reason: "spam_complaint" }, run);
+    await addSuppression({ id: "other", type: "email", value: "other@example.test", reason: "hard_bounce" }, run);
+    await deleteGuestAccount(guest, run, TODAY);
+    expect([...(await suppressedEmails([email, "other@example.test"], run))]).toEqual(["other@example.test"]);
   });
 
   test("moves every record that stays to one tombstone, and deletes the rest", async () => {
