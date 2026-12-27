@@ -4,9 +4,9 @@ import { Client } from "pg";
 import {
   addSuppression,
   forgetSuppressedEmail,
-  removeSuppression,
-  replaceSuppressions,
+  removeSuppressions,
   suppressedEmails,
+  suppressionIds,
   type Suppression,
 } from "./email-suppressions";
 import { applyPendingMigrations, connectionString, describeWithDb } from "./testing/db-harness";
@@ -60,9 +60,9 @@ describeWithDb("email suppressions against Postgres", () => {
     await addSuppression(block("s1", "jan@example.test"), run);
     await addSuppression(block("s1", "jan@example.test"), run);
     await addSuppression(block("s2", "jan@example.test"), run);
-    await removeSuppression("s1", run);
+    await removeSuppressions(["s1"], run);
     expect(await blocked("jan@example.test")).toEqual(["jan@example.test"]);
-    await removeSuppression("s2", run);
+    await removeSuppressions(["s2"], run);
     expect(await blocked("jan@example.test")).toEqual([]);
   });
 
@@ -75,17 +75,12 @@ describeWithDb("email suppressions against Postgres", () => {
     ]);
   });
 
-  test("an import drops lifted blocks, but not one the webhook added meanwhile", async () => {
-    await addSuppression(block("lifted", "old@example.test"), run);
-    await addSuppression(block("kept", "kept@example.test"), run);
-    await db.query(`UPDATE email_suppressions SET created_at = now() - interval '1 day'`);
-    await addSuppression(block("webhook", "just-now@example.test"), run);
-    const listedAt = new Date(Date.now() - 3_600_000);
-    await replaceSuppressions([block("kept", "kept@example.test"), block("new", "new@example.test")], listedAt, run);
-    expect(await blocked("old@example.test", "kept@example.test", "just-now@example.test", "new@example.test")).toEqual([
-      "kept@example.test",
-      "just-now@example.test",
-      "new@example.test",
-    ]);
+  test("lists the ids it holds", async () => {
+    await db.query(`DELETE FROM email_suppressions`);
+    await addSuppression(block("s1", "jan@example.test"), run);
+    await addSuppression(block("s2", "example.test", "domain"), run);
+    expect((await suppressionIds(run)).sort()).toEqual(["s1", "s2"]);
+    await removeSuppressions(["s1", "s2", "unknown"], run);
+    expect(await suppressionIds(run)).toEqual([]);
   });
 });

@@ -9,28 +9,20 @@
  * The project id is needed when the Lettermint team has several projects.
  * Prints counts, never addresses.
  */
-import { withTransaction } from "@openbookings/db";
-import { replaceSuppressions, type Suppression } from "@openbookings/db/email-suppressions";
+import { query } from "@openbookings/db";
+import { addSuppression, removeSuppressions, suppressionIds } from "@openbookings/db/email-suppressions";
 import { Lettermint } from "lettermint";
-import { toSuppression } from "../src/suppressions";
+import { importSuppressions } from "../src/import-suppressions";
 
 const teamToken = process.env.LETTERMINT_TEAM_TOKEN?.trim();
-if (!teamToken) throw new Error("LETTERMINT_TEAM_TOKEN is required: a team token that can read suppressions.");
-const projectId = process.argv[2];
+if (!teamToken) throw new Error("LETTERMINT_TEAM_TOKEN is required: a team token that can read projects and suppressions.");
 
-const listedAt = new Date();
-const found: Suppression[] = [];
-const projects = new Set<string>();
-for await (const s of new Lettermint({ teamToken }).suppressions.iterate()) {
-  if (s.project_id) projects.add(s.project_id);
-  if (projectId && s.project_id && s.project_id !== projectId) continue;
-  const suppression = toSuppression(s.id, s);
-  if (suppression) found.push(suppression);
-}
-if (!projectId && projects.size > 1) {
-  throw new Error(`Several projects have blocked addresses; pass the id of the one we send from: ${[...projects].join(", ")}`);
-}
-
-await withTransaction((client) => replaceSuppressions(found, listedAt, async (sql, values) => (await client.query(sql, values)).rows));
-console.log(`${found.length} blocked addresses, domains and extensions in email_suppressions.`);
+const count = await importSuppressions({
+  lettermint: new Lettermint({ teamToken }),
+  projectId: process.argv[2],
+  add: (suppression) => addSuppression(suppression, query),
+  ids: () => suppressionIds(query),
+  remove: (ids) => removeSuppressions(ids, query),
+});
+console.log(`${count} blocked addresses, domains and extensions in email_suppressions.`);
 process.exit(0);

@@ -61,8 +61,8 @@ export async function addSuppression({ id, type, value, reason }: Suppression, r
   );
 }
 
-export async function removeSuppression(id: string, run: Run): Promise<void> {
-  await run(`DELETE FROM email_suppressions WHERE suppression_id = $1`, [id]);
+export async function removeSuppressions(ids: readonly string[], run: Run): Promise<void> {
+  await run(`DELETE FROM email_suppressions WHERE suppression_id = ANY($1::text[])`, [ids]);
 }
 
 /** For a deleted account: what we noted about this address itself. A block on its domain is not about the person. */
@@ -70,14 +70,8 @@ export async function forgetSuppressedEmail(email: string, run: Run): Promise<vo
   await run(`DELETE FROM email_suppressions WHERE value_hash = $1`, [valueHash("email", email)]);
 }
 
-/**
- * Makes the table hold exactly these blocks, listed at `listedAt`; one the
- * webhook added since then stays. Run in a transaction.
- */
-export async function replaceSuppressions(suppressions: readonly Suppression[], listedAt: Date, run: Run): Promise<void> {
-  await run(`DELETE FROM email_suppressions WHERE suppression_id <> ALL($1::text[]) AND created_at < $2`, [
-    suppressions.map((s) => s.id),
-    listedAt,
-  ]);
-  for (const suppression of suppressions) await addSuppression(suppression, run);
+/** The ids of every block we hold. */
+export async function suppressionIds(run: Run): Promise<string[]> {
+  const rows = (await run(`SELECT suppression_id FROM email_suppressions`, [])) as { suppression_id: string }[];
+  return rows.map((r) => r.suppression_id);
 }
