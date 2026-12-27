@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { query, withTransaction } from "@openbookings/db";
-import { emailDomainAcceptsMail, UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import { auth, getServerSession } from "@/lib/auth";
 import { checkAssignment, checkTarget, TEAM_ERRORS, type TeamError } from "@/lib/team/rules";
 import { teamScope, type TeamScope } from "@/lib/team/server";
@@ -94,9 +93,6 @@ export async function inviteMember(input: z.input<typeof inviteInput>): Promise<
     orgPropertyIds: await orgPropertyIds(scope),
   });
   if (!checked.ok) return fail(checked.error);
-  if (!(await emailDomainAcceptsMail(parsed.data.email))) {
-    return { ok: false, error: { code: "undeliverable_email", message: UNDELIVERABLE_EMAIL } };
-  }
 
   let invitationId: string;
   try {

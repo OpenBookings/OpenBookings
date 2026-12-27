@@ -1,6 +1,7 @@
 import { createHostAuth } from "@openbookings/auth/host";
 import { sessionForApp } from "@openbookings/auth/server";
 import { readAuthEnv } from "@openbookings/auth/env";
+import { emailDomainAcceptsMail } from "@openbookings/mailing/email-domain";
 import { sendMagicLink } from "@/lib/mailing/magic-link";
 import { sendSecurityAlert } from "@/lib/mailing/security-alert";
 import { sendInvitationEmail } from "@/lib/mailing/invitation";
@@ -20,6 +21,7 @@ export const auth = createHostAuth({
   sendMagicLink,
   sendSecurityAlert,
   sendInvitationEmail,
+  acceptsMail: (email) => emailDomainAcceptsMail(email),
   onAuthEvent: forwardAuthEvent,
   cookiePrefix: env.AUTH_COOKIE_PREFIX,
   trustedOrigins: hostTrustedOrigins(process.env.NODE_ENV),
