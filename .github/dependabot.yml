@@ -121,6 +121,7 @@ updates:
       - "/apps/admin"
       - "/apps/docs"
       - "/apps/support-bot"
+      - "/apps/siteminder"
       - "/apps/invoice-job"
     schedule:
       interval: "weekly"
