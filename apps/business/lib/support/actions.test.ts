@@ -8,6 +8,7 @@ let markSeenError: unknown = null;
 class SupportError extends Error {}
 
 await mockModules(import.meta.dir, {
+  "@/lib/auth": () => ({ getServerSession: async () => null }),
   "next/server": () => ({ after: (task: () => unknown) => void task() }),
   "@openbookings/mailing/tracking": () => ({
     captureOutcome: async (...args: unknown[]) => {
@@ -28,7 +29,7 @@ await mockModules(import.meta.dir, {
     SupportError,
   }),
   "./server/tickets": () => ({ panelTickets: async () => [], searchLinkables: async () => [] }),
-});
+}, ["@/lib/auth"]);
 
 const { markSeenAction } = await import("./actions");
 
