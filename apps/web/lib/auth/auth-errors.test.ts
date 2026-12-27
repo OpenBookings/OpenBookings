@@ -21,7 +21,7 @@ describe("sign-in error wording", () => {
   });
 
   test("every message tells the guest what to do, then why", () => {
-    for (const code of ["invalid_email", "send_failed", "bot_check", "passkey_failed", "USER_BANNED", "account_not_linked", "who_knows"]) {
+    for (const code of ["invalid_email", "undeliverable_email", "send_failed", "bot_check", "passkey_failed", "USER_BANNED", "account_not_linked", "who_knows"]) {
       const message = authErrorMessage(code);
       expect(message.title.length).toBeGreaterThan(0);
       expect(message.description.endsWith(".")).toBe(true);

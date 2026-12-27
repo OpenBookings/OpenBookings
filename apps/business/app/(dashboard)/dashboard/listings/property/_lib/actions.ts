@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { userOwnsProperty } from "@openbookings/authz";
 import { query, queryOne } from "@openbookings/db";
+import { emailDomainAcceptsMail, UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import type { z } from "zod";
 import { getServerSession } from "@/lib/auth";
 import { currentPropertyPin } from "@/lib/current-property";
@@ -289,6 +290,9 @@ export async function saveContact(
   const parsed = contactSchema.safeParse(values);
   if (!parsed.success) return { values, errors: fieldErrors(parsed.error), success: false };
   const d = parsed.data;
+  if (!(await emailDomainAcceptsMail(d.contactEmail))) {
+    return { values, errors: { contactEmail: [UNDELIVERABLE_EMAIL] }, success: false };
+  }
 
   await ensureContentRow(propertyId);
   await query(

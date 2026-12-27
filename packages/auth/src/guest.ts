@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { lastLoginMethod, magicLink } from "better-auth/plugins";
 import { passkey } from "@better-auth/passkey";
-import { endpointFailed, refusePlainEmailVerification, refuseStalePasskeyRegistration } from "./guest-hooks";
+import { endpointFailed, refusePlainEmailVerification, refuseStalePasskeyRegistration, refuseUndeliverableNewEmail } from "./guest-hooks";
 import { passkeyAccountName } from "./passkey-account-name";
 import { appleUserInfo } from "./apple-user-info";
 import { lastSignInOptions } from "./last-sign-in";
@@ -37,6 +37,8 @@ export type GuestAuthConfig = BaseAuthConfig & {
    */
   /** To the CURRENT address: confirm moving to `newEmail`. */
   sendChangeEmailConfirmation?: (input: { email: string; newEmail: string; url: string }) => Promise<void>;
+  /** Whether an address's domain can receive email; asked before a change to it starts. */
+  acceptsMail?: (email: string) => Promise<boolean>;
   /** To an address that must prove it is reachable (the new one, during a change). */
   sendVerificationEmail?: (input: { email: string; url: string }) => Promise<void>;
   /** The deletion only happens when this link is opened. */
@@ -153,6 +155,7 @@ export function createGuestAuth(config: GuestAuthConfig) {
         );
         if (confirm) throw ctx.redirect(confirm);
         await refuseStalePasskeyRegistration(ctx);
+        await refuseUndeliverableNewEmail(ctx, config.acceptsMail);
         // The browser offers the passkey under the guest's email.
         return passkeyAccountName(ctx);
       }),

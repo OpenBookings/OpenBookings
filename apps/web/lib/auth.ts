@@ -1,6 +1,7 @@
 import { createGuestAuth } from "@openbookings/auth/guest";
 import { sessionForApp } from "@openbookings/auth/server";
 import { readAuthEnv } from "@openbookings/auth/env";
+import { emailDomainAcceptsMail } from "@openbookings/mailing/email-domain";
 import { sendMagicLink } from "@/lib/mailing/magic-link";
 import {
   deleteAccountConfirmation,
@@ -32,6 +33,7 @@ export const auth = createGuestAuth({
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
   appleClientId: process.env.APPLE_CLIENT_ID,
   appleClientSecret: process.env.APPLE_CLIENT_SECRET,
+  acceptsMail: (email) => emailDomainAcceptsMail(email),
   sendChangeEmailConfirmation: ({ email, newEmail, url }) =>
     sendAccountMail(email, emailChangeConfirmation(newEmail, url)),
   sendVerificationEmail: ({ email, url }) => sendAccountMail(email, newEmailVerification(url)),

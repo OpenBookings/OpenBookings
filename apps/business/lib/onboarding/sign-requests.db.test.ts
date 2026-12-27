@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import { Client } from "pg";
 import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
@@ -87,6 +88,7 @@ describeWithDb("sign requests against Postgres", () => {
       }
     },
     now: () => now,
+    acceptsMail: async (email) => !email.endsWith(".con"),
     mail: {
       request: async (m) => {
         if (mailFails) throw new Error("smtp down");
@@ -137,6 +139,14 @@ describeWithDb("sign requests against Postgres", () => {
     const result = await createSignRequest(deps(), { userId: h.id, host: h.host, signer: { name: "", role: "x", email: "no" } });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(Object.keys(result.fieldErrors ?? {}).sort()).toEqual(["email", "name"]);
+  });
+
+  test("a signer whose domain can't receive email is refused, and nothing is stored or sent", async () => {
+    const h = await host();
+    const result = await createSignRequest(deps(), { userId: h.id, host: h.host, signer: { ...signer, email: "jan@gmail.con" } });
+    expect(result).toMatchObject({ ok: false, fieldErrors: { email: UNDELIVERABLE_EMAIL } });
+    expect(await requestCount(h.id)).toBe(0);
+    expect(sent).toEqual([]);
   });
 
   test("a request stores the hash, expires after the TTL and emails the link to the signer", async () => {

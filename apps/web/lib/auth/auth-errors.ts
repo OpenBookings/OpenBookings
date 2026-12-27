@@ -28,6 +28,7 @@ const NEW_LINK = "Enter your email to get a new link";
 const BY_CODE: Record<string, AuthErrorMessage> = {
   // POST /api/auth/login-link
   invalid_email: { title: "Check the email address for typos", description: "It's missing a part, like the @ or the domain." },
+  undeliverable_email: { title: "Check the email address for typos", description: "It can't receive email." },
   invalid_request: { title: "Reload the page, then try again", description: "The sign-in request didn't go through." },
   send_failed: { title: "Check your connection, then try again", description: "The sign-in email didn't go out." },
   bot_check: { title: "Try again, or sign in with Google or Apple", description: "We couldn't check that you're not a bot." },
