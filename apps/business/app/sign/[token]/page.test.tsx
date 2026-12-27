@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mockModules } from "@/lib/mock-modules";
 import type { InForce } from "@openbookings/site-config/legal";
+import { signerErrorMessage } from "@/app/(onboarding)/onboarding/_lib/agreement-view";
 import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 
 let request: unknown = null;
@@ -42,6 +43,21 @@ describe("the signer's page", () => {
     expect(shown).toContain("Accept");
     expect(shown).not.toContain("Someone else signs");
     expect(shown).toContain("Privacy");
+  });
+
+  test("a link for an older version says so instead of showing the text", async () => {
+    request = {
+      signerName: "Piet Bakker",
+      signerRole: "Director",
+      legalCompanyName: "De Gouden Leeuw Hotels B.V.",
+      docId: "host-agreement@1.0",
+      hostName: "Jane de Vries",
+      expiresAt: new Date("2026-12-25T10:00:00Z"),
+    };
+    const html = await page();
+    expect(text(html)).toContain(signerErrorMessage("outdated", { hostName: "Jane de Vries", company: "" }));
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("<button");
   });
 
   test("an unknown, used or expired link says only that", async () => {

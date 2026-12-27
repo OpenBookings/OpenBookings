@@ -6,6 +6,7 @@ import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { OnboardingBrand } from "@/components/onboarding/brand";
 import { AgreementText } from "@/app/(onboarding)/onboarding/_components/agreement-text";
 import { AgreementColumns, InShort } from "@/app/(onboarding)/onboarding/_components/agreement-parts";
+import { signerErrorMessage } from "@/app/(onboarding)/onboarding/_lib/agreement-view";
 import { SignerAccept } from "./client";
 
 // Reads the request on every visit; never prerendered, cached or indexed.
@@ -45,6 +46,17 @@ export default async function SignPage({ params }: Props) {
   }
 
   const agreement = await deps.agreement();
+
+  // Said before they read it: accepting would be refused.
+  if (agreement && agreement.docId !== request.docId) {
+    return (
+      <Frame>
+        <p className="mx-auto max-w-md py-16 text-center">
+          {signerErrorMessage("outdated", { hostName: request.hostName, company: request.legalCompanyName })}
+        </p>
+      </Frame>
+    );
+  }
 
   return (
     <Frame>
