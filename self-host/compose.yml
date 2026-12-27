@@ -19,7 +19,7 @@ x-site-env: &site-env
 
 services:
   postgres:
-    image: imresamu/postgis:17-3.5-alpine
+    image: imresamu/postgis:18-3.6-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: openbookings
