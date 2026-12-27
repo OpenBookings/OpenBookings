@@ -79,6 +79,25 @@ export async function refusePlainEmailVerification(): Promise<never> {
   });
 }
 
+/**
+ * Before-hook: an email change to an address that can't receive mail stops
+ * here, before the current inbox is asked to confirm it.
+ */
+export async function refuseUndeliverableNewEmail(
+  ctx: HookContext,
+  acceptsMail: ((email: string) => Promise<boolean>) | undefined,
+): Promise<void> {
+  if (ctx.path !== "/change-email" || !acceptsMail) return;
+  const newEmail = (ctx.body as { newEmail?: unknown } | undefined)?.newEmail;
+  // Only for someone signed in; the endpoint itself refuses everyone else.
+  if (typeof newEmail !== "string" || !(await getSessionFromCtx(ctx))) return;
+  if (await acceptsMail(newEmail)) return;
+  throw new APIError("UNPROCESSABLE_ENTITY", {
+    code: "UNDELIVERABLE_EMAIL",
+    message: "This address can't receive email.",
+  });
+}
+
 /** Whether an endpoint's result is a failure. After-hooks also run for failed requests. */
 export function endpointFailed(returned: unknown): boolean {
   if (returned instanceof Error) return true;

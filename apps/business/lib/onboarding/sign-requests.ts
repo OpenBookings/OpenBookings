@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { HOST_AGREEMENT_DOC_ID, hostAgreementUrl } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
+import { UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import type { Queryable } from "@openbookings/db";
 import { decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
@@ -89,6 +90,8 @@ export type SignRequestDeps = {
   /** Runs `fn` in one transaction. */
   transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>;
   mail: SignRequestMailer;
+  /** Whether the signer's domain can receive email (@openbookings/mailing/email-domain). */
+  acceptsMail: (email: string) => Promise<boolean>;
   now?: () => Date;
   /** Logs a failed email. */
   log?: (message: string, detail: unknown) => void;
@@ -138,6 +141,9 @@ export async function createSignRequest(
   const { stepData, progress } = await hostState(deps.db, input.userId);
   if (progress.company !== "complete") return { ok: false, error: "Finish your company details first." };
   if (progress.agreement === "accepted") return { ok: false, error: "The Host Agreement is already accepted." };
+  if (!(await deps.acceptsMail(signer.email))) {
+    return { ok: false, error: "Some fields need another look.", fieldErrors: { email: UNDELIVERABLE_EMAIL } };
+  }
   const legalCompanyName = companyData(stepData).legalName!.trim();
 
   const now = deps.now?.() ?? new Date();

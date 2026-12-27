@@ -24,6 +24,11 @@ mock.module("@openbookings/analytics/server", () => ({
   },
 }));
 
+// example.test doesn't exist, and tests ask no DNS server.
+mock.module("@openbookings/mailing/email-domain", () => ({
+  emailDomainAcceptsMail: async (email: string) => !email.endsWith(".con"),
+}));
+
 let allowed = true;
 const checked: { token: unknown; ip: string | null; app: string }[] = [];
 mock.module("@openbookings/turnstile/login", () => ({
@@ -70,6 +75,15 @@ describe("login-link analytics", () => {
     expect(res.status).toBe(200);
     expect(sentTo).toContain("consent-check@example.test");
     expect(analyticsCalls).toEqual([]);
+  });
+});
+
+describe("login-link email domain", () => {
+  it("sends nothing to a domain that can't receive email, and says so", async () => {
+    const res = await post("jan@gmail.con", "192.0.2.91");
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("undeliverable_email");
+    expect(sentTo).not.toContain("jan@gmail.con");
   });
 });
 

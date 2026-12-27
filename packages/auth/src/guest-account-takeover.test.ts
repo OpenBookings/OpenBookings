@@ -25,6 +25,7 @@ function world() {
     sendMagicLink: async (_email, url) => void (mail.magic = url),
     sendChangeEmailConfirmation: async ({ url }) => void (mail.confirm = url),
     sendVerificationEmail: async ({ url }) => void (mail.verify = url),
+    acceptsMail: async (email) => !email.endsWith(".con"),
   });
   const auth = betterAuth({
     ...guest.options,
@@ -111,6 +112,18 @@ describe("guest email verification (GHSA-j524-cj9r-hjxv)", () => {
     await w.open(jar, w.mail.verify);
     expect(w.user("old@example.test")).toBeUndefined();
     expect(w.user("new@example.test")?.emailVerified).toBe(true);
+  });
+
+  test("a change to an address that can't receive email is refused before any email goes out", async () => {
+    const w = world();
+    const jar = await w.signIn("old@example.test");
+    const change = await w.call(jar, "POST", "/change-email", { newEmail: "new@gmail.con" });
+    expect(change.status).toBe(422);
+    expect(change.json?.code).toBe("UNDELIVERABLE_EMAIL");
+    expect(w.mail.confirm).toBe("");
+
+    // Signed out: Better Auth's own refusal, and no lookup for strangers.
+    expect((await w.call(new w.Jar(), "POST", "/change-email", { newEmail: "new@gmail.con" })).status).toBe(401);
   });
 });
 

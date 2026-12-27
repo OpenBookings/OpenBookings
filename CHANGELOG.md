@@ -19,6 +19,10 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   trying the apps.
 - `EMAIL_TRANSPORT=console`, which prints outgoing emails (sign-in links included) to the terminal
   instead of sending them, so the apps run locally without an email provider.
+- An email address whose domain can't receive email is refused before anything is sent to it: on
+  both sign-in forms, a guest's email change, team invitations, Host Agreement signers, and a
+  hotel's contact and billing email. The sign-in forms also ask "Did you mean jan@gmail.com?" for
+  common typos. The apps ask their server's own DNS; no answer lets the address through.
 - Self-hosting documentation, organised as tutorials, how-to guides, reference and explanation.
 - Docs site: a changelog for hosts at `/changelog`, with the newest entries on the home page. Each
   pull request has a `## Release note` (a title and text for hosts, or `None`), checked by the

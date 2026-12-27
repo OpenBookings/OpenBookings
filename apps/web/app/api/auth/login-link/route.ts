@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { checkRateLimit, getClientIP } from "@/lib/rateLimit"
 import { queryOne } from "@openbookings/db"
+import { emailDomainAcceptsMail } from "@openbookings/mailing/email-domain"
 import { allowLogin } from "@openbookings/turnstile/login"
 import { resolveCallbackURL } from "@openbookings/auth/callback-url"
 
@@ -53,6 +54,10 @@ export async function POST(request: NextRequest) {
   // Before the account lookup, so a bot learns nothing from the answer.
   if (!(await allowLogin(turnstileToken, clientIp, "web"))) {
     return NextResponse.json({ error: "Bot check failed", code: "bot_check" }, { status: 403 })
+  }
+
+  if (!(await emailDomainAcceptsMail(normalizedEmail))) {
+    return NextResponse.json({ error: "This address can't receive email", code: "undeliverable_email" }, { status: 422 })
   }
 
   // Block sign-in attempts from business accounts before sending the link

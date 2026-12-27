@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-typo";
 import { authClient } from "@/lib/auth-client";
 import { describeDevice } from "@/lib/device";
 import { isPasskeyPromptCancelled, passkeyErrorMessage } from "@/lib/passkey-errors";
@@ -48,6 +49,9 @@ function EmailChangeForm({ email, onClose }: { email: string; onClose: () => voi
         const code = "code" in result.error ? result.error.code : undefined;
         if (code === "SESSION_EXPIRED" || result.error.status === 401) {
           return { ok: false, error: "For your security, sign in again to change your email." };
+        }
+        if (code === "UNDELIVERABLE_EMAIL") {
+          return { ok: false, error: UNDELIVERABLE_EMAIL };
         }
         return { ok: false, error: "Could not start the change. Try again." };
       }

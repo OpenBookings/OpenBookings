@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getBillingProfile } from "@openbookings/billing/profiles";
+import { emailDomainAcceptsMail, UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import { getServerSession } from "@/lib/auth";
 import { billingDetailsSchema, runVatCheck, storeBillingDetails, type VatCheckOutcome } from "@/lib/billing/details";
 import { billingAccess } from "@/lib/billing/scope";
@@ -49,6 +50,10 @@ export async function saveBillingDetails(_prev: BillingFormState, formData: Form
       if (key && !fieldErrors[key]) fieldErrors[key] = issue.message;
     }
     return fail("Check the highlighted fields.", fieldErrors);
+  }
+
+  if (!(await emailDomainAcceptsMail(parsed.data.billingEmail))) {
+    return fail("Check the highlighted fields.", { billingEmail: UNDELIVERABLE_EMAIL });
   }
 
   const { outcome } = await storeBillingDetails(scope.db, scope.organizationId, parsed.data);

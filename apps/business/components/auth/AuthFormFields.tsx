@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { suggestEmail } from "@openbookings/mailing/email-typo";
 import { TURNSTILE_ACTIONS } from "@openbookings/turnstile/actions";
 import { TurnstileSlot, useTurnstileToken } from "@openbookings/turnstile/react";
 import { authErrorMessage, PRIVATE_ACCOUNT_CODE } from "@/lib/auth/auth-errors";
@@ -83,6 +84,8 @@ export function AuthFormFields({
         initialError === PRIVATE_ACCOUNT_CODE ? { kind: "guest", email: null } : { kind: "form" },
     );
     const [flagged, setFlagged] = useState<"email" | "passkey" | null>(null);
+    // What they probably meant, asked once: sending again sends the address as typed.
+    const [suggestion, setSuggestion] = useState<string | null>(null);
     const emailInput = useRef<HTMLInputElement>(null);
     // From the first touch of the form, so pages that only show it don't load Cloudflare's script.
     const [touched, setTouched] = useState(false);
@@ -127,13 +130,26 @@ export function AuthFormFields({
     }, [view.kind, setCardPhase]);
 
     const backToForm = (clearEmail: boolean) => {
-        if (clearEmail) setEmail("");
+        if (clearEmail) {
+            setEmail("");
+            setSuggestion(null);
+        }
         setView({ kind: "form" });
         requestAnimationFrame(() => emailInput.current?.focus());
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
+    const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        const meant = suggestion ? null : suggestEmail(email);
+        if (meant) {
+            dismissAuthError();
+            setSuggestion(meant);
+            return;
+        }
+        void sendLink(email);
+    };
+
+    const sendLink = async (email: string) => {
         dismissAuthError();
         setFlagged(null);
         setTouched(true);
@@ -163,13 +179,14 @@ export function AuthFormFields({
                     return;
                 }
                 showAuthError(authErrorMessage(data.code ?? "send_failed", { resetTime: data.resetTime }));
-                if (data.code === "invalid_email" || data.code === "rate_limited") setFlagged("email");
+                if (data.code === "invalid_email" || data.code === "undeliverable_email" || data.code === "rate_limited") setFlagged("email");
                 setView({ kind: "form" });
                 return;
             }
 
             setView({ kind: "sent", email });
             setEmail("");
+            setSuggestion(null);
         } catch {
             showAuthError(authErrorMessage("send_failed"));
             setView({ kind: "form" });
@@ -228,6 +245,7 @@ export function AuthFormFields({
                                 value={email}
                                 onChange={(e) => {
                                     setEmail(e.target.value);
+                                    setSuggestion(null);
                                     if (flagged === "email") setFlagged(null);
                                 }}
                                 className={cn("flex-1 h-10", flagged === "email" && FLAGGED)}
@@ -240,6 +258,25 @@ export function AuthFormFields({
                             >
                                 <ArrowRight className="w-4 h-4" />
                             </Button>
+                        </div>
+                        <div role="status">
+                            {suggestion ? (
+                                <p className="mt-3 text-center text-sm break-words text-white/85">
+                                    Did you mean{" "}
+                                    <button
+                                        type="button"
+                                        className="font-semibold text-white underline underline-offset-4"
+                                        onClick={() => {
+                                            setEmail(suggestion);
+                                            setSuggestion(null);
+                                            void sendLink(suggestion);
+                                        }}
+                                    >
+                                        {suggestion}
+                                    </button>
+                                    ?
+                                </p>
+                            ) : null}
                         </div>
                     </form>
 

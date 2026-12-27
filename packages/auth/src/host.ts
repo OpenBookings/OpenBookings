@@ -63,6 +63,8 @@ export type HostAuthConfig = BaseAuthConfig & {
    * an invitation is still created, and its link can be shared by hand.
    */
   sendInvitationEmail?: (invite: HostInvitationEmail) => Promise<void>;
+  /** Whether an address's domain can receive email; asked before an invitation is created. */
+  acceptsMail?: (email: string) => Promise<boolean>;
   onAuthEvent?: (event: {
     action: "auth.sign-in";
     userId: string;
@@ -452,8 +454,14 @@ export function createHostAuth(config: HostAuthConfig) {
               await assertNotLastOwner(org.id, member.id);
             }
           },
-          beforeCreateInvitation: async ({ organization: org }) => {
+          beforeCreateInvitation: async ({ invitation, organization: org }) => {
             refuseDemoOrg(org.id);
+            if (config.acceptsMail && !(await config.acceptsMail(invitation.email))) {
+              throw new APIError("UNPROCESSABLE_ENTITY", {
+                code: "UNDELIVERABLE_EMAIL",
+                message: "This address can't receive email. Check it for typos.",
+              });
+            }
           },
           // Better Auth passes only the changed fields as `organization`
           // here, so the organisation id comes from the acting member.
