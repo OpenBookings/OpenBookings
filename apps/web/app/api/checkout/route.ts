@@ -15,7 +15,7 @@ import {
   classifyStripeError,
   type CheckoutErrorCode,
 } from '@/app/checkout/_lib/errors';
-import { TURNSTILE_ACTIONS, verifyTurnstile } from '@/lib/turnstile';
+import { TURNSTILE_ACTIONS, verifyTurnstile } from '@openbookings/turnstile/server';
 import { propertyBookable } from '@/lib/booking/readiness-gate';
 import { ensureCheckoutDomain } from '@/lib/payments/checkout-domain';
 import { getClientIP } from '@/lib/rateLimit';

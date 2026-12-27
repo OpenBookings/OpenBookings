@@ -1,7 +1,7 @@
 /**
  * Cloudflare Turnstile verification, for every surface that runs the widget:
- * the checkout Session route and the public review report form. Each surface
- * mints its tokens with its own action (TURNSTILE_ACTIONS), and a token is
+ * the checkout Session route, the public review report form and the sign-in
+ * forms (./login.ts). Each surface mints its tokens with its own action (TURNSTILE_ACTIONS), and a token is
  * only accepted for the action it was minted for.
  *
  * Canonical siteverify, per developers.cloudflare.com/turnstile/spin: the
@@ -24,9 +24,9 @@
  * Turnstile has no reCAPTCHA-style score: the answer is a boolean.
  */
 
-import type { TurnstileAction } from './turnstile-actions';
+import type { TurnstileAction } from './actions';
 
-export { TURNSTILE_ACTIONS, type TurnstileAction } from './turnstile-actions';
+export { TURNSTILE_ACTIONS, type TurnstileAction } from './actions';
 
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
@@ -68,7 +68,19 @@ export type TurnstileDeps = {
   secret?: string;
   hostnames?: string;
   fetchFn?: typeof fetch;
+  timeoutMs?: number;
 };
+
+/**
+ * What came of checking a token:
+ *
+ *   passed        valid and unredeemed, for this action and an approved host
+ *   missing       the browser sent no token (the widget was blocked, or a bot)
+ *   refused       Cloudflare, the action or the hostname said no
+ *   unavailable   Cloudflare didn't give an answer we could read
+ *   unconfigured  this deployment has no secret, a wrong one, or no approved hostnames
+ */
+export type TurnstileOutcome = 'passed' | 'missing' | 'refused' | 'unavailable' | 'unconfigured';
 
 /**
  * True when `token` is a valid, unredeemed Turnstile token for `action` and
@@ -86,19 +98,31 @@ export async function verifyTurnstile(
   action: TurnstileAction,
   deps: TurnstileDeps = {}
 ): Promise<boolean> {
+  return (await checkTurnstile(token, clientIp, action, deps)) === 'passed';
+}
+
+/** siteverify's error codes that say nothing about the visitor. */
+function problemWithUs(result: SiteverifyResponse | null): TurnstileOutcome | null {
+  const codes = result?.['error-codes'] ?? [];
+  if (codes.includes('invalid-input-secret') || codes.includes('missing-input-secret')) return 'unconfigured';
+  if (codes.includes('internal-error')) return 'unavailable';
+  return null;
+}
+
+/** `verifyTurnstile`, but saying why a token did not pass. */
+export async function checkTurnstile(
+  token: unknown,
+  clientIp: string | null,
+  action: TurnstileAction,
+  deps: TurnstileDeps = {}
+): Promise<TurnstileOutcome> {
   const secret = 'secret' in deps ? deps.secret : process.env.TURNSTILE_SECRET;
   const hostnames = expectedHostnames('hostnames' in deps ? deps.hostnames : process.env.TURNSTILE_HOSTNAMES);
   const fetchFn = deps.fetchFn ?? fetch;
 
-  if (
-    typeof token !== 'string' ||
-    token.length === 0 ||
-    token.length > MAX_TOKEN_LENGTH ||
-    hostnames.size === 0 ||
-    !secret
-  ) {
-    return false;
-  }
+  if (hostnames.size === 0 || !secret) return 'unconfigured';
+  if (typeof token !== 'string' || token.length === 0) return 'missing';
+  if (token.length > MAX_TOKEN_LENGTH) return 'refused';
 
   const body = new URLSearchParams({ secret, response: token });
   // Optional, and only meaningful when it is a real address. `getClientIP`
@@ -108,24 +132,31 @@ export async function verifyTurnstile(
     body.set('remoteip', clientIp);
   }
 
-  let result: SiteverifyResponse;
+  let result: SiteverifyResponse | null;
   try {
     const response = await fetchFn(SITEVERIFY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? VERIFY_TIMEOUT_MS),
       body,
     });
-    if (!response.ok) throw new Error(`siteverify ${response.status}`);
-    result = (await response.json()) as SiteverifyResponse;
+    // A 4xx is an answer about this request, not an outage: were it one, a
+    // garbled token would pass wherever an outage lets people through.
+    if (response.status >= 500 || response.status === 429) return 'unavailable';
+    result = (await response.json().catch(() => null)) as SiteverifyResponse | null;
+    if (!response.ok) return problemWithUs(result) ?? 'refused';
+    if (!result) return 'unavailable';
   } catch {
-    return false;
+    return 'unavailable';
   }
 
-  return (
-    result?.success === true &&
+  const ours = problemWithUs(result);
+  if (ours) return ours;
+
+  return result.success === true &&
     result.action === action &&
     typeof result.hostname === 'string' &&
     hostnames.has(result.hostname)
-  );
+    ? 'passed'
+    : 'refused';
 }

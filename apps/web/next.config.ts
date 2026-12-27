@@ -14,7 +14,7 @@ const STRIPE_FRAME_SRC = "https://js.stripe.com https://*.js.stripe.com https://
 const STRIPE_CONNECT_SRC = "https://api.stripe.com https://link.com https://*.link.com";
 const STRIPE_IMG_SRC = "https://*.stripe.com https://*.link.com";
 
-// Cloudflare Turnstile on the checkout page: api.js is a script, and the
+// Cloudflare Turnstile (sign-in, checkout, review reports): api.js is a script, and the
 // challenge itself renders in an iframe from the same origin.
 // Source: https://developers.cloudflare.com/turnstile/reference/content-security-policy/
 const TURNSTILE_SRC = "https://challenges.cloudflare.com";
@@ -45,7 +45,7 @@ const ContentSecurityPolicy = `
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging"],
+  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 

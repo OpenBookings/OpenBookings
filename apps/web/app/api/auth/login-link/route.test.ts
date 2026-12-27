@@ -24,14 +24,23 @@ mock.module("@openbookings/analytics/server", () => ({
   },
 }));
 
+let allowed = true;
+const checked: { token: unknown; ip: string | null; app: string }[] = [];
+mock.module("@openbookings/turnstile/login", () => ({
+  allowLogin: async (token: unknown, ip: string | null, app: string) => {
+    checked.push({ token, ip, app });
+    return allowed;
+  },
+}));
+
 const { POST } = await import("./route");
 
-function post(email: string, ip: string) {
+function post(email: string, ip: string, turnstileToken?: string) {
   return POST(
     new NextRequest("http://localhost/api/auth/login-link", {
       method: "POST",
       headers: { "content-type": "application/json", "cf-connecting-ip": ip },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, turnstileToken }),
     }),
   );
 }
@@ -61,5 +70,20 @@ describe("login-link analytics", () => {
     expect(res.status).toBe(200);
     expect(sentTo).toContain("consent-check@example.test");
     expect(analyticsCalls).toEqual([]);
+  });
+});
+
+describe("login-link bot check", () => {
+  it("checks the token with the visitor's IP, and sends no email when refused", async () => {
+    allowed = false;
+    try {
+      const res = await post("bot-check@example.test", "192.0.2.90", "token");
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("bot_check");
+      expect(checked.at(-1)).toEqual({ token: "token", ip: "192.0.2.90", app: "web" });
+      expect(sentTo).not.toContain("bot-check@example.test");
+    } finally {
+      allowed = true;
+    }
   });
 });

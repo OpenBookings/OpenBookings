@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { checkRateLimit, getClientIP } from "@/lib/rateLimit"
 import { queryOne } from "@openbookings/db"
+import { allowLogin } from "@openbookings/turnstile/login"
 import { resolveCallbackURL } from "@openbookings/auth/callback-url"
 
 const APP_URL = process.env.NEXT_PUBLIC_WEB_URL || "https://openbookings.co"
@@ -18,7 +19,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid request body", code: "invalid_request" }, { status: 400 })
   }
 
-  const { email, callbackURL } = body as { email?: unknown; callbackURL?: unknown }
+  const { email, callbackURL, turnstileToken } = body as {
+    email?: unknown
+    callbackURL?: unknown
+    turnstileToken?: unknown
+  }
 
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email is required", code: "invalid_email" }, { status: 400 })
@@ -36,12 +41,18 @@ export async function POST(request: NextRequest) {
 
   const normalizedEmail = email.toLowerCase().trim()
 
-  const ipRateLimit = checkRateLimit(`ip:${getClientIP(request)}`, 5, 10 * 60 * 1000)
+  const clientIp = getClientIP(request)
+  const ipRateLimit = checkRateLimit(`ip:${clientIp}`, 5, 10 * 60 * 1000)
   if (!ipRateLimit.allowed) {
     return NextResponse.json(
       { error: "Too many requests from this IP. Please try again later.", code: "rate_limited", resetTime: ipRateLimit.resetTime },
       { status: 429 }
     )
+  }
+
+  // Before the account lookup, so a bot learns nothing from the answer.
+  if (!(await allowLogin(turnstileToken, clientIp, "web"))) {
+    return NextResponse.json({ error: "Bot check failed", code: "bot_check" }, { status: 403 })
   }
 
   // Block sign-in attempts from business accounts before sending the link

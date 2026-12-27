@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { TURNSTILE_ACTIONS, verifyTurnstile } from './turnstile';
+import { checkTurnstile, TURNSTILE_ACTIONS, verifyTurnstile } from './server';
 
 /** siteverify answering `body` with `status`, recording what it was sent. */
 function siteverify(body: unknown, status = 200) {
@@ -58,5 +58,21 @@ describe('verifyTurnstile', () => {
     const { sent, fetchFn } = siteverify(solved);
     await verifyTurnstile('token', 'unknown', TURNSTILE_ACTIONS.reviewReport, { ...config, fetchFn });
     expect(sent[0]?.has('remoteip')).toBe(false);
+  });
+
+  test('checkTurnstile tells an outage and a missing setup apart from a refusal', async () => {
+    const check = (token: unknown, deps: Parameters<typeof checkTurnstile>[3]) =>
+      checkTurnstile(token, null, TURNSTILE_ACTIONS.reviewReport, { ...config, ...deps });
+    expect(await check('token', { fetchFn: siteverify(solved).fetchFn })).toBe('passed');
+    expect(await check('token', { fetchFn: siteverify({ ...solved, success: false }).fetchFn })).toBe('refused');
+    expect(await check('x'.repeat(2049), { fetchFn: siteverify(solved).fetchFn })).toBe('refused');
+    expect(await check(undefined, { fetchFn: siteverify(solved).fetchFn })).toBe('missing');
+    expect(await check('token', { fetchFn: siteverify({}, 500).fetchFn })).toBe('unavailable');
+    expect(await check('token', { fetchFn: siteverify({ 'error-codes': ['internal-error'] }).fetchFn })).toBe('unavailable');
+    expect(await check('garbled', { fetchFn: siteverify({ 'error-codes': ['invalid-input-response'] }, 400).fetchFn })).toBe('refused');
+    expect(await check('token', { fetchFn: siteverify(solved, 400).fetchFn })).toBe('refused');
+    expect(await check('token', { fetchFn: siteverify({ 'error-codes': ['invalid-input-secret'] }).fetchFn })).toBe('unconfigured');
+    expect(await check('token', { secret: undefined })).toBe('unconfigured');
+    expect(await check(undefined, { hostnames: '' })).toBe('unconfigured');
   });
 });

@@ -18,7 +18,7 @@ describe("business sign-in error wording", () => {
   });
 
   test("every message says what to do, then why", () => {
-    for (const code of ["invalid_email", "send_failed", "passkey_failed", "USER_BANNED", "failed_to_create_session", "who_knows"]) {
+    for (const code of ["invalid_email", "send_failed", "bot_check", "passkey_failed", "USER_BANNED", "failed_to_create_session", "who_knows"]) {
       const message = authErrorMessage(code);
       expect(message.title.length).toBeGreaterThan(0);
       expect(message.description.endsWith(".")).toBe(true);

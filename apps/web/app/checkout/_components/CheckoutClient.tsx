@@ -21,8 +21,8 @@ import {
 import { nonRefundableConsent, payReassurance } from '../_lib/reassurance';
 import { recapParty, recapRooms } from '../_lib/stay-recap';
 import { useHoldCountdown } from '../_lib/useHoldCountdown';
-import { TURNSTILE_ACTIONS } from '@/lib/turnstile-actions';
-import { useTurnstileToken } from '@/lib/use-turnstile-token';
+import { TURNSTILE_ACTIONS } from '@openbookings/turnstile/actions';
+import { useTurnstileToken } from '@openbookings/turnstile/react';
 import { Backdrop } from './Backdrop';
 import { CheckoutGate, type GateViewer } from './CheckoutGate';
 import { CheckoutNotice } from './CheckoutNotice';

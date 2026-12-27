@@ -19,6 +19,9 @@ const chatwootOrigin = process.env.NEXT_PUBLIC_CHATWOOT_BASE_URL
 const CHATWOOT_IMG = chatwootOrigin ? ` ${chatwootOrigin}` : "";
 const CHATWOOT_CONNECT = chatwootOrigin ? ` ${chatwootOrigin.replace(/^http/, "ws")}` : "";
 
+// Cloudflare Turnstile on the sign-in form: a script, and an iframe for the challenge.
+const TURNSTILE_SRC = "https://challenges.cloudflare.com";
+
 // The R2 host in connect-src is wildcarded over its first label because the
 // S3 SDK signs virtual-hosted-style URLs, so browser uploads go to
 // `<bucket>.<account>.eu.r2.cloudflarestorage.com`, not to the bare R2_ENDPOINT
@@ -26,7 +29,7 @@ const CHATWOOT_CONNECT = chatwootOrigin ? ` ${chatwootOrigin.replace(/^http/, "w
 // `TypeError: Failed to fetch`. `bun scripts/check-storage.ts` asserts this.
 const ContentSecurityPolicy = `
   default-src 'self';
-  script-src 'self' 'unsafe-inline' https://*.openbookings.co https://eu-assets.i.posthog.com https://*.posthog.com https://connect-js.stripe.com https://js.stripe.com${DEV_SCRIPT_SRC};
+  script-src 'self' 'unsafe-inline' https://*.openbookings.co https://eu-assets.i.posthog.com https://*.posthog.com https://connect-js.stripe.com https://js.stripe.com ${TURNSTILE_SRC}${DEV_SCRIPT_SRC};
   style-src 'self' 'unsafe-inline' https://eu-assets.i.posthog.com;
   img-src 'self' data: blob: https://*.openbookings.co https://*.google.com https://*.googleusercontent.com https://*.maptiler.com https://*.stripe.com https://api.dicebear.com${CHATWOOT_IMG};
   font-src 'self';
@@ -38,11 +41,11 @@ const ContentSecurityPolicy = `
   base-uri 'self';
   form-action 'self';
   upgrade-insecure-requests; block-all-mixed-content;
-  frame-src 'self' https://connect-js.stripe.com https://js.stripe.com;
+  frame-src 'self' https://connect-js.stripe.com https://js.stripe.com ${TURNSTILE_SRC};
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/support"],
+  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/support", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 

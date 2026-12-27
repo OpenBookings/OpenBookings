@@ -14,6 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { TURNSTILE_ACTIONS } from "@openbookings/turnstile/actions";
+import { TurnstileSlot, useTurnstileToken } from "@openbookings/turnstile/react";
 import { authErrorMessage, PRIVATE_ACCOUNT_CODE } from "@/lib/auth/auth-errors";
 import { hasPasskeyHint, rememberPasskey } from "@/lib/passkey-hint";
 import { dismissAuthError, showAuthError } from "./AuthToast";
@@ -55,6 +57,9 @@ export const AuthCardWelcomeContext = createContext(false);
 /** Red ring on the field or button an error toast is about, until it changes. Never a red block. */
 const FLAGGED = "border-transparent bg-red-500/10 shadow-[inset_0_0_0_1.5px_rgba(248,113,113,0.8)]";
 
+/** The bot check usually finishes while the email is typed; this is for when it hasn't. */
+const BOT_CHECK_WAIT_MS = 5_000;
+
 type View =
     | { kind: "form" }
     | { kind: "sending" }
@@ -79,6 +84,12 @@ export function AuthFormFields({
     );
     const [flagged, setFlagged] = useState<"email" | "passkey" | null>(null);
     const emailInput = useRef<HTMLInputElement>(null);
+    // From the first touch of the form, so pages that only show it don't load Cloudflare's script.
+    const [touched, setTouched] = useState(false);
+    const { containerRef: turnstileRef, takeToken } = useTurnstileToken({
+        enabled: touched,
+        action: TURNSTILE_ACTIONS.login,
+    });
     const passkeyButton = useRef<HTMLButtonElement>(null);
     const welcome = useContext(AuthCardWelcomeContext);
     const setCardPhase = useContext(AuthFormPhaseContext)?.setPhase;
@@ -125,6 +136,7 @@ export function AuthFormFields({
         e.preventDefault();
         dismissAuthError();
         setFlagged(null);
+        setTouched(true);
         setView({ kind: "sending" });
 
         try {
@@ -137,10 +149,11 @@ export function AuthFormFields({
             // validates it before it reaches the email.
             const redirectParam = new URLSearchParams(window.location.search).get("redirect");
 
+            const turnstileToken = await takeToken(BOT_CHECK_WAIT_MS);
             const response = await fetch("/api/auth/login-link", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(redirectParam ? { email, callbackURL: redirectParam } : { email }),
+                body: JSON.stringify({ email, turnstileToken, ...(redirectParam ? { callbackURL: redirectParam } : {}) }),
             });
             const data = (await response.json().catch(() => ({}))) as { code?: string; resetTime?: number };
 
@@ -187,79 +200,83 @@ export function AuthFormFields({
     const showForm = state.kind === "form";
 
     return (
-        // The form and every state share one grid cell: the card keeps the
-        // form's size whichever is showing, so nothing jumps.
-        <div className="grid w-full [&>*]:col-start-1 [&>*]:row-start-1">
-            <div
-                className={cn("flex w-full flex-col items-center gap-4", !showForm && "invisible")}
-                inert={!showForm}
-            >
-                {welcome ? (
-                    <h2 className="text-2xl sm:text-3xl font-bold text-white">Business Portal</h2>
-                ) : null}
-                <form className="w-full" onSubmit={handleSubmit}>
-                    <div className="relative flex gap-2 w-full">
-                        {/* On the field's corner, clear of the arrow button (2.5rem + the gap). */}
-                        {lastUsed === "magic-link" ? <LastUsedTag className="right-13.5" /> : null}
-                        <Input
-                            ref={emailInput}
-                            id="email"
-                            type="email"
-                            placeholder="you@domain.com"
-                            required
-                            // Not "username webauthn": those open passkey and password
-                            // lists over the buttons below (see use-passkey-sign-in).
-                            autoComplete="email"
-                            aria-invalid={flagged === "email" || undefined}
-                            value={email}
-                            onChange={(e) => {
-                                setEmail(e.target.value);
-                                if (flagged === "email") setFlagged(null);
-                            }}
-                            className={cn("flex-1 h-10", flagged === "email" && FLAGGED)}
-                        />
-                        <Button
-                            type="submit"
-                            size="icon"
-                            className="h-10 w-10 shrink-0 bg-white/95 hover:bg-white text-gray-900 shadow-md hover:shadow-lg transition-all hover:scale-[1.04] active:scale-[0.97]"
-                            aria-label={lastUsed === "magic-link" ? "Send sign-in link, last used" : "Send sign-in link"}
-                        >
-                            <ArrowRight className="w-4 h-4" />
-                        </Button>
-                    </div>
-                </form>
-
-                {passkey.supported && offerPasskey ? (
-                    <>
-                        <div className="flex items-center w-full gap-2 justify-center">
-                            <Separator className="flex-1 mx-0 bg-white/40" />
-                            <span className="text-white/80 text-sm font-medium">or</span>
-                            <Separator className="flex-1 mx-0 bg-white/40" />
+        <div className="w-full">
+            {/* The form and every state share one grid cell: the card keeps the
+                form's size whichever is showing, so nothing jumps. */}
+            <div className="grid w-full [&>*]:col-start-1 [&>*]:row-start-1">
+                <div
+                    className={cn("flex w-full flex-col items-center gap-4", !showForm && "invisible")}
+                    inert={!showForm}
+                >
+                    {welcome ? (
+                        <h2 className="text-2xl sm:text-3xl font-bold text-white">Business Portal</h2>
+                    ) : null}
+                    <form className="w-full" onSubmit={handleSubmit} onFocus={() => setTouched(true)}>
+                        <div className="relative flex gap-2 w-full">
+                            {/* On the field's corner, clear of the arrow button (2.5rem + the gap). */}
+                            {lastUsed === "magic-link" ? <LastUsedTag className="right-13.5" /> : null}
+                            <Input
+                                ref={emailInput}
+                                id="email"
+                                type="email"
+                                placeholder="you@domain.com"
+                                required
+                                // Not "username webauthn": those open passkey and password
+                                // lists over the buttons below (see use-passkey-sign-in).
+                                autoComplete="email"
+                                aria-invalid={flagged === "email" || undefined}
+                                value={email}
+                                onChange={(e) => {
+                                    setEmail(e.target.value);
+                                    if (flagged === "email") setFlagged(null);
+                                }}
+                                className={cn("flex-1 h-10", flagged === "email" && FLAGGED)}
+                            />
+                            <Button
+                                type="submit"
+                                size="icon"
+                                className="h-10 w-10 shrink-0 bg-white/95 hover:bg-white text-gray-900 shadow-md hover:shadow-lg transition-all hover:scale-[1.04] active:scale-[0.97]"
+                                aria-label={lastUsed === "magic-link" ? "Send sign-in link, last used" : "Send sign-in link"}
+                            >
+                                <ArrowRight className="w-4 h-4" />
+                            </Button>
                         </div>
-                        <Button
-                            ref={passkeyButton}
-                            type="button"
-                            variant="outline"
-                            className={cn("relative w-full flex items-center justify-center gap-3 h-11", flagged === "passkey" && FLAGGED)}
-                            onClick={handlePasskeyClick}
-                        >
-                            <KeyRound className="w-5 h-5 shrink-0" aria-hidden="true" />
-                            <span>Sign in with a passkey</span>
-                            {lastUsed === "passkey" ? <LastUsedTag /> : null}
-                        </Button>
-                    </>
+                    </form>
+
+                    {passkey.supported && offerPasskey ? (
+                        <>
+                            <div className="flex items-center w-full gap-2 justify-center">
+                                <Separator className="flex-1 mx-0 bg-white/40" />
+                                <span className="text-white/80 text-sm font-medium">or</span>
+                                <Separator className="flex-1 mx-0 bg-white/40" />
+                            </div>
+                            <Button
+                                ref={passkeyButton}
+                                type="button"
+                                variant="outline"
+                                className={cn("relative w-full flex items-center justify-center gap-3 h-11", flagged === "passkey" && FLAGGED)}
+                                onClick={handlePasskeyClick}
+                            >
+                                <KeyRound className="w-5 h-5 shrink-0" aria-hidden="true" />
+                                <span>Sign in with a passkey</span>
+                                {lastUsed === "passkey" ? <LastUsedTag /> : null}
+                            </Button>
+                        </>
+                    ) : null}
+                </div>
+
+                {!showForm ? (
+                    <div
+                        className="flex w-full flex-col items-center justify-center gap-3 text-center"
+                        role="status"
+                        aria-live="polite"
+                    >
+                        <CardState state={state} onBack={backToForm} />
+                    </div>
                 ) : null}
             </div>
-
-            {!showForm ? (
-                <div
-                    className="flex w-full flex-col items-center justify-center gap-3 text-center"
-                    role="status"
-                    aria-live="polite"
-                >
-                    <CardState state={state} onBack={backToForm} />
-                </div>
-            ) : null}
+            {/* Outside the form, which is hidden while sending: a challenge must stay clickable. */}
+            <TurnstileSlot containerRef={turnstileRef} />
         </div>
     );
 }

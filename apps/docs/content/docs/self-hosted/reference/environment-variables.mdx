@@ -53,13 +53,13 @@ I = invoice job, R = root scripts. The SiteMinder app has [its own section](#sit
 | `STRIPE_PAYMENT_METHOD_CONFIGURATION` | W | no | A Stripe payment method configuration id for checkout. |
 | `PROPERTY_READINESS_ENFORCE` | W, B | no | `off` disables the readiness gate (Stripe account, legal details, billing profile). On by default. The gate is part of **Go live** and the publish switch: with `off` they don't wait for a connected Stripe account or those details, but the Overview checklist rows must still be done. |
 
-## Checkout protection
+## Bot protection
 
 | Variable | Apps | Required | Description |
 | --- | --- | --- | --- |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | W | for checkout and review reports | Cloudflare Turnstile site key. Build-time. |
-| `TURNSTILE_SECRET` | W | for checkout and review reports | Turnstile secret key. Checkout and the public review report form refuse every token without it. |
-| `TURNSTILE_HOSTNAMES` | W | for checkout and review reports | Comma-separated hostnames whose tokens are accepted. Never `localhost` in production. |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | W, B | for checkout and review reports | Cloudflare Turnstile site key. Build-time. |
+| `TURNSTILE_SECRET` | W, B | for checkout and review reports | Turnstile secret key. Checkout and the public review report form refuse every token without it; sign-in skips the check. |
+| `TURNSTILE_HOSTNAMES` | W, B | for checkout and review reports | Comma-separated hostnames whose tokens are accepted. Never `localhost` in production. |
 
 ## Email
 
