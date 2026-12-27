@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 export const PAGE_IDS = ["revenue", "occupancy", "booking-patterns", "pricing", "guests"] as const;
 export type PageId = (typeof PAGE_IDS)[number];
 
@@ -11,12 +10,12 @@ export interface PageMeta {
 export const PAGES: Record<PageId, PageMeta> = {
   revenue: {
     title: "Revenue",
-    description: `Room revenue from your ${BRAND_NAME} bookings, and the commission on it.`,
+    description: "Room revenue from your OpenBookings bookings, and the commission on it.",
     path: "/dashboard/analytics/revenue",
   },
   occupancy: {
     title: "Nights sold",
-    description: `Nights sold of the nights you offer on ${BRAND_NAME}, and what is still open.`,
+    description: "Nights sold of the nights you offer on OpenBookings, and what is still open.",
     path: "/dashboard/analytics/occupancy",
   },
   "booking-patterns": {

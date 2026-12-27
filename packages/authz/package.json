@@ -19,7 +19,6 @@
   "dependencies": {
     "@openbookings/db": "workspace:*",
     "@openbookings/mode": "workspace:*",
-    "@openbookings/site-config": "workspace:*",
     "better-auth": "1.7.30"
   },
   "devDependencies": {

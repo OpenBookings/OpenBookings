@@ -1,6 +1,5 @@
-import { BRAND_NAME, OPERATOR_LEGAL_URLS, SELF_HOSTED } from "@openbookings/site-config";
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE, HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
 import { LegalDocument } from "@/components/legal/LegalDocument";
 import { HOST_PRIVACY_VERSIONS, getHostPrivacyVersion } from "@/lib/legal/host-privacy";
@@ -13,7 +12,7 @@ import { HOST_PRIVACY_VERSIONS, getHostPrivacyVersion } from "@/lib/legal/host-p
  */
 export const hostPrivacyMetadata: Metadata = {
   title: HOST_PRIVACY_TITLE,
-  description: `What ${BRAND_NAME} keeps about the people who use the business console, why, and for how long.`,
+  description: "What OpenBookings keeps about the people who use the business console, why, and for how long.",
 };
 
 /** Every registered version, for static generation of the archive pages. */
@@ -22,11 +21,6 @@ export function hostPrivacyVersionParams(): { version: string }[] {
 }
 
 export async function renderHostPrivacy(version: string) {
-  if (SELF_HOSTED) {
-    const url = OPERATOR_LEGAL_URLS["host-privacy"];
-    if (!url) notFound();
-    redirect(url);
-  }
   const entry = getHostPrivacyVersion(version);
   if (!entry) notFound();
 

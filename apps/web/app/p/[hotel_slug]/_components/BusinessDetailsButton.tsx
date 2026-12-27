@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME, SUPPORT_EMAIL } from "@openbookings/site-config";
 import { useState } from "react";
 import { X } from "lucide-react";
 import FocusOverlay from "@/components/plug-in/FocusOverlay";
@@ -39,7 +38,7 @@ export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
           </div>
 
           <p className="text-sm text-white/60 leading-relaxed mb-8 border-b border-white/8 pb-8">
-            {BRAND_NAME} acts as Online Travel Agent and payment intermediary on behalf of this
+            OpenBookings acts as Online Travel Agent and payment intermediary on behalf of this
             property. Your reservation is a direct contract with the property operator listed below.
             The operator is responsible for the delivery of services described on this listing and is
             registered with the relevant local trade authority.
@@ -81,10 +80,10 @@ export function BusinessDetailsButton({ hotel }: { hotel: HotelPageData }) {
 
           <div className="border-t border-white/8 pt-6">
             <p className="text-xs text-white/50 leading-relaxed">
-              These details come from the hotel&apos;s operator and are shown for transparency. {BRAND_NAME}{" "}
+              These details come from the hotel&apos;s operator and are shown for transparency. OpenBookings
               doesn&apos;t verify them; you can check the VAT number on the European Commission&apos;s
               VIES service. For disputes or complaints, contact us at{" "}
-              <span className="text-white/50">{SUPPORT_EMAIL}</span>.
+              <span className="text-white/50">support@openbookings.co</span>.
             </p>
           </div>
         </div>

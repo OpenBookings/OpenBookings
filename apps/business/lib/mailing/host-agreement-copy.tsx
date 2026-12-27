@@ -1,4 +1,3 @@
-import { BRAND_NAME, SELF_HOSTED } from "@openbookings/site-config";
 import { composeMail, Facts, getEmailClient, MailLink, Para, sender, Small, type ActionMail } from "@openbookings/mailing";
 import { HOST_AGREEMENT_TITLE, hostAgreementVersionPath } from "@openbookings/authz/host-agreement";
 import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy";
@@ -26,19 +25,17 @@ export type AgreementCopyAttachment = { filename: string; content: string; conte
 
 /** The accepted record, as the copy needs it. */
 export type AgreementCopyRecord = Required<Pick<LegalSignatureRecord, "signedAt" | "signerIp" | "version">> &
-  Pick<LegalSignatureRecord, "signerName" | "signerRole" | "signerEmail" | "signedVia" | "documentUrl">;
+  Pick<LegalSignatureRecord, "signerName" | "signerRole" | "signerEmail" | "signedVia">;
 
 /**
  * The email that goes with an accepted Host Agreement: the record (version,
  * when in UTC, by whom, in what role, for which company, how, from which IP)
- * and the full text of that version as an HTML attachment. On a self-hosted
- * site the text is the operator's, so the email links to it (`copyHtml` null).
- * Sends nothing.
+ * and the full text of that version as an HTML attachment. Sends nothing.
  */
 export async function renderAgreementCopy(
-  input: { record: AgreementCopyRecord; legalCompanyName: string; copyHtml: string | null },
+  input: { record: AgreementCopyRecord; legalCompanyName: string; copyHtml: string },
   appUrl: string = APP_URL,
-): Promise<ActionMail & { attachment: AgreementCopyAttachment | null }> {
+): Promise<ActionMail & { attachment: AgreementCopyAttachment }> {
   const { record, legalCompanyName } = input;
   const version = record.version;
   const by = [record.signerName, record.signerRole].filter(Boolean).join(", ");
@@ -55,9 +52,7 @@ export async function renderAgreementCopy(
       </>,
     ],
     // The signer through a link has no account, so the portal page is no use to them.
-    button: !input.copyHtml && record.documentUrl
-      ? { href: record.documentUrl, label: `Read the ${HOST_AGREEMENT_TITLE}` }
-      : viaLink
+    button: viaLink
       ? { href: `${appUrl}${HOST_PRIVACY_PATH}`, label: "What we keep about you" }
       : { href: `${appUrl}${hostAgreementVersionPath(version)}`, label: "Read it in the portal" },
     details: (
@@ -68,11 +63,11 @@ export async function renderAgreementCopy(
             ["Company", legalCompanyName],
             ["Accepted by", record.signerEmail ? `${by} (${record.signerEmail})` : by],
             ["When", formatAcceptedAt(record.signedAt)],
-            ["How", viaLink ? "Through a personal link the host sent" : `In the ${BRAND_NAME} business portal`],
+            ["How", viaLink ? "Through a personal link the host sent" : "In the OpenBookings business portal"],
             ["IP address", record.signerIp],
           ]}
         />
-        <Para>{input.copyHtml ? `The full text of that version is attached (${filename}). ` : ""}Keep this email with your records.</Para>
+        <Para>The full text of that version is attached ({filename}). Keep this email with your records.</Para>
         <Small>{"Didn't accept this? Reply to this email."}</Small>
         <Small>
           What we keep about you, and why: <MailLink href={`${appUrl}${HOST_PRIVACY_PATH}`}>{HOST_PRIVACY_TITLE}</MailLink>
@@ -83,9 +78,7 @@ export async function renderAgreementCopy(
 
   return {
     ...mail,
-    attachment: input.copyHtml
-      ? { filename, content: Buffer.from(input.copyHtml, "utf8").toString("base64"), contentType: "text/html" }
-      : null,
+    attachment: { filename, content: Buffer.from(input.copyHtml, "utf8").toString("base64"), contentType: "text/html" },
   };
 }
 
@@ -112,15 +105,20 @@ export async function sendAgreementCopy(
 ): Promise<boolean> {
   const log = deps.log ?? ((message, detail) => console.error(message, detail));
   try {
-    const copyHtml = SELF_HOSTED ? null : await (deps.loadCopy ?? loadCopyHtml)(input.record.version);
-    if (!copyHtml && !SELF_HOSTED) throw new Error(`Host Agreement ${input.record.version} has no copy to attach`);
+    const copyHtml = await (deps.loadCopy ?? loadCopyHtml)(input.record.version);
+    if (!copyHtml) throw new Error(`Host Agreement ${input.record.version} has no copy to attach`);
     const { subject, html, attachment } = await renderAgreementCopy({ ...input, copyHtml });
     const recipients = [...new Set(input.to.map((a) => a.trim().toLowerCase()).filter(Boolean))];
     const results = await Promise.allSettled(
-      recipients.map((to) => {
-        const message = (deps.getClient ?? getEmailClient)().from(sender("legal")).to(to).subject(subject).html(html);
-        return (attachment ? message.attach(attachment) : message).send();
-      }),
+      recipients.map((to) =>
+        (deps.getClient ?? getEmailClient)()
+          .from(sender("legal"))
+          .to(to)
+          .subject(subject)
+          .html(html)
+          .attach(attachment)
+          .send(),
+      ),
     );
     const failed = results.filter((r) => r.status === "rejected");
     if (failed.length > 0) {

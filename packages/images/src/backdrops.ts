@@ -1,6 +1,3 @@
-import { publicEnv, SELF_HOSTED } from "@openbookings/site-config";
-import previews from "../previews.json";
-
 export type Backdrop = {
   id: string;
   name: string;
@@ -72,20 +69,4 @@ export function pickBackdrop(
   if (known) return { backdrop: known, persist: false };
   const index = Math.min(list.length - 1, Math.floor(random() * list.length));
   return { backdrop: list[index], persist: true };
-}
-
-/**
- * The backdrops of a self-hosted site: the operator's own picture
- * (NEXT_PUBLIC_BACKDROP_URL), or our photos as the tiny blurred previews that
- * ship with the app. Never the photos on our CDN: that would tell us about
- * every visitor. Null on openbookings.co.
- */
-export function selfHostedBackdrops(manifest: unknown): Backdrop[] | null {
-  if (!SELF_HOSTED) return null;
-  const own = publicEnv("NEXT_PUBLIC_BACKDROP_URL", process.env.NEXT_PUBLIC_BACKDROP_URL);
-  if (own) return [{ id: "own", name: "", url: own }];
-  return parseBackdropManifest(manifest).flatMap((b) => {
-    const url = (previews as Record<string, string>)[b.id];
-    return url ? [{ ...b, url }] : [];
-  });
 }

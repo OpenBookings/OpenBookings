@@ -1,6 +1,5 @@
 "use client";
 
-import { DOCS_URL } from "@openbookings/site-config";
 import {
   BookOpen,
   CalendarDays,
@@ -141,7 +140,12 @@ export function DashboardSidebar({
           },
         }
       : { title: "Support", url: "/support", icon: LifeBuoy },
-    ...(DOCS_URL ? [{ title: "Documentation", type: "external" as const, url: DOCS_URL, icon: BookOpen }] : []),
+    {
+      title: "Documentation",
+      type: "external",
+      url: "https://docs.openbookings.co",
+      icon: BookOpen,
+    },
   ];
 
   return (

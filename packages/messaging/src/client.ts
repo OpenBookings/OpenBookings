@@ -5,7 +5,6 @@
  * client components; must not pull in the server entry (db, node:crypto).
  */
 import * as React from "react";
-import { publicEnv } from "@openbookings/site-config";
 import type { ThreadMessage } from "./types";
 
 export type { MessageRow, ThreadListItem, ThreadMessage } from "./types";
@@ -15,7 +14,7 @@ const WS_RECONNECT_BASE_MS = 1000;
 const WS_RECONNECT_MAX_MS = 8000;
 
 function realtimeWsUrl(): string {
-  const base = publicEnv("NEXT_PUBLIC_REALTIME_WORKER_URL", process.env.NEXT_PUBLIC_REALTIME_WORKER_URL) ?? "";
+  const base = process.env.NEXT_PUBLIC_REALTIME_WORKER_URL ?? "";
   return base.replace(/^http/, "ws");
 }
 
@@ -131,12 +130,6 @@ export function useThreadMessages({
 
     const connect = async () => {
       if (cancelled) return;
-      // No realtime worker (a self-hosted site without one): polling is all there is.
-      if (!realtimeWsUrl()) {
-        startPolling();
-        setLive(true);
-        return;
-      }
       try {
         // Short-lived (60s) token, re-requested per connection attempt
         // rather than reused across reconnects.

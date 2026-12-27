@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -230,7 +229,7 @@ export function ReplyDock({ review }: { review: HostReview }) {
         ? "Takes it off To reply without sending anything. You can still reply later."
         : "Already handled.";
   const reportTip = canReport
-    ? `Ask ${BRAND_NAME} to check it against the review rules. It stays on your page while we check.`
+    ? "Ask OpenBookings to check it against the review rules. It stays on your page while we check."
     : review.report === "open"
       ? "You reported it. We're checking it and will email you the outcome."
       : "You can report it once it's published.";

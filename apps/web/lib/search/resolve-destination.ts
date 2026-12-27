@@ -1,12 +1,9 @@
 import { cached } from "@openbookings/cache";
-import { SELF_HOSTED } from "@openbookings/site-config";
-import { algolia, ALGOLIA_INDEX_NAME } from "@/lib/algolia";
-import { EU_COUNTRIES } from "./eu-countries";
-import { searchLocalCities } from "./local-cities";
+import { ALGOLIA_INDEX_NAME, searchClient } from "@/lib/algolia";
 
 export type ResolvedDestination = { lat: number; lon: number; city: string; country: string };
 
-/** One city found, in the shape of the Algolia "Cities" index. */
+/** One hit of the Algolia "Cities" index, as the destination box reads it. */
 export type CityHit = {
   city: string;
   city_ascii?: string;
@@ -21,13 +18,18 @@ export type CityHit = {
 
 type Cache = <T>(key: string, load: () => Promise<T | null>) => Promise<T | null>;
 
+const EU = new Set([
+  "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE",
+  "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+]);
+
 const THIRTY_DAYS = 30 * 24 * 3600;
 
 const norm = (s: string | undefined | null) =>
   (s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 async function algoliaSearch(query: string): Promise<CityHit[]> {
-  const res = await algolia.search<CityHit>({
+  const res = await searchClient.search<CityHit>({
     requests: [{ indexName: ALGOLIA_INDEX_NAME, query, hitsPerPage: 20 }],
   });
   const first = res.results[0] as { hits?: CityHit[] } | undefined;
@@ -46,7 +48,7 @@ function pick(hits: CityHit[], cityPart: string, countryPart: string): CityHit |
   const usable = hits.filter((h) => {
     if (typeof h.city !== "string") return false;
     if (!Number.isFinite(Number(h.lat)) || !Number.isFinite(Number(h.lng))) return false;
-    if (h.iso2 && !EU_COUNTRIES.has(h.iso2.toUpperCase())) return false;
+    if (h.iso2 && !EU.has(h.iso2.toUpperCase())) return false;
     if (countryPart && norm(h.country) !== countryPart && norm(h.iso2) !== countryPart) return false;
     return true;
   });
@@ -67,7 +69,7 @@ export async function resolveDestination(
   if (!cityRaw) return null;
   const cityPart = norm(cityRaw);
 
-  const search = deps.search ?? (SELF_HOSTED ? async (q: string) => searchLocalCities(q, 20) : algoliaSearch);
+  const search = deps.search ?? algoliaSearch;
   const cache = deps.cache ?? defaultCache;
   try {
     return await cache<ResolvedDestination>(`destination:v1:${norm(trimmed)}`, async () => {

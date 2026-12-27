@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 /**
  * The guest site's public origin, without a trailing slash. Metadata,
  * canonicals, the sitemap and structured data all build absolute URLs from
@@ -6,7 +5,7 @@ import { BRAND_NAME } from "@openbookings/site-config";
  */
 export const SITE_URL = (process.env.NEXT_PUBLIC_WEB_URL || "https://openbookings.co").replace(/\/+$/, "");
 
-export const SITE_NAME = BRAND_NAME;
+export const SITE_NAME = "OpenBookings";
 
 /** `path` must start with "/". */
 export function absoluteUrl(path: string): string {

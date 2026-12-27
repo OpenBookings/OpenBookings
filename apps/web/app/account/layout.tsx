@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getServerSession } from "@/lib/auth";
@@ -10,7 +9,7 @@ import { SignedOut } from "./_components/SignedOut";
 
 // Private to the signed-in guest: never in search results.
 export const metadata: Metadata = {
-  title: { default: "Your account", template: `%s · ${BRAND_NAME}` },
+  title: { default: "Your account", template: "%s · OpenBookings" },
   robots: { index: false, follow: false },
 };
 

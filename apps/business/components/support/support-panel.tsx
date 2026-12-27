@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import { ChevronDown, SquarePen, X } from "lucide-react";
 import * as React from "react";
 import { InlineLoader } from "@/components/dashboard/inline-loader";
@@ -210,7 +209,7 @@ export function SupportPanel() {
         aria-describedby="support-panel-description"
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
-        <FloatingPanelDescription id="support-panel-description">Contact {BRAND_NAME} support</FloatingPanelDescription>
+        <FloatingPanelDescription id="support-panel-description">Contact OpenBookings support</FloatingPanelDescription>
         {view.name === "home" ? (
           <PanelHome />
         ) : view.name === "topics" ? (

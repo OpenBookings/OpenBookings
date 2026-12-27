@@ -1,6 +1,6 @@
 import bundledManifest from "../manifest.json";
 import previews from "../previews.json";
-import { BACKDROP_MANIFEST_URL, parseBackdropManifest, pickBackdrop, selfHostedBackdrops, type Backdrop } from "./backdrops";
+import { BACKDROP_MANIFEST_URL, parseBackdropManifest, pickBackdrop, type Backdrop } from "./backdrops";
 
 const REVALIDATE_SECONDS = 3600;
 const TIMEOUT_MS = 2000;
@@ -12,8 +12,6 @@ const TIMEOUT_MS = 2000;
  * app, never an empty list.
  */
 export async function getBackdrops(): Promise<Backdrop[]> {
-  const own = selfHostedBackdrops(bundledManifest);
-  if (own) return own;
   try {
     // `next` is Next.js's fetch extension: the manifest is cached for an hour
     // and refreshed in the background. Cast because this package does not

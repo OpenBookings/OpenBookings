@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@openbookings/pricing": "workspace:*",
-    "@openbookings/site-config": "workspace:*",
     "stripe": "23.4.0"
   },
   "devDependencies": {

@@ -1,4 +1,3 @@
-import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 import Link from "next/link";
 import { LanguageSwitcher } from "@/components/legal/LanguageSwitcher";
@@ -73,10 +72,10 @@ export function LegalDocument({
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-y-3 px-6 py-4 sm:grid sm:grid-cols-[1fr_auto_1fr]">
           <Link href="/" className="flex items-center gap-2 sm:justify-self-start">
             <Image
-              src={BRAND_LOGO_URL}
+              src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
               width={96}
               height={72}
-              alt={BRAND_NAME}
+              alt="OpenBookings"
               className="h-8 w-auto"
               draggable="false"
             />

@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
@@ -47,7 +46,7 @@ export function WelcomeActions() {
             <DialogHeader>
               <DialogTitle>For hotels with {MIN_HOTEL_ROOMS} rooms or more</DialogTitle>
               <DialogDescription>
-                {BRAND_NAME} is for hotels with {MIN_HOTEL_ROOMS} rooms or more for now. Smaller? Tell us about
+                OpenBookings is for hotels with {MIN_HOTEL_ROOMS} rooms or more for now. Smaller? Tell us about
                 your hotel.
               </DialogDescription>
             </DialogHeader>

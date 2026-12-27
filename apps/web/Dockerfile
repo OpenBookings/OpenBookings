@@ -57,12 +57,6 @@ ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 ENV NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=$NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 ENV NEXT_PUBLIC_RELEASE_SHA=$NEXT_PUBLIC_RELEASE_SHA
 
-# "true" builds the image other people run on their own domains (target
-# `self-host`, see self-host/). Its settings are read when it starts, so
-# nothing below may be fixed at build time.
-ARG NEXT_PUBLIC_SELF_HOSTED
-ENV NEXT_PUBLIC_SELF_HOSTED=$NEXT_PUBLIC_SELF_HOSTED
-
 # Bun's isolated linker keeps each workspace's deps (and its .bin) in
 # <workspace>/node_modules; the root node_modules only holds the store
 # plus the root package's own deps, so copying it alone leaves no `next`.
@@ -78,10 +72,6 @@ COPY --from=pruner /app/out/full/ .
 # write to every project in the org. Nothing reads it at runtime -- it is
 # only needed here, to upload the source maps `next build` generates.
 #
-# Self-hosted: Next writes every NEXT_PUBLIC_ variable that is set, even to
-# nothing, into the bundle, and prerendered pages would carry the build's
-# settings. So the empty ones are unset and every page renders on request.
-#
 # When the secret is not supplied (a local build, a forked PR) the mount
 # is simply not created, and withSentryConfig skips the upload rather
 # than failing the build -- so `cat` has to be guarded, not assumed.
@@ -89,14 +79,10 @@ RUN --mount=type=secret,id=sentry_auth_token \
     if [ -f /run/secrets/sentry_auth_token ]; then \
       export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)"; \
     fi; \
-    if [ "$NEXT_PUBLIC_SELF_HOSTED" = "true" ]; then \
-      for name in $(env | sed -n 's/^\(NEXT_PUBLIC_[A-Z0-9_]*\)=$/\1/p'); do unset "$name"; done; \
-      echo 'export const dynamic = "force-dynamic";' >> apps/web/app/layout.tsx; \
-    fi; \
     cd apps/web && npm run build
 
 # ---------- Production ----------
-FROM oven/bun:1.4-alpine AS production
+FROM oven/bun:1.4-alpine
 RUN apk add --no-cache 'openssl>=3.5.7'
 WORKDIR /app
 ENV NODE_ENV=production
@@ -112,16 +98,3 @@ COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/
 USER nextjs
 EXPOSE 8080
 CMD ["sh", "-c", "HOSTNAME=0.0.0.0 exec bun apps/web/server.js"]
-
-# ---------- Self-host ----------
-FROM oven/bun:1.4-alpine AS self-host-start
-WORKDIR /app
-COPY --from=builder /app/ .
-RUN bun build apps/web/scripts/self-host-start.ts --target=bun --outfile=/self-host-start.js
-
-FROM production AS self-host
-COPY --from=self-host-start --chown=nextjs:nodejs /self-host-start.js ./self-host-start.js
-CMD ["sh", "-c", "bun self-host-start.js && HOSTNAME=0.0.0.0 exec bun apps/web/server.js"]
-
-# Last, so a build without a target is still the hosted image.
-FROM production

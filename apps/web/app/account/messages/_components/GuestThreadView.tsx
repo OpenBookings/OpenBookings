@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -262,7 +261,7 @@ export function GuestThreadView({
             </Button>
           </div>
           <p className="text-center text-[11.5px] text-muted-foreground">
-            Keep bookings, payments and contact details on {BRAND_NAME}.
+            Keep bookings, payments and contact details on OpenBookings.
           </p>
         </div>
       )}

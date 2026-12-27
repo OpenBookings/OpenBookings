@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 import { betterAuth } from "better-auth";
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { lastLoginMethod, magicLink } from "better-auth/plugins";
@@ -176,7 +175,7 @@ export function createGuestAuth(config: GuestAuthConfig) {
       lastLoginMethod(lastSignInOptions),
       passkey({
         rpID: new URL(config.baseURL).hostname,
-        rpName: BRAND_NAME,
+        rpName: "OpenBookings",
         origin: config.baseURL,
       }),
     ],

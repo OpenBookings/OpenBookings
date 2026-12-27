@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
-import { SELF_HOSTED } from "@openbookings/site-config";
 import { Allura, Cormorant_Garamond, DM_Sans } from "next/font/google";
 import { Nav } from "@/components/business/Nav";
 import { Hero } from "@/components/business/Hero";
@@ -35,9 +33,6 @@ const dmSans = DM_Sans({
 });
 
 export default function MarketingPage() {
-  // The page is about OpenBookings itself, so a self-hosted console starts at its sign-in.
-  if (SELF_HOSTED) redirect("/login");
-
   return (
     <div
       className={`mk ${allura.variable} ${cormorant.variable} ${dmSans.variable} min-h-screen bg-mk-bg font-(family-name:--font-dm-sans) text-white`}

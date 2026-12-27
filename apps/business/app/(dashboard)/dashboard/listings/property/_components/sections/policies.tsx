@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { ShieldCheckIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -223,7 +222,7 @@ function PoliciesFields({
         <div className="flex flex-col gap-1">
           <p className="font-medium text-sm">Guests pay online when they book</p>
           <p className="text-muted-foreground text-sm">
-            Every booking is paid through {BRAND_NAME} at the time of booking, so prepayment is
+            Every booking is paid through OpenBookings at the time of booking, so prepayment is
             always required. The one exception is cots and extra beds: guests pay you for those at
             check-in, at the price set on each room. No other payments at the property, cash
             included.
@@ -333,7 +332,7 @@ function PoliciesFields({
                 <p>
                   It is listed at the bottom of your listing, so guests see it before they pay.
                   Anything that limits their stay belongs here, so it is never a surprise on
-                  arrival. Do not ask for payments here: every payment goes through {BRAND_NAME}.
+                  arrival. Do not ask for payments here: every payment goes through OpenBookings.
                 </p>
                 <p>Keep each line to one short, factual rule.</p>
               </InfoTip>

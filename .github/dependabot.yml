@@ -122,7 +122,6 @@ updates:
       - "/apps/docs"
       - "/apps/support-bot"
       - "/apps/invoice-job"
-      - "/self-host"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -148,9 +147,7 @@ updates:
   # and PostGIS minor (see testing/README.md). Raise it by hand, together with
   # the copy in .github/workflows/ci.yml, when Neon moves.
   - package-ecosystem: "docker-compose"
-    directories:
-      - "/testing"
-      - "/self-host"
+    directory: "/testing"
     schedule:
       interval: "monthly"
     cooldown:

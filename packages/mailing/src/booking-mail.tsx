@@ -1,5 +1,4 @@
 /** @jsxImportSource react */
-import { BRAND_NAME } from "@openbookings/site-config";
 import { REFUND_TIMING_LINE } from "@openbookings/pricing";
 import type { ReactNode } from "react";
 import { composeMail, type ActionMail } from "./compose";
@@ -172,7 +171,7 @@ export function hostNewBooking(i: {
 }): Promise<ActionMail> {
   const receive = euro(i.money.totalCents - i.commissionCents);
   const payout: MailRow[] = [
-    ...(i.commissionCents > 0 ? [{ label: `${BRAND_NAME} commission`, amount: `−${euro(i.commissionCents)}` }] : []),
+    ...(i.commissionCents > 0 ? [{ label: "OpenBookings commission", amount: `−${euro(i.commissionCents)}` }] : []),
     { label: "You receive", amount: receive, kind: "grand" },
   ];
   return composeMail({

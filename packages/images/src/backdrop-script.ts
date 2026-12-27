@@ -1,6 +1,6 @@
 import manifest from "../manifest.json";
 import previews from "../previews.json";
-import { BACKDROP_COOKIE, parseBackdropManifest, selfHostedBackdrops } from "./backdrops";
+import { BACKDROP_COOKIE, parseBackdropManifest } from "./backdrops";
 import { cdnImageUrl, DEVICE_SIZES, IMAGE_SIZES } from "./cdn";
 
 /** What the script leaves on `window` for react.tsx. */
@@ -18,7 +18,7 @@ declare global {
 
 const SIZED = "width=1,quality=1,";
 
-const photos = (selfHostedBackdrops(manifest) ?? parseBackdropManifest(manifest)).map(({ id, name, url }) => ({
+const photos = parseBackdropManifest(manifest).map(({ id, name, url }) => ({
   id,
   name,
   // The script fills in the width for this screen.
