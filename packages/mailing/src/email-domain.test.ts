@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { emailDomainAcceptsMail, type DomainLookup } from "./email-domain";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createSocket, type Socket } from "node:dgram";
+import { dnsLookup, emailDomainAcceptsMail, type DomainLookup } from "./email-domain";
 
 const DNS: Record<string, { mx?: string[]; addresses?: string[] }> = {
   "gmail.com": { mx: ["gmail-smtp-in.l.google.com"] },
@@ -59,4 +60,55 @@ describe("emailDomainAcceptsMail", () => {
       expect(await emailDomainAcceptsMail("owner@openbookings.test")).toBe(true);
     });
   });
+});
+
+/**
+ * The real resolver against a small DNS server, because Bun and Node name the
+ * same answers differently (see noneFound). The first label says what the
+ * server answers; anything else, gmail.com included, has a mail server.
+ */
+describe("dnsLookup", () => {
+  const MX = 15;
+  const RCODES: Record<string, number> = { servfail: 2, nxdomain: 3, refused: 5 };
+  const record = (type: number, data: number[]) => [0xc0, 12, 0, type, 0, 1, 0, 0, 0, 60, 0, data.length, ...data];
+  const answers: Record<string, (type: number) => number[] | null> = {
+    empty: () => null,
+    nullmx: (type) => (type === MX ? record(MX, [0, 0, 0]) : null),
+    ipv4: (type) => (type === 1 ? record(1, [192, 0, 2, 1]) : null),
+    ipv6: (type) => (type === 28 ? record(28, Array(16).fill(1)) : null),
+  };
+  // Preference 10, then "mx" followed by the name asked for.
+  const mailServer = (type: number) => (type === MX ? record(MX, [0, 10, 2, 109, 120, 0xc0, 12]) : null);
+
+  let server: Socket;
+  let lookup: DomainLookup;
+  beforeAll(async () => {
+    server = createSocket("udp4");
+    server.on("message", (query, from) => {
+      let end = 12;
+      while (query[end] !== 0) end += query[end]! + 1;
+      const label = query.toString("latin1", 13, 13 + query[12]!);
+      const answer = label in RCODES ? null : (answers[label] ?? mailServer)(query.readUInt16BE(end + 1));
+      const header = [query[0]!, query[1]!, 0x81, 0x80 | (RCODES[label] ?? 0), 0, 1, 0, answer ? 1 : 0, 0, 0, 0, 0];
+      server.send(Buffer.from([...header, ...query.subarray(12, end + 5), ...(answer ?? [])]), from.port, from.address);
+    });
+    await new Promise<void>((ready) => server.bind(0, "127.0.0.1", ready));
+    lookup = dnsLookup([`127.0.0.1:${server.address().port}`]);
+  });
+  afterAll(() => server.close());
+
+  for (const [label, passes] of [
+    ["hotel", true],
+    ["ipv4", true],
+    ["ipv6", true],
+    ["servfail", true],
+    ["refused", true],
+    ["nxdomain", false],
+    ["empty", false],
+    ["nullmx", false],
+  ] as const) {
+    test(`${label}: ${passes ? "passes" : "is refused"}`, async () => {
+      expect(await emailDomainAcceptsMail(`jan@${label}.example`, { lookup })).toBe(passes);
+    });
+  }
 });
