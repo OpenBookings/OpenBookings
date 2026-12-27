@@ -115,7 +115,7 @@ export type TurnstileState = {
   failed: boolean;
   /** Where the widget mounts. Must stay in the DOM for `reset` to work. */
   containerRef: React.RefObject<HTMLDivElement | null>;
-  /** Discard the current token and mint another. Call before every retry. */
+  /** Discard the current token and mint another, loading the script again if it failed. Call before every retry. */
   reset: () => void;
   /**
    * A token to send, for forms that go out at a press: the widget may still be
@@ -135,6 +135,8 @@ export function useTurnstileToken({ enabled, action }: TurnstileOptions): Turnst
   const latest = useRef<{ token: string | null; failed: boolean }>({ token: null, failed: false });
   const waiters = useRef(new Set<() => void>());
   const taken = useRef(false);
+  // Raised to load the script again after it failed; there is no widget to reset then.
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const setToken = useCallback((next: string | null) => {
     latest.current.token = next;
@@ -208,21 +210,21 @@ export function useTurnstileToken({ enabled, action }: TurnstileOptions): Turnst
       widgetIdRef.current = null;
       if (id) window.turnstile?.remove(id);
     };
-  }, [enabled, action, setToken, setFailed]);
+  }, [enabled, action, loadAttempt, setToken, setFailed]);
 
   const reset = useCallback(() => {
     setToken(null);
     const id = widgetIdRef.current;
-    // Without a widget nothing new can arrive, so takeToken shouldn't wait.
-    if (id) setFailed(false);
-    else setFailedState(false);
+    if (!id && latest.current.failed) setLoadAttempt((n) => n + 1);
+    // Before the widget's own reset, which may report a new failure right away.
+    setFailed(false);
     if (id) window.turnstile?.reset(id);
   }, [setToken, setFailed]);
 
   const takeToken = useCallback(
     async (timeoutMs: number) => {
-      if (taken.current) reset();
-      if (!latest.current.token && !latest.current.failed) {
+      if (taken.current || latest.current.failed) reset();
+      if (!latest.current.token) {
         await new Promise<void>((resolve) => {
           const wake = () => {
             clearTimeout(timer);
