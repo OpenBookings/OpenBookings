@@ -78,6 +78,7 @@
         "@openbookings/pricing": "workspace:*",
         "@openbookings/stripe": "workspace:*",
         "@openbookings/support": "workspace:*",
+        "@openbookings/turnstile": "workspace:*",
         "@sentry/nextjs": "^11.28.0",
         "@shadcn/react": "^0.3.1",
         "@tabler/icons-react": "^3.60.0",
@@ -231,6 +232,7 @@
         "@openbookings/moderation": "workspace:*",
         "@openbookings/pricing": "workspace:*",
         "@openbookings/stripe": "workspace:*",
+        "@openbookings/turnstile": "workspace:*",
         "@sentry/nextjs": "^11.28.0",
         "@shadcn/react": "^0.3.1",
         "@stripe/react-stripe-js": "^8",
@@ -553,6 +555,20 @@
         "@types/bun": "^1.5.0",
         "@types/node": "^26.6.12",
         "typescript": "^5.9.3",
+      },
+    },
+    "packages/turnstile": {
+      "name": "@openbookings/turnstile",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@openbookings/config": "workspace:*",
+        "@types/bun": "^1.5.0",
+        "@types/node": "^26.6.12",
+        "@types/react": "19.3.4",
+        "typescript": "^5.9.3",
+      },
+      "peerDependencies": {
+        "react": "^19",
       },
     },
     "testing": {
@@ -1045,6 +1061,8 @@
     "@openbookings/support-bot": ["@openbookings/support-bot@workspace:apps/support-bot"],
 
     "@openbookings/testing": ["@openbookings/testing@workspace:testing"],
+
+    "@openbookings/turnstile": ["@openbookings/turnstile@workspace:packages/turnstile"],
 
     "@openbookings/web": ["@openbookings/web@workspace:apps/web"],
 

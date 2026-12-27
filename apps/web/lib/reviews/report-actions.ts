@@ -9,7 +9,7 @@ import { sendReportReceipt } from '@openbookings/mailing/review-send';
 import { REPORT_EXPLANATION_MIN, REPORTER_NAME_MAX, type ReportReason } from '@openbookings/pricing';
 import { getServerSession } from '@/lib/auth';
 import { checkRateLimit, getClientIP } from '@/lib/rateLimit';
-import { TURNSTILE_ACTIONS, verifyTurnstile } from '@/lib/turnstile';
+import { TURNSTILE_ACTIONS, verifyTurnstile } from '@openbookings/turnstile/server';
 
 /**
  * The public "Report this review" form (/p/[hotel_slug]/reviews/[reviewId]/report).

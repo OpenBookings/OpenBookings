@@ -16,8 +16,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { reportReviewPublic } from '@/lib/reviews/report-actions';
 import { runAction } from '@/lib/run-action';
-import { TURNSTILE_ACTIONS } from '@/lib/turnstile-actions';
-import { useTurnstileToken } from '@/lib/use-turnstile-token';
+import { TURNSTILE_ACTIONS } from '@openbookings/turnstile/actions';
+import { useTurnstileToken } from '@openbookings/turnstile/react';
 
 const NOTE_MAX = 1000;
 

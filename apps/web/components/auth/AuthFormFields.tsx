@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
+import { TURNSTILE_ACTIONS } from "@openbookings/turnstile/actions";
+import { TurnstileSlot, useTurnstileToken } from "@openbookings/turnstile/react";
 import {
     authErrorFromUrl,
     authErrorMessage,
@@ -74,6 +76,9 @@ const PROVIDER_NAMES: Record<SocialProvider, string> = { google: "Google", apple
 /** Red ring on the field or button an error toast is about, until it changes. Never a red block. */
 const FLAGGED = "border-transparent bg-red-500/10 shadow-[inset_0_0_0_1.5px_rgba(248,113,113,0.8)]";
 
+/** The bot check usually finishes while the email is typed; this is for when it hasn't. */
+const BOT_CHECK_WAIT_MS = 5_000;
+
 type View =
     | { kind: "form" }
     | { kind: "sending" }
@@ -121,6 +126,12 @@ export function AuthFormFields({
     );
     const [flagged, setFlagged] = useState<"email" | "passkey" | null>(null);
     const emailInput = useRef<HTMLInputElement>(null);
+    // From the first touch of the form, so pages that only show it don't load Cloudflare's script.
+    const [touched, setTouched] = useState(false);
+    const { containerRef: turnstileRef, takeToken } = useTurnstileToken({
+        enabled: touched,
+        action: TURNSTILE_ACTIONS.login,
+    });
     const welcome = useContext(AuthCardWelcomeContext);
 
     const lastUsed = useLastSignIn();
@@ -158,15 +169,17 @@ export function AuthFormFields({
         e.preventDefault();
         dismissAuthError();
         setFlagged(null);
+        setTouched(true);
         setView({ kind: "sending" });
 
         try {
             posthog.capture("magic_link_requested");
 
+            const turnstileToken = await takeToken(BOT_CHECK_WAIT_MS);
             const response = await fetch("/api/auth/login-link", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email, callbackURL }),
+                body: JSON.stringify({ email, callbackURL, turnstileToken }),
             });
             const data = (await response.json().catch(() => ({}))) as { code?: string; resetTime?: number };
 
@@ -237,98 +250,102 @@ export function AuthFormFields({
     const showForm = state.kind === "form";
 
     return (
-        // The form and every state share one grid cell: the card keeps the
-        // form's size whichever is showing, so nothing jumps.
-        <div className="grid w-full [&>*]:col-start-1 [&>*]:row-start-1">
-            <div
-                className={cn("flex w-full flex-col items-center gap-4", !showForm && "invisible")}
-                inert={!showForm}
-            >
-                {welcome ? <AuthFormWelcomeTitle /> : null}
-                <form className="w-full" onSubmit={handleSubmit}>
-                    <div className="flex flex-col gap-3 w-full items-center">
-                        <Input
-                            ref={emailInput}
-                            id="email"
-                            type="email"
-                            placeholder="you@domain.com"
-                            required
-                            // Not "username webauthn": those open passkey and password
-                            // lists over the buttons below (see use-passkey-sign-in).
-                            autoComplete="email"
-                            aria-invalid={flagged === "email" || undefined}
-                            value={email}
-                            onChange={(e) => {
-                                setEmail(e.target.value);
-                                if (flagged === "email") setFlagged(null);
-                            }}
-                            className={cn(flagged === "email" && FLAGGED)}
-                        />
+        <div className="w-full">
+            {/* The form and every state share one grid cell: the card keeps the
+                form's size whichever is showing, so nothing jumps. */}
+            <div className="grid w-full [&>*]:col-start-1 [&>*]:row-start-1">
+                <div
+                    className={cn("flex w-full flex-col items-center gap-4", !showForm && "invisible")}
+                    inert={!showForm}
+                >
+                    {welcome ? <AuthFormWelcomeTitle /> : null}
+                    <form className="w-full" onSubmit={handleSubmit} onFocus={() => setTouched(true)}>
+                        <div className="flex flex-col gap-3 w-full items-center">
+                            <Input
+                                ref={emailInput}
+                                id="email"
+                                type="email"
+                                placeholder="you@domain.com"
+                                required
+                                // Not "username webauthn": those open passkey and password
+                                // lists over the buttons below (see use-passkey-sign-in).
+                                autoComplete="email"
+                                aria-invalid={flagged === "email" || undefined}
+                                value={email}
+                                onChange={(e) => {
+                                    setEmail(e.target.value);
+                                    if (flagged === "email") setFlagged(null);
+                                }}
+                                className={cn(flagged === "email" && FLAGGED)}
+                            />
+                            <Button
+                                type="submit"
+                                className="relative w-full px-4 py-3 sm:px-6 sm:py-4 text-gray-900 transition-all shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] text-sm sm:text-base bg-white/95 hover:bg-white"
+                            >
+                                Send Magic Link
+                                {lastUsed === "magic-link" ? <LastUsedTag /> : null}
+                            </Button>
+                        </div>
+                    </form>
+
+                    <div className="flex items-center w-full gap-2 justify-center">
+                        <Separator className="flex-1 mx-0 bg-white/40" />
+                        <span className="text-white/80 text-sm font-medium">or</span>
+                        <Separator className="flex-1 mx-0 bg-white/40" />
+                    </div>
+                    <div className="flex flex-row w-full gap-3">
                         <Button
-                            type="submit"
-                            className="relative w-full px-4 py-3 sm:px-6 sm:py-4 text-gray-900 transition-all shadow-lg hover:shadow-xl hover:scale-[1.02] active:scale-[0.98] text-sm sm:text-base bg-white/95 hover:bg-white"
+                            type="button"
+                            variant="outline"
+                            className="relative flex-1 flex items-center justify-center p-2 h-12 min-w-13"
+                            aria-label={lastUsed === "apple" ? "Sign in with Apple, last used" : "Sign in with Apple"}
+                            onClick={() => handleSocial("apple")}
                         >
-                            Send Magic Link
-                            {lastUsed === "magic-link" ? <LastUsedTag /> : null}
+                            <img
+                                src="/apple_logo.svg"
+                                alt=""
+                                className="w-6 h-6"
+                                style={{ filter: "invert(1) grayscale(1) brightness(2)" }}
+                                draggable="false"
+                            />
+                            {lastUsed === "apple" ? <LastUsedTag /> : null}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="relative flex-1 flex items-center justify-center p-2 h-12 min-w-13"
+                            aria-label={lastUsed === "google" ? "Sign in with Google, last used" : "Sign in with Google"}
+                            onClick={() => handleSocial("google")}
+                        >
+                            <img src="/google_logo.svg" alt="" className="w-6 h-6" draggable="false" />
+                            {lastUsed === "google" ? <LastUsedTag /> : null}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className={cn("relative flex-1 flex items-center justify-center p-2 h-12 min-w-13", flagged === "passkey" && FLAGGED)}
+                            aria-label={lastUsed === "passkey" ? "Sign in with a passkey, last used" : "Sign in with a passkey"}
+                            title="Sign in with a passkey"
+                            onClick={handlePasskeyClick}
+                        >
+                            <KeyRound className="size-5" aria-hidden />
+                            {lastUsed === "passkey" ? <LastUsedTag /> : null}
                         </Button>
                     </div>
-                </form>
+                </div>
 
-                <div className="flex items-center w-full gap-2 justify-center">
-                    <Separator className="flex-1 mx-0 bg-white/40" />
-                    <span className="text-white/80 text-sm font-medium">or</span>
-                    <Separator className="flex-1 mx-0 bg-white/40" />
-                </div>
-                <div className="flex flex-row w-full gap-3">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="relative flex-1 flex items-center justify-center p-2 h-12 min-w-13"
-                        aria-label={lastUsed === "apple" ? "Sign in with Apple, last used" : "Sign in with Apple"}
-                        onClick={() => handleSocial("apple")}
+                {!showForm ? (
+                    <div
+                        className="flex w-full flex-col items-center justify-center gap-3 text-center"
+                        role="status"
+                        aria-live="polite"
                     >
-                        <img
-                            src="/apple_logo.svg"
-                            alt=""
-                            className="w-6 h-6"
-                            style={{ filter: "invert(1) grayscale(1) brightness(2)" }}
-                            draggable="false"
-                        />
-                        {lastUsed === "apple" ? <LastUsedTag /> : null}
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="relative flex-1 flex items-center justify-center p-2 h-12 min-w-13"
-                        aria-label={lastUsed === "google" ? "Sign in with Google, last used" : "Sign in with Google"}
-                        onClick={() => handleSocial("google")}
-                    >
-                        <img src="/google_logo.svg" alt="" className="w-6 h-6" draggable="false" />
-                        {lastUsed === "google" ? <LastUsedTag /> : null}
-                    </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className={cn("relative flex-1 flex items-center justify-center p-2 h-12 min-w-13", flagged === "passkey" && FLAGGED)}
-                        aria-label={lastUsed === "passkey" ? "Sign in with a passkey, last used" : "Sign in with a passkey"}
-                        title="Sign in with a passkey"
-                        onClick={handlePasskeyClick}
-                    >
-                        <KeyRound className="size-5" aria-hidden />
-                        {lastUsed === "passkey" ? <LastUsedTag /> : null}
-                    </Button>
-                </div>
+                        <CardState state={state} onBack={backToForm} />
+                    </div>
+                ) : null}
             </div>
-
-            {!showForm ? (
-                <div
-                    className="flex w-full flex-col items-center justify-center gap-3 text-center"
-                    role="status"
-                    aria-live="polite"
-                >
-                    <CardState state={state} onBack={backToForm} />
-                </div>
-            ) : null}
+            {/* Outside the form, which is hidden while sending: a challenge must stay clickable. */}
+            <TurnstileSlot containerRef={turnstileRef} />
         </div>
     );
 }

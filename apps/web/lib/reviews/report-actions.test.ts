@@ -38,7 +38,7 @@ await mockModules(
         return session;
       },
     }),
-    '@/lib/turnstile': () => ({
+    '@openbookings/turnstile/server': () => ({
       TURNSTILE_ACTIONS: { checkout: 'checkout', reviewReport: 'review_report' },
       verifyTurnstile: async (token: unknown, clientIp: string | null, action: string) => {
         verified.push({ token, ip: clientIp, action });

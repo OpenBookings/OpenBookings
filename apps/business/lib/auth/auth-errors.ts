@@ -26,6 +26,7 @@ const BY_CODE: Record<string, AuthErrorMessage> = {
   invalid_email: { title: "Check the email address for typos", description: "It's missing a part, like the @ or the domain." },
   invalid_request: { title: "Reload the page, then try again", description: "The sign-in request didn't go through." },
   send_failed: { title: "Check your connection, then try again", description: "The sign-in email didn't go out." },
+  bot_check: { title: "Try again, or use another browser", description: "We couldn't check that you're not a bot." },
   // Passkeys
   passkey_failed: { title: "Try your passkey again, or use an email link", description: "Your passkey didn't sign you in." },
   passkey_unsupported: { title: "Sign in with an email link instead", description: "This browser can't use passkeys." },

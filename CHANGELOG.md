@@ -67,6 +67,10 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   on, the tourist tax of nights a guest paid for but didn't stay is kept after a no-show, and
   after an early departure for nights the hotel doesn't refund. Needs migration `0078`
   (`tourist_tax_rules.taxes_unstayed_nights`, `refund_reason` value `no_show`).
+- Cloudflare Turnstile on both sign-in forms, against bots that have sign-in emails sent to made-up
+  addresses. It only logs its result for now (`[login-turnstile]`) and refuses nobody. To check
+  hosts too, set `TURNSTILE_SECRET` and `TURNSTILE_HOSTNAMES` on the business app and add its
+  hostname to the widget.
 
 ### Changed
 

@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TurnstileAction } from './turnstile-actions';
+import type { TurnstileAction } from './actions';
 
 /**
- * Mints a Turnstile token for one surface (`action`): checkout, or the
- * review report form.
+ * Mints a Turnstile token for one surface (`action`): checkout, the review
+ * report form, or a sign-in form.
  *
  * Explicit render rather than the `class="cf-turnstile"` auto-render, because
  * this page outlives its submissions. A token is redeemed exactly once at
@@ -19,7 +19,7 @@ import type { TurnstileAction } from './turnstile-actions';
 
 /** The widget registered for this project. Public. */
 const SITE_KEY =
-  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? '0x4AAAAAACgQ1RzP_I4Cne2S';
+  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '0x4AAAAAACgQ1RzP_I4Cne2S';
 
 const SCRIPT_ID = 'cf-turnstile-api';
 const ONLOAD_CALLBACK = '__cfTurnstileOnLoad';
@@ -83,6 +83,8 @@ function loadTurnstile(): Promise<TurnstileApi> {
     script.defer = true;
     script.onerror = () => {
       // Let a later attempt re-add the tag; a blocked CDN is often transient.
+      // The dead tag has to go too, or that attempt would wait on it forever.
+      script.remove();
       scriptPromise = null;
       reject(new Error('Turnstile script failed to load'));
     };
@@ -115,13 +117,36 @@ export type TurnstileState = {
   containerRef: React.RefObject<HTMLDivElement | null>;
   /** Discard the current token and mint another. Call before every retry. */
   reset: () => void;
+  /**
+   * A token to send, for forms that go out at a press: the widget may still be
+   * starting then. Null when the challenge can't complete or takes longer than
+   * `timeoutMs`. Each token is given out once; the next call mints another, so
+   * callers need no `reset` (which could wipe a challenge being solved).
+   */
+  takeToken: (timeoutMs: number) => Promise<string | null>;
 };
 
 export function useTurnstileToken({ enabled, action }: TurnstileOptions): TurnstileState {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [token, setTokenState] = useState<string | null>(null);
+  const [failed, setFailedState] = useState(false);
+  // The same two values for takeToken, which outlives the render it was called in.
+  const latest = useRef<{ token: string | null; failed: boolean }>({ token: null, failed: false });
+  const waiters = useRef(new Set<() => void>());
+  const taken = useRef(false);
+
+  const setToken = useCallback((next: string | null) => {
+    latest.current.token = next;
+    taken.current = false;
+    setTokenState(next);
+    if (next) waiters.current.forEach((wake) => wake());
+  }, []);
+  const setFailed = useCallback((next: boolean) => {
+    latest.current.failed = next;
+    setFailedState(next);
+    if (next) waiters.current.forEach((wake) => wake());
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -183,14 +208,37 @@ export function useTurnstileToken({ enabled, action }: TurnstileOptions): Turnst
       widgetIdRef.current = null;
       if (id) window.turnstile?.remove(id);
     };
-  }, [enabled, action]);
+  }, [enabled, action, setToken, setFailed]);
 
   const reset = useCallback(() => {
     setToken(null);
-    setFailed(false);
     const id = widgetIdRef.current;
+    // Without a widget nothing new can arrive, so takeToken shouldn't wait.
+    if (id) setFailed(false);
+    else setFailedState(false);
     if (id) window.turnstile?.reset(id);
-  }, []);
+  }, [setToken, setFailed]);
 
-  return { token, failed, containerRef, reset };
+  const takeToken = useCallback(
+    async (timeoutMs: number) => {
+      if (taken.current) reset();
+      if (!latest.current.token && !latest.current.failed) {
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            clearTimeout(timer);
+            waiters.current.delete(wake);
+            resolve();
+          };
+          const timer = setTimeout(wake, timeoutMs);
+          waiters.current.add(wake);
+        });
+      }
+      const { token: ready } = latest.current;
+      taken.current = ready !== null;
+      return ready;
+    },
+    [reset]
+  );
+
+  return { token, failed, containerRef, reset, takeToken };
 }

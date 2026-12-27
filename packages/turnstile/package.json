@@ -1,0 +1,25 @@
+{
+  "name": "@openbookings/turnstile",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./actions": "./src/actions.ts",
+    "./server": "./src/server.ts",
+    "./login": "./src/login.ts",
+    "./react": "./src/react.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  },
+  "devDependencies": {
+    "@openbookings/config": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "19.3.4",
+    "typescript": "^5.9.3"
+  }
+}
