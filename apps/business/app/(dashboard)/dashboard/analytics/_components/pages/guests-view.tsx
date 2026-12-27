@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import { formatCount, formatPercent } from "@/lib/analytics/format";
 import type { PageData } from "@/lib/analytics/types";
 import { ChartCard, WidgetGrid } from "../chart-card";
@@ -24,7 +23,7 @@ export function GuestsPageView({ data }: { data: PageData<"guests"> }) {
           label="Repeat bookers"
           widget={view.returning}
           format={(value) => formatPercent(value, 0)}
-          info={`Share of bookings by someone who stayed with you before using the same ${BRAND_NAME} account, within the last 24 months. A guest who comes back with another account, or through another channel, isn't counted.`}
+          info="Share of bookings by someone who stayed with you before using the same OpenBookings account, within the last 24 months. A guest who comes back with another account, or through another channel, isn't counted."
         />
         <Stat
           label="Median party size"

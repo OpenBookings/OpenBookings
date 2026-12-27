@@ -1,6 +1,5 @@
 "use client";
 
-import { SUPPORT_EMAIL } from "@openbookings/site-config";
 import { useEffect, useId, useRef, useState } from "react";
 import { KeyRoundIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +12,7 @@ import { isPasskeyPromptCancelled, passkeyErrorMessage } from "@/lib/passkey-err
 import { confirmWithBackupCode } from "@/lib/security/actions";
 import { backupCodeOutcome } from "@/lib/security/passkey-flow";
 
-const SUPPORT = `mailto:${SUPPORT_EMAIL}?subject=I%20lost%20my%20passkey`;
+const SUPPORT = "mailto:support@openbookings.co?subject=I%20lost%20my%20passkey";
 const QUIET_LINK = "underline decoration-white/35 underline-offset-[3px] hover:text-white";
 
 type View = "passkey" | "code";

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CONSENT_SITES } from '@openbookings/analytics/consent-versions'
-import { ASKS_CONSENT, useCookieConsent } from '@openbookings/analytics/client'
+import { useCookieConsent } from '@openbookings/analytics/client'
 import { HOST_PRIVACY_PATH } from '@openbookings/authz/host-privacy'
 
 // Browser-only, so it is false on the server. That doubles as the hydration
@@ -22,7 +22,7 @@ export function CookieBanner() {
   // A visitor who reopened the banner to change their mind sees it wherever
   // they are; the EU check only decides who is asked unprompted.
   if (!loaded) return null
-  if (!reviewing && (!ASKS_CONSENT || !isEU || consent !== null)) return null
+  if (!reviewing && (!isEU || consent !== null)) return null
 
   return createPortal(
     <div className="fixed bottom-4 left-4 z-[2147483647] max-w-sm rounded-xl border border-white/10 bg-neutral-900 p-4 shadow-lg">

@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { TriangleAlertIcon } from "lucide-react";
@@ -147,7 +146,7 @@ export function HotelStep({ progress, initial }: { progress: OnboardingProgress;
         {belowMinimum && (
           <AttentionAlert role="status">
             <TriangleAlertIcon />
-            <AlertTitle>{BRAND_NAME} is for hotels with {MIN_HOTEL_ROOMS} rooms or more for now.</AlertTitle>
+            <AlertTitle>OpenBookings is for hotels with {MIN_HOTEL_ROOMS} rooms or more for now.</AlertTitle>
             <AlertDescription className="w-full gap-4">
               <p>Tell us about your hotel and we&apos;ll get back to you.</p>
               <div className="w-full">

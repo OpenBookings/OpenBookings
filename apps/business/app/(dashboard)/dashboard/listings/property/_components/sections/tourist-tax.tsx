@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import { StatusBadge } from "@/components/ui/status-badge";
 import * as React from "react";
 import { ChevronDownIcon, LandmarkIcon, PlusIcon, Trash2Icon } from "lucide-react";
@@ -63,7 +62,7 @@ export function TouristTaxSection({ data }: SectionProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title="Tourist tax"
-        description={`Added on top of your room prices. Guests see one all-in price, and ${BRAND_NAME} never takes commission on tourist tax. You pay it to your town.`}
+        description="Added on top of your room prices. Guests see one all-in price, and OpenBookings never takes commission on tourist tax. You pay it to your town."
         actions={
           rules.length > 0 ? (
             <ViewOnlyHint>

@@ -123,7 +123,7 @@ export function getHostAgreementVersion(version: string): HostAgreementVersion |
   return HOST_AGREEMENT_VERSIONS.find((v) => v.version === version);
 }
 
-/** The version hosts accept now. Its text must be registered above. Not for a self-hosted site, whose text is elsewhere. */
+/** The version hosts accept now. Its text must be registered above. */
 export function currentHostAgreement(): HostAgreementVersion {
   const current = getHostAgreementVersion(HOST_AGREEMENT_VERSION);
   if (!current) {

@@ -1,6 +1,5 @@
 'use client';
 
-import { BRAND_ICON_URL, BRAND_NAME } from '@openbookings/site-config';
 import { useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { Baby, BedSingle, Check, Coffee, User } from 'lucide-react';
@@ -126,8 +125,8 @@ function RoomIdentity({
         )}
         <span className="text-white/40 text-sm font-medium" aria-hidden="true">✕</span>
         <Image
-          src={BRAND_ICON_URL ?? '/OB-LOGO-LIGHT.png'}
-          alt={BRAND_NAME}
+          src="/OB-LOGO-LIGHT.png"
+          alt="OpenBookings"
           width={64}
           height={48}
           unoptimized

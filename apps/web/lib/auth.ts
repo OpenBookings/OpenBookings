@@ -1,4 +1,3 @@
-import { SELF_HOSTED } from "@openbookings/site-config";
 import { createGuestAuth } from "@openbookings/auth/guest";
 import { sessionForApp } from "@openbookings/auth/server";
 import { readAuthEnv } from "@openbookings/auth/env";
@@ -26,7 +25,7 @@ export const auth = createGuestAuth({
   cookiePrefix: env.AUTH_COOKIE_PREFIX,
   trustedOrigins: [
     "https://appleid.apple.com",
-    ...(SELF_HOSTED ? [] : ["https://openbookings.co"]),
+    "https://openbookings.co",
     // Local portal origin: development only.
     ...(process.env.NODE_ENV === "production" ? [] : ["http://web.localhost:3002"]),
   ],

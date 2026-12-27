@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import { formatCents } from "@openbookings/pricing/money";
@@ -179,7 +178,7 @@ function RoomsAndPayment({ reservation }: { reservation: HostReservation }) {
           <div key={`${r.at}-${index}`} className="flex flex-col">
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">
-                {r.kind === "dispute" ? "Lost dispute" : `Refunded outside ${BRAND_NAME}`} ·{" "}
+                {r.kind === "dispute" ? "Lost dispute" : "Refunded outside OpenBookings"} ·{" "}
                 {shortDate.format(new Date(r.at))}
               </dt>
               <dd className="tabular-nums">− {money(r.amountCents)}</dd>
@@ -187,7 +186,7 @@ function RoomsAndPayment({ reservation }: { reservation: HostReservation }) {
             <p className="text-muted-foreground text-xs">
               {r.split
                 ? `Room price ${money(r.split.roomPriceCents)} · tourist tax ${money(r.split.touristTaxCents)}`
-                : `Not explained yet: ${BRAND_NAME} support will ask you what it was for.`}
+                : "Not explained yet: OpenBookings support will ask you what it was for."}
             </p>
           </div>
         ))}

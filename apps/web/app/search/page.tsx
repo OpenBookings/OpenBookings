@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { SearchClient } from "./_components/SearchClient";
 
@@ -11,7 +10,7 @@ export const revalidate = 3600;
 // destination and date combination would be another thin URL. `follow` still
 // lets crawlers reach the listings linked from it.
 export const metadata: Metadata = {
-  title: `Search | ${BRAND_NAME}`,
+  title: "Search | OpenBookings",
   robots: { index: false, follow: true },
   alternates: { canonical: "/search" },
 };

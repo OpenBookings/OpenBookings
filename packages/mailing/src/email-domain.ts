@@ -1,7 +1,5 @@
 import { Resolver } from "node:dns/promises";
 import { domainToASCII } from "node:url";
-import { isTestingMode } from "@openbookings/demo";
-import { SELF_HOSTED } from "@openbookings/site-config";
 
 /**
  * Whether an address's domain can receive email, asked before we send to an
@@ -66,8 +64,6 @@ export async function emailDomainAcceptsMail(
 ): Promise<boolean> {
   // Printed, not sent: the test accounts live on domains that don't exist.
   if (!lookup && process.env.EMAIL_TRANSPORT?.trim() === "console") return true;
-  // The self-host demo delivers everything to its own test inbox.
-  if (!lookup && SELF_HOSTED && isTestingMode()) return true;
 
   const domain = domainToASCII(email.slice(email.lastIndexOf("@") + 1).trim());
   if (!domain) return false;

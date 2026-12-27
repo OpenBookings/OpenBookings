@@ -1,4 +1,3 @@
-import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 import type { HotelPageData } from "@/app/api/query/pr/route";
 
@@ -23,8 +22,8 @@ export function FootnoteSection({ hotel }: { hotel: HotelPageData }) {
             ×
           </span>
           <Image
-            src={BRAND_LOGO_URL}
-            alt={BRAND_NAME}
+            src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
+            alt="OpenBookings"
             width={112}
             height={84}
             className="h-auto w-28 object-contain"

@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 import { elfproef, hungarianTaxBase, ico, irishTaxReference, luhn, mod11TwoStage } from "./checksums";
 import type { Check, CompanyRules, FromVat, Typed } from "./types";
 
@@ -18,7 +17,7 @@ export function compactNumber(v: string): string {
   return v.replace(/[\s.\-/]/g, "").toUpperCase();
 }
 
-const DAC7 = `DAC7, an EU rule, has us report what your company earns through ${BRAND_NAME} to the tax office once a year, with this number.`;
+const DAC7 = "DAC7, an EU rule, has us report what your company earns through OpenBookings to the tax office once a year, with this number.";
 
 /** A number of `min`–`max` digits, with a check digit when `checksum` is given. */
 function digits(opts: {

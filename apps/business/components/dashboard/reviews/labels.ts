@@ -1,4 +1,3 @@
-import { WEB_URL } from "@openbookings/site-config";
 import type { HostReview } from "@/lib/reviews/shape";
 
 const month = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -19,7 +18,7 @@ export const SCORE_CHIP =
   "inline-flex shrink-0 items-center justify-center rounded-md border bg-muted/40 font-semibold tabular-nums";
 
 /** The public review rules, on the guest site. */
-export const RULES_PAGE = `${WEB_URL}/legal/review-rules`;
+export const RULES_PAGE = `${process.env.NEXT_PUBLIC_WEB_URL ?? "https://openbookings.co"}/legal/review-rules`;
 
 const regions = new Intl.DisplayNames(["en-GB"], { type: "region" });
 

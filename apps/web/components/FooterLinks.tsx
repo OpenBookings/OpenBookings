@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME, SOURCE_CODE_URL } from "@openbookings/site-config";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -51,7 +50,7 @@ export function FooterLinks({ photoName }: FooterLinksProps) {
     >
       <nav aria-label="Footer" className="flex items-center">
         {/* The name gives way on phones, so the open links still fit the line. */}
-        <span>© {new Date().getFullYear()}<span className="hidden sm:inline"> {BRAND_NAME}</span></span>
+        <span>© {new Date().getFullYear()}<span className="hidden sm:inline"> OpenBookings</span></span>
         {/* The links sit in a 0fr -> 1fr grid column, so as it widens the
             chevron after it is pushed right and the links are uncovered. */}
         <div
@@ -69,7 +68,7 @@ export function FooterLinks({ photoName }: FooterLinksProps) {
               <Link href="/account/help" className={`${lineLink} ${tapArea}`}>Support</Link>
               {/* AGPL-3.0 §13: users of the service can get its source code. */}
               <a
-                href={SOURCE_CODE_URL}
+                href="https://github.com/OpenBookings/OpenBookings"
                 target="_blank"
                 rel="noopener noreferrer"
                 className={`${lineLink} ${tapArea}`}

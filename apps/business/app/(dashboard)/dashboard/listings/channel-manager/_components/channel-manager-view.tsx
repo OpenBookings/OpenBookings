@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -141,7 +140,7 @@ function ConnectCard({ data, propertyId }: { data: ChannelManagerData; propertyI
     <Card className="max-w-2xl gap-5 p-5">
       <CardHead
         badge={<StatusBadge tone="neutral">Not connected</StatusBadge>}
-        description={`Channel manager. Sends your rates, availability and restrictions to ${BRAND_NAME}, and gets every booking back.`}
+        description="Channel manager. Sends your rates, availability and restrictions to OpenBookings, and gets every booking back."
       />
       <div className="flex flex-col gap-3">
         <SectionLabel>What changes once connected</SectionLabel>
@@ -275,8 +274,8 @@ function SettingUpCard({ data }: { data: ChannelManagerData }) {
       <ol className="flex flex-col gap-4">
         <Step
           n={1}
-          title={`Add ${BRAND_NAME} as a channel`}
-          description={`In SiteMinder, add the ${BRAND_NAME} channel and enter this hotel code.`}
+          title="Add OpenBookings as a channel"
+          description="In SiteMinder, add the OpenBookings channel and enter this hotel code."
         >
           {data.propertyCode && <CodeRow code={data.propertyCode} />}
         </Step>
@@ -399,11 +398,11 @@ function DisconnectSection({ propertyId }: { propertyId: string }) {
                 <AlertDialogDescription asChild>
                   <div className="flex flex-col gap-2">
                     <p>
-                      Rates, availability and restrictions come back to {BRAND_NAME}, starting from the last values
+                      Rates, availability and restrictions come back to OpenBookings, starting from the last values
                       SiteMinder sent. Pricing rules apply again and new bookings are no longer sent.
                     </p>
                     <p>
-                      Also remove {BRAND_NAME} as a channel in SiteMinder, or it keeps sending updates we&apos;ll
+                      Also remove OpenBookings as a channel in SiteMinder, or it keeps sending updates we&apos;ll
                       ignore.
                     </p>
                   </div>

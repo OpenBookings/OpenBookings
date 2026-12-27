@@ -14,9 +14,6 @@
     "apps/siteminder": {
       "ignoreDependencies": ["zod"]
     },
-    "self-host": {
-      "entry": ["scripts/**/*.ts"]
-    },
     "packages/*": {
       "entry": ["scripts/**/*.ts"]
     },

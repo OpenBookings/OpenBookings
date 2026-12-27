@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 import { HOST_ROLES, isPropertyScoped, roles, type HostRole, type Permission } from "./permissions";
 
 /**
@@ -23,7 +22,7 @@ export const ROLE_INFO: Record<HostRole, RoleInfo> = {
   owner: {
     role: "owner",
     label: "Owner",
-    summary: `Owns the business on ${BRAND_NAME}. Everything a general manager can do, plus closing the account.`,
+    summary: "Owns the business on OpenBookings. Everything a general manager can do, plus closing the account.",
     scope: "All properties",
   },
   admin: {

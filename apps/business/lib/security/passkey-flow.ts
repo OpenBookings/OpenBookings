@@ -1,4 +1,3 @@
-import { BRAND_NAME } from "@openbookings/site-config";
 import { isPasskeyPromptCancelled, passkeyErrorMessage } from "@/lib/passkey-errors";
 import { isStepUpRequired } from "@/lib/step-up";
 
@@ -15,7 +14,7 @@ export function backupCodesFileText({ email, codes, made }: { email: string; cod
   const date = made.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   const width = String(codes.length).length;
   return [
-    `${BRAND_NAME} backup codes`,
+    "OpenBookings backup codes",
     `Account: ${email}`,
     `Made: ${date}`,
     "",

@@ -1,5 +1,4 @@
 /** @jsxImportSource react */
-import { BRAND_NAME, SUPPORT_EMAIL } from "@openbookings/site-config";
 import {
   ILLEGAL_CONTENT,
   REVIEW_RULES,
@@ -30,7 +29,7 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", ti
 /** Under every invitation and reminder: why they got it, how to stop it. */
 const invitationNotes = (optOutUrl: string) => (
   <>
-    <Small>You're getting this because you stayed here through {BRAND_NAME}. Only guests who completed a stay can review it.</Small>
+    <Small>You're getting this because you stayed here through OpenBookings. Only guests who completed a stay can review it.</Small>
     <Small>
       <MailLink href={optOutUrl}>Don't send me review requests</MailLink>
     </Small>
@@ -181,7 +180,7 @@ export function hostUnconfirmedStays(i: {
             {formatStayDates(s.checkInDate, s.checkOutDate)}
           </Para>
         ))}
-        <Small>After that, every guest here is invited to review their stay, and only {BRAND_NAME} support can change it.</Small>
+        <Small>After that, every guest here is invited to review their stay, and only OpenBookings support can change it.</Small>
       </>
     ),
   });
@@ -298,7 +297,7 @@ export function moderationRestoredNotice(i: Omit<NoticeInput, "statement">): Pro
       </>,
     ],
     button: { href: i.pageUrl, label: noticeCta(i) },
-    details: <Para>After your objection, a person at {BRAND_NAME} looked at it again and decided it follows our review rules.</Para>,
+    details: <Para>After your objection, a person at OpenBookings looked at it again and decided it follows our review rules.</Para>,
   });
 }
 
@@ -327,7 +326,7 @@ export function reportClosed(i: {
     preheader: "What you reported was deleted.",
     headline: "report-closed",
     facts: ["It is no longer shown."],
-    button: { href: `mailto:${SUPPORT_EMAIL}`, label: "Reply to us" },
+    button: { href: "mailto:support@openbookings.co", label: "Reply to us" },
     details: (
       <>
         <Para>
@@ -340,7 +339,7 @@ export function reportClosed(i: {
 }
 
 /** The line every report outcome carries (DSA art. 16(5)): removal and keep decisions are a person's. */
-export const REPORT_DECIDED_BY_PERSON = `A person at ${BRAND_NAME} made this decision. No automated means were used to make it.`;
+export const REPORT_DECIDED_BY_PERSON = "A person at OpenBookings made this decision. No automated means were used to make it.";
 
 /**
  * To whoever reported a review or reply, as soon as the report is stored
@@ -354,7 +353,7 @@ export function reportReceived(i: { propertyName: string; itemKind: ItemKind; re
     preheader: "A person will check it. We'll email you the outcome.",
     headline: "report-received",
     facts: ["A person will check it. We'll email you the outcome."],
-    button: { href: `mailto:${SUPPORT_EMAIL}`, label: "Add something" },
+    button: { href: "mailto:support@openbookings.co", label: "Add something" },
     details: (
       <>
         <Para>
@@ -392,7 +391,7 @@ export function reportOutcome(i: {
         ? `A person looked at it and removed it because ${i.judgedIllegal ? "they judged it illegal under applicable law" : "it broke our review rules"}.`
         : `A person looked at it and decided it ${illegal ? "isn't illegal and follows" : "follows"} our review rules, so it stays.`,
     ],
-    button: { href: `mailto:${SUPPORT_EMAIL}`, label: "Reply to us" },
+    button: { href: "mailto:support@openbookings.co", label: "Reply to us" },
     details: (
       <>
         <Para>

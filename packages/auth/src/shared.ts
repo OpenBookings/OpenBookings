@@ -1,4 +1,3 @@
-import { BUSINESS_URL, hostOf, WEB_URL } from "@openbookings/site-config";
 import { APIError, type User, type Session } from "better-auth";
 import { Pool, type PoolClient } from "pg";
 import { z } from "zod";
@@ -58,8 +57,8 @@ export function isAccountTypeAllowed(
 /** Message shown when an account tries to sign in on the wrong app. */
 export function accountTypeMismatchMessage(required: string): string {
   return required === "business"
-    ? `This account is not a business account. Please sign in at ${hostOf(WEB_URL)} instead.`
-    : `This is a business account. Please sign in at ${hostOf(BUSINESS_URL)} instead.`;
+    ? "This account is not a business account. Please sign in at openbookings.co instead."
+    : "This is a business account. Please sign in at business.openbookings.co instead.";
 }
 
 /**

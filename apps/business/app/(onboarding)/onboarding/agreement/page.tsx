@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { STEP_HEADINGS } from "../steps";
 import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
+import { currentHostAgreement } from "@/lib/legal/host-agreement";
 import { openSignRequest } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
-import { currentAgreement } from "../_components/current-agreement";
+import { AgreementDocument } from "../_components/agreement-document";
+import { agreementMdxComponents } from "../_components/agreement-mdx";
 import { isCurrentHostAgreement } from "../_lib/host-agreement";
 import { getOnboardingContext, rowProgress, stepRedirect } from "../_lib/status";
 import { companyData } from "../_lib/step-data";
@@ -24,14 +26,15 @@ export default async function AgreementPage() {
   if (target) redirect(target === "no-access" ? "/onboarding" : target);
   const row = ctx.row!;
 
-  const agreement = await currentAgreement();
+  const entry = currentHostAgreement();
+  const { default: Body } = await entry.load();
   const company = companyData(row.step_data);
   const record = row.step_data["legal-n-boring"]?.hostAgreement;
 
   const accepted: AgreementAccepted | null =
     record && isCurrentHostAgreement(record)
       ? {
-          version: record.version ?? agreement.version,
+          version: record.version ?? entry.version,
           signedAt: record.signedAt,
           by: record.signerName ?? company.fullName ?? "",
         }
@@ -50,12 +53,16 @@ export default async function AgreementPage() {
   return (
     <AgreementStep
       progress={rowProgress(row)}
-      version={agreement.version}
-      inShort={agreement.inShort}
+      version={entry.version}
+      inShort={entry.inShort ?? []}
       signer={{ name: company.fullName ?? "", role: company.roleTitle ?? "", company: company.legalName ?? "" }}
       accepted={accepted}
       request={request}
-      document={agreement.document}
+      document={
+        <AgreementDocument>
+          <Body components={agreementMdxComponents} />
+        </AgreementDocument>
+      }
     />
   );
 }

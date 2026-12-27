@@ -14,20 +14,12 @@
  * hosts who accepted the old version can then accept the new one, and nobody
  * can accept the same version twice.
  *
- * A self-hosted site has its operator's agreement instead: at
- * HOST_AGREEMENT_URL, with a version of their own
- * (NEXT_PUBLIC_HOST_AGREEMENT_VERSION), stored with each acceptance.
- *
- * In a file of its own, without the database client, so client components can
- * use it.
+ * In a file of its own, with no imports, so client components can use it
+ * without pulling the database client into the bundle.
  */
-import { publicEnv, SELF_HOSTED } from "@openbookings/site-config";
-
 export const HOST_AGREEMENT_TITLE = "Host Agreement";
-export const HOST_AGREEMENT_VERSION = SELF_HOSTED
-  ? (publicEnv("NEXT_PUBLIC_HOST_AGREEMENT_VERSION", process.env.NEXT_PUBLIC_HOST_AGREEMENT_VERSION) ?? "1")
-  : "1.10";
-export const HOST_AGREEMENT_DOC_ID = `${SELF_HOSTED ? "operator-" : ""}host-agreement@${HOST_AGREEMENT_VERSION}`;
+export const HOST_AGREEMENT_VERSION = "1.10";
+export const HOST_AGREEMENT_DOC_ID = `host-agreement@${HOST_AGREEMENT_VERSION}`;
 
 /**
  * The days' written notice either party gives to end the agreement (8.2). The
@@ -51,15 +43,13 @@ export function hostAgreementVersionPath(version: string): string {
  * deployment has. HOST_AGREEMENT_URL overrides it, for a deployment that
  * publishes its own agreement elsewhere; only http(s) URLs count, so a typo
  * cannot turn the link into a script, and a malformed value blocks acceptance
- * rather than silently falling back to a text the operator replaced. A
- * self-hosted site has no default: the text here is between a host and
- * OpenBookings B.V.
+ * rather than silently falling back to a text the operator replaced.
  */
 export function hostAgreementUrl(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | null {
   const configured = env.HOST_AGREEMENT_URL?.trim();
-  if (!configured) return SELF_HOSTED ? null : hostAgreementVersionPath(HOST_AGREEMENT_VERSION);
+  if (!configured) return hostAgreementVersionPath(HOST_AGREEMENT_VERSION);
   try {
     const url = new URL(configured);
     if (url.protocol === "https:" || url.protocol === "http:") return url.toString();

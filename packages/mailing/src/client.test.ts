@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { consoleEmailClient, formatConsoleEmail, smtpEmailClient } from "./client";
+import { consoleEmailClient, formatConsoleEmail } from "./client";
 
 describe("consoleEmailClient", () => {
   test("prints the message and its links instead of sending it", async () => {
@@ -54,43 +54,5 @@ describe("formatConsoleEmail", () => {
 
   test("joins a list of recipients", () => {
     expect(formatConsoleEmail({ to: [["a@x.test", "b@x.test"]] })).toContain("To:      a@x.test, b@x.test");
-  });
-});
-
-describe("smtpEmailClient", () => {
-  test("sends every field, attachments decoded from base64", async () => {
-    const sent: unknown[] = [];
-    const client = smtpEmailClient(async (message) => {
-      sent.push(message);
-      return { messageId: "<1@x.test>" };
-    });
-    const result = await client
-      .from("Stays <hello@x.test>")
-      .to("one@x.test")
-      .subject("Hi")
-      .html("<p>Hi</p>")
-      .attach({ filename: "a.html", content: "YQ==", contentType: "text/html" })
-      .attach({ filename: "b.html", content: "Yg==", contentType: "text/html" })
-      .send();
-
-    expect(result.message_id).toBe("<1@x.test>");
-    expect(sent).toEqual([
-      {
-        from: "Stays <hello@x.test>",
-        to: ["one@x.test"],
-        subject: "Hi",
-        html: "<p>Hi</p>",
-        text: undefined,
-        attachments: [
-          { filename: "a.html", content: "YQ==", encoding: "base64", contentType: "text/html" },
-          { filename: "b.html", content: "Yg==", encoding: "base64", contentType: "text/html" },
-        ],
-      },
-    ]);
-  });
-
-  test("refuses a field it would lose", async () => {
-    const client = smtpEmailClient(async () => ({ messageId: "x" }));
-    expect(client.from("a@x.test").to("b@x.test").cc("c@x.test").send()).rejects.toThrow("cc");
   });
 });

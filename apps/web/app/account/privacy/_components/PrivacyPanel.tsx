@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { useState } from "react";
 import Link from "next/link";
@@ -219,7 +218,7 @@ function DeleteConfirm({ email, onClose }: { email: string; onClose: () => void 
 function DeleteAccount({ email }: { email: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <Section id="privacy-delete" title="Delete account" helper={`Close your ${BRAND_NAME} account for good.`}>
+    <Section id="privacy-delete" title="Delete account" helper="Close your OpenBookings account for good.">
       <RowList>
         <ul>
           <Row

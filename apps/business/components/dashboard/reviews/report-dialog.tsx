@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { toast } from "sonner";
 import {
@@ -81,7 +80,7 @@ export function ReportDialog({
         <DialogHeader>
           <DialogTitle>{target.kind === "review" ? "Report this review" : "Report this answer"}</DialogTitle>
           <DialogDescription>
-            A person at {BRAND_NAME} checks it against our{" "}
+            A person at OpenBookings checks it against our{" "}
             <a
               href={RULES_PAGE}
               target="_blank"

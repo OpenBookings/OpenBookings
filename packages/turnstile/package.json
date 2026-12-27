@@ -12,9 +12,6 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
-  "dependencies": {
-    "@openbookings/site-config": "workspace:*"
-  },
   "peerDependencies": {
     "react": "^19"
   },

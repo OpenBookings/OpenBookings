@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 import {
   promoteOnboardingToProperty,
   type PromotionDeps,
@@ -126,9 +125,9 @@ describe("promoteOnboardingToProperty", () => {
     const { deps, inserts } = fakeDb();
     await promoteOnboardingToProperty(input(), deps);
     const insert = inserts.find((i) => i.text.includes("INSERT INTO properties"))!;
-    // Positional binding ($1..$16): containment alone can't catch a swapped
+    // Positional binding ($1..$15): containment alone can't catch a swapped
     // pair of bindings (e.g. city/country), a dropped parameter, or a wrong
-    // arity, so this pins the exact array — order and all sixteen slots.
+    // arity, so this pins the exact array — order and all fifteen slots.
     expect(insert.values).toEqual([
       "Grand Hotel Amsterdam", // displayName
       "grand-hotel-amsterdam", // slug candidate
@@ -145,7 +144,6 @@ describe("promoteOnboardingToProperty", () => {
       null, // stripe_account_id
       "user-1", // userId
       null, // declared_room_count: the old wizard never asked
-      DEFAULT_COMMISSION_RATE,
     ]);
     // A promoted property can never be born published.
     expect(insert.text).toMatch(/\$13,\s*\$14,\s*false/);
@@ -251,7 +249,6 @@ describe("promoteOnboardingToProperty", () => {
       "acct_new",
       "user-2",
       42,
-      DEFAULT_COMMISSION_RATE,
     ]);
     const content = inserts.find((i) => i.text.includes("INSERT INTO property_content"))!;
     expect(content.values).toEqual([

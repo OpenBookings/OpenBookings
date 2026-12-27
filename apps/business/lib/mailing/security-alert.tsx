@@ -1,9 +1,8 @@
-import { BUSINESS_URL } from "@openbookings/site-config"
 import { composeMail, Facts, getEmailClient, Para, sender, Small, type ActionMail } from "@openbookings/mailing"
 import type { SecurityAlert, SignInLocation } from "@openbookings/auth/host"
 import { describeDevice } from "@/lib/device"
 
-const SECURITY_URL = `${BUSINESS_URL}/account/security`
+const SECURITY_URL = "https://business.openbookings.co/account/security"
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" })
 

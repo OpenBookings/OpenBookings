@@ -1,13 +1,11 @@
 import { Lettermint, type EmailBuilder } from "lettermint";
-import { createTransport, type SendMailOptions } from "nodemailer";
 
 let cachedClient: Lettermint | null = null;
-let ownClient: (() => EmailBuilder) | null = null;
+let consoleMode = false;
 
 /**
  * A new email, ready to fill in: `getEmailClient().from(...).to(...).send()`.
- * Lettermint by default; any mail server with `EMAIL_TRANSPORT=smtp` and
- * `SMTP_URL` (smtps://user:password@smtp.example.com, or smtp:// on port 587).
+ * Lettermint by default.
  *
  * Each call starts an empty, immutable builder (every setter returns a new
  * one), so emails composed at the same time never share recipients or
@@ -19,31 +17,22 @@ let ownClient: (() => EmailBuilder) | null = null;
  * production, where a silent "sent" that went nowhere would lose real mail.
  */
 export function getEmailClient(): EmailBuilder {
-  if (ownClient) return ownClient();
+  if (consoleMode) return consoleEmailClient();
   if (cachedClient) return cachedClient.emails.compose();
 
-  const transport = process.env.EMAIL_TRANSPORT?.trim();
-  if (transport === "smtp") {
-    const url = process.env.SMTP_URL?.trim();
-    if (!url) throw new Error("SMTP_URL is required with EMAIL_TRANSPORT=smtp.");
-    const server = createTransport(url);
-    ownClient = () => smtpEmailClient((message) => server.sendMail(message));
-    return ownClient();
-  }
-
-  if (transport === "console") {
+  if (process.env.EMAIL_TRANSPORT?.trim() === "console") {
     if (process.env.NODE_ENV === "production") {
       throw new Error("EMAIL_TRANSPORT=console is for local development only; it is refused in production.");
     }
-    ownClient = () => consoleEmailClient();
-    return ownClient();
+    consoleMode = true;
+    return consoleEmailClient();
   }
 
   const token = process.env.LETTERMINT_PROJECT_TOKEN ?? "";
 
   if (!token || token.trim() === "") {
     throw new Error(
-      "LETTERMINT_PROJECT_TOKEN is required; set it in your environment (or EMAIL_TRANSPORT=smtp with SMTP_URL, or EMAIL_TRANSPORT=console for local development)."
+      "LETTERMINT_PROJECT_TOKEN is required; set it in your environment (or EMAIL_TRANSPORT=console for local development)."
     );
   }
 
@@ -51,25 +40,27 @@ export function getEmailClient(): EmailBuilder {
   return cachedClient.emails.compose();
 }
 
-type Fields = Record<string, unknown[]>;
-
 /**
- * The shape of Lettermint's builder around another way to send: every setter
- * returns a new builder with that call recorded, and `send()` hands over the
- * calls by name. `attach` may be called more than once; for the others the
- * last call counts.
+ * A stand-in with the same shape as Lettermint's builder: every setter
+ * returns a new builder with that field recorded, and `send()` prints the
+ * message. Links are listed separately, since the HTML is hard to read in a
+ * terminal and the sign-in link is usually what you came for.
  */
-function recordingClient(send: (fields: Fields) => Promise<{ message_id: string; status: string }>): EmailBuilder {
-  const builder = (fields: Fields): EmailBuilder =>
+export function consoleEmailClient(log: (text: string) => void = console.log): EmailBuilder {
+  const builder = (fields: Record<string, unknown[]>): EmailBuilder =>
     new Proxy(
       {},
       {
         get(_target, prop) {
           // Not a thenable: awaiting the builder must not call send().
           if (prop === "then") return undefined;
-          if (prop === "send") return () => send(fields);
-          return (...args: unknown[]) =>
-            builder({ ...fields, [String(prop)]: prop === "attach" ? [...(fields.attach ?? []), ...args] : args });
+          if (prop === "send") {
+            return async () => {
+              log(formatConsoleEmail(fields));
+              return { message_id: `console-${Date.now()}`, status: "logged" };
+            };
+          }
+          return (...args: unknown[]) => builder({ ...fields, [String(prop)]: args });
         },
       },
     ) as EmailBuilder;
@@ -77,40 +68,7 @@ function recordingClient(send: (fields: Fields) => Promise<{ message_id: string;
   return builder({});
 }
 
-/**
- * Prints the message instead of sending it. Links are listed separately, since
- * the HTML is hard to read in a terminal and the sign-in link is usually what
- * you came for.
- */
-export function consoleEmailClient(log: (text: string) => void = console.log): EmailBuilder {
-  return recordingClient(async (fields) => {
-    log(formatConsoleEmail(fields));
-    return { message_id: `console-${Date.now()}`, status: "logged" };
-  });
-}
-
-/** What `smtpEmailClient` can send. Another setter would silently lose its value, so it is refused. */
-const SMTP_FIELDS = new Set(["from", "to", "subject", "html", "text", "attach"]);
-
-export function smtpEmailClient(sendMail: (message: SendMailOptions) => Promise<{ messageId: string }>): EmailBuilder {
-  return recordingClient(async (fields) => {
-    const unknown = Object.keys(fields).filter((name) => !SMTP_FIELDS.has(name));
-    if (unknown.length > 0) throw new Error(`Not supported over SMTP: ${unknown.join(", ")}`);
-    const attachments = (fields.attach ?? []) as { filename: string; content: string; contentType?: string }[];
-    const { messageId } = await sendMail({
-      from: fields.from?.[0] as string,
-      // Lettermint's `to` takes one address, several, or a list.
-      to: fields.to?.flat() as string[],
-      subject: fields.subject?.[0] as string,
-      html: fields.html?.[0] as string | undefined,
-      text: fields.text?.[0] as string | undefined,
-      attachments: attachments.map((a) => ({ filename: a.filename, content: a.content, encoding: "base64", contentType: a.contentType })),
-    });
-    return { message_id: messageId, status: "sent" };
-  });
-}
-
-export function formatConsoleEmail(fields: Fields): string {
+export function formatConsoleEmail(fields: Record<string, unknown[]>): string {
   const first = (key: string) => {
     const value = fields[key]?.[0];
     return Array.isArray(value) ? value.join(", ") : value === undefined ? "" : String(value);

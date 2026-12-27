@@ -1,4 +1,3 @@
-import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config"
 import Image from "next/image"
 import {
     Card,
@@ -22,7 +21,7 @@ export function SS_AuthForm({
             <CardHeader className="text-center flex flex-col items-center">
                 {cardAction ? <CardAction>{cardAction}</CardAction> : null}
                 <CardTitle className="flex flex-col items-center">
-                    <Image src={BRAND_LOGO_URL} width={96} height={72} alt={BRAND_NAME} className="h-8 sm:h-10 md:h-16 w-auto select-none pointer-events-none" draggable="false" style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }} />
+                    <Image src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png" width={96} height={72} alt="OpenBookings" className="h-8 sm:h-10 md:h-16 w-auto select-none pointer-events-none" draggable="false" style={{ userSelect: 'none', WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none' }} />
                 </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-4 items-center">

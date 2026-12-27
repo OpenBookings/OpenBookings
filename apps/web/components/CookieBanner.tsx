@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { CONSENT_SITES } from '@openbookings/analytics/consent-versions'
-import { ASKS_CONSENT, useCookieConsent } from '@openbookings/analytics/client'
+import { useCookieConsent } from '@openbookings/analytics/client'
 
 // Browser-only, so it is false on the server. That doubles as the hydration
 // gate the old `mounted` flag provided: the banner is portalled to document.body
@@ -22,7 +22,7 @@ export function CookieBanner() {
   // A visitor who reopened the banner to change their mind sees it wherever
   // they are; the EU check only decides who is asked unprompted.
   if (!loaded) return null
-  if (!reviewing && (!ASKS_CONSENT || !isEU || consent !== null)) return null
+  if (!reviewing && (!isEU || consent !== null)) return null
 
   // Glass like the search bar, so the banner belongs to the page it sits on.
   // The width gives it roughly a business card's shape; its content sets the

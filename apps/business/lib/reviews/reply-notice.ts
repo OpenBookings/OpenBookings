@@ -1,4 +1,3 @@
-import { BRAND_NAME, SUPPORT_EMAIL } from "@openbookings/site-config";
 import {
   authorNotice,
   MASKED_TEXT,
@@ -61,7 +60,7 @@ export function hostReplyNotice(i: {
   const shared = {
     statement,
     rules: statement.rules.map((id) => REVIEW_RULES[id]),
-    objection: `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Reply decision, booking ${bookingReference(i.bookingId)}`)}`,
+    objection: `mailto:support@openbookings.co?subject=${encodeURIComponent(`Reply decision, booking ${bookingReference(i.bookingId)}`)}`,
   };
   if (notice.state === "held") {
     const { deadline } = notice;
@@ -84,7 +83,7 @@ export function hostReplyNotice(i: {
       state: "removed",
       pill: "Removed",
       tone: "stopped",
-      line: `Removed by a person at ${BRAND_NAME}${notice.decidedAt ? ` on ${day(i.timeZone).format(notice.decidedAt)}` : ""}. It's no longer on your page.`,
+      line: `Removed by a person at OpenBookings${notice.decidedAt ? ` on ${day(i.timeZone).format(notice.decidedAt)}` : ""}. It's no longer on your page.`,
       note: notice.note,
       written:
         i.moderation.written !== null

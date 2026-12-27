@@ -1,5 +1,3 @@
-import { publicEnv, SELF_HOSTED } from "@openbookings/site-config";
-
 /**
  * OpenBookings' standard commission: 4.5% of the room price including VAT
  * (VAT on our fee included). Never charged on tourist tax, cots or extra beds.
@@ -9,27 +7,10 @@ import { publicEnv, SELF_HOSTED } from "@openbookings/site-config";
  * it from here so they can't drift from each other. Legal text and docs state
  * the number literally on purpose.
  *
- * Whoever runs their own copy sets theirs with NEXT_PUBLIC_COMMISSION_RATE. It
- * applies to hotels added from then on; a hotel keeps the rate it joined with.
- *
  * No Stripe SDK import here: client components can use this module through
  * `@openbookings/stripe/commission-rate`.
  */
-const OPENBOOKINGS_COMMISSION_RATE = 0.045;
-
-/** The database takes the same range (`properties_commission_rate_range`), to four decimals. */
-export function parseCommissionRate(value: string | undefined): number {
-  if (value === undefined) return OPENBOOKINGS_COMMISSION_RATE;
-  const rate = Number(value);
-  if (value.trim() === "" || !(rate >= 0 && rate < 0.5) || Math.abs(rate * 10_000 - Math.round(rate * 10_000)) > 1e-6) {
-    throw new Error(`NEXT_PUBLIC_COMMISSION_RATE must be a fraction from 0 up to 0.5, such as 0.045 for 4.5%, not "${value}"`);
-  }
-  return rate;
-}
-
-export const DEFAULT_COMMISSION_RATE = SELF_HOSTED
-  ? parseCommissionRate(publicEnv("NEXT_PUBLIC_COMMISSION_RATE", process.env.NEXT_PUBLIC_COMMISSION_RATE))
-  : OPENBOOKINGS_COMMISSION_RATE;
+export const DEFAULT_COMMISSION_RATE = 0.045;
 
 /**
  * The days' notice OpenBookings gives, by email, before a change to the

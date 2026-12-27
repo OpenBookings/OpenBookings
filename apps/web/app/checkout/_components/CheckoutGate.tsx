@@ -1,6 +1,5 @@
 'use client';
 
-import { BRAND_LOGO_URL, BRAND_NAME } from '@openbookings/site-config';
 import Image from 'next/image';
 import { BedDouble, Check, LoaderCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { TurnstileSlot } from '@openbookings/turnstile/react';
@@ -165,10 +164,10 @@ export function CheckoutGate({
         */}
         <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-black/40 p-8 text-white shadow-2xl backdrop-blur-2xl">
           <Image
-            src={BRAND_LOGO_URL}
+            src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
             width={96}
             height={72}
-            alt={BRAND_NAME}
+            alt="OpenBookings"
             className="pointer-events-none mx-auto h-8 w-auto select-none"
             draggable="false"
           />

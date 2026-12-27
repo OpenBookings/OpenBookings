@@ -1,6 +1,5 @@
 "use client";
 
-import { publicEnv } from "@openbookings/site-config";
 import { useCallback, useRef, useState } from "react";
 import { MapPinIcon, SearchIcon, PlusIcon, MinusIcon } from "lucide-react";
 import { Map, MapMarker, MarkerContent, type MapRef } from "@/components/ui/map";
@@ -13,7 +12,7 @@ import { maptilerGeocodingUrl } from "@openbookings/maps";
 import { DRAFT_LIMITS, countryCodeFor } from "../_lib/step-data";
 import { parseGeocodeFeature, type GeocodeSuggestion } from "../_lib/geocode";
 
-const MAPTILER_KEY = publicEnv("NEXT_PUBLIC_MAPTILER_API_KEY", process.env.NEXT_PUBLIC_MAPTILER_API_KEY) ?? "";
+const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_API_KEY ?? "";
 
 
 

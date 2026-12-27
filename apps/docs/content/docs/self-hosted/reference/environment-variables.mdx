@@ -38,29 +38,7 @@ I = invoice job, R = root scripts. The SiteMinder app has [its own section](#sit
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | W | no | Google sign-in for guests. |
 | `APPLE_CLIENT_ID` / `APPLE_CLIENT_SECRET` | W | no | Sign in with Apple for guests. |
 | `TIRRENO_URL` / `TIRRENO_API_KEY` | B | no | Sign-in risk scoring with Tirreno. Off when unset. |
-| `HOST_AGREEMENT_URL` | B | in the self-host images | Where hosts read the Host Agreement they accept (http or https). Unset, it is the agreement in this repository, published on the business app at `/legal/host-agreement` to signed-in users. Set it only if you publish your own agreement elsewhere. In the self-host images there is no default: without it hosts can't finish onboarding. |
-
-## Your own platform
-
-Read by the [self-host images](/self-hosted/how-to/install-on-your-server) when they start. Elsewhere they are
-build-time, and unset they are OpenBookings' own. In the self-host images every `NEXT_PUBLIC_`
-variable on this page is read at start, except the Sentry one.
-
-| Variable | Apps | Required | Description |
-| --- | --- | --- | --- |
-| `NEXT_PUBLIC_SELF_HOSTED` | W, B | no | `true` builds the self-host images. Build-time, and not a setting of a running site. |
-| `NEXT_PUBLIC_BRAND_NAME` | W, B | yes | The name on both sites and in emails. |
-| `NEXT_PUBLIC_BRAND_COMPANY` | W, B | no | The company under every email. Default: the name. |
-| `NEXT_PUBLIC_BRAND_LOGO_URL` | W, B | no | A PNG that works on a dark background. Emails and the browser tab use it too. |
-| `NEXT_PUBLIC_BACKDROP_URL` | W, B | no | The background photo. |
-| `NEXT_PUBLIC_SUPPORT_EMAIL` | W, B | yes | Where guests and hosts can reach you. |
-| `NEXT_PUBLIC_PRIVACY_EMAIL` | W, B | no | For privacy requests. Default: the support address. |
-| `NEXT_PUBLIC_TERMS_URL` / `NEXT_PUBLIC_PRIVACY_URL` | W, B | yes | Your terms for guests and your privacy policy. |
-| `NEXT_PUBLIC_HOST_PRIVACY_URL` | B | no | A separate privacy notice for hosts. Default: the privacy policy. |
-| `NEXT_PUBLIC_HOST_AGREEMENT_VERSION` | B | no | The version of the agreement at `HOST_AGREEMENT_URL`, default `1`. Raise it when the text changes: it is stored with each acceptance. |
-| `NEXT_PUBLIC_COMMISSION_RATE` | W, B | no | The commission on the room price for new hotels, as a fraction: `0.1` is 10%. |
-| `NEXT_PUBLIC_DOCS_URL` | W, B | no | Your help pages for hosts. Links to them are left out when unset. |
-| `NEXT_PUBLIC_SOURCE_CODE_URL` | W, B | if you changed the code | Where your version of the code is. Default: this repository. |
+| `HOST_AGREEMENT_URL` | B | no | Where hosts read the Host Agreement they accept (http or https). Unset, it is the agreement in this repository, published on the business app at `/legal/host-agreement` to signed-in users. Set it only if you publish your own agreement elsewhere. |
 
 ## Payments (Stripe)
 
@@ -81,16 +59,13 @@ variable on this page is read at start, except the Sentry one.
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | W, B | for checkout and review reports | Cloudflare Turnstile site key. Build-time. |
 | `TURNSTILE_SECRET` | W, B | for checkout and review reports | Turnstile secret key. Checkout and the public review report form refuse every token without it; sign-in skips the check. |
-| `NEXT_PUBLIC_TURNSTILE_DISABLED` | W, B | no | `true` switches the check off. Only in the self-host images; elsewhere it does nothing. |
 | `TURNSTILE_HOSTNAMES` | W, B | for checkout and review reports | Comma-separated hostnames whose tokens are accepted. Never `localhost` in production. |
 
 ## Email
 
 | Variable | Apps | Required | Description |
 | --- | --- | --- | --- |
-| `EMAIL_TRANSPORT` | W, B, A, S, I | no | `smtp` sends through the mail server in `SMTP_URL`. `console` prints emails to the terminal instead of sending them; refused when `NODE_ENV=production`. Unset: Lettermint. |
-| `SMTP_URL` | W, B, A, S, I | with `smtp` | `smtps://user:password@smtp.example.com:465`, or `smtp://…:587?requireTLS=true`. Percent-encode special characters in the user name and password. |
-| `EMAIL_FROM_ADDRESS` | W, B, A, S, I | no | One address to send everything from, for a mail server that allows only that. Replaces the mailboxes under `EMAIL_DOMAIN`. |
+| `EMAIL_TRANSPORT` | W, B, A, S, I | no | `console` prints emails to the terminal instead of sending them. Refused when `NODE_ENV=production`. |
 | `LETTERMINT_PROJECT_TOKEN` | W, B, A, S, I | to send email | Lettermint project token. The admin console needs it to email the guest and host when staff cancel or refund a booking; without it the action succeeds and no email goes out. |
 | `LETTERMINT_WEBHOOK_SECRET` | W | to know about blocked addresses | Signing secret of a Lettermint webhook to `https://<guest site>/api/lettermint/webhook`, on the route you send through, with the events `suppression.added` and `suppression.removed`. Both sites then say when Lettermint no longer delivers to an address. |
 | `LETTERMINT_TEAM_TOKEN` | R | for `suppressions:import` | Lettermint team token that can read projects and suppressions. Only for the import; no app needs it. |
@@ -104,7 +79,6 @@ variable on this page is read at start, except the Sentry one.
 | Variable | Apps | Required | Description |
 | --- | --- | --- | --- |
 | `R2_ENDPOINT` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | B, I | for uploads | An S3-compatible store (Cloudflare R2). |
-| `R2_FORCE_PATH_STYLE` | B | no | `true` for storage that has the bucket in the path instead of the host name, such as MinIO and RustFS. |
 | `R2_BUCKET_NAME` | B | for uploads | The public bucket for property and room photos. |
 | `MEDIA_BASE_URL` | B | for uploads | The public URL that bucket is served from. |
 | `R2_INVOICES_BUCKET_NAME` | B, I | for invoices | The private bucket for invoice PDFs and CSVs. |

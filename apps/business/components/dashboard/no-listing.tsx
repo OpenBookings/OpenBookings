@@ -1,4 +1,3 @@
-import { SUPPORT_EMAIL } from "@openbookings/site-config";
 import { BuildingIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -20,7 +19,7 @@ export function NoListing() {
       <EmptyContent>
         {/* Not /onboarding: a host who finished it is sent straight back to the dashboard. Not /support: it may be switched off. */}
         <Button asChild size="sm">
-          <a href={`mailto:${SUPPORT_EMAIL}?subject=My%20listing%20is%20missing`}>Email support</a>
+          <a href="mailto:support@openbookings.co?subject=My%20listing%20is%20missing">Email support</a>
         </Button>
       </EmptyContent>
     </Empty>

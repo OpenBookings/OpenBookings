@@ -51,9 +51,9 @@ describe("renderAgreementCopy", () => {
 
   test("the full text is attached as an HTML file named after the version", async () => {
     const { attachment } = await renderAgreementCopy(input);
-    expect(attachment!.filename).toBe("host-agreement-v1.6.html");
-    expect(attachment!.contentType).toBe("text/html");
-    expect(Buffer.from(attachment!.content, "base64").toString("utf8")).toBe(input.copyHtml);
+    expect(attachment.filename).toBe("host-agreement-v1.6.html");
+    expect(attachment.contentType).toBe("text/html");
+    expect(Buffer.from(attachment.content, "base64").toString("utf8")).toBe(input.copyHtml);
   });
 
   test("someone who accepted through a link is told so, and not sent to a portal they can't open", async () => {

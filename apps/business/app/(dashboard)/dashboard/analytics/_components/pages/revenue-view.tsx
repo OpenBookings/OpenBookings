@@ -1,6 +1,5 @@
 "use client";
 
-import { BRAND_NAME } from "@openbookings/site-config";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { formatEuros } from "@/lib/analytics/format";
@@ -23,14 +22,14 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
           widget={view.revenue}
           format={formatEuros}
           note="Booked in this period"
-          info={`Net room revenue from bookings made on ${BRAND_NAME} in this period: excluding VAT, tourist tax and non-room fees, after discounts.`}
+          info="Net room revenue from bookings made on OpenBookings in this period: excluding VAT, tourist tax and non-room fees, after discounts."
         />
         <Stat
           label="Room revenue, year to date"
           widget={view.yearToDate}
           format={formatEuros}
           note="Booked since 1 January"
-          info={`Net room revenue from bookings made on ${BRAND_NAME} since 1 January. The period does not change it.`}
+          info="Net room revenue from bookings made on OpenBookings since 1 January. The period does not change it."
         />
         <Stat
           label="Average daily rate (ADR)"
@@ -44,13 +43,13 @@ export function RevenuePageView({ data }: { data: PageData<"revenue"> }) {
           widget={view.revpar}
           format={formatEuros}
           note="Stayed in this period"
-          info={`Room revenue divided by the nights you offered on ${BRAND_NAME}, for nights in this period. Read next to ADR, it tells you whether weak revenue comes from a low price or from nights that didn't sell here.`}
+          info="Room revenue divided by the nights you offered on OpenBookings, for nights in this period. Read next to ADR, it tells you whether weak revenue comes from a low price or from nights that didn't sell here."
         />
         <Stat
           label="Commission"
           widget={view.commission}
           format={formatEuros}
-          info={`${BRAND_NAME}' commission on the bookings made in this period, as charged: your rate on the room price including VAT, rounded per booking and never on tourist tax. Revenue here is shown without VAT, so this is more than your rate times that figure. It includes commission on fees you kept from cancellations.`}
+          info="OpenBookings' commission on the bookings made in this period, as charged: your rate on the room price including VAT, rounded per booking and never on tourist tax. Revenue here is shown without VAT, so this is more than your rate times that figure. It includes commission on fees you kept from cancellations."
           href="/dashboard/finance/billing"
           hrefLabel="Invoices in Billing"
         />
