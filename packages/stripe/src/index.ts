@@ -1,4 +1,4 @@
-export { stripe } from './client';
+export { stripe, STRIPE_API_VERSION } from './client';
 export { createConnectAccount, buildConnectAccountParams, CONNECT_OWNER_METADATA_KEY, type ConnectHost } from './connect/accounts';
 export { createAccountLink } from './connect/account-link';
 export { retrieveConnectAccount } from './connect/retrieve';

@@ -4,5 +4,5 @@
     "target": "ES2022",
     "types": ["bun"]
   },
-  "include": ["scripts"]
+  "include": ["scripts", "src"]
 }

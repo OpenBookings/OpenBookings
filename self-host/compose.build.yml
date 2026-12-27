@@ -1,0 +1,22 @@
+# Builds the images from this repo instead of downloading them: ./setup.sh --build
+services:
+  setup:
+    build: &tools
+      context: ..
+      dockerfile: self-host/Dockerfile
+  jobs:
+    build: *tools
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      target: self-host
+      args:
+        NEXT_PUBLIC_SELF_HOSTED: "true"
+  business:
+    build:
+      context: ..
+      dockerfile: apps/business/Dockerfile
+      target: self-host
+      args:
+        NEXT_PUBLIC_SELF_HOSTED: "true"

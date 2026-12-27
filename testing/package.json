@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "description": "A local Postgres, a schema snapshot and seed data for trying and testing OpenBookings.",
+  "exports": {
+    "./database": "./src/database.ts"
+  },
   "scripts": {
     "db:up": "docker compose -f docker-compose.yml up -d --wait",
     "db:down": "docker compose -f docker-compose.yml down -v",
