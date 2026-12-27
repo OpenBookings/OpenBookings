@@ -57,6 +57,10 @@ const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").rep
 
 /** One self-contained file: attached to the email after accepting, and shown in the business app. */
 export function copyHtml(v: { title: string; version: string; effectiveFrom: string; url: string; text: SerializedEditorState }): string {
+  // It is read in an email and in a frame: links go to the site itself, in a tab of their own.
+  const html = renderText(v.text)
+    .html.replaceAll('<a href="/', `<a href="${new URL(v.url).origin}/`)
+    .replace(/<a href="(?!#)/g, '<a target="_blank" rel="noopener" href="');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -78,7 +82,7 @@ th, td { padding: 8px 12px; border-bottom: 1px solid #ddd; text-align: left; ver
 <body>
 <h1>${escape(v.title)}</h1>
 <p class="about">Version ${escape(v.version)}, from ${formatDay(v.effectiveFrom)}<br>${escape(v.url)}</p>
-${renderText(v.text).html}
+${html}
 </body>
 </html>
 `;

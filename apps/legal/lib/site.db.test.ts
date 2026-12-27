@@ -38,7 +38,7 @@ describeWithDb("what the site gives the apps", () => {
       effectiveFrom: day(-1),
       url: "https://legal.example/host-privacy/v/2.0",
       copyUrl: "https://legal.example/host-privacy/v/2.0/copy.html",
-      textUrl: "https://legal.example/host-privacy/v/2.0/text.md",
+      textUrl: "https://legal.example/host-privacy/v/2.0/text",
       inShort: ["One"],
       numbers: { hostSessionHours: 24 },
     });
@@ -58,7 +58,7 @@ describeWithDb("what the site gives the apps", () => {
 
   test("a draft, an unknown version and an unknown document are not there", async () => {
     const copy = await import("@/app/(site)/[document]/v/[version]/copy.html/route");
-    const text = await import("@/app/(site)/[document]/v/[version]/text.md/route");
+    const text = await import("@/app/(site)/[document]/v/[version]/text/route");
     for (const { GET } of [copy, text]) {
       for (const [document, version] of [["host-privacy", "4.0"], ["host-privacy", "9"], ["nothing", "1.0"]] as const) {
         expect((await GET(new Request("https://legal.example"), params(document, version))).status).toBe(404);

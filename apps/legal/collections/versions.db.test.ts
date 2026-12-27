@@ -33,11 +33,8 @@ describeWithDb("versions of a legal text", () => {
   const update = (id: number, data: Record<string, unknown>) =>
     payload.update({ collection: "versions", id, overrideAccess: false, user, data: data as never });
 
-  /** Why Payload refused, as the editor shows it next to the fields. */
-  const refusal = async (attempt: Promise<unknown>): Promise<string> => {
-    const error = await attempt.then(() => null, (e) => e);
-    return (error?.data?.errors ?? []).map((e: { message: string }) => e.message).join("; ");
-  };
+  /** What the editor shows when saving is refused. */
+  const refusal = (attempt: Promise<unknown>): Promise<string> => attempt.then(() => "", (error: Error) => error.message);
 
   beforeAll(async () => {
     payload = await testPayload();
@@ -89,6 +86,11 @@ describeWithDb("versions of a legal text", () => {
     expect(await refusal(update(wrong.id, { state: "published" }))).toContain("is not in the text");
     const missing = await draft({ keyNumbers: [] });
     expect(await refusal(update(missing.id, { state: "published" }))).toContain("is missing");
+  });
+
+  test("a placeholder that was never filled in stops publishing", async () => {
+    const created = await draft({ text: paragraph(`${privacyText}. Registered address: [ADDRESS]`) });
+    expect(await refusal(update(created.id, { state: "published" }))).toContain("Still to fill in: [ADDRESS]");
   });
 
   test("creating a version as published goes through the same checks", async () => {

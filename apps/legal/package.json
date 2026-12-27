@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev -p 3006",
+    "dev": "next dev -p 3007",
     "build": "next build",
     "start": "next start -p ${PORT:-8086} -H 0.0.0.0",
     "lint": "eslint",

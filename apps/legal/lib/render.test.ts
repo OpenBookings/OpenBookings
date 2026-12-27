@@ -9,7 +9,7 @@ const MARKDOWN = `Read this first.
 
 ## 1. About these Terms
 
-See [cancellations](#cancellations-changes-and-refunds) & <b>more</b>.
+See [cancellations](#cancellations-changes-and-refunds) & <b>more</b>, and the [privacy policy](/privacy).
 
 ## 8. Cancellations, changes and refunds
 
@@ -64,6 +64,12 @@ describe("a text as a page", () => {
     expect(html).toContain("Version 2.0, from 1 March 2027");
     expect(html).toContain("https://legal.example/host-agreement/v/2.0");
     expect(html).not.toMatch(/<script|<link|<img|@import|url\(/);
+  });
+
+  test("links in the copy work from an email, and leave the frame it is shown in", () => {
+    const html = copyHtml({ title: "Terms", version: "2.0", effectiveFrom: "2027-03-01", url: "https://legal.example/terms/v/2.0", text });
+    expect(html).toContain('<a target="_blank" rel="noopener" href="https://legal.example/privacy">');
+    expect(html).toContain('<a href="#cancellations-changes-and-refunds">');
   });
 
   test("the Markdown has the same words", async () => {

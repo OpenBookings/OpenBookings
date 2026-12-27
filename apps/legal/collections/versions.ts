@@ -26,7 +26,10 @@ function publishProblems(v: Record<string, unknown>): { path: string; message: s
     problems.push({ path: "inShort", message: "Fill in all four lines" });
   }
   const numbers = Object.fromEntries(((v.keyNumbers as { key: string; value: number }[] | undefined) ?? []).map((n) => [n.key, n.value]));
-  const wrong = numberProblems(document, v.text ? convertLexicalToPlaintext({ data: v.text as Version["text"] }) : "", numbers);
+  const text = v.text ? convertLexicalToPlaintext({ data: v.text as Version["text"] }) : "";
+  const placeholders = text.match(/\[[A-Z][A-Z _-]+\]/g);
+  if (placeholders) problems.push({ path: "text", message: `Still to fill in: ${[...new Set(placeholders)].join(", ")}` });
+  const wrong = numberProblems(document, text, numbers);
   if (wrong.length) problems.push({ path: "keyNumbers", message: wrong.join(". ") });
   return problems;
 }
@@ -36,7 +39,12 @@ const checkPublish: CollectionBeforeValidateHook = ({ data, originalDoc }) => {
   const version = { ...originalDoc, ...data };
   if (version.state !== "published") return { ...data, publishedAt: null };
   const errors = publishProblems(version);
-  if (errors.length) throw new ValidationError({ collection: "versions", errors }, undefined);
+  if (errors.length) {
+    const refusal = new ValidationError({ collection: "versions", errors }, undefined);
+    // The editor shows this one; Payload's own only names the fields.
+    refusal.message = errors.map((e) => e.message).join(". ");
+    throw refusal;
+  }
   return { ...data, publishedAt: new Date().toISOString() };
 };
 

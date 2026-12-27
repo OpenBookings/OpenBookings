@@ -57,7 +57,7 @@ function describe(v: Published): PublishedLegal {
     effectiveFrom: v.effectiveFrom,
     url,
     copyUrl: `${url}/copy.html`,
-    textUrl: `${url}/text.md`,
+    textUrl: `${url}/text`,
     inShort: (v.inShort ?? []).map((l) => l.line),
     numbers: Object.fromEntries((v.keyNumbers ?? []).map((n) => [n.key, n.value])),
   };
