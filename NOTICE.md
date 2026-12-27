@@ -23,3 +23,6 @@ The Code of Conduct is adapted from the [Contributor Covenant](https://www.contr
 version 2.1 (CC BY 4.0). The Developer Certificate of Origin is © The Linux Foundation and its
 contributors, and is reproduced verbatim. The Contributor License Agreement is based on the
 Apache Software Foundation's Individual Contributor License Agreement.
+
+The list of cities for self-hosted sites (`apps/web/data/eu-cities.json`) is made from
+[GeoNames](https://www.geonames.org) data (CC BY 4.0), reduced to places in the EU.
