@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { numberProblems, textOf } from "./numbers";
+import { numberProblems } from "./numbers";
 
 const MISSING = "Host session hours: 24 is not in the text";
 
@@ -23,11 +23,4 @@ describe("the key numbers of a document", () => {
       expect(numberProblems("host-agreement", text, { commissionPercent: 4.5 })).not.toContain(problem);
     }
   });
-});
-
-test("the text of an editor document keeps words that are partly bold together, and blocks apart", () => {
-  const text = (t: string) => ({ type: "text", text: t });
-  const root = { type: "root", children: [{ type: "paragraph", children: [text("7"), text("2 hours")] }, { type: "paragraph", children: [text("5")] }] };
-  expect(textOf({ root })).toBe("72 hours\n5");
-  expect(textOf(null)).toBe("");
 });

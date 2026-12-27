@@ -1,7 +1,9 @@
 import { LEGAL_SLUGS, type LegalSlug } from "@openbookings/site-config/legal";
+import { convertLexicalToPlaintext } from "@payloadcms/richtext-lexical/plaintext";
 import { type Access, type CollectionBeforeValidateHook, type CollectionConfig, ValidationError } from "payload";
 import { amsterdamToday } from "@/lib/in-force";
-import { LEGAL_NUMBERS, numberProblems, textOf } from "@/lib/numbers";
+import type { Version } from "@/payload-types";
+import { LEGAL_NUMBERS, numberProblems } from "@/lib/numbers";
 
 export const DOCUMENT_TITLES: Record<LegalSlug, string> = {
   terms: "Terms",
@@ -24,7 +26,7 @@ function publishProblems(v: Record<string, unknown>): { path: string; message: s
     problems.push({ path: "inShort", message: "Fill in all four lines" });
   }
   const numbers = Object.fromEntries(((v.keyNumbers as { key: string; value: number }[] | undefined) ?? []).map((n) => [n.key, n.value]));
-  const wrong = numberProblems(document, textOf(v.text), numbers);
+  const wrong = numberProblems(document, v.text ? convertLexicalToPlaintext({ data: v.text as Version["text"] }) : "", numbers);
   if (wrong.length) problems.push({ path: "keyNumbers", message: wrong.join(". ") });
   return problems;
 }
@@ -91,9 +93,9 @@ export const Versions: CollectionConfig = {
       defaultValue: "draft",
       options: [
         { value: "draft", label: "Draft" },
-        { value: "published", label: "Published (can't be changed after)" },
+        { value: "published", label: "Published" },
       ],
-      admin: { position: "sidebar" },
+      admin: { position: "sidebar", description: "A published version can't be changed." },
       hooks: { beforeDuplicate: [() => "draft"] },
     },
     {

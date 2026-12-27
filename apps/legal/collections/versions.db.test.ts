@@ -1,11 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { Payload } from "payload";
 import { amsterdamToday } from "@/lib/in-force";
 import { LEGAL_NUMBERS } from "@/lib/numbers";
-import { createTestDatabase, paragraph } from "@/lib/testing";
+import { paragraph, testPayload } from "@/lib/testing";
 
-const testDatabaseUrl = process.env.DATABASE_URL;
-const describeWithDb = testDatabaseUrl ? describe : describe.skip;
+const describeWithDb = process.env.DATABASE_URL ? describe : describe.skip;
 
 const DAY = 24 * 60 * 60 * 1000;
 const day = (offset: number) => amsterdamToday(new Date(Date.now() + offset * DAY));
@@ -41,21 +40,10 @@ describeWithDb("versions of a legal text", () => {
   };
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = await createTestDatabase(testDatabaseUrl!, "legal_versions_test");
-    process.env.PAYLOAD_SECRET = "test";
-    const [{ getPayload }, { default: config }, { migrations }] = await Promise.all([
-      import("payload"), import("@/payload.config"), import("@/migrations"),
-    ]);
-    payload = await getPayload({ config });
-    await payload.db.migrate({ migrations: migrations as never });
+    payload = await testPayload();
     const created = await payload.create({ collection: "users", data: { email: "editor@example.test", password: crypto.randomUUID() } });
     user = { ...created, collection: "users" } as never;
   }, 60_000);
-
-  afterAll(async () => {
-    await payload?.destroy();
-    process.env.DATABASE_URL = testDatabaseUrl;
-  });
 
   test("a draft can be changed, then published, and is locked from then on", async () => {
     const { id } = await draft();

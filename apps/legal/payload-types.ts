@@ -177,6 +177,9 @@ export interface Version {
         id?: string | null;
       }[]
     | null;
+  /**
+   * A published version can't be changed.
+   */
   state: 'draft' | 'published';
   publishedAt?: string | null;
   updatedAt: string;

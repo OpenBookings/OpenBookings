@@ -1,10 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { postgresAdapter } from "@payloadcms/db-postgres";
-import { EXPERIMENTAL_TableFeature, lexicalEditor } from "@payloadcms/richtext-lexical";
+import { lexicalEditor } from "@payloadcms/richtext-lexical";
 import { buildConfig } from "payload";
 import { Users } from "@/collections/users";
 import { Versions } from "@/collections/versions";
+import { features } from "@/lib/editor";
 import { migrations } from "@/migrations";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,7 +15,7 @@ export default buildConfig({
   secret: process.env.PAYLOAD_SECRET ?? "",
   collections: [Versions, Users],
   admin: { user: Users.slug, importMap: { baseDir: dirname }, meta: { titleSuffix: " · Legal" } },
-  editor: lexicalEditor({ features: ({ defaultFeatures }) => [...defaultFeatures, EXPERIMENTAL_TableFeature()] }),
+  editor: lexicalEditor({ features }),
   db: postgresAdapter({
     pool: { connectionString: process.env.DATABASE_URL },
     migrationDir: path.join(dirname, "migrations"),

@@ -41,22 +41,3 @@ export function numberProblems(slug: LegalSlug, text: string, numbers: Record<st
     return whole.test(text) ? [] : [`${label}: ${value} is not in the text`];
   });
 }
-
-type EditorNode = { type?: string; text?: string; children?: EditorNode[] };
-
-/** The words of an editor document, one line per block. */
-export function textOf(content: unknown): string {
-  const lines: string[] = [];
-  let line = "";
-  const walk = (node: EditorNode) => {
-    if (node.text) line += node.text;
-    if (!node.children) return;
-    const isBlock = node.type !== "link" && node.type !== "autolink";
-    if (isBlock && line) lines.push(line), (line = "");
-    node.children.forEach(walk);
-    if (isBlock && line) lines.push(line), (line = "");
-  };
-  const root = (content as { root?: EditorNode } | null)?.root;
-  if (root) walk(root);
-  return lines.join("\n");
-}
