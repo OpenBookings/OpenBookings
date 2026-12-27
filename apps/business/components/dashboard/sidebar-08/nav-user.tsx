@@ -1,5 +1,6 @@
 "use client";
 
+import { SELF_HOSTED } from "@openbookings/site-config";
 import { usePostHog } from "@openbookings/analytics/client";
 import { BadgeCheck, EllipsisVertical, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
@@ -32,7 +33,9 @@ export function NavUser() {
   const name = session?.user?.name ?? "";
   const email = session?.user?.email ?? "";
   const firstname = name.split(" ")[0] || "";
-  const avatar = name
+  const avatar = SELF_HOSTED
+    ? "/profile_avatar.png"
+    : name
     ? `https://api.dicebear.com/9.x/shapes/svg?seed=${encodeURIComponent(firstname)}`
     : "https://api.dicebear.com/9.x/open-peeps/svg";
   const initials = name

@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -20,7 +21,7 @@ import {
   type ReviewSort,
 } from "../_lib/reviews-view";
 
-const VERIFIED = "Only guests who booked through OpenBookings and stayed can review.";
+const VERIFIED = `Only guests who booked through ${BRAND_NAME} and stayed can review.`;
 
 const SELECT =
   "h-9 w-full appearance-none rounded-lg border border-white/15 bg-white/5 pr-8 pl-3 text-[13px] text-white outline-none focus-visible:ring-2 focus-visible:ring-white/40";

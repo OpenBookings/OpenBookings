@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { lastSignInOptions } from "./last-sign-in";
 import { alertOwnerEmails } from "./alert-owners";
 import { demoOrgReadError, demoOrgReadRefused, isDemoOrgReadPath, namesOrganization, refuseDemoOrg } from "./demo-org-guard";
@@ -503,14 +504,14 @@ export function createHostAuth(config: HostAuthConfig) {
       }),
       passkey({
         rpID: new URL(config.baseURL).hostname,
-        rpName: "OpenBookings",
+        rpName: BRAND_NAME,
         origin: config.baseURL,
       }),
       // TOTP fallback for step-up, and the owner of recovery codes: backup
       // codes are generated when a host enables two-factor (the passkey
       // plugin exposes none — verified against plugin source).
       twoFactor({
-        issuer: "OpenBookings",
+        issuer: BRAND_NAME,
         // Hosts sign in with magic link or passkey and have no password;
         // without this, /two-factor/enable would demand one. Users who do
         // have a credential account still must provide their password

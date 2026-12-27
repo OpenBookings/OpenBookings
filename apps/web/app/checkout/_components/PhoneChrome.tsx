@@ -1,5 +1,6 @@
 'use client';
 
+import { BRAND_ICON_URL, BRAND_NAME } from '@openbookings/site-config';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import { Check, ChevronLeft, ChevronRight, Clock, Lock } from 'lucide-react';
@@ -218,7 +219,7 @@ export function PhoneHeader({
           <span aria-hidden className="shrink-0 text-[11px] text-white/45">
             ✕
           </span>
-          <Image src="/OB-LOGO-LIGHT.png" alt="OpenBookings" width={32} height={24} unoptimized className="h-6 w-auto shrink-0" />
+          <Image src={BRAND_ICON_URL ?? '/OB-LOGO-LIGHT.png'} alt={BRAND_NAME} width={32} height={24} unoptimized className="h-6 w-auto shrink-0" />
         </div>
         <div className="shrink-0">
           <HoldLabel expiresAt={holdExpiresAt} variant="pill" />

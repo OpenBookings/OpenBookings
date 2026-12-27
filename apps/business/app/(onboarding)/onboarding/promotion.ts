@@ -1,3 +1,4 @@
+import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
 import { propertyTimezone } from "@/lib/property-timezone";
 import { slugCandidates } from "@/lib/slug";
 import { hotelData, type OnboardingStepData } from "./_lib/step-data";
@@ -88,7 +89,7 @@ export async function promoteOnboardingToProperty(
          location,
          check_in_time, check_out_time,
          stripe_account_id, owner_user_id, is_active,
-         declared_room_count
+         declared_room_count, commission_rate
        ) VALUES (
          $1, $2, $3,
          $4, $5, $6, $7, $8,
@@ -102,7 +103,7 @@ export async function promoteOnboardingToProperty(
          )::geography,
          $11::time, $12::time,
          $13, $14, false,
-         $15
+         $15, $16
        )
        ON CONFLICT (slug) DO NOTHING
        RETURNING id`,
@@ -122,6 +123,7 @@ export async function promoteOnboardingToProperty(
         stepData.stripe_account_id ?? null,
         userId,
         rooms,
+        DEFAULT_COMMISSION_RATE,
       ],
     );
 

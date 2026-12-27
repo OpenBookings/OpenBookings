@@ -1,10 +1,11 @@
 "use client";
 
+import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 
 import { SidebarMenuButton } from "@/components/ui/sidebar";
 
-const OPENBOOKINGS_MARK = "https://cdn.openbookings.co/Public/Openbookings-logo-v2.png";
+const OPENBOOKINGS_MARK = BRAND_LOGO_URL;
 
 /** The hotel the header names: the current one. */
 export type BrandHotel = { propertyName: string; organizationName: string };
@@ -32,7 +33,7 @@ export function BrandLockup({ hotel, live = true }: { hotel: BrandHotel | null; 
       />
       {hotel ? <span aria-hidden className="h-6 w-px shrink-0 bg-sidebar-border" /> : null}
       <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
-        <span className="truncate font-medium">{hotel ? hotel.propertyName : "OpenBookings"}</span>
+        <span className="truncate font-medium">{hotel ? hotel.propertyName : BRAND_NAME}</span>
         <span className="truncate text-xs text-muted-foreground">
           {/* Until it goes live the line under the name says so (decision 22). */}
           {hotel ? (live ? hotel.organizationName : "Not live") : "Property dashboard"}

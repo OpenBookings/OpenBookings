@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { formatCents } from "@openbookings/pricing/money";
 import { DEFAULT_COMMISSION_LABEL } from "@openbookings/stripe/commission-rate";
 import { SectionLabel } from "@/components/dashboard/page-header";
@@ -21,7 +22,7 @@ export function PayoutReceipt() {
           <dd>{money(payout.guestPaysCents)}</dd>
         </div>
         <div className="flex justify-between gap-4 text-muted-foreground">
-          <dt>OpenBookings · {DEFAULT_COMMISSION_LABEL}</dt>
+          <dt>{BRAND_NAME} · {DEFAULT_COMMISSION_LABEL}</dt>
           <dd>−{money(payout.commissionCents)}</dd>
         </div>
         <div className="flex justify-between gap-4 text-muted-foreground">

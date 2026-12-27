@@ -1,3 +1,4 @@
+import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 import { cookies } from "next/headers";
 import { BACKDROP_COOKIE } from "@openbookings/images";
@@ -41,11 +42,11 @@ export async function DoorShell({
       </div>
       <div className="fixed top-0 left-0 z-20 p-4 select-none sm:p-6 md:p-8">
         <Image
-          src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
+          src={BRAND_LOGO_URL}
           width={96}
           height={72}
           preload
-          alt="OpenBookings"
+          alt={BRAND_NAME}
           className="pointer-events-none h-8 w-auto select-none sm:h-10 md:h-16"
           draggable={false}
         />

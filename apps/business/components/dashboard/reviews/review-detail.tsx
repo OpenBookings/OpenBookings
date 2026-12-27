@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME, SUPPORT_EMAIL } from "@openbookings/site-config";
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -101,7 +102,7 @@ export function ReviewDetail({
           <AttentionAlert role="status">
             <TriangleAlertIcon />
             <AlertDescription className="text-foreground">
-              Being checked by OpenBookings. Our automated check held this review for a person; it isn&apos;t public
+              Being checked by {BRAND_NAME}. Our automated check held this review for a person; it isn&apos;t public
               yet, and the parts it flagged show as [removed].
             </AlertDescription>
           </AttentionAlert>
@@ -182,7 +183,7 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
             {isHost ? `Response from ${review.propertyName}` : `${review.authorName} answered`}
           </span>
           {reply.editedAt ? " · Edited" : ""}
-          {reply.status === "pending" && !notice ? " · Being checked by OpenBookings" : ""}
+          {reply.status === "pending" && !notice ? ` · Being checked by ${BRAND_NAME}` : ""}
         </span>
         {report ? <StatusBadge tone={report.tone}>{report.pill}</StatusBadge> : null}
         {notice ? <StatusBadge tone={notice.tone}>{notice.pill}</StatusBadge> : null}
@@ -265,7 +266,7 @@ function ThreadReply({ review, reply, isLast }: { review: HostReview; reply: Rev
  */
 function ReplyNotice({ notice }: { notice: HostReplyNotice }) {
   const { statement } = notice;
-  const [before, after] = statement.redress.split("support@openbookings.co");
+  const [before, after] = statement.redress.split(SUPPORT_EMAIL);
   return (
     <div className="flex flex-col gap-1.5 pt-0.5 text-xs text-muted-foreground">
       <p>{notice.line}</p>
@@ -309,7 +310,7 @@ function ReplyNotice({ notice }: { notice: HostReplyNotice }) {
       <p>
         {before}
         <a href={notice.objection} className="underline underline-offset-2 hover:text-foreground">
-          support@openbookings.co
+          {SUPPORT_EMAIL}
         </a>
         {after}
       </p>

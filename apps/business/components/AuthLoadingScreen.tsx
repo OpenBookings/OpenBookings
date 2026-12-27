@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 
 interface Props {
@@ -20,11 +21,11 @@ export function AuthLoadingScreen({ visible = true }: Props) {
       }}
     >
       <Image
-        src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
+        src={BRAND_LOGO_URL}
         width={128}
         height={96}
         preload
-        alt="OpenBookings"
+        alt={BRAND_NAME}
         draggable="false"
         className="h-16 sm:h-20 w-auto select-none pointer-events-none animate-pulse"
         style={{ userSelect: "none", WebkitUserSelect: "none" }}

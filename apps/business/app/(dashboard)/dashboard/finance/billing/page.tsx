@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { roleAllows } from "@openbookings/authz/permissions";
@@ -22,7 +23,7 @@ export const metadata: Metadata = { title: "Billing" };
 const HEADER = (
   <PageHeader
     title="Billing"
-    description="Your monthly commission invoices from OpenBookings, and the details we put on them."
+    description={`Your monthly commission invoices from ${BRAND_NAME}, and the details we put on them.`}
     className="px-4 lg:px-6"
   />
 );

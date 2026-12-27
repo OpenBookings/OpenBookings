@@ -1,3 +1,4 @@
+import { BRAND_NAME, SUPPORT_EMAIL } from '@openbookings/site-config';
 import {
   authorNotice,
   MASKED_TEXT,
@@ -75,7 +76,7 @@ const dayTime = (d: Date, timeZone: string) => `${day(timeZone).format(d)}, ${ti
 
 /** support@openbookings.co, with a subject naming the booking (reply to the email is the other way). */
 const objectionFor = (kind: Kind, bookingId: string): Objection => ({
-  href: `mailto:support@openbookings.co?subject=${encodeURIComponent(
+  href: `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(
     `${kind === 'review' ? 'Review' : 'Answer'} decision, booking ${bookingReference(bookingId)}`,
   )}`,
 });
@@ -116,8 +117,8 @@ export function guestNotice(i: {
         state: 'removed',
         pill: 'Removed',
         byline: notice.decidedAt
-          ? `by a person at OpenBookings on ${day(i.timeZone).format(notice.decidedAt)}`
-          : 'by a person at OpenBookings',
+          ? `by a person at ${BRAND_NAME} on ${day(i.timeZone).format(notice.decidedAt)}`
+          : `by a person at ${BRAND_NAME}`,
         statement,
         rules,
         note: notice.note,

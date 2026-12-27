@@ -1,5 +1,6 @@
 'use client';
 
+import { publicEnv } from '@openbookings/site-config';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Sentry from '@sentry/nextjs';
 import { loadStripe } from '@stripe/stripe-js';
@@ -33,7 +34,7 @@ import { PhoneFooter, PhoneHeader, PoliciesSheet, useCheckoutStep, WIDE_QUERY } 
 import { TripSummary, type TripSummaryProps } from './TripSummary';
 import { useCheckoutDetails } from './useCheckoutDetails';
 
-const PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '';
+const PUBLISHABLE_KEY = publicEnv('NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) ?? '';
 
 // Bookings are direct charges on the host's connected account, so Stripe.js
 // has to be initialised for that account: the Session's client secret belongs

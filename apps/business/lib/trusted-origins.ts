@@ -1,3 +1,5 @@
+import { SELF_HOSTED } from "@openbookings/site-config";
+
 /**
  * Origins the host portal's auth accepts state-changing requests from, besides
  * its own base URL (which Better Auth always trusts).
@@ -12,7 +14,7 @@
  */
 export function hostTrustedOrigins(nodeEnv: string | undefined): string[] {
   return [
-    "https://business.openbookings.co",
+    ...(SELF_HOSTED ? [] : ["https://business.openbookings.co"]),
     ...(nodeEnv === "production" ? [] : ["http://business.localhost:3001"]),
   ];
 }

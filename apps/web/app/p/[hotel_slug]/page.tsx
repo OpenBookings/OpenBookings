@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
@@ -174,7 +175,7 @@ async function HotelPageBody({ slug, page }: { slug: string; page: HotelPagePayl
 
       <footer className="bg-[#0a0a0a] border-t border-white/6 px-4 sm:px-8 md:px-24 py-10 max-w-7xl mx-auto flex items-center justify-between text-white/50 text-sm">
         <span>{hotel.name}</span>
-        <span>© {new Date().getFullYear()} OpenBookings</span>
+        <span>© {new Date().getFullYear()} {BRAND_NAME}</span>
       </footer>
     </div>
   );

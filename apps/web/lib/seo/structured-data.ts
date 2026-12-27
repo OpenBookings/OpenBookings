@@ -1,3 +1,4 @@
+import { BRAND_ICON_URL, SELF_HOSTED, SOURCE_CODE_URL } from "@openbookings/site-config";
 import { formatCents } from "@openbookings/pricing/money";
 import type { PropertyReviews } from "@openbookings/db/reviews";
 import type { HotelPageData } from "@/lib/hotel-page-query";
@@ -15,8 +16,6 @@ import { SITE_NAME, SITE_URL, absoluteUrl, propertyPath } from "./site";
  */
 
 type JsonLd = Record<string, unknown>;
-
-const GITHUB_URL = "https://github.com/OpenBookings/OpenBookings";
 
 /** The slice of a room the price range needs, after `withAllInPrices`. */
 export type PricedRoom = {
@@ -139,8 +138,8 @@ export function homepageJsonLd(): JsonLd[] {
       "@id": `${SITE_URL}/#organization`,
       name: SITE_NAME,
       url: `${SITE_URL}/`,
-      logo: absoluteUrl("/Openbookings-logo-v2.svg"),
-      sameAs: [GITHUB_URL],
+      logo: BRAND_ICON_URL ?? absoluteUrl("/Openbookings-logo-v2.svg"),
+      ...(SELF_HOSTED ? {} : { sameAs: [SOURCE_CODE_URL] }),
     },
     {
       "@context": "https://schema.org",

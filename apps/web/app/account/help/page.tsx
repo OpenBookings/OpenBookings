@@ -1,3 +1,4 @@
+import { BRAND_NAME, PRIVACY_EMAIL, SUPPORT_EMAIL } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronDown, FileText, LifeBuoy, LockKeyhole, Mail, MessageSquare, CalendarDays } from "lucide-react";
@@ -52,7 +53,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
   {
     q: "Can I pay at the property?",
-    a: "Your stay and tourist tax are paid in full on OpenBookings when you book. The one exception is a cot or extra bed: if you add one, its price is shown when you book and you pay for it at the property.",
+    a: `Your stay and tourist tax are paid in full on ${BRAND_NAME} when you book. The one exception is a cot or extra bed: if you add one, its price is shown when you book and you pay for it at the property.`,
   },
   {
     q: "How do I reach the property before I arrive?",
@@ -93,10 +94,10 @@ export default function HelpPage() {
             <Row
               icon={<LifeBuoy aria-hidden className="size-5" />}
               name="Bookings and payments"
-              meta="support@openbookings.co"
+              meta={SUPPORT_EMAIL}
               actions={
                 <Button asChild variant="outline" className="h-11">
-                  <a href="mailto:support@openbookings.co">
+                  <a href={`mailto:${SUPPORT_EMAIL}`}>
                     <Mail aria-hidden />
                     Email support
                   </a>
@@ -106,10 +107,10 @@ export default function HelpPage() {
             <Row
               icon={<LockKeyhole aria-hidden className="size-5" />}
               name="Privacy and your data"
-              meta="privacy@openbookings.co · we reply within 5 business days"
+              meta={`${PRIVACY_EMAIL} · we reply within 5 business days`}
               actions={
                 <Button asChild variant="outline" className="h-11">
-                  <a href="mailto:privacy@openbookings.co">
+                  <a href={`mailto:${PRIVACY_EMAIL}`}>
                     <Mail aria-hidden />
                     Email privacy
                   </a>

@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import { formatCount, formatPercent } from "@/lib/analytics/format";
 import { COMPARE_LABELS } from "@/lib/analytics/period";
 import type { PageData } from "@/lib/analytics/types";
@@ -21,20 +22,20 @@ export function OccupancyPageView({ data }: { data: PageData<"occupancy"> }) {
           label="Sold of offered"
           widget={view.occupancy}
           format={percent}
-          info="Nights sold on OpenBookings divided by the nights you offered here. It is not your hotel's occupancy: rooms you sell elsewhere aren't counted. Rooms marked out of order are left out; dates you closed for sale still count as offered."
+          info={`Nights sold on ${BRAND_NAME} divided by the nights you offered here. It is not your hotel's occupancy: rooms you sell elsewhere aren't counted. Rooms marked out of order are left out; dates you closed for sale still count as offered.`}
         />
         <Stat label="Nights sold" widget={view.nightsSold} format={formatCount} />
         <Stat
           label="Nights offered"
           widget={view.nightsAvailable}
           format={formatCount}
-          info="Room nights you offered on OpenBookings in this period, sold or not."
+          info={`Room nights you offered on ${BRAND_NAME} in this period, sold or not.`}
         />
         <Stat
           label="Unsold, next 30 days"
           widget={view.unsoldNext30}
           format={formatCount}
-          info="Nights you offer on OpenBookings over the next 30 days that nobody has booked yet, counted from today. Dates you closed for sale count too, as they do in nights offered. The period does not change it."
+          info={`Nights you offer on ${BRAND_NAME} over the next 30 days that nobody has booked yet, counted from today. Dates you closed for sale count too, as they do in nights offered. The period does not change it.`}
         />
       </StatRow>
 

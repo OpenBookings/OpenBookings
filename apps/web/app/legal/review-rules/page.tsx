@@ -1,3 +1,4 @@
+import { BRAND_NAME, SUPPORT_EMAIL } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import {
   MASKED_TEXT,
@@ -13,9 +14,9 @@ import { LegalDocument } from "@/components/legal/LegalDocument";
 import type { LegalDocument as LegalDocumentMeta, LegalVersion } from "@/lib/legal/documents";
 
 export const metadata: Metadata = {
-  title: "Review rules | OpenBookings",
+  title: `Review rules | ${BRAND_NAME}`,
   description:
-    "The rules every review, reply and answer on OpenBookings follows, how we check them, and how to report a review, including illegal content.",
+    `The rules every review, reply and answer on ${BRAND_NAME} follows, how we check them, and how to report a review, including illegal content.`,
   alternates: { canonical: "/legal/review-rules" },
 };
 
@@ -73,7 +74,7 @@ export default function ReviewRulesPage() {
         </P>
         <P>If nothing seems to break a rule, it is published straight away.</P>
         <P>
-          If something seems to break a rule, or the check can&apos;t run, it is held until a person at OpenBookings
+          If something seems to break a rule, or the check can&apos;t run, it is held until a person at {BRAND_NAME}{" "}
           has looked at it.
         </P>
       </Section>
@@ -88,7 +89,7 @@ export default function ReviewRulesPage() {
       </Section>
 
       <Section id="decisions" number="4" title="What a person decides">
-        <P>A person at OpenBookings makes one of two decisions:</P>
+        <P>A person at {BRAND_NAME} makes one of two decisions:</P>
         <ul className="mb-6 space-y-3">
           <Item>
             <Strong>Keep:</Strong> it is published as written.
@@ -99,7 +100,7 @@ export default function ReviewRulesPage() {
           </Item>
         </ul>
         <P>
-          OpenBookings never removes a review for its score or because it is negative: only for breaking these rules,
+          {BRAND_NAME} never removes a review for its score or because it is negative: only for breaking these rules,
           or where the law requires it. Nobody edits anyone&apos;s words. Properties can&apos;t approve, hold or
           remove reviews.
         </P>
@@ -124,7 +125,7 @@ export default function ReviewRulesPage() {
         </P>
         <P>
           If you disagree, reply to that email or contact{" "}
-          <InlineLink href="mailto:support@openbookings.co">support@openbookings.co</InlineLink>, and a person will
+          <InlineLink href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</InlineLink>, and a person will
           look at it again. If they agree, we put it back and tell you. You can also take the matter to court. If your review, reply or answer is kept, we
           don&apos;t email you. People who reported it do hear the outcome, as section 6 explains.
         </P>

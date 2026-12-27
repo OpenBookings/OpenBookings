@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME, hostOf, WEB_URL } from "@openbookings/site-config";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
@@ -15,7 +16,7 @@ export function IdentitySection({ data, onDirtyChange }: SectionProps) {
     <SectionForm
       sectionId="identity"
       title="Identity"
-      description="How your property is named on OpenBookings."
+      description={`How your property is named on ${BRAND_NAME}.`}
       entityId={property.id}
       initialValues={{ name: property.name, subtitle: property.subtitle ?? "" }}
       action={saveIdentity}
@@ -57,7 +58,7 @@ export function IdentitySection({ data, onDirtyChange }: SectionProps) {
             <FieldLabel htmlFor="slug">Public address</FieldLabel>
             <InputGroup>
               <InputGroupAddon>
-                <InputGroupText>openbookings.co/p/</InputGroupText>
+                <InputGroupText>{hostOf(WEB_URL)}/p/</InputGroupText>
               </InputGroupAddon>
               <InputGroupInput id="slug" value={property.slug} readOnly disabled />
             </InputGroup>

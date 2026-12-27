@@ -1,3 +1,4 @@
+import { BRAND_ICON_URL, BRAND_NAME, publicEnvScript, SELF_HOSTED } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
@@ -12,43 +13,47 @@ import { documentVersionId, getCurrentVersion, getDocument } from "@/lib/legal/d
 import { gloock, libreFranklin } from "./fonts";
 import "./globals.css";
 
+/** Our tagline and link picture; a self-hosted site has neither unless its pages set their own. */
+const DESCRIPTION = SELF_HOSTED ? undefined : "Quick, Easy & Open-Source";
+const PICTURE = SELF_HOSTED ? undefined : "/Open-graph-image.png";
+
 const siteUrl = process.env.NEXT_PUBLIC_WEB_URL || "https://openbookings.co";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "OpenBookings",
-  description: "Quick, Easy & Open-Source",
+  title: BRAND_NAME,
+  description: DESCRIPTION,
   icons: {
-    icon: "/Openbookings-logo-v2.svg",
+    icon: BRAND_ICON_URL ?? "/Openbookings-logo-v2.svg",
   },
   openGraph: {
     type: "website",
-    siteName: "OpenBookings",
-    title: "OpenBookings",
-    description: "Quick, Easy & Open-Source",
+    siteName: BRAND_NAME,
+    title: BRAND_NAME,
+    description: DESCRIPTION,
     // No `url`: every page that sets no Open Graph of its own would inherit
     // it and preview as the homepage. Without one, the shared URL counts.
-    images: [
+    images: PICTURE && [
       {
-        url: "/Open-graph-image.png",
+        url: PICTURE,
         width: 1200,
         height: 630,
-        alt: "OpenBookings — Quick, Easy & Open-Source",
+        alt: `${BRAND_NAME} — ${DESCRIPTION}`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "OpenBookings",
-    description: "Quick, Easy & Open-Source",
-    images: ["/Open-graph-image.png"],
+    title: BRAND_NAME,
+    description: DESCRIPTION,
+    images: PICTURE && [PICTURE],
   },
 };
 
 // The privacy policy version the cookie banner links to. The consent provider
 // adds the guest site's consent version and stores both with every consent event.
 const privacyPolicy = getDocument("privacy")!;
-const PRIVACY_DOC_ID = documentVersionId("privacy", getCurrentVersion(privacyPolicy).version, "en");
+const PRIVACY_DOC_ID = SELF_HOSTED ? "privacy@operator" : documentVersionId("privacy", getCurrentVersion(privacyPolicy).version, "en");
 
 export default function RootLayout({
   children,
@@ -60,6 +65,9 @@ export default function RootLayout({
     // variables on <html> before React hydrates.
     <html lang="en" className={`dark ${gloock.variable} ${libreFranklin.variable}`} suppressHydrationWarning>
       <head>
+        {/* The operator's public settings, on a self-hosted site (packages/site-config). */}
+        {/* eslint-disable-next-line react/no-danger */}
+        {SELF_HOSTED && <script dangerouslySetInnerHTML={{ __html: publicEnvScript() }} />}
         {/* A constant written in lib/nav-hint.ts, with no request or user data
             in it. It has to be a plain inline script: next/script's
             beforeInteractive waits for the JS runtime, which is the delay

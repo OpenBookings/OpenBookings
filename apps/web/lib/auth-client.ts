@@ -1,5 +1,6 @@
+import { publicEnv } from "@openbookings/site-config";
 import { createGuestAuthClient } from "@openbookings/auth/client/guest";
 
 export const authClient = createGuestAuthClient(
-  process.env.NEXT_PUBLIC_WEB_URL || "https://openbookings.co"
+  publicEnv("NEXT_PUBLIC_WEB_URL", process.env.NEXT_PUBLIC_WEB_URL) ?? "https://openbookings.co"
 );

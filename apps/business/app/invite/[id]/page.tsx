@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { redirect } from "next/navigation";
 import { queryOne } from "@openbookings/db";
 import { ROLE_INFO, roleLabel } from "@openbookings/authz/role-guide";
@@ -75,7 +76,7 @@ export default async function InvitePage({ params }: { params: Promise<{ id: str
       <>
         <h1 className="text-2xl font-medium">Join {invitation.org_name}</h1>
         <p className="text-muted-foreground">
-          {invitation.inviter ?? "Someone"} invited you to join {invitation.org_name} on OpenBookings as{" "}
+          {invitation.inviter ?? "Someone"} invited you to join {invitation.org_name} on {BRAND_NAME} as{" "}
           <span className="font-medium text-foreground">{roleLabel(invitation.role)}</span>.
         </p>
         {info ? (

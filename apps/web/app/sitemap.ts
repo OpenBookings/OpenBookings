@@ -1,3 +1,4 @@
+import { SELF_HOSTED } from "@openbookings/site-config";
 import type { MetadataRoute } from "next";
 import { getPool } from "@openbookings/db";
 import { getCurrentVersion, LEGAL_DOCUMENTS, LEGAL_LOCALES } from "@/lib/legal/documents";
@@ -37,7 +38,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: row.last_modified,
   }));
 
-  const legal: MetadataRoute.Sitemap = LEGAL_DOCUMENTS.flatMap((doc) => {
+  const legal: MetadataRoute.Sitemap = (SELF_HOSTED ? [] : LEGAL_DOCUMENTS).flatMap((doc) => {
     const version = getCurrentVersion(doc);
     const reviewed = LEGAL_LOCALES.filter((locale) => version.locales[locale]?.status === "translated");
     const languages = Object.fromEntries(

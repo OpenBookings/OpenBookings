@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@openbookings/site-config";
 import { composeMail, getEmailClient, MailLink, Para, sender, Small, type ActionMail } from "@openbookings/mailing";
 import type { HostInvitationEmail } from "@openbookings/auth/host";
 import { trackMail } from "@openbookings/mailing/tracking";
@@ -17,7 +18,7 @@ const expiry = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long",
 export function renderInvitation(invite: HostInvitationEmail, appUrl: string = APP_URL): Promise<ActionMail> {
   const role = roleLabel(invite.role);
   return composeMail({
-    subject: `${invite.inviterName} invited you to ${invite.organizationName} on OpenBookings`,
+    subject: `${invite.inviterName} invited you to ${invite.organizationName} on ${BRAND_NAME}`,
     preheader: `Join ${invite.organizationName} as ${role}.`,
     headline: "join-team",
     facts: [

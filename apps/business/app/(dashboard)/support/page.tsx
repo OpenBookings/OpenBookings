@@ -1,3 +1,4 @@
+import { DOCS_URL, SUPPORT_EMAIL } from "@openbookings/site-config";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ComingSoon } from "@/components/dashboard/coming-soon";
@@ -23,7 +24,7 @@ export default async function SupportPage({ searchParams }: PageProps) {
     return (
       <>
         <SiteHeader title="Support" />
-        <ComingSoon title="Support" action={{ label: "Read the docs", href: "https://docs.openbookings.co" }} />
+        <ComingSoon title="Support" action={DOCS_URL ? { label: "Read the docs", href: DOCS_URL } : { label: "Email us", href: `mailto:${SUPPORT_EMAIL}` }} />
       </>
     );
   }

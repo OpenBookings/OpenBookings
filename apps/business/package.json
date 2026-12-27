@@ -31,6 +31,7 @@
     "@openbookings/mode": "workspace:*",
     "@openbookings/moderation": "workspace:*",
     "@openbookings/pricing": "workspace:*",
+    "@openbookings/site-config": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/support": "workspace:*",
     "@openbookings/turnstile": "workspace:*",

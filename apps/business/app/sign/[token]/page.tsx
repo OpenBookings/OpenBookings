@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-onboarding";
-import { currentHostAgreement } from "@/lib/legal/host-agreement";
 import { loadSignRequestByToken } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { OnboardingBrand } from "@/components/onboarding/brand";
-import { AgreementDocument } from "@/app/(onboarding)/onboarding/_components/agreement-document";
-import { agreementMdxComponents } from "@/app/(onboarding)/onboarding/_components/agreement-mdx";
+import { currentAgreement } from "@/app/(onboarding)/onboarding/_components/current-agreement";
 import { AgreementColumns, InShort } from "@/app/(onboarding)/onboarding/_components/agreement-parts";
 import { SignerAccept } from "./client";
 
@@ -45,29 +43,24 @@ export default async function SignPage({ params }: Props) {
     );
   }
 
-  const entry = currentHostAgreement();
-  const { default: Body } = await entry.load();
+  const agreement = await currentAgreement();
 
   return (
     <Frame>
       <div className="grid gap-2.5">
         <h1 className="font-serif text-[30px] leading-[1.1] md:text-[38px]">Host Agreement</h1>
         <p className="text-[15px] text-muted-foreground">
-          You&apos;re accepting for {request.legalCompanyName}, asked by {request.hostName}. Version {entry.version}.
+          You&apos;re accepting for {request.legalCompanyName}, asked by {request.hostName}. Version {agreement.version}.
         </p>
       </div>
       <AgreementColumns
-        document={
-          <AgreementDocument>
-            <Body components={agreementMdxComponents} />
-          </AgreementDocument>
-        }
+        document={agreement.document}
         side={
           <>
-            {entry.inShort?.length ? <InShort lines={entry.inShort} /> : null}
+            {agreement.inShort.length > 0 ? <InShort lines={agreement.inShort} /> : null}
             <SignerAccept
               token={token}
-              version={entry.version}
+              version={agreement.version}
               signer={{ name: request.signerName, role: request.signerRole }}
               company={request.legalCompanyName}
               hostName={request.hostName}

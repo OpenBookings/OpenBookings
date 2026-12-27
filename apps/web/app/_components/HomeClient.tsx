@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { PhotoBackdrop, usePageBackdrop } from "@openbookings/images/react";
+import { SELF_HOSTED } from "@openbookings/site-config";
 
 import { SearchBarOverlay } from "@/components/search/SearchBar";
 import { useRecentSearches } from "@/components/search/use-recent-searches";
@@ -95,9 +96,11 @@ export function HomeClient() {
             <h1 className="font-serif text-5xl sm:text-6xl md:text-7xl font-bold tracking-tight mb-3 select-none">
               Discover <span className="backdrop-name" />
             </h1>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight ml-0.5 text-gray-300 select-none">
-              Quick, Easy & Open-Source
-            </h1>
+            {!SELF_HOSTED && (
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight ml-0.5 text-gray-300 select-none">
+                Quick, Easy & Open-Source
+              </h1>
+            )}
           </div>
         </div>
 

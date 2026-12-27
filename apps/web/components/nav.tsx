@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_LOGO_URL, BRAND_NAME } from "@openbookings/site-config";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect } from "react";
@@ -37,11 +38,11 @@ export function Nav() {
         }}
       >
         <Image
-          src="https://cdn.openbookings.co/Public/Openbookings-logo-v2.png"
+          src={BRAND_LOGO_URL}
           width={96}
           height={72}
           preload
-          alt="OpenBookings Logo"
+          alt={`${BRAND_NAME} Logo`}
           className="h-8 sm:h-10 md:h-16 w-auto select-none pointer-events-none"
           draggable="false"
           style={{

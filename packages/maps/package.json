@@ -9,6 +9,9 @@
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
+  "dependencies": {
+    "@openbookings/site-config": "workspace:*"
+  },
   "devDependencies": {
     "@openbookings/config": "workspace:*",
     "@types/bun": "^1.5.0",

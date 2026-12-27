@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME } from "@openbookings/site-config";
 import { FileText, RotateCcw } from "lucide-react";
 import * as React from "react";
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle } from "@/components/ui/attachment";
@@ -84,7 +85,7 @@ function GroupHeader({ kind, senderName }: { kind: ChatMessage["kind"]; senderNa
     return (
       <MessageHeader className="gap-1">
         {/* Just the name: the pill at the top already says they're the support team. */}
-        <span className="text-foreground">{senderName ?? "OpenBookings"}</span>
+        <span className="text-foreground">{senderName ?? BRAND_NAME}</span>
       </MessageHeader>
     );
   }

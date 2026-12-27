@@ -1,5 +1,6 @@
 'use client'
 
+import { publicEnv, SELF_HOSTED } from '@openbookings/site-config'
 import posthog from 'posthog-js'
 import { PostHogProvider as PHProvider } from 'posthog-js/react'
 
@@ -28,7 +29,9 @@ import { CONSENT_SITES, consentBannerVersion, type ConsentSite } from './consent
 import { enqueueConsentEvent, flushConsentOutbox, type FlushResult, type OutboxDeps } from './consent-outbox'
 import { redactDeep } from './redact'
 
-const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY
+const POSTHOG_KEY = publicEnv('NEXT_PUBLIC_POSTHOG_KEY', process.env.NEXT_PUBLIC_POSTHOG_KEY)
+/** False on a self-hosted site without analytics: then there is nothing to ask a visitor. */
+export const ASKS_CONSENT = !SELF_HOSTED || Boolean(POSTHOG_KEY)
 const RELEASE_SHA = process.env.NEXT_PUBLIC_RELEASE_SHA
 
 // ─── Cookie Consent ───────────────────────────────────────────────────────────
@@ -346,8 +349,8 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       // its current best-practice configuration for this snapshot; explicit options
       // below still override it. Bump the date deliberately to adopt newer defaults.
       defaults: '2026-08-29',
-      api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
-      ui_host: 'https://t.openbookings.co',
+      api_host: publicEnv('NEXT_PUBLIC_POSTHOG_HOST', process.env.NEXT_PUBLIC_POSTHOG_HOST),
+      ui_host: SELF_HOSTED ? undefined : 'https://t.openbookings.co',
       autocapture: false,
       // Keep manual pageview capture via <PostHogPageView>; the dated defaults would
       // otherwise switch this to automatic 'history=_change' capture.

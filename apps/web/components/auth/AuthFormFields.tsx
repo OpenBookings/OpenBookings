@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND_NAME, publicEnv } from "@openbookings/site-config";
 import {
     createContext,
     useContext,
@@ -66,12 +67,12 @@ function AuthFormWelcomeTitle() {
     return (
         <div className="flex flex-col items-center text-center">
             <h2 className="text-2xl sm:text-3xl font-bold text-white mb-2">Welcome</h2>
-            <p className="text-white/90 font-medium">Sign in to OpenBookings</p>
+            <p className="text-white/90 font-medium">Sign in to {BRAND_NAME}</p>
         </div>
     );
 }
 
-const BUSINESS_URL = process.env.NEXT_PUBLIC_BUSINESS_URL || "https://business.openbookings.co";
+const BUSINESS_URL = publicEnv("NEXT_PUBLIC_BUSINESS_URL", process.env.NEXT_PUBLIC_BUSINESS_URL) ?? "https://business.openbookings.co";
 const PROVIDER_NAMES: Record<SocialProvider, string> = { google: "Google", apple: "Apple" };
 
 /** Red ring on the field or button an error toast is about, until it changes. Never a red block. */
