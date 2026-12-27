@@ -232,6 +232,7 @@ export function TeamManager({
             {team.invitations.map((invitation) => (
               <li key={invitation.invitationId} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-medium">{invitation.email}</span>
+                {invitation.undelivered ? <Badge variant="destructive">Not delivered</Badge> : null}
                 <Badge variant="outline">{roleLabel(invitation.role)}</Badge>
                 {scopeChips(invitation.role, invitation.propertyIds)}
                 <span className="text-muted-foreground">

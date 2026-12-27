@@ -14,7 +14,7 @@ import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MON
 import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-23";
+const CURRENT = "2026-12-27";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
@@ -53,6 +53,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-18")).toBeDefined();
     expect(getVersion(doc, "2026-12-20")).toBeDefined();
     expect(getVersion(doc, "2026-12-21")).toBeDefined();
+    expect(getVersion(doc, "2026-12-23")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -276,8 +277,29 @@ describe("current privacy policy content", () => {
       expect(row).toMatch(/\| 1 (year|jaar|an) \| (No|Nee|Non) \|$/);
     });
 
-    test(`${locale}: nothing but the last sign-in cookie changed from 2026-12-21`, () => {
-      const rest = read(CURRENT, locale).split("\n").filter((l) => !l.includes(`\`${LAST_SIGN_IN_COOKIE}\``));
+    // email_suppressions (0081): deleteGuestAccount removes the guest's row, and
+    // Lettermint's webhook the rest.
+    test(`${locale}: says we note addresses we can't email, unreadable, until they work again or the account goes`, () => {
+      const source = read(CURRENT, locale);
+      const row = source.split("\n").find((l) => /^\| (Addresses we can't email|Adressen die wij niet kunnen e-mailen|Adresses auxquelles nous ne pouvons pas écrire)/.test(l))!;
+      expect(row).toMatch(/can receive email again, or until you delete your account|weer e-mail kunnen ontvangen, of tot u uw account verwijdert|de nouveau recevoir des e-mails, ou jusqu'à la suppression de votre compte/);
+      expect(source).toMatch(/store the address scrambled, not readable|bewaren het adres onleesbaar|conservons l'adresse sous forme de code illisible/);
+      expect(source).toMatch(/Lettermint keeps its own record, also after you delete your account|Lettermint houdt een eigen registratie bij, ook nadat u uw account heeft verwijderd|Lettermint conserve son propre enregistrement, même après la suppression de votre compte/);
+    });
+
+    test(`${locale}: nothing but the addresses we can't email changed from 2026-12-23`, () => {
+      const before = read("2026-12-23", locale).split("\n");
+      const now = read(CURRENT, locale).split("\n");
+      const added = now.filter((l) => l !== "" && !before.includes(l));
+      const removed = before.filter((l) => !now.includes(l));
+      // The paragraph, its legal basis (rewritten in place) and the retention row.
+      expect(added).toHaveLength(3);
+      expect(removed).toHaveLength(1);
+      expect(removed[0]).toStartWith("<Meta basis=");
+    });
+
+    test(`${locale}: nothing but the last sign-in cookie changed from 2026-12-21 to 2026-12-23`, () => {
+      const rest = read("2026-12-23", locale).split("\n").filter((l) => !l.includes(`\`${LAST_SIGN_IN_COOKIE}\``));
       expect(rest).toEqual(read("2026-12-21", locale).split("\n"));
     });
 

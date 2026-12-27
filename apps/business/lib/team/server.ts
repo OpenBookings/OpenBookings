@@ -1,5 +1,6 @@
 import { getOrgScopedDb } from "@openbookings/authz";
-import { queryOne } from "@openbookings/db";
+import { query, queryOne } from "@openbookings/db";
+import { suppressedEmails } from "@openbookings/db/email-suppressions";
 import { activeOrgId } from "@/lib/active-org";
 import { canManageTeamIn } from "./rules";
 
@@ -59,6 +60,8 @@ type TeamInvitation = {
   role: string;
   expiresAt: string;
   propertyIds: string[];
+  /** Email to this address doesn't arrive (email_suppressions). */
+  undelivered: boolean;
 };
 
 type TeamProperty = { id: string; name: string };
@@ -70,7 +73,7 @@ export type Team = {
 };
 
 /** Everyone in the org, open invitations, and the org's properties. `$1` is the org. */
-export async function loadTeam(scope: TeamScope): Promise<Team> {
+export async function loadTeam(scope: TeamScope, run: Parameters<typeof suppressedEmails>[1] = query): Promise<Team> {
   const [members, invitations, properties] = await Promise.all([
     scope.db.query<TeamMember>(
       `SELECT m.id AS "memberId", u.id AS "userId",
@@ -88,7 +91,7 @@ export async function loadTeam(scope: TeamScope): Promise<Team> {
        GROUP BY m.id, u.id, pk.first
        ORDER BY m."createdAt", m.id`,
     ),
-    scope.db.query<TeamInvitation>(
+    scope.db.query<Omit<TeamInvitation, "undelivered">>(
       `SELECT i.id AS "invitationId", i.email, i.role, i."expiresAt"::text AS "expiresAt",
               COALESCE(array_agg(ipa.property_id::text ORDER BY ipa.property_id)
                        FILTER (WHERE ipa.property_id IS NOT NULL), '{}') AS "propertyIds"
@@ -102,7 +105,11 @@ export async function loadTeam(scope: TeamScope): Promise<Team> {
       `SELECT p.id::text AS id, p.name FROM properties p WHERE p.organization_id = $1 ORDER BY p.name`,
     ),
   ]);
-  return { members, invitations, properties };
+  const undelivered = await suppressedEmails(
+    invitations.map((i) => i.email),
+    run,
+  );
+  return { members, invitations: invitations.map((i) => ({ ...i, undelivered: undelivered.has(i.email) })), properties };
 }
 
 /** Whether the signed-in user has a passkey or authenticator, for the step-up prompt. */

@@ -30,6 +30,7 @@ to limit it to what changed since `main`.
 | `bun run --cwd packages/db db:generate` | Generates SQL from changes to `schema.ts`, to review and apply by hand |
 | `bun run --cwd packages/db db:studio` | Opens Drizzle Studio on the root `.env.local` database |
 | `bun run --cwd packages/db db:push` | **Don't use on a shared database.** It offers to drop tables `schema.ts` doesn't declare. |
+| `bun run --cwd packages/mailing suppressions:import` | Copies the addresses Lettermint already blocks into the database. Run once, after setting up its webhook. |
 | `bun run apps/invoice-job/src/main.ts --step=<step>` | Runs one step of the invoice job. See its README. |
 
 ## Test variables

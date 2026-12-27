@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb } from "@openbookings/db/testing";
+import { addSuppression } from "@openbookings/db/email-suppressions";
 import { loadTeam, type TeamScope } from "./server";
 
 /**
@@ -60,6 +61,28 @@ describeWithDb("loadTeam against Postgres", () => {
       queryOne: async <T,>(text: string, values: unknown[] = []) =>
         ((await db.query(text, [orgId, ...values])).rows[0] ?? null) as T | null,
     },
+  });
+
+  test("an open invitation says when email to its address doesn't arrive", async () => {
+    const orgId = crypto.randomUUID();
+    await db.query(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'O', $1, NOW())`, [orgId]);
+    const owner = await user();
+    await join(orgId, owner, "owner");
+    for (const email of ["bounced@example.test", "fine@example.test"]) {
+      await db.query(
+        `INSERT INTO "invitation" (id, "organizationId", email, role, status, "expiresAt", "createdAt", "inviterId")
+         VALUES ($1, $2, $3, 'frontdesk', 'pending', now() + interval '7 days', now(), $4)`,
+        [crypto.randomUUID(), orgId, email, owner],
+      );
+    }
+    const run = async (sql: string, values: unknown[]) => (await db.query(sql, values)).rows;
+    await addSuppression({ id: "s1", type: "email", value: "bounced@example.test", reason: "hard_bounce" }, run);
+
+    const { invitations } = await loadTeam(scopeFor(orgId, owner), run);
+    expect(Object.fromEntries(invitations.map((i) => [i.email, i.undelivered]))).toEqual({
+      "bounced@example.test": true,
+      "fine@example.test": false,
+    });
   });
 
   test("each member says whether they have a passkey, and since when (their first one)", async () => {

@@ -1962,3 +1962,23 @@ export const hostBackupCodes = pgTable(
   },
   (table) => [unique("host_backup_codes_user_id_code_hash_key").on(table.userId, table.codeHash)],
 );
+
+/**
+ * Addresses, domains and extensions our email provider won't deliver to, as
+ * hashes (email-suppressions.ts).
+ *
+ * Mirrors packages/db/drizzle/0081_email_suppressions.sql; keep the two in sync.
+ */
+export const emailSuppressions = pgTable(
+  "email_suppressions",
+  {
+    suppressionId: text("suppression_id").primaryKey(),
+    valueHash: text("value_hash").notNull(),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("email_suppressions_value_hash_idx").on(table.valueHash),
+    check("email_suppressions_value_hash_check", sql`${table.valueHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);

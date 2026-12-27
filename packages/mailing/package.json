@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./email-domain": "./src/email-domain.ts",
     "./email-typo": "./src/email-typo.ts",
+    "./suppressions": "./src/suppressions.ts",
     "./booking-send": "./src/booking-send.ts",
     "./review-send": "./src/review-send.ts",
     "./tracking": "./src/tracking/index.ts",
@@ -15,7 +16,8 @@
     "test": "bun test --timeout 30000",
     "typecheck": "tsc --noEmit",
     "headlines": "bun scripts/render-headlines.ts",
-    "preview": "bun scripts/preview.ts"
+    "preview": "bun scripts/preview.ts",
+    "suppressions:import": "bun --env-file=../../.env.local scripts/import-suppressions.ts"
   },
   "dependencies": {
     "@openbookings/analytics": "workspace:*",

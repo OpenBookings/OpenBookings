@@ -8,6 +8,7 @@
     "./testing": "./src/testing/db-harness.ts",
     "./booking-reference": "./src/booking-reference.ts",
     "./deleted-users": "./src/deleted-users.ts",
+    "./email-suppressions": "./src/email-suppressions.ts",
     "./reviews": "./src/reviews/index.ts",
     "./apps": "./src/apps/index.ts"
   },
