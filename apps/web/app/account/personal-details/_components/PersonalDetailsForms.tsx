@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useActionState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";

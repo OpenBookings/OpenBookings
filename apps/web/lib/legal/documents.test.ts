@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONSENT_SITES } from "@openbookings/analytics/consent-versions";
+import { CONSENT_SITES, RECENT_SEARCH_DAYS } from "@openbookings/analytics/consent-versions";
 import { LAST_SIGN_IN_COOKIE, LAST_SIGN_IN_DAYS } from "@openbookings/auth/last-sign-in";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "@openbookings/messaging/redaction";
 import {
@@ -11,7 +11,7 @@ import {
   SUPPORT_CONVERSATION_RETENTION_YEARS,
 } from "@openbookings/db";
 import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MONTHS } from "@openbookings/pricing";
-import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
+import { MAX_RECENT_SEARCHES } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
 const CURRENT = "2026-12-27";
