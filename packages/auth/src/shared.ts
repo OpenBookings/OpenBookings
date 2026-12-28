@@ -130,7 +130,7 @@ export function sessionCookieNames(
  *
  * `cf-connecting-ip` is a single address written by Cloudflare, so it resolves
  * without `advanced.ipAddress.trustedProxies`. The `x-forwarded-for` chain
- * behind Cloudflare -> Scaleway has 2+ hops, and Better Auth refuses to
+ * behind Cloudflare has 2+ hops, and Better Auth refuses to
  * resolve a multi-hop chain because its leftmost token is client-spoofable —
  * which is why IP resolution returned null and every request collapsed into
  * one shared per-path rate-limit bucket.

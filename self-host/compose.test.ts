@@ -6,6 +6,7 @@ import { join } from "node:path";
 type Service = {
   environment?: Record<string, string>;
   ports?: { host_ip?: string; published: string; target: number }[];
+  pull_policy?: string;
 };
 
 const APPS = ["web", "business", "support-bot", "admin", "siteminder", "invoice-job"];
@@ -52,6 +53,8 @@ describe("what runs", () => {
       ["admin", "business", "cloudflared", "docs", "jobs", "siteminder", "support-bot", "web"],
     );
   });
+  test("invoices are always made by the released version", () =>
+    expect(config("invoices").services["invoice-job"]!.pull_policy).toBe("always"));
   test("without settings files too, so one app can run with only its own", () =>
     expect(Object.keys(config(ALL, "/nonexistent").services)).toHaveLength(9));
 });

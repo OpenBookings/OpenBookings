@@ -29,7 +29,7 @@ cd ~/openbookings && git sparse-checkout set self-host && cd self-host
 
 The images are private and built for ARM. Sign in with `docker login`, or
 [build your own](/self-hosted/how-to/build-the-production-images) and set `IMAGES` (your registry) and
-`VERSION` (the tag) in `.env`. The addresses of the sites are fixed when an image is built.
+`VERSION` (the tag) in `.env`. Name them `openbookings-<app>`, with `openbookings-support` for the bot. The addresses of the sites are fixed when an image is built.
 
 ## Settings
 
@@ -40,6 +40,7 @@ chmod 600 .env env/*.env
 ```
 
 Fill them in. `shared.env` goes to `web` and `business`, every other file to the app it's named after.
+Put a value with a `$` in it in single quotes.
 What each setting does: [Environment variables](/self-hosted/reference/environment-variables).
 
 `COMPOSE_PROFILES` in `.env` switches on the rest, for example `tunnel,jobs`.
@@ -84,7 +85,7 @@ To go back, run the **Rollback** workflow on GitHub, then `./update.sh`.
 
 ## Run an app somewhere else
 
-Copy the folder with only that app's settings file, start only that app, and give it its own tunnel:
+Copy the folder with only that app's settings file (`web` and `business` also need `shared.env`), start only that app, and give it its own tunnel:
 
 ```bash
 docker compose up -d business cloudflared

@@ -142,6 +142,9 @@ jobs:
       # The script's own tests: .github/scripts is outside every turbo package.
       - run: bun test ./.github/scripts/check-app-boundaries.test.ts
 
+      # Always: these compare self-host/ with files of other packages (settings, docs, scripts), which --affected misses.
+      - run: bun test ./self-host
+
       # Unused, missing or unresolved dependencies across the whole repo
       # (~2 s, so not limited to --affected). Config in knip.json.
       - run: bun run knip
@@ -467,7 +470,7 @@ jobs:
       # A manual release or migration from a branch is refused here rather
       # than left to the production environment's branch policy: by then the
       # build jobs would already have pushed the branch's images under the
-      # `main` tag, which the invoice job runs from.
+      # `main` tag.
       - name: Decide what to run
         id: pick
         env:

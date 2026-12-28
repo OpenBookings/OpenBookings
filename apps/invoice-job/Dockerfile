@@ -1,4 +1,4 @@
-# invoice-job is a Bun CLI run as a Scaleway Serverless Job, not a server:
+# invoice-job is a Bun CLI run by hand, not a server:
 # one step per run, then it exits. Bun runs the TypeScript directly, with no
 # bundle, so pdfkit's data files and the Inter fonts under
 # packages/billing/assets resolve from the pruned source as they do locally.

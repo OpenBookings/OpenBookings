@@ -116,6 +116,8 @@ services:
   # One step at a time: docker compose run --rm invoice-job --step=draft
   invoice-job:
     profiles: [invoices]
+    # update.sh skips it, so every run fetches the released version.
+    pull_policy: always
     image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-invoice-job:${VERSION:-live}
     env_file:
       - { path: "${ENV_DIR:-./env}/invoice-job.env", required: false }
