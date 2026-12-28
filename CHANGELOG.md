@@ -26,6 +26,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - Addresses our email provider no longer delivers to (after a bounce or a spam complaint) are known to
   the apps through `/api/lettermint/webhook`, stored as hashes in `email_suppressions`. Both sign-in
   forms say so instead of "check your inbox", and the team page marks an invitation "Not delivered".
+- `self-host/`: a Docker Compose project that runs every app, with an optional Cloudflare Tunnel and the
+  scheduled jobs. Images are built for ARM.
 - Self-hosting documentation, organised as tutorials, how-to guides, reference and explanation.
 - Docs site: a changelog for hosts at `/changelog`, with the newest entries on the home page. Each
   pull request has a `## Release note` (a title and text for hosts, or `None`), checked by the

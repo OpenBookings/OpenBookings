@@ -1,0 +1,94 @@
+---
+title: Run with Docker Compose
+description: Run every app on one computer or server, with an optional Cloudflare Tunnel in front.
+---
+
+`self-host/compose.yml` runs each app in its own container, in one project called `openbookings`.
+The database, photo storage, Stripe and email stay outside it.
+
+| Service | On this computer | Runs |
+| --- | --- | --- |
+| `web` | `127.0.0.1:8080` | always |
+| `business` | `127.0.0.1:8081` | always |
+| `docs` | `127.0.0.1:8082` | always |
+| `support-bot` | `127.0.0.1:8083` | always |
+| `siteminder` | `127.0.0.1:8084` | with `siteminder` |
+| `admin` | no port | with `admin` |
+| `jobs` | no port | with `jobs` |
+| `cloudflared` | no port | with `tunnel` |
+| `invoice-job` | no port | by hand |
+
+## Install
+
+Use a copy that is only for running, so work on the code never touches it:
+
+```bash
+git clone --filter=blob:none --sparse https://github.com/OpenBookings/OpenBookings.git ~/openbookings
+cd ~/openbookings && git sparse-checkout set self-host && cd self-host
+```
+
+The images are private and built for ARM. Sign in with `docker login`, or
+[build your own](/self-hosted/how-to/build-the-production-images) and set `IMAGES` (your registry) and
+`VERSION` (the tag) in `.env`. The addresses of the sites are fixed when an image is built.
+
+## Settings
+
+```bash
+cp .env.example .env
+for file in env/*.example; do cp "$file" "${file%.example}"; done
+chmod 600 .env env/*.env
+```
+
+Fill them in. `shared.env` goes to `web` and `business`, every other file to the app it's named after.
+What each setting does: [Environment variables](/self-hosted/reference/environment-variables).
+
+`COMPOSE_PROFILES` in `.env` switches on the rest, for example `tunnel,jobs`.
+
+## Start
+
+```bash
+docker compose up -d          # everything
+docker compose up -d web      # one app
+docker compose ps             # what runs, and whether it's healthy
+docker compose logs -f web
+```
+
+## Put it online
+
+In Cloudflare Zero Trust, create one tunnel, put its token in `TUNNEL_TOKEN` and add `tunnel` to
+`COMPOSE_PROFILES`. Then add a public hostname per app:
+
+| Hostname | Service |
+| --- | --- |
+| `example.com` | `http://web:8080` |
+| `business.example.com` | `http://business:8081` |
+| `docs.example.com` | `http://docs:8082` |
+| `support-bot.example.com` | `http://support-bot:8080` |
+| `admin.example.com` | `http://admin:8080` |
+| `siteminder.example.com` | `http://siteminder:8080` |
+
+<Callout type="warn">
+Set up [Cloudflare Access](/self-hosted/how-to/run-the-admin-console) for the admin hostname before you add it.
+</Callout>
+
+## Update and roll back
+
+```bash
+./update.sh
+```
+
+Run it after every release. The database is updated at the release, and is only safe for the
+version just before it.
+
+To go back, run the **Rollback** workflow on GitHub, then `./update.sh`.
+
+## Run an app somewhere else
+
+Copy the folder with only that app's settings file, start only that app, and give it its own tunnel:
+
+```bash
+docker compose up -d business cloudflared
+```
+
+If `jobs` runs on another computer than the apps, set `JOBS_WEB_URL`, `JOBS_BUSINESS_URL` and
+`JOBS_SUPPORT_URL` in its `.env`.

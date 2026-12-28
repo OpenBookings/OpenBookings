@@ -3,7 +3,8 @@ title: Schedule the background jobs
 description: Set up the HTTP jobs that reconcile payments, send review invitations, moderate reviews and enforce data retention.
 ---
 
-A few jobs run on a schedule. Each one is an HTTP `POST` endpoint on one of the apps,
+A few jobs run on a schedule. With [Docker Compose](/self-hosted/how-to/run-with-docker-compose) the `jobs` service runs
+them all; the rest of this page is for other setups. Each one is an HTTP `POST` endpoint on one of the apps,
 authenticated with `Authorization: Bearer $CRON_SECRET`. Any scheduler that can send an HTTP
 request will do: Cloud Scheduler, a Kubernetes CronJob with `curl`, GitHub Actions, or cron on a VM.
 

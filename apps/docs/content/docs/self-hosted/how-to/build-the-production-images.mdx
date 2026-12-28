@@ -38,11 +38,13 @@ docker build -f apps/web/Dockerfile --secret id=sentry_auth_token,env=SENTRY_AUT
 
 ## Run
 
+All apps together: [Run with Docker Compose](/self-hosted/how-to/run-with-docker-compose).
+
 Everything else is a runtime variable. Give each container the variables from the matching
 `.env.example` (see the [environment variables reference](/self-hosted/reference/environment-variables)):
 
 ```bash
-docker run --env-file web.env -p 8080:8080 my-platform/web
+docker run --env-file web.env -e PORT=8080 -p 8080:8080 my-platform/web
 ```
 
 In production:
