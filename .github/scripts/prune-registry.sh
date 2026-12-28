@@ -14,18 +14,18 @@
 # younger, it may belong to a pull request still in the queue.
 #
 # What is never deleted:
-#   - any tag that is not a 40-character SHA (`main`), since CI
+#   - any tag that is not a 40-character SHA (`main`, `live`), since CI
 #     did not mint it as a release and something may be pointed at it
 #   - the newest $KEEP SHA tags (of commits in MAIN_SHAS, when it is set)
 #   - with MAIN_SHAS set, a SHA tag not on main that is younger than
 #     ORPHAN_MIN_AGE_HOURS
-#   - anything in $PROTECT_TAGS, and the tag the given container is running --
-#     a container left on an old image by a rollback must not lose it
-#   - any tag sharing a digest with one of the above. The registry deletes by
+#   - anything in $PROTECT_TAGS
+#   - any tag sharing a digest with one of the above, so also the image
+#     `live` points at after a rollback. The registry deletes by
 #     digest, so removing such a tag would take the kept one with it. That is
 #     also why `force=true` is never passed.
 #
-# Usage: prune-registry.sh <image-name> [container-id]
+# Usage: prune-registry.sh <image-name>
 #   SCW_NAMESPACE   registry namespace name (required)
 #   KEEP            SHA tags to keep, default 3
 #   PROTECT_TAGS    space-separated tag names to keep regardless of age
@@ -37,7 +37,6 @@
 set -euo pipefail
 
 IMAGE_NAME="${1:?image name required}"
-CONTAINER_ID="${2:-}"
 NAMESPACE="${SCW_NAMESPACE:?SCW_NAMESPACE required}"
 KEEP="${KEEP:-3}"
 PROTECT_TAGS="${PROTECT_TAGS:-}"
@@ -66,15 +65,6 @@ image_id="$(scw registry image list "namespace-id=${namespace_id}" "name=${IMAGE
 if [ -z "$image_id" ]; then
   echo "${IMAGE_NAME}: no such image in ${NAMESPACE}, nothing to prune"
   exit 0
-fi
-
-if [ -n "$CONTAINER_ID" ]; then
-  running="$(scw container container get "$CONTAINER_ID" -o json | jq -r '.image // .registry_image // empty')"
-  # Only a tag of *this* image is ours to protect; `${running##*:}` on its own
-  # would also match a same-named tag of some other image.
-  case "$running" in
-    */"${IMAGE_NAME}":*) PROTECT_TAGS="${PROTECT_TAGS} ${running##*:}" ;;
-  esac
 fi
 
 tags="$(scw registry tag list "image-id=${image_id}" order-by=created_at_desc -o json)"
