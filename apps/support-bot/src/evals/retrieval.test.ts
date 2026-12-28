@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { loadTestKnowledge } from "../testing/legal";
+import { loadKnowledge } from "../knowledge/sources";
 import { evaluateRetrieval } from "./retrieval";
 import { HOST_RETRIEVAL_SET, OFF_TOPIC_QUERIES } from "./retrieval-set";
 
@@ -15,7 +15,7 @@ import { HOST_RETRIEVAL_SET, OFF_TOPIC_QUERIES } from "./retrieval-set";
  */
 const FLOORS = { recallAt3: 0.9, mrr: 0.8 };
 
-const knowledge = await loadTestKnowledge();
+const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" });
 
 describe("retrieval eval (host)", () => {
   const report = evaluateRetrieval(knowledge.host, HOST_RETRIEVAL_SET, 3, 10);

@@ -1,5 +1,4 @@
 import { readAuthEnv } from "@openbookings/auth/env";
-import { legalUrl } from "@openbookings/site-config/legal";
 import { supportFlags } from "@openbookings/support";
 import { getServerSession } from "@/lib/auth";
 import type { SupportBootstrap } from "../types";
@@ -38,12 +37,12 @@ function cableUrl(base: string | undefined): string | null {
  */
 /**
  * Where the assistant's links may go besides this app: the help docs
- * (`DOCS_URL`, the same variable the bot builds its links from), the guest
- * site and the legal texts.
+ * (`DOCS_URL`, the same variable the bot builds its links from) and the
+ * guest site (`NEXT_PUBLIC_WEB_URL`, where the Terms and Privacy Policy live).
  */
 export function assistantLinkOrigins(): string[] {
   const origins: string[] = [];
-  for (const raw of [process.env.DOCS_URL || "https://docs.openbookings.co", process.env.NEXT_PUBLIC_WEB_URL, legalUrl("host-agreement")]) {
+  for (const raw of [process.env.DOCS_URL || "https://docs.openbookings.co", process.env.NEXT_PUBLIC_WEB_URL]) {
     try {
       if (raw) origins.push(new URL(raw).origin);
     } catch {}

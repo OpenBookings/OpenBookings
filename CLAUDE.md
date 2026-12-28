@@ -31,9 +31,9 @@ A change touches such a rule when it changes, for example:
 Then check, and update where they no longer hold:
 
 - the help docs: `apps/docs/content/docs`;
-- the legal texts (Terms, Privacy Policy, Host Agreement, Privacy notice for hosts): they are not in
-  this repository but on the legal site (`apps/legal`). Changed a rule that one of them states?
-  Publish the new text there first;
+- the guest legal texts: `apps/web/content/legal` (Terms, Privacy Policy). Never edit a
+  published version: add a new dated version and register it;
+- the Host Agreement: `apps/business/content/legal/host-agreement`. Same rule: a new version;
 - the copy on the sites: the home pages, FAQs, calculators, checkout and email text;
 - the pull request's `## Release note`, which becomes the changelog;
 - the test data and its description: `testing/seed`, `apps/docs/content/docs/self-hosted/reference/test-data.mdx`.
@@ -45,12 +45,14 @@ The `Release note` check refuses a pull request without one; see `apps/docs/lib/
 
 Put each number such a rule depends on in one named constant (in `@openbookings/pricing`,
 `@openbookings/stripe/commission-rate` and so on) and have code and UI copy import it
-instead of typing the number again. Legal texts and docs state the number literally:
+instead of typing the number again. Legal texts and docs state the number literally, so
+tests check them against the constant:
 
-- `apps/docs/lib/claims.test.ts` checks the help docs against the constants. When you add a rule
-  or a statement of one, add it there. When it fails after a code change, update the text, not
-  the test.
-- The `Legal texts` check compares the published legal texts with the constants
-  (`apps/legal/lib/numbers.ts` and `app-numbers.ts`). It only warns.
+- `apps/docs/lib/claims.test.ts`: the help docs;
+- `apps/web/lib/legal/terms.test.ts` and `documents.test.ts`: the Terms and Privacy Policy;
+- `apps/business/lib/legal/host-agreement.test.ts`: the Host Agreement.
+
+When you add a rule or a statement of one, add it to these tests. When one of them fails
+after a code change, update the text (with a new legal version where needed), not the test.
 
 Reviewers: flag a pull request that changes such a rule without the matching text change.

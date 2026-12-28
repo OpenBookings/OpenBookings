@@ -33,7 +33,7 @@ const repeat = Math.max(1, Number(arg("repeat") ?? 1));
 const only = arg("only")?.split(",");
 const out = arg("out");
 const cases = only ? HOST_BEHAVIOUR_SET.filter((c) => only.includes(c.id)) : HOST_BEHAVIOUR_SET;
-const knowledge = (await loadKnowledge(env.docsUrl)).host;
+const knowledge = loadKnowledge(env.knowledgeUrls).host;
 const modelArg = arg("model");
 const model = modelArg ? loadModelList(modelArg)[0]! : env.models[0]!;
 

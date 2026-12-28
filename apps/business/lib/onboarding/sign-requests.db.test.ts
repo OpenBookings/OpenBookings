@@ -1,11 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import { Client } from "pg";
-import type { InForce } from "@openbookings/site-config/legal";
-import { AGREEMENT, NEWER_AGREEMENT } from "@/lib/onboarding/example-agreement";
+import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 import { applyPendingMigrations } from "@openbookings/db/testing";
-import { AGREEMENT_UNAVAILABLE } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import {
   acceptSignRequest,
   cancelSignRequest,
@@ -57,7 +55,6 @@ describeWithDb("sign requests against Postgres", () => {
   let now: Date;
   let sent: { kind: string; to: string | string[]; token?: string }[];
   let mailFails: boolean;
-  let agreement: InForce | null;
 
   beforeAll(async () => {
     db = new Client({ connectionString });
@@ -72,7 +69,6 @@ describeWithDb("sign requests against Postgres", () => {
     now = new Date("2026-12-11T10:00:00.000Z");
     sent = [];
     mailFails = false;
-    agreement = AGREEMENT;
   });
   afterEach(() => db.query("ROLLBACK"));
 
@@ -92,14 +88,13 @@ describeWithDb("sign requests against Postgres", () => {
       }
     },
     now: () => now,
-    agreement: async () => agreement,
     acceptsMail: async (email) => !email.endsWith(".con"),
     mail: {
       request: async (m) => {
         if (mailFails) throw new Error("smtp down");
         sent.push({ kind: "request", to: m.to, token: m.token });
       },
-      copy: async (m) => void sent.push({ kind: `copy ${m.copyUrl}`, to: m.to }),
+      copy: async (m) => void sent.push({ kind: "copy", to: m.to }),
       accepted: async (m) => void sent.push({ kind: "accepted", to: m.to }),
     },
   });
@@ -159,7 +154,7 @@ describeWithDb("sign requests against Postgres", () => {
     const token = await ask(h);
     const row = (await db.query(`SELECT * FROM host_agreement_sign_requests WHERE requested_by_user_id = $1`, [h.id])).rows[0];
     expect(row.token_hash).toBe(hashSignToken(token));
-    expect(row.doc_id).toBe(AGREEMENT.docId);
+    expect(row.doc_id).toBe(HOST_AGREEMENT_DOC_ID);
     expect(row.legal_company_name).toBe(company.legalName);
     expect(row.expires_at.getTime() - now.getTime()).toBe(SIGN_REQUEST_TTL_DAYS * 86_400_000);
     expect(sent).toEqual([{ kind: "request", to: signer.email, token }]);
@@ -175,12 +170,12 @@ describeWithDb("sign requests against Postgres", () => {
   test("accepting writes the signer's record into the host's row and deletes the request", async () => {
     const h = await host();
     const token = await ask(h);
-    const result = await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "198.51.100.9" });
+    const result = await acceptSignRequest(deps(), { token, authorised: true, ip: "198.51.100.9" });
     expect(result).toEqual({ ok: true, signedAt: now.toISOString(), legalCompanyName: company.legalName });
 
     const legal = await legalOf(h.id);
     expect(legal.hostAgreement).toMatchObject({
-      docId: AGREEMENT.docId,
+      docId: HOST_AGREEMENT_DOC_ID,
       signerName: signer.name,
       signerRole: signer.role,
       signerEmail: signer.email,
@@ -190,7 +185,7 @@ describeWithDb("sign requests against Postgres", () => {
     });
     expect(await requestCount(h.id)).toBe(0);
     expect(sent.slice(1)).toEqual([
-      { kind: `copy ${AGREEMENT.copyUrl}`, to: [signer.email, h.host.email] },
+      { kind: "copy", to: [signer.email, h.host.email] },
       { kind: "accepted", to: h.host.email },
     ]);
   });
@@ -198,15 +193,15 @@ describeWithDb("sign requests against Postgres", () => {
   test("a link works once", async () => {
     const h = await host();
     const token = await ask(h);
-    expect((await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "x" })).ok).toBe(true);
-    expect(await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "y" })).toEqual({ ok: false, reason: "expired" });
+    expect((await acceptSignRequest(deps(), { token, authorised: true, ip: "x" })).ok).toBe(true);
+    expect(await acceptSignRequest(deps(), { token, authorised: true, ip: "y" })).toEqual({ ok: false, reason: "expired" });
     expect((await legalOf(h.id)).hostAgreement.signerIp).toBe("x");
   });
 
   test("the signer must confirm they're authorised", async () => {
     const h = await host();
     const token = await ask(h);
-    expect(await acceptSignRequest(deps(), { token, authorised: "yes", version: AGREEMENT.version, ip: "x" })).toEqual({
+    expect(await acceptSignRequest(deps(), { token, authorised: "yes", ip: "x" })).toEqual({
       ok: false,
       reason: "not-authorised",
     });
@@ -219,8 +214,8 @@ describeWithDb("sign requests against Postgres", () => {
     const second = await ask(h);
     expect(await requestCount(h.id)).toBe(1);
     expect(await loadSignRequestByToken(deps(), first)).toBeNull();
-    expect(await acceptSignRequest(deps(), { token: first, authorised: true, version: AGREEMENT.version, ip: "x" })).toEqual({ ok: false, reason: "expired" });
-    expect((await acceptSignRequest(deps(), { token: second, authorised: true, version: AGREEMENT.version, ip: "x" })).ok).toBe(true);
+    expect(await acceptSignRequest(deps(), { token: first, authorised: true, ip: "x" })).toEqual({ ok: false, reason: "expired" });
+    expect((await acceptSignRequest(deps(), { token: second, authorised: true, ip: "x" })).ok).toBe(true);
   });
 
   test("an expired link can't be opened or accepted, and the sweep deletes it", async () => {
@@ -228,7 +223,7 @@ describeWithDb("sign requests against Postgres", () => {
     const token = await ask(h);
     now = new Date(now.getTime() + SIGN_REQUEST_TTL_DAYS * 86_400_000);
     expect(await loadSignRequestByToken(deps(), token)).toBeNull();
-    expect(await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "x" })).toEqual({ ok: false, reason: "expired" });
+    expect(await acceptSignRequest(deps(), { token, authorised: true, ip: "x" })).toEqual({ ok: false, reason: "expired" });
     expect(await deleteExpiredSignRequests(db, now)).toBeGreaterThanOrEqual(1);
     expect(await requestCount(h.id)).toBe(0);
     expect(await legalOf(h.id)).toBeNull();
@@ -248,7 +243,7 @@ describeWithDb("sign requests against Postgres", () => {
       `UPDATE host_onboarding SET step_data = jsonb_set(step_data, '{company,legalName}', '"Renamed BV"') WHERE user_id = $1`,
       [h.id],
     );
-    expect(await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "x" })).toEqual({
+    expect(await acceptSignRequest(deps(), { token, authorised: true, ip: "x" })).toEqual({
       ok: false,
       reason: "company-changed",
     });
@@ -258,54 +253,19 @@ describeWithDb("sign requests against Postgres", () => {
   test("a request for an older agreement version is refused", async () => {
     const h = await host();
     const token = await ask(h);
-    agreement = NEWER_AGREEMENT;
-    // Whichever version the signer's page showed: the old one before a refresh, the new one after.
-    for (const version of ["2.0", "2.1"]) {
-      expect(await acceptSignRequest(deps(), { token, authorised: true, version, ip: "x" })).toEqual({ ok: false, reason: "outdated" });
-    }
-    expect(await legalOf(h.id)).toBeNull();
-  });
-
-  test("the version on the signer's page is the one accepted", async () => {
-    const h = await host();
-    const token = await ask(h);
-    expect(await acceptSignRequest(deps(), { token, authorised: true, version: "1.9", ip: "x" })).toEqual({ ok: false, reason: "outdated" });
-    expect(await legalOf(h.id)).toBeNull();
-  });
-
-  test("sending the link again asks for the version in force now", async () => {
-    const h = await host();
-    await ask(h);
-    agreement = NEWER_AGREEMENT;
-    now = new Date(now.getTime() + RESEND_INTERVAL_MS);
-    expect((await resendSignRequest(deps(), { userId: h.id, host: h.host })).ok).toBe(true);
-    const token = sent.at(-1)!.token!;
-    expect((await acceptSignRequest(deps(), { token, authorised: true, version: "2.1", ip: "x" })).ok).toBe(true);
-    expect((await legalOf(h.id)).hostAgreement.docId).toBe("host-agreement@2.1");
-  });
-
-  test("while no text can be read, nobody is asked and nobody accepts; the link keeps working", async () => {
-    const h = await host();
-    const token = await ask(h);
-    agreement = null;
-    expect(await acceptSignRequest(deps(), { token, authorised: true, version: "2.0", ip: "x" })).toEqual({ ok: false, reason: "unavailable" });
-    const refused = { ok: false as const, error: AGREEMENT_UNAVAILABLE };
-    expect(await createSignRequest(deps(), { userId: h.id, host: h.host, signer })).toEqual(refused);
-    now = new Date(now.getTime() + RESEND_INTERVAL_MS);
-    expect(await resendSignRequest(deps(), { userId: h.id, host: h.host })).toEqual(refused);
-    agreement = AGREEMENT;
-    expect((await acceptSignRequest(deps(), { token, authorised: true, version: "2.0", ip: "x" })).ok).toBe(true);
+    await db.query(`UPDATE host_agreement_sign_requests SET doc_id = 'host-agreement@0.9' WHERE requested_by_user_id = $1`, [h.id]);
+    expect(await acceptSignRequest(deps(), { token, authorised: true, ip: "x" })).toEqual({ ok: false, reason: "outdated" });
   });
 
   test("when the host accepted meanwhile, the host's record stands and the request goes", async () => {
     const h = await host();
     const token = await ask(h);
-    const own = { signedAt: "2026-12-10T09:00:00.000Z", signerIp: "203.0.113.1", docId: AGREEMENT.docId, signedVia: "self" };
+    const own = { signedAt: "2026-12-10T09:00:00.000Z", signerIp: "203.0.113.1", docId: HOST_AGREEMENT_DOC_ID, signedVia: "self" };
     await db.query(
       `UPDATE host_onboarding SET step_data = step_data || jsonb_build_object('legal-n-boring', jsonb_build_object('hostAgreement', $2::jsonb)) WHERE user_id = $1`,
       [h.id, JSON.stringify(own)],
     );
-    expect(await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "x" })).toEqual({
+    expect(await acceptSignRequest(deps(), { token, authorised: true, ip: "x" })).toEqual({
       ok: false,
       reason: "already-accepted",
     });
@@ -316,7 +276,7 @@ describeWithDb("sign requests against Postgres", () => {
   test("an accepted agreement can't be asked for again", async () => {
     const h = await host();
     const token = await ask(h);
-    await acceptSignRequest(deps(), { token, authorised: true, version: AGREEMENT.version, ip: "x" });
+    await acceptSignRequest(deps(), { token, authorised: true, ip: "x" });
     expect(await createSignRequest(deps(), { userId: h.id, host: h.host, signer })).toEqual({
       ok: false,
       error: "The Host Agreement is already accepted.",

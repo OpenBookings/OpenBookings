@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HOST_PRIVACY_PATH } from "@openbookings/authz/host-onboarding";
+import { currentHostAgreement } from "@/lib/legal/host-agreement";
 import { loadSignRequestByToken } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
 import { OnboardingBrand } from "@/components/onboarding/brand";
-import { AgreementText } from "@/app/(onboarding)/onboarding/_components/agreement-text";
+import { AgreementDocument } from "@/app/(onboarding)/onboarding/_components/agreement-document";
+import { agreementMdxComponents } from "@/app/(onboarding)/onboarding/_components/agreement-mdx";
 import { AgreementColumns, InShort } from "@/app/(onboarding)/onboarding/_components/agreement-parts";
-import { signerErrorMessage } from "@/app/(onboarding)/onboarding/_lib/agreement-view";
 import { SignerAccept } from "./client";
 
 // Reads the request on every visit; never prerendered, cached or indexed.
@@ -31,8 +32,7 @@ type Props = { params: Promise<{ token: string }> };
  */
 export default async function SignPage({ params }: Props) {
   const { token } = await params;
-  const deps = signRequestDeps();
-  const request = await loadSignRequestByToken(deps, token);
+  const request = await loadSignRequestByToken(signRequestDeps(), token);
 
   if (!request) {
     return (
@@ -45,42 +45,34 @@ export default async function SignPage({ params }: Props) {
     );
   }
 
-  const agreement = await deps.agreement();
-
-  // Said before they read it: accepting would be refused.
-  if (agreement && agreement.docId !== request.docId) {
-    return (
-      <Frame>
-        <p className="mx-auto max-w-md py-16 text-center">
-          {signerErrorMessage("outdated", { hostName: request.hostName, company: request.legalCompanyName })}
-        </p>
-      </Frame>
-    );
-  }
+  const entry = currentHostAgreement();
+  const { default: Body } = await entry.load();
 
   return (
     <Frame>
       <div className="grid gap-2.5">
         <h1 className="font-serif text-[30px] leading-[1.1] md:text-[38px]">Host Agreement</h1>
         <p className="text-[15px] text-muted-foreground">
-          You&apos;re accepting for {request.legalCompanyName}, asked by {request.hostName}.{agreement ? ` Version ${agreement.version}.` : null}
+          You&apos;re accepting for {request.legalCompanyName}, asked by {request.hostName}. Version {entry.version}.
         </p>
       </div>
       <AgreementColumns
-        document={<AgreementText agreement={agreement} />}
+        document={
+          <AgreementDocument>
+            <Body components={agreementMdxComponents} />
+          </AgreementDocument>
+        }
         side={
-          agreement ? (
-            <>
-              {agreement.inShort.length > 0 ? <InShort lines={agreement.inShort} /> : null}
-              <SignerAccept
-                token={token}
-                version={agreement.version}
-                signer={{ name: request.signerName, role: request.signerRole }}
-                company={request.legalCompanyName}
-                hostName={request.hostName}
-              />
-            </>
-          ) : null
+          <>
+            {entry.inShort?.length ? <InShort lines={entry.inShort} /> : null}
+            <SignerAccept
+              token={token}
+              version={entry.version}
+              signer={{ name: request.signerName, role: request.signerRole }}
+              company={request.legalCompanyName}
+              hostName={request.hostName}
+            />
+          </>
         }
       />
     </Frame>

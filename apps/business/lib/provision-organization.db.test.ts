@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client, type PoolClient } from "pg";
 import { DEMO_ORG_ID } from "@openbookings/mode";
-import { AGREEMENT } from "@/lib/onboarding/example-agreement";
+import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import { applyPendingMigrations } from "@openbookings/db/testing";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { missingAgreementEvidenceTx, provisionOrganizationTx } from "./provision-organization";
@@ -104,7 +104,7 @@ describeWithDb("provisionOrganizationTx", () => {
         hostAgreement: {
           signedAt,
           signerIp: "203.0.113.7",
-          docId: AGREEMENT.docId,
+          docId: HOST_AGREEMENT_DOC_ID,
           version: "1.2",
           documentUrl: "https://example.test/host-agreement",
         },
@@ -121,14 +121,14 @@ describeWithDb("provisionOrganizationTx", () => {
     // Where the accepted text was published is part of the acceptance, which
     // outlives the 2-year security log.
     expect(consents.rows).toEqual([
-      { doc_id: AGREEMENT.docId, signer_ip: "203.0.113.7", document_url: "https://example.test/host-agreement" },
+      { doc_id: HOST_AGREEMENT_DOC_ID, signer_ip: "203.0.113.7", document_url: "https://example.test/host-agreement" },
     ]);
 
     const audit = await db.query<{ detail: { hostAgreement?: { docId: string; documentUrl?: string } } }>(
       `SELECT detail FROM audit_log WHERE organization_id = $1 AND action = 'org.provisioned'`,
       [result.organizationId],
     );
-    expect(audit.rows[0]?.detail.hostAgreement).toEqual({ docId: AGREEMENT.docId });
+    expect(audit.rows[0]?.detail.hostAgreement).toEqual({ docId: HOST_AGREEMENT_DOC_ID });
   });
 
   test("writes the company's TIN and numbers, and its billing profile with the VIES answer", async () => {
@@ -231,7 +231,7 @@ describeWithDb("provisionOrganizationTx", () => {
     const record = {
       signedAt: "2026-12-11T10:00:00.000Z",
       signerIp: "198.51.100.9",
-      docId: AGREEMENT.docId,
+      docId: HOST_AGREEMENT_DOC_ID,
       version: "x",
       documentUrl: "https://example.test/host-agreement",
       signerName: "Dirk Director",
@@ -250,7 +250,7 @@ describeWithDb("provisionOrganizationTx", () => {
     const consent = await db.query(
       `SELECT signed_by_user_id, signer_full_name, signer_role_title, signer_email, signed_via, signer_ip
          FROM org_consent WHERE organization_id = $1 AND doc_id = $2`,
-      [result.organizationId, AGREEMENT.docId],
+      [result.organizationId, HOST_AGREEMENT_DOC_ID],
     );
     expect(consent.rows).toEqual([
       {
@@ -272,7 +272,7 @@ describeWithDb("provisionOrganizationTx", () => {
       [result.organizationId],
     );
     expect(audit.rows[0].detail.hostAgreement).toEqual({
-      docId: AGREEMENT.docId,
+      docId: HOST_AGREEMENT_DOC_ID,
       signerEmail: "dirk@example.test",
       signedVia: "link",
     });

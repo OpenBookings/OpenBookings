@@ -60,10 +60,14 @@ RUN addgroup --system --gid 1001 nodejs && \
 # so this single copy brings source and production node_modules together.
 COPY --from=prod-deps --chown=hono:nodejs /app/ .
 
-# The help docs the host assistant searches (src/knowledge/sources.ts). Not
-# a workspace dependency, so turbo prune leaves them out; copied from the full
-# repo at the same path, read at startup. Without them the boot fails.
+# The texts the assistants search (src/knowledge/sources.ts). Not
+# workspace dependencies, so turbo prune leaves them out; copied from the
+# full repo at the same paths, read at startup. A missing one fails the boot.
 COPY --from=pruner --chown=hono:nodejs /app/apps/docs/content/docs/business ./apps/docs/content/docs/business
+COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-agreement ./apps/business/content/legal/host-agreement
+COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-privacy ./apps/business/content/legal/host-privacy
+COPY --from=pruner --chown=hono:nodejs /app/apps/web/content/legal ./apps/web/content/legal
+COPY --from=pruner --chown=hono:nodejs /app/apps/web/lib/legal/documents.ts ./apps/web/lib/legal/documents.ts
 
 # What the root endpoint reports (src/build-info.ts). Declared last so a
 # new commit never invalidates the layers above.

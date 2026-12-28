@@ -8,7 +8,9 @@ import {
   REVIEW_RULES_LAST_UPDATED,
   REVIEW_WINDOW_DAYS,
 } from "@openbookings/pricing";
-import { InlineLink, Lead, RulesPage, Section } from "./_components/RulesPage";
+import { InlineLink, Lead, Section } from "@/components/legal/elements";
+import { LegalDocument } from "@/components/legal/LegalDocument";
+import type { LegalDocument as LegalDocumentMeta, LegalVersion } from "@/lib/legal/documents";
 
 export const metadata: Metadata = {
   title: "Review rules | OpenBookings",
@@ -19,13 +21,27 @@ export const metadata: Metadata = {
 
 /**
  * The public review rules, linked from Terms 10.9, Host Agreement 6.5 and the
- * review form. Not a text on the legal site: the rules come from REVIEW_RULES
- * and the numbers from their constants, so the page can't drift from what the
- * check and the moderators apply.
+ * review form. One English page rather than a registered legal text: the rules
+ * come from REVIEW_RULES and the numbers from their constants, so the page
+ * can't drift from what the check and the moderators apply. It borrows the
+ * legal page shell; with no locales listed, the shell shows no language switcher.
  */
+const VERSION: LegalVersion = {
+  version: REVIEW_RULES_LAST_UPDATED,
+  effectiveFrom: REVIEW_RULES_LAST_UPDATED,
+  lastUpdated: REVIEW_RULES_LAST_UPDATED,
+  locales: {},
+};
+const DOC: LegalDocumentMeta = {
+  slug: "review-rules",
+  fallbackLocale: "en",
+  currentVersion: VERSION.version,
+  versions: [VERSION],
+};
+
 export default function ReviewRulesPage() {
   return (
-    <RulesPage title="Review rules" lastUpdated={REVIEW_RULES_LAST_UPDATED}>
+    <LegalDocument doc={DOC} version={VERSION} locale="en" status="translated" title="Review rules" isArchived={false}>
       <Lead>
         <p>
           Reviews help the next guests choose. These rules apply to every review, every reply from a property and
@@ -150,7 +166,7 @@ export default function ReviewRulesPage() {
           <InlineLink href="/legal/en/privacy">Privacy Policy</InlineLink> explains how we handle personal data.
         </P>
       </Section>
-    </RulesPage>
+    </LegalDocument>
   );
 }
 

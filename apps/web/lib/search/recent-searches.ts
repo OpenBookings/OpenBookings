@@ -1,10 +1,10 @@
-import { RECENT_SEARCH_DAYS } from "@openbookings/analytics/consent-versions";
 import { formatDateRange } from "@/components/search/stay-poster-data";
 import { nightsBetween } from "@/lib/search-results";
 import type { SearchCriteria } from "./search-request";
 
 export const RECENT_SEARCHES_KEY = "ob_recent_searches";
 export const MAX_RECENT_SEARCHES = 5;
+export const RECENT_SEARCH_DAYS = 90;
 
 /** A search kept on the device. Coordinates are not kept: the name is enough to search again. */
 export type RecentSearch = Omit<SearchCriteria, "lat" | "lon"> & { savedAt: number };

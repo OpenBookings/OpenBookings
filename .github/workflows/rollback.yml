@@ -32,7 +32,6 @@ on:
           - web
           - business
           - docs
-          - legal
           - admin
       sha:
         description: Commit SHA to roll back to (must already have been built and pushed)
@@ -84,7 +83,7 @@ jobs:
           fi
 
           case "$APP" in
-            web|business|docs|legal|admin) ;;
+            web|business|docs|admin) ;;
             *) echo "::error::unknown app '${APP}'"; exit 1 ;;
           esac
 
@@ -131,7 +130,6 @@ jobs:
           WEB_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_WEB }}
           BUSINESS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_BUSINESS }}
           DOCS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_DOCS }}
-          LEGAL_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_LEGAL }}
           ADMIN_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_ADMIN }}
           APP: ${{ inputs.app }}
           OB_PROBE_TOKEN: ${{ secrets.OB_PROBE_TOKEN }}
@@ -144,7 +142,6 @@ jobs:
             web)      container_id="$WEB_CONTAINER_ID" ;;
             business) container_id="$BUSINESS_CONTAINER_ID" ;;
             docs)     container_id="$DOCS_CONTAINER_ID" ;;
-            legal)    container_id="$LEGAL_CONTAINER_ID" ;;
             admin)    container_id="$ADMIN_CONTAINER_ID" ;;
           esac
 

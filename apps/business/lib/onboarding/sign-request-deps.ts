@@ -1,5 +1,4 @@
 import { query, withTransaction, type Queryable } from "@openbookings/db";
-import { currentLegal } from "@openbookings/site-config/legal";
 import { emailDomainAcceptsMail } from "@openbookings/mailing/email-domain";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
 import { renderSignAccepted, renderSignRequest, sendLegalMail } from "@/lib/mailing/sign-request";
@@ -13,7 +12,6 @@ export function signRequestDeps(): SignRequestDeps {
   return {
     db: pool,
     transaction: (fn) => withTransaction((client) => fn(client)),
-    agreement: () => currentLegal("host-agreement"),
     acceptsMail: (email) => emailDomainAcceptsMail(email),
     mail: {
       request: async ({ to, ...mail }) => sendLegalMail(to, renderSignRequest(mail)),

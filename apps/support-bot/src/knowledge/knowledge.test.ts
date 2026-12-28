@@ -1,13 +1,16 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { LEGAL_ENV, LEGAL_TEXTS, legalSite, loadTestKnowledge } from "../testing/legal";
-import { parseLegal, parseMdx, plainText, splitLong } from "./mdx";
-import { getKnowledge, refreshKnowledge, searchHelp, setKnowledgeForTests } from "./index";
+import { describe, expect, it } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
+import { parseMdx, plainText, splitLong } from "./mdx";
+import { searchHelp } from "./index";
 import { KnowledgeIndex } from "./search";
-import { loadKnowledge } from "./sources";
+import { currentLegalVersion, KNOWLEDGE_PATHS, loadKnowledge, REPO_ROOT } from "./sources";
 
-// The real help docs (these tests break when they move, which is the point),
-// with short stand-ins for the legal texts.
-const knowledge = await loadTestKnowledge();
+const URLS = { docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" };
+// The real files: these tests break when a source moves, which is the point.
+const knowledge = loadKnowledge(URLS);
 
 describe("parseMdx", () => {
   it("splits help docs on headings and keeps callout text", () => {
@@ -22,11 +25,13 @@ describe("parseMdx", () => {
     ]);
   });
 
-  it("keeps a legal text's sections whole, with their subheadings as words", () => {
-    expect(parseLegal("# Terms\n\nIntro.\n\n## 2. Our role\n\n### 2.1 Who\n\nA platform.\n\n### 2.2 What\n\nBookings.\n", "Terms").sections).toEqual([
-      { heading: "Terms", anchor: null, text: "Intro." },
-      { heading: "2. Our role", anchor: "our-role", text: "2.1 Who\n\nA platform.\n\n2.2 What\n\nBookings." },
-    ]);
+  it("reads <Section> blocks with their ids as anchors", () => {
+    const page = parseMdx(
+      `export const title = "Terms";\n\n<Lead>Short version.</Lead>\n\n<Section id="our-role" number="2" title="Our role">\n\n**2.1** We are a [platform](https://x).\n\n</Section>`,
+      "x",
+    );
+    expect(page.title).toBe("Terms");
+    expect(page.sections.at(-1)).toEqual({ heading: "2. Our role", anchor: "our-role", text: "2.1 We are a platform." });
   });
 
   it("strips tags until none are left, so nested fragments can't form a new one", () => {
@@ -45,44 +50,34 @@ describe("parseMdx", () => {
 });
 
 describe("sources", () => {
-  it("reads the four texts from the legal site, with links to the exact version", () => {
-    const links = (index: KnowledgeIndex, source: string) =>
-      index.chunks.filter((c) => c.source === source).map((c) => [c.title, c.url, c.version]);
-
+  it("gives guests only the current Terms and Privacy Policy, in English", () => {
+    const registry = readFileSync(join(REPO_ROOT, KNOWLEDGE_PATHS.legalRegistry), "utf8");
+    const versions = { terms: currentLegalVersion(registry, "terms"), privacy: currentLegalVersion(registry, "privacy") };
     expect(new Set(knowledge.guest.chunks.map((c) => c.source))).toEqual(new Set(["Terms of Service", "Privacy Policy"]));
-    expect(links(knowledge.guest, "Terms of Service")).toEqual([
-      ["Terms of Service", "https://legal.example/terms/v/2.0", "2.0"],
-      ["Terms of Service › 1. About these Terms", "https://legal.example/terms/v/2.0#about-these-terms", "2.0"],
-      ["Terms of Service › 8. Cancellations, changes and refunds", "https://legal.example/terms/v/2.0#cancellations-changes-and-refunds", "2.0"],
-    ]);
-    expect(new Set(knowledge.host.chunks.map((c) => c.source))).toEqual(
-      new Set(["Help docs", "Host Agreement", "Privacy notice for hosts"]),
-    );
-    expect(links(knowledge.host, "Privacy notice for hosts").at(-1)).toEqual([
-      "Privacy notice for hosts › 2. What we collect",
-      "https://legal.example/host-privacy/v/2.0#what-we-collect",
-      "2.0",
-    ]);
-  });
-
-  it("gives hosts the Business help docs, nothing self-hosted", () => {
-    for (const c of knowledge.host.chunks.filter((c) => c.source === "Help docs")) {
-      expect(c.url.startsWith("https://docs.example/business")).toBe(true);
+    for (const c of knowledge.guest.chunks) {
+      const slug = c.source === "Terms of Service" ? "terms" : "privacy";
+      expect(c.version).toBe(versions[slug]);
+      expect(c.url.startsWith(`https://web.example/legal/en/${slug}/v/${versions[slug]}`)).toBe(true);
+      expect(existsSync(join(REPO_ROOT, KNOWLEDGE_PATHS.guestLegal, slug, versions[slug], "en.mdx"))).toBe(true);
     }
   });
 
-  it("stops when a text is missing or can't be read", async () => {
-    const { terms: _, ...withoutTerms } = LEGAL_TEXTS;
-    const load = (fetch: typeof globalThis.fetch) => loadKnowledge("https://docs.example", { env: LEGAL_ENV, fetch });
-    await expect(load(legalSite(withoutTerms))).rejects.toThrow("terms");
-    await expect(load(legalSite({ ...LEGAL_TEXTS, privacy: "" }))).rejects.toThrow("privacy");
-  });
-
-  it("knows only the help docs on a self-hosted site: our legal texts are not its operator's", async () => {
-    const own = await loadKnowledge("https://docs.example", { env: LEGAL_ENV, fetch: legalSite(), selfHosted: true });
-    expect(own.guest.chunks).toEqual([]);
-    expect(own.guest.search("refund my booking")).toEqual([]);
-    expect(new Set(own.host.chunks.map((c) => c.source))).toEqual(new Set(["Help docs"]));
+  it("gives hosts the Business help docs, the Host Agreement they accept now and the Privacy notice for hosts, nothing self-hosted", () => {
+    expect(new Set(knowledge.host.chunks.map((c) => c.source))).toEqual(
+      new Set(["Help docs", "Host Agreement", "Privacy notice for hosts"]),
+    );
+    for (const c of knowledge.host.chunks) {
+      if (c.source === "Host Agreement") {
+        expect(c.version).toBe(HOST_AGREEMENT_VERSION);
+        expect(c.url).toBe(`https://biz.example/legal/host-agreement/v/${HOST_AGREEMENT_VERSION}`);
+      } else if (c.source === "Privacy notice for hosts") {
+        expect(c.version).toBe(HOST_PRIVACY_VERSION);
+        expect(c.url.startsWith(`https://biz.example/legal/host-privacy/v/${HOST_PRIVACY_VERSION}`)).toBe(true);
+      } else {
+        expect(c.url.startsWith("https://docs.example/business")).toBe(true);
+      }
+      expect(c.url).not.toContain("self-hosted");
+    }
   });
 
   it("leaves no MDX markup in what the model reads", () => {
@@ -98,8 +93,8 @@ describe("search", () => {
     ["host", "when do I get paid", "/business/getting-paid/when-you-get-paid"],
     ["host", "chargeback dispute", "/business/getting-paid/disputes-and-chargebacks"],
     ["host", "commission on refunds", "how-commission-works"],
-    ["guest", "how long do you keep my data", "legal.example/privacy/"],
-    ["guest", "property cancelled my booking refund", "legal.example/terms/"],
+    ["guest", "how long do you keep my data", "/legal/en/privacy/"],
+    ["guest", "property cancelled my booking refund", "/legal/en/terms/"],
   ] as const)("%s: %s → %s", (audience, query, expected) => {
     const urls = knowledge[audience].search(query).map((h) => h.chunk.url);
     expect(urls.some((u) => u.includes(expected))).toBe(true);
@@ -152,28 +147,6 @@ describe("searchHelp", () => {
     expect(result).toMatchObject({ found: false });
     if (result.found) return;
     expect(result.note).toContain("Do not answer from general knowledge");
-  });
-});
-
-describe("refreshing", () => {
-  // Every test file shares this module: leave it with texts.
-  afterEach(() => setKnowledgeForTests(knowledge));
-  const fails = async () => {
-    throw new Error("the legal site is down");
-  };
-
-  it("a failed refresh keeps the texts the bot has", async () => {
-    await refreshKnowledge(async () => knowledge);
-    await refreshKnowledge(fails);
-    expect(getKnowledge()).toBe(knowledge);
-    const newer = await loadTestKnowledge();
-    await refreshKnowledge(async () => newer);
-    expect(getKnowledge()).toBe(newer);
-  });
-
-  it("without any texts yet, a failure stops the start", async () => {
-    setKnowledgeForTests(undefined);
-    await expect(refreshKnowledge(fails)).rejects.toThrow("the legal site is down");
   });
 });
 

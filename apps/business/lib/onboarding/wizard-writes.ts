@@ -1,5 +1,4 @@
 import type { Queryable } from "@openbookings/db";
-import type { InForce } from "@openbookings/site-config/legal";
 import { isCurrentHostAgreement } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import {
   changedAgreementFields,
@@ -49,12 +48,8 @@ export async function mergeStep(
 export const LOCKED_MESSAGE = "This is in the Host Agreement you accepted, so it can't be changed here.";
 
 /** The agreement-named fields a company draft or step would change after acceptance. */
-export function lockedChanges(
-  stepData: OnboardingStepData,
-  next: Record<string, unknown>,
-  agreement: InForce | null,
-): Record<string, string> {
-  if (!isCurrentHostAgreement(stepData["legal-n-boring"]?.hostAgreement, agreement)) return {};
+export function lockedChanges(stepData: OnboardingStepData, next: Record<string, unknown>): Record<string, string> {
+  if (!isCurrentHostAgreement(stepData["legal-n-boring"]?.hostAgreement)) return {};
   const current = companyData(stepData);
   const merged = {
     legalName: String(next.legalName ?? current.legalName ?? ""),
@@ -80,12 +75,11 @@ export async function writeCompanyStep(
   userId: string,
   values: Record<string, unknown>,
   complete: boolean,
-  agreement: InForce | null,
 ): Promise<CompanyWriteResult> {
   return transaction(async (tx) => {
     const { rows } = await tx.query(`SELECT step_data FROM host_onboarding WHERE user_id = $1 FOR UPDATE`, [userId]);
     const stepData = ((rows[0] as { step_data: OnboardingStepData } | undefined)?.step_data ?? {}) as OnboardingStepData;
-    const locked = lockedChanges(stepData, values, agreement);
+    const locked = lockedChanges(stepData, values);
     if (Object.keys(locked).length > 0) return { ok: false, locked };
     await mergeStep(tx, userId, "company", values, complete);
     return { ok: true };

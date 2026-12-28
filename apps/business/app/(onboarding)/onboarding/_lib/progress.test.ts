@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AGREEMENT } from "@/lib/onboarding/example-agreement";
+import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
 import { deriveProgress, firstOpenStep, stepReachable, type OnboardingProgress } from "./progress";
 import type { OnboardingStepData } from "./step-data";
@@ -23,8 +23,8 @@ const hotel = {
 const accepted = {
   signedAt: "2026-12-01T10:00:00.000Z",
   signerIp: "203.0.113.7",
-  docId: AGREEMENT.docId,
-  version: AGREEMENT.version,
+  docId: HOST_AGREEMENT_DOC_ID,
+  version: HOST_AGREEMENT_VERSION,
   documentUrl: "/legal/host-agreement/v/x",
 };
 const oldLegal = {
@@ -39,7 +39,7 @@ const oldLocation = { streetAddress: "1 Main St", city: "Amsterdam", country: "N
 const OLD_STEPS = ["core-info-location", "core-info-text", "legal-n-boring"];
 
 const progress = (stepData: OnboardingStepData, completedSteps: string[] = [], extra = {}) =>
-  deriveProgress({ stepData, completedSteps, agreement: AGREEMENT, ...extra });
+  deriveProgress({ stepData, completedSteps, ...extra });
 
 describe("deriveProgress", () => {
   test("an empty wizard has everything open", () => {

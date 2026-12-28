@@ -17,7 +17,6 @@
     "@openbookings/mailing": "workspace:*",
     "@openbookings/messaging": "workspace:*",
     "@openbookings/pricing": "workspace:*",
-    "@openbookings/site-config": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/support": "workspace:*",
     "@sentry/bun": "11.29.0",

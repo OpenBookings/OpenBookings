@@ -1,7 +1,4 @@
-import type { InForce } from "@openbookings/site-config/legal";
-
-/** Shown when there is no text to accept: none is in force, or the legal site can't be reached. */
-export const AGREEMENT_UNAVAILABLE = "The Host Agreement can't be accepted right now. Try again in a little while.";
+import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 
 /**
  * One accepted legal document, as kept in `host_onboarding.step_data` until
@@ -30,9 +27,6 @@ export interface LegalSignatureRecord {
   legalCompanyName?: string;
 }
 
-/** A record made now: it always says which version, and where its text is. */
-export type NewAgreementRecord = LegalSignatureRecord & Required<Pick<LegalSignatureRecord, "docId" | "version" | "documentUrl">>;
-
 /** The person accepting and the company they accept for. Never taken from the browser. */
 export interface AgreementSigner {
   name: string;
@@ -47,24 +41,20 @@ export interface HostAgreementState {
   hostAgreement?: LegalSignatureRecord;
 }
 
-/**
- * Whether `record` accepts the Host Agreement version in force now. When that
- * can't be told (`current` null), any earlier acceptance counts: a legal site
- * that is down must not hold up a host who already accepted.
- */
-export function isCurrentHostAgreement(record: LegalSignatureRecord | undefined, current: InForce | null): boolean {
-  return current ? record?.docId === current.docId : !!record?.docId;
+/** Whether `record` accepts the Host Agreement version in force now. */
+export function isCurrentHostAgreement(record: LegalSignatureRecord | undefined): boolean {
+  return record?.docId === HOST_AGREEMENT_DOC_ID;
 }
 
 export type HostAgreementDecision<T extends HostAgreementState> =
   | { kind: "already-signed"; record: LegalSignatureRecord }
   | { kind: "unavailable" }
-  | { kind: "sign"; data: T; record: NewAgreementRecord };
+  | { kind: "sign"; data: T; record: LegalSignatureRecord };
 
 /**
  * What accepting the Host Agreement does to the legal step.
  *
- * - No published text (`agreement` null): nothing is recorded.
+ * - No published text (`documentUrl` null): nothing is recorded.
  * - The current version is already accepted: nothing changes. The record is
  *   final; a second click (or a second signer) must not move its date, IP or
  *   the name it was accepted under.
@@ -73,19 +63,19 @@ export type HostAgreementDecision<T extends HostAgreementState> =
  */
 export function decideHostAgreementSignature<T extends HostAgreementState>(
   legal: T,
-  input: { signer: AgreementSigner; ip: string; now: Date; agreement: InForce | null },
+  input: { signer: AgreementSigner; ip: string; now: Date; documentUrl: string | null },
 ): HostAgreementDecision<T> {
-  if (isCurrentHostAgreement(legal.hostAgreement, input.agreement)) {
+  if (isCurrentHostAgreement(legal.hostAgreement)) {
     return { kind: "already-signed", record: legal.hostAgreement! };
   }
-  if (!input.agreement) return { kind: "unavailable" };
+  if (!input.documentUrl) return { kind: "unavailable" };
 
-  const record: NewAgreementRecord = {
+  const record: LegalSignatureRecord = {
     signedAt: input.now.toISOString(),
     signerIp: input.ip,
-    docId: input.agreement.docId,
-    version: input.agreement.version,
-    documentUrl: input.agreement.url,
+    docId: HOST_AGREEMENT_DOC_ID,
+    version: HOST_AGREEMENT_VERSION,
+    documentUrl: input.documentUrl,
     signerName: input.signer.name,
     signerRole: input.signer.role,
     signerEmail: input.signer.email,

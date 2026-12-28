@@ -108,9 +108,12 @@ describe("business proxy: CSRF on /api", () => {
     }
   });
 
-  test("/legal/host-agreement needs no sign-in, like the Privacy notice for hosts", () => {
+  test("the Host Agreement needs a sign-in; the Privacy notice for hosts is public", () => {
     const matches = (path: string) => config.matcher.some((source) => pathToRegexp(source).test(path));
-    for (const path of ["/legal/host-agreement", "/legal/host-agreement/v/1.6", "/legal/host-privacy", "/legal/host-privacy/v/2026-12-12"]) {
+    for (const path of ["/legal/host-agreement", "/legal/host-agreement/v/1.6"]) {
+      expect(matches(path)).toBe(true);
+    }
+    for (const path of ["/legal/host-privacy", "/legal/host-privacy/v/2026-12-12"]) {
       expect(matches(path)).toBe(false);
     }
   });

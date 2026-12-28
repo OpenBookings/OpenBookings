@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useActionState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
@@ -265,9 +266,9 @@ export function PersonalDetailsForm({
             Only the properties you book see these details.{" "}
             <br />
             Please read our{" "}
-            <a href="/legal/en/privacy" target="_blank" rel="noopener noreferrer" className="text-foreground underline underline-offset-2">
+            <Link href="/legal/en/privacy" className="text-foreground underline underline-offset-2">
               privacy policy
-            </a>
+            </Link>
             {" "}for more information.
           </span>
         </p>

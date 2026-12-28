@@ -1,9 +1,9 @@
-import { legalUrl } from "@openbookings/site-config/legal";
-import { notFound, redirect } from "next/navigation";
+import { HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
+import { hostPrivacyMetadata, renderHostPrivacy } from "./_lib/render";
 
-// The address is a setting of the running site, not of the build.
-export const dynamic = "force-dynamic";
+export const metadata = hostPrivacyMetadata;
 
+/** The current Privacy notice for hosts. Public: no sign-in. */
 export default function HostPrivacyPage() {
-  redirect(legalUrl("host-privacy") ?? notFound());
+  return renderHostPrivacy(HOST_PRIVACY_VERSION);
 }

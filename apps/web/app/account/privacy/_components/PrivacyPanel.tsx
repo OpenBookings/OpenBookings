@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useState } from "react";
+import Link from "next/link";
 import { Cookie, Download, ShieldCheck, Star, Trash2 } from "lucide-react";
 import posthog from "posthog-js";
 import { toast } from "sonner";
@@ -30,9 +31,9 @@ function CookiePreferences() {
       footnote={
         <>
           What each cookie does is in the{" "}
-          <a href="/legal/en/privacy#cookies" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
+          <Link href="/legal/en/privacy#cookies" className="underline underline-offset-2 hover:text-foreground">
             privacy policy
-          </a>
+          </Link>
           .
         </>
       }

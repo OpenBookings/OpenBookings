@@ -1,7 +1,6 @@
 import type { PoolClient } from "pg";
 import type { Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
-import type { InForce } from "@openbookings/site-config/legal";
 import { CONNECT_OWNER_METADATA_KEY, type retrieveConnectAccount } from "@openbookings/stripe";
 import { completionBlocker, completionPrecheck, type CompletionBlocker } from "@/lib/onboarding-completion";
 import {
@@ -25,8 +24,6 @@ export type CompleteOnboardingDeps = {
   /** Runs `fn` in one transaction. */
   transaction: <T>(fn: (client: PoolClient) => Promise<T>) => Promise<T>;
   retrieveAccount: typeof retrieveConnectAccount;
-  /** The Host Agreement in force, or null when that can't be told. */
-  agreement: InForce | null;
 };
 
 export type CompleteOnboardingResult =
@@ -124,7 +121,7 @@ export async function completeOnboardingFor(
   }
 
   // A first look, so a host who isn't done hears why without a transaction.
-  const early = checkAnswers(stepData, row.completed_steps, detailsSubmitted, deps.agreement);
+  const early = checkAnswers(stepData, row.completed_steps, detailsSubmitted);
   if (!early.ok) return early;
 
   const outcome = await deps.transaction(async (client): Promise<CompleteOnboardingResult> => {
@@ -147,7 +144,7 @@ export async function completeOnboardingFor(
     const stepData = locked.step_data ?? {};
     // The account Stripe vouched for above must still be the wizard's.
     if ((stepData.stripe_account_id ?? null) !== stripeAccountId) return { ok: false, reason: "payments" };
-    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted, deps.agreement);
+    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted);
     if (!answers.ok) return answers;
     const { company, legal, agreement } = answers;
 
@@ -221,13 +218,8 @@ export async function completeOnboardingFor(
  * done (Stripe's part as `detailsSubmitted` says), both forms valid, the
  * current Host Agreement accepted.
  */
-function checkAnswers(
-  stepData: OnboardingStepData,
-  completedSteps: string[],
-  detailsSubmitted: boolean,
-  inForce: InForce | null,
-) {
-  const progress = deriveProgress({ stepData, completedSteps, detailsSubmitted, agreement: inForce });
+function checkAnswers(stepData: OnboardingStepData, completedSteps: string[], detailsSubmitted: boolean) {
+  const progress = deriveProgress({ stepData, completedSteps, detailsSubmitted });
   const blocker = completionBlocker(progress);
   if (blocker) return { ok: false as const, reason: blocker };
 
@@ -235,6 +227,6 @@ function checkAnswers(
   if (!company.ok || !validateStep("hotel", hotelData(stepData)).ok) return { ok: false as const, reason: "company" as const };
   const legal = stepData["legal-n-boring"] ?? {};
   const agreement = legal.hostAgreement!;
-  if (!isCurrentHostAgreement(agreement, inForce)) return { ok: false as const, reason: "agreement" as const };
+  if (!isCurrentHostAgreement(agreement)) return { ok: false as const, reason: "agreement" as const };
   return { ok: true as const, company: company.data, legal, agreement };
 }

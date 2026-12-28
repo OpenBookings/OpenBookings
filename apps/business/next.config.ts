@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import path from "path";
 import { withSentryConfig } from "@sentry/nextjs/config";
+import createMDX from "@next/mdx";
 import { DEVICE_SIZES, IMAGE_QUALITIES, IMAGE_SIZES } from "@openbookings/images";
 
 // `eval` is only needed by the dev-time React Refresh runtime, and the
@@ -21,11 +22,6 @@ const CHATWOOT_CONNECT = chatwootOrigin ? ` ${chatwootOrigin.replace(/^http/, "w
 // Cloudflare Turnstile on the sign-in form: a script, and an iframe for the challenge.
 const TURNSTILE_SRC = "https://challenges.cloudflare.com";
 
-// The Host Agreement is shown in a frame from the legal site.
-const LEGAL_FRAME = process.env.NEXT_PUBLIC_LEGAL_SITE_URL
-  ? ` ${new URL(process.env.NEXT_PUBLIC_LEGAL_SITE_URL).origin}`
-  : "";
-
 // The R2 host in connect-src is wildcarded over its first label because the
 // S3 SDK signs virtual-hosted-style URLs, so browser uploads go to
 // `<bucket>.<account>.eu.r2.cloudflarestorage.com`, not to the bare R2_ENDPOINT
@@ -45,11 +41,11 @@ const ContentSecurityPolicy = `
   base-uri 'self';
   form-action 'self';
   upgrade-insecure-requests; block-all-mixed-content;
-  frame-src 'self' https://connect-js.stripe.com https://js.stripe.com ${TURNSTILE_SRC}${LEGAL_FRAME};
+  frame-src 'self' https://connect-js.stripe.com https://js.stripe.com ${TURNSTILE_SRC};
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/site-config", "@openbookings/support", "@openbookings/turnstile"],
+  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/support", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 
@@ -105,6 +101,15 @@ const nextConfig: NextConfig = {
 
   async headers() {
     return [
+      // Host-only legal texts: kept out of search engines and shared caches
+      // even if a response ever escaped the sign-in check.
+      {
+        source: "/legal/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
       {
         source: "/(.*)",
         headers: [
@@ -137,7 +142,17 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSentryConfig(nextConfig, {
+// The Host Agreement lives in `content/legal` as MDX, imported by the
+// `/legal/host-agreement` routes. Set up as in apps/web: only the `.mdx`
+// loader is registered (pages stay .tsx), and `remark-gfm` is named as a
+// string because Turbopack serialises the MDX config to its Rust side.
+const withMDX = createMDX({
+  options: {
+    remarkPlugins: [["remark-gfm", {}]],
+  },
+});
+
+export default withSentryConfig(withMDX(nextConfig), {
   org: "openbookings",
   project: "openbookings-business",
   authToken: process.env.SENTRY_AUTH_TOKEN,

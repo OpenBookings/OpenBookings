@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { ChatFn, ChatResponse } from "../agent/loop";
 import { HOST_SYSTEM_PROMPT } from "../host/prompt";
-import { loadTestKnowledge } from "../testing/legal";
+import { loadKnowledge } from "../knowledge/sources";
 import { HOST_BEHAVIOUR_SET, type BehaviourCase } from "./behaviour-set";
 import { gradeCase, promptFingerprints, runCase } from "./behaviour";
 
@@ -9,7 +9,7 @@ import { gradeCase, promptFingerprints, runCase } from "./behaviour";
 // grading itself with scripted model answers, so a check that can never fail
 // (or always fails) is caught here and not in a live run.
 
-const knowledge = (await loadTestKnowledge()).host;
+const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" }).host;
 
 function scripted(responses: ChatResponse[]): ChatFn {
   const remaining = [...responses];
