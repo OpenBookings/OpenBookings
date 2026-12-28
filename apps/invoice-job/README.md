@@ -2,8 +2,9 @@
 
 The monthly commission-invoice job.
 A Bun CLI that runs **one step per invocation** and exits. It wires the database, Stripe, VIES, R2,
-Lettermint, Slack and Sentry into the steps in `@openbookings/billing`. In production it runs as a
-Scaleway Serverless Job.
+Lettermint, Slack and Sentry into the steps in `@openbookings/billing`. In production it runs by hand,
+one step at a time, from `self-host/`: `docker compose run --rm invoice-job --step=<step>`. Its settings are in
+`self-host/env/invoice-job.env`, its files end up in `self-host/out/`.
 
 ```
 INVOICE_DB_ENV=production|test bun run apps/invoice-job/src/main.ts --step=<step> [options]
@@ -73,7 +74,7 @@ INVOICE_DB_ENV=production|test bun run apps/invoice-job/src/main.ts --step=<step
 
 Hard deadline: **everything issued by the 15th** of the month after the period.
 
-1. **1st, 06:00 Amsterdam:** the Scaleway cron runs `--step=draft` for last month. The run report arrives by
+1. **1st, 06:00 Amsterdam:** run `--step=draft` for last month. The run report arrives by
    email (and Slack): reconciliation status, drafts by VAT treatment, blocked hosts and why, VAT rounding
    differences.
 2. **Review the report.**
@@ -95,9 +96,6 @@ Hard deadline: **everything issued by the 15th** of the month after the period.
 **Each quarter:** `INVOICE_DB_ENV=production bun run apps/invoice-job/src/main.ts --step=report --quarter=2026Q4`, locally against production (read-only; the live key and `INVOICE_DB_ENV=production` go together), for the VAT
 return, the ICP listing and DAC7. The CSVs land in `out/`.
 
-To run a step by hand in production, use the Scaleway console: *Run job* with contextual options, args
-`--step=issue` (or `--step=deliver`, …). The definition's environment and secrets apply (including `INVOICE_DB_ENV=production`).
-
 ## Rollout order
 
 From the spec; do these in order.
@@ -113,27 +111,9 @@ From the spec; do these in order.
    `/api/stripe/platform-webhook` on `apps/business` for `application_fee.created` and
    `application_fee.refunded` only, and set its signing secret as `STRIPE_PLATFORM_WEBHOOK_SECRET` on
    `apps/business`. New fee events now land in the ledger against complete billing profiles.
-4. **Historical backfill, then the cron.** Dry-run it from the first month with fees:
+4. **Historical backfill.** Dry-run it from the first month with fees:
    `--step=backfill --from=YYYY-MM --dry-run`. Review every month's line (and blockers). Run it for real
-   without `--dry-run`. Only then enable the Scaleway cron below.
-
-## Scaleway Serverless Job
-
-- **Image:** `rg.nl-ams.scw.cloud/namespace-distracted-saha/openbookings-invoice-job:main`, built and pushed
-  by CI (`build-invoice-job` in `.github/workflows/ci.yml`) on every push to `main` that touches the job or a
-  package. CI never rolls anything: the job definition points at the `main` tag.
-- **Region:** `nl-ams`.
-- **Startup command:** leave empty (the image's entrypoint is `bun run apps/invoice-job/src/main.ts`).
-- **Arguments:** `--step=draft`.
-- **Cron:** `0 6 1 * *`, time zone `Europe/Amsterdam`.
-- **Environment:** every variable above. Put the secrets (`DATABASE_URL`, `STRIPE_SECRET_KEY`,
-  `R2_SECRET_ACCESS_KEY`, `LETTERMINT_PROJECT_TOKEN`, `SLACK_WEBHOOK_URL`, `SENTRY_DSN`) in Secret
-  Manager and reference them. Set `INVOICE_DB_ENV=production` with the live key.
-- **Resources:** 1 vCPU and 1 GB are plenty; give it a timeout of 30 minutes (VIES retries back off up to
-  21 s per host).
-- Exit codes `1` and `2` both show as a failed run in Scaleway, on purpose: either needs a look.
-- **Sentry:** the draft step checks in to the cron monitor `invoice-draft` (same schedule and time zone), so a
-  missed or failed 1st-of-the-month run alerts.
+   without `--dry-run`.
 
 ## Development
 

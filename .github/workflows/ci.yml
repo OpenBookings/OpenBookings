@@ -60,7 +60,7 @@ on:
         type: boolean
         default: false
       release:
-        description: Push the ticked images and roll production to them (main only, needs approval)
+        description: Push the ticked images and release them (main only, needs approval)
         type: boolean
         default: false
 
@@ -141,6 +141,9 @@ jobs:
       - run: bun .github/scripts/check-app-boundaries.ts
       # The script's own tests: .github/scripts is outside every turbo package.
       - run: bun test ./.github/scripts/check-app-boundaries.test.ts
+
+      # Always: these compare self-host/ with files of other packages (settings, docs, scripts), which --affected misses.
+      - run: bun test ./self-host
 
       # Unused, missing or unresolved dependencies across the whole repo
       # (~2 s, so not limited to --affected). Config in knip.json.
@@ -346,7 +349,7 @@ jobs:
   # SHA. In the queue and on a push (where the build jobs reuse what the queue
   # pushed), and on a manual run only with `release`. A queue image whose
   # commit never reaches main is pruned a day later (prune-registry.sh).
-  # `publish` = roll production to them. Always on a push to main, never in
+  # `publish` = release them. Always on a push to main, never in
   # the queue, and on a manual run only with `release`. `migrate` = apply
   # pending migrations to production: on a push when a migration file
   # changed, on a manual run only with `migrate`.
@@ -412,8 +415,8 @@ jobs:
       # What Turborepo cannot see. ci.yml and .github/scripts are in every app
       # filter. ci.yml defines the build args, so changing it changes what
       # lands in the image. The scripts are not a build input at all -- but
-      # rolling is gated on an image having been rebuilt, so without this a fix
-      # to roll-container.sh or check-release.sh can never reach production.
+      # releasing is gated on an image having been rebuilt, so without this a fix
+      # to set-live.sh can never reach production.
       # Both omissions orphan a correction until some unrelated commit happens
       # to trigger a rebuild. The root package.json and turbo.json change how
       # every workspace builds. The app's own folder is listed too, so a
@@ -467,7 +470,7 @@ jobs:
       # A manual release or migration from a branch is refused here rather
       # than left to the production environment's branch policy: by then the
       # build jobs would already have pushed the branch's images under the
-      # `main` tag, which the invoice job runs from.
+      # `main` tag.
       - name: Decide what to run
         id: pick
         env:
@@ -545,10 +548,12 @@ jobs:
             echo "publish=$publish"
           } | tee -a "$GITHUB_OUTPUT"
 
+  # Built on ARM, for ARM: that is what the server is (set-live.sh refuses
+  # anything else). An Intel server later needs a second build per image.
   build-web:
     needs: detect
     if: needs.detect.outputs.web == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -617,7 +622,7 @@ jobs:
   build-business:
     needs: detect
     if: needs.detect.outputs.business == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -685,7 +690,7 @@ jobs:
   build-docs:
     needs: detect
     if: needs.detect.outputs.docs == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -723,7 +728,7 @@ jobs:
   build-admin:
     needs: detect
     if: needs.detect.outputs.admin == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -766,7 +771,7 @@ jobs:
   build-support:
     needs: detect
     if: needs.detect.outputs.support == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -816,13 +821,11 @@ jobs:
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:${{ github.sha }}
             ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-support:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
 
-  # The SiteMinder channel-manager app. Built and pushed, not rolled: there is
-  # no Serverless Container for it yet. It is in release `needs:` only so a
-  # failed build blocks a release, as for support and invoice-job.
+  # The SiteMinder channel-manager app.
   build-siteminder:
     needs: detect
     if: needs.detect.outputs.siteminder == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -857,14 +860,11 @@ jobs:
             ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-siteminder:${{ github.sha }}
             ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-siteminder:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
 
-  # The monthly commission-invoice job. A Scaleway Serverless Job, not a
-  # container: built and pushed here, never rolled. The job definition points
-  # at the `main` tag, so each run picks up the latest image (see
-  # apps/invoice-job/README.md).
+  # The monthly commission-invoice job, run by hand (see apps/invoice-job/README.md).
   build-invoice-job:
     needs: detect
     if: needs.detect.outputs.invoice-job == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -907,7 +907,7 @@ jobs:
     # ticked, and a failure stops the release like a failed build does.
     # `!failure()` stops a release when any build failed; `!cancelled()` still
     # lets *skipped* jobs through, which is the normal case -- an app whose
-    # paths did not change has no new image and simply is not rolled.
+    # paths did not change has no new image and simply keeps its `live`.
     if: >-
       ${{ needs.detect.result == 'success'
       && (needs.detect.outputs.publish == 'true' || needs.detect.outputs.migrate == 'true')
@@ -915,7 +915,7 @@ jobs:
     runs-on: ubuntu-latest
     # The single gate for the whole release: a required reviewer, and a
     # deployment branch policy limiting this environment to `main`. Asked once
-    # -- which is why migrations and container rolls are one job, not several.
+    # -- which is why migrations and moving `live` are one job, not several.
     #
     # Every secret below is repo-scoped, not environment-scoped -- the
     # environment's protection is the required reviewer and the main-only
@@ -934,9 +934,7 @@ jobs:
       SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
       SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
       SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
-      # The CLI refuses every `container` call without this, even though the
-      # container is addressed by id and the project is already set:
-      # "organization ID is required".
+      # The CLI refuses calls without this: "organization ID is required".
       SCW_DEFAULT_ORGANIZATION_ID: ${{ secrets.SCW_DEFAULT_ORGANIZATION_ID }}
       # Match the registry's region unless told otherwise.
       SCW_DEFAULT_REGION: ${{ vars.SCW_REGION || 'nl-ams' }}
@@ -948,7 +946,7 @@ jobs:
           # tags: the release version and "every merge since the last release".
           fetch-depth: 0
 
-      # ---- Migrations, before any container moves ----------------------------
+      # ---- Migrations, before `live` moves ------------------------------------
       #
       # A canary (and any rollback) means two code versions share one database,
       # so every migration must be backward-compatible -- expand/contract, never
@@ -973,7 +971,7 @@ jobs:
           DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
         run: bun run db:migrate:ci
 
-      # ---- Containers --------------------------------------------------------
+      # ---- Images ------------------------------------------------------------
 
       - name: Install the Scaleway CLI
         if: needs.detect.outputs.publish == 'true'
@@ -988,84 +986,31 @@ jobs:
           chmod +x /tmp/scw
           sudo mv /tmp/scw /usr/local/bin/scw
 
-      # support-bot is built and pushed above but deliberately not rolled:
-      # there is no support-bot Serverless Container, so there is nothing to
-      # point at an image. Because `packages/**` is in the support paths
-      # filter, leaving it here would fail nearly every release on a missing
-      # SCW_CONTAINER_ID_SUPPORT. Add the roll back when the container exists.
-      - name: Roll the containers whose images were rebuilt
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.detect.outputs.publish == 'true'
+        with:
+          registry: ${{ env.SCW_REGISTRY }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+
+      # The server takes these over with self-host/update.sh, run by hand. An
+      # app that was not rebuilt keeps the `live` it has.
+      - name: Point live at the images that were rebuilt
         if: needs.detect.outputs.publish == 'true'
         env:
           IMAGE_BASE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}
-          WEB_BUILT: ${{ needs.detect.outputs.web }}
-          BUSINESS_BUILT: ${{ needs.detect.outputs.business }}
-          DOCS_BUILT: ${{ needs.detect.outputs.docs }}
-          ADMIN_BUILT: ${{ needs.detect.outputs.admin }}
-          WEB_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_WEB }}
-          BUSINESS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_BUSINESS }}
-          DOCS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_DOCS }}
-          ADMIN_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_ADMIN }}
+          BUILT: ${{ toJSON(needs.detect.outputs) }}
         run: |
           set -euo pipefail
-
-          roll_if_built() {
-            local app="$1" built="$2" container_id="$3"
-
-            if [ "$built" != "true" ]; then
-              echo "${app}: unchanged, nothing to roll"
-              return 0
-            fi
-
-            if [ -z "$container_id" ] && [ "$app" = "admin" ]; then
-              # The admin container may not exist yet: warn and skip, so a
-              # release is not red for want of it.
-              echo "::warning::admin image built but SCW_CONTAINER_ID_ADMIN is not set; not rolled"
-              return 0
-            fi
-
-            if [ -z "$container_id" ]; then
-              local var_name
-              var_name="SCW_CONTAINER_ID_$(echo "$app" | tr '[:lower:]' '[:upper:]')"
-              echo "::error::${app} was rebuilt but repository variable ${var_name} is not set"
-              return 1
-            fi
-
-            .github/scripts/roll-container.sh \
-              "$container_id" \
-              "${IMAGE_BASE}/openbookings-${app}:${GITHUB_SHA}"
-          }
-
-          roll_if_built web      "$WEB_BUILT"      "$WEB_CONTAINER_ID"
-          roll_if_built business "$BUSINESS_BUILT" "$BUSINESS_CONTAINER_ID"
-          roll_if_built docs     "$DOCS_BUILT"     "$DOCS_CONTAINER_ID"
-          roll_if_built admin    "$ADMIN_BUILT"    "$ADMIN_CONTAINER_ID"
-
-          if [ "$WEB_BUILT" = "true" ] || [ "$BUSINESS_BUILT" = "true" ] || [ "$DOCS_BUILT" = "true" ] || [ "$ADMIN_BUILT" = "true" ]; then
-            echo "Released ${GITHUB_SHA}"
-          else
+          apps="$(jq -r 'to_entries[]
+            | select(.value == "true" and (.key | IN("web", "business", "docs", "admin", "support", "siteminder", "invoice-job")))
+            | .key' <<< "$BUILT")"
+          if [ -z "$apps" ]; then
             echo "Nothing to release: no app image was rebuilt for ${GITHUB_SHA}"
+            exit 0
           fi
-
-      # Rolling to `ready` only proves Scaleway accepted the image. This proves
-      # the thing actually answering openbookings.co is running this commit.
-      # Only web is probed here. Business now takes the NEXT_PUBLIC_RELEASE_SHA
-      # build arg and reports it from /api/health too, so it could be probed the
-      # same way; docs and support-bot still cannot. Adding that step gates a
-      # business release on the probe, so it is a deliberate choice, not a
-      # consequence of this build arg existing.
-      - name: Confirm web is serving this commit
-        if: needs.detect.outputs.publish == 'true' && needs.detect.outputs.web == 'true'
-        env:
-          OB_PROBE_TOKEN: ${{ secrets.OB_PROBE_TOKEN }}
-        run: .github/scripts/check-release.sh openbookings.co "$GITHUB_SHA"
-
-      # The admin console sits behind Cloudflare Access, so there is no
-      # check-release.sh probe for it: a request from here would only meet
-      # Access's login. Log what was rolled so the run shows which revision the
-      # container was pointed at.
-      - name: Log the admin revision
-        if: needs.detect.outputs.publish == 'true' && needs.detect.outputs.admin == 'true' && vars.SCW_CONTAINER_ID_ADMIN != ''
-        run: echo "Rolled the admin console to ${GITHUB_SHA} (openbookings-admin:${GITHUB_SHA}); not probed, it is behind Cloudflare Access."
+          # shellcheck disable=SC2086 # one argument per app
+          .github/scripts/set-live.sh "$GITHUB_SHA" $apps
 
       # ---- Release notes -----------------------------------------------------
       #
@@ -1074,10 +1019,10 @@ jobs:
       # last release (see apps/docs/lib/release-notes.ts). The docs site shows
       # it within CHANGELOG_REVALIDATE_SECONDS, without a rebuild.
       #
-      # After the roll and the probe, so a release that did not hold is never
-      # announced. continue-on-error for the same reason as the prune below:
-      # production is already on this commit, and pull requests left out by a
-      # failed publish are picked up by the next release.
+      # After `live` moved, so a release that failed is never announced.
+      # continue-on-error for the same reason as the prune below: `live` is
+      # already on this commit, and pull requests left out by a failed publish
+      # are picked up by the next release.
       - name: Publish the release notes
         if: needs.detect.outputs.publish == 'true'
         continue-on-error: true
@@ -1092,16 +1037,14 @@ jobs:
 
       # ---- Registry ----------------------------------------------------------
       #
-      # Last, and only after the release held: pruning before the roll could
-      # delete the image a failed release needs to fall back to. Every app is
-      # pruned every time, not just the rebuilt ones -- it is idempotent, and
-      # it is the only thing that ever cleans up support, which is pushed but
-      # never rolled.
+      # Last: pruning before `live` moved could delete the image a failed
+      # release needs to fall back to. Every app is pruned every time, not just
+      # the rebuilt ones: it is idempotent.
       #
       # This bounds rollback.yml to the SHAs kept here. See prune-registry.sh
       # for what is exempt.
       #
-      # continue-on-error because production is already on the new commit by
+      # continue-on-error because `live` is already on the new commit by
       # now: a failed delete should show up as an annotation, not turn a good
       # release red and invite a rollback nobody needs.
       - name: Prune old images from the registry
@@ -1113,21 +1056,13 @@ jobs:
           # So "the newest 3" are releases on main, not merge-queue builds of
           # commits that never landed (see prune-registry.sh).
           ORPHAN_MIN_AGE_HOURS: 24
-          WEB_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_WEB }}
-          BUSINESS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_BUSINESS }}
-          DOCS_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_DOCS }}
-          ADMIN_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID_ADMIN }}
         run: |
           set -uo pipefail
           MAIN_SHAS="$(git rev-list --first-parent -n 200 "$GITHUB_SHA" | tr '\n' ' ')"
           export MAIN_SHAS
 
           failed=0
-          .github/scripts/prune-registry.sh openbookings-web      "$WEB_CONTAINER_ID"      || failed=1
-          .github/scripts/prune-registry.sh openbookings-business "$BUSINESS_CONTAINER_ID" || failed=1
-          .github/scripts/prune-registry.sh openbookings-docs     "$DOCS_CONTAINER_ID"     || failed=1
-          .github/scripts/prune-registry.sh openbookings-admin    "$ADMIN_CONTAINER_ID"    || failed=1
-          .github/scripts/prune-registry.sh openbookings-support                           || failed=1
-          .github/scripts/prune-registry.sh openbookings-siteminder                        || failed=1
-          .github/scripts/prune-registry.sh openbookings-invoice-job                       || failed=1
+          for app in web business docs admin support siteminder invoice-job; do
+            .github/scripts/prune-registry.sh "openbookings-${app}" || failed=1
+          done
           exit "$failed"

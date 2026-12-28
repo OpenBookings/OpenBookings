@@ -14,8 +14,8 @@
 # because #276 happened to touch packages/db.)
 #
 # The release job publishes a GitHub Release, tagged with the release version
-# (release-version.sh), on the commit it released -- after the roll and the
-# probe, so only a release that held is tagged. The newest such tag on main's
+# (release-version.sh), on the commit it released -- after `live` moved, so
+# only a release that held is tagged. The newest such tag on main's
 # first-parent line before <head> is therefore what production runs. A release
 # whose publish failed leaves no tag: the next push is then measured from the
 # release before it, which rolls more than needed, never less.

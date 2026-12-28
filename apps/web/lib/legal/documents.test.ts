@@ -14,18 +14,19 @@ import { MASKED_TEXT, MODERATION_DEADLINE_HOURS, MODERATION_RECORD_RETENTION_MON
 import { MAX_RECENT_SEARCHES, RECENT_SEARCH_DAYS } from "@/lib/search/recent-searches";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_LOCALES } from "./documents";
 
-const CURRENT = "2026-12-27";
+const CURRENT = "2026-12-29";
 const DIR = join(import.meta.dir, "../../content/legal/privacy");
 const read = (version: string, locale: string) =>
   readFileSync(join(DIR, version, `${locale}.mdx`), "utf8");
 const sectionIds = (source: string) =>
   [...source.matchAll(/<Section id="([^"]+)"/g)].map((m) => m[1]);
 
-// Regions as confirmed for the 2026-10-02 version, per language.
+// Regions as confirmed for the 2026-10-02 version, per language. Who hosts the
+// apps, and where, is open since they left Scaleway: fill it in before real guests come.
 const REGIONS: Record<(typeof LEGAL_LOCALES)[number], Record<string, string>> = {
-  en: { Neon: "EU (Frankfurt)", Scaleway: "EU (Amsterdam)", MapTiler: "EU (France and Ireland)", Sentry: "EU (Germany)" },
-  nl: { Neon: "EU (Frankfurt)", Scaleway: "EU (Amsterdam)", MapTiler: "EU (Frankrijk en Ierland)", Sentry: "EU (Duitsland)" },
-  fr: { Neon: "UE (Francfort)", Scaleway: "UE (Amsterdam)", MapTiler: "UE (France et Irlande)", Sentry: "UE (Allemagne)" },
+  en: { Neon: "EU (Frankfurt)", "[HOSTING]": "[HOSTING LOCATION]", MapTiler: "EU (France and Ireland)", Sentry: "EU (Germany)" },
+  nl: { Neon: "EU (Frankfurt)", "[HOSTING]": "[HOSTING LOCATION]", MapTiler: "EU (Frankrijk en Ierland)", Sentry: "EU (Duitsland)" },
+  fr: { Neon: "UE (Francfort)", "[HOSTING]": "[HOSTING LOCATION]", MapTiler: "UE (France et Irlande)", Sentry: "UE (Allemagne)" },
 };
 
 describe("privacy policy registry", () => {
@@ -54,6 +55,7 @@ describe("privacy policy registry", () => {
     expect(getVersion(doc, "2026-12-20")).toBeDefined();
     expect(getVersion(doc, "2026-12-21")).toBeDefined();
     expect(getVersion(doc, "2026-12-23")).toBeDefined();
+    expect(getVersion(doc, "2026-12-27")).toBeDefined();
   });
 
   test("only English is marked translated", () => {
@@ -69,7 +71,7 @@ describe("current privacy policy content", () => {
     test(`${locale}: names the real vendors`, () => {
       const source = read(CURRENT, locale);
       for (const vendor of [
-        "Neon", "Scaleway", "Algolia", "MapTiler", "Lettermint", "PostHog", "Sentry", "Cloudflare", "Stripe",
+        "Neon", "[HOSTING]", "Algolia", "MapTiler", "Lettermint", "PostHog", "Sentry", "Cloudflare", "Stripe",
         // Reviews cache and support task queue; support inbox; support assistant.
         "Upstash", "Chatwoot", "Mistral",
       ]) {
@@ -80,7 +82,7 @@ describe("current privacy policy content", () => {
     test(`${locale}: does not name vendors that get no guest data`, () => {
       const source = read(CURRENT, locale);
       // Whole words, any case: "Cartographie" is not CartoDB, "CARTO" is.
-      for (const absent of ["Google Cloud", "Tirreno", "Carto", "CartoDB", "Dicebear", "Microsoft"]) {
+      for (const absent of ["Scaleway", "Google Cloud", "Tirreno", "Carto", "CartoDB", "Dicebear", "Microsoft"]) {
         expect(source).not.toMatch(new RegExp(`\\b${absent}\\b`, "i"));
       }
     });
@@ -287,9 +289,17 @@ describe("current privacy policy content", () => {
       expect(source).toMatch(/Lettermint keeps its own record, also after you delete your account|Lettermint houdt een eigen registratie bij, ook nadat u uw account heeft verwijderd|Lettermint conserve son propre enregistrement, même après la suppression de votre compte/);
     });
 
-    test(`${locale}: nothing but the addresses we can't email changed from 2026-12-23`, () => {
-      const before = read("2026-12-23", locale).split("\n");
+    test(`${locale}: nothing but the hosting changed from 2026-12-27`, () => {
+      const before = read("2026-12-27", locale).split("\n");
       const now = read(CURRENT, locale).split("\n");
+      expect(now).toHaveLength(before.length);
+      // The provider's row, where secrets are kept, and who hosts.
+      expect(now.filter((line, i) => line !== before[i])).toHaveLength(3);
+    });
+
+    test(`${locale}: nothing but the addresses we can't email changed from 2026-12-23 to 2026-12-27`, () => {
+      const before = read("2026-12-23", locale).split("\n");
+      const now = read("2026-12-27", locale).split("\n");
       const added = now.filter((l) => l !== "" && !before.includes(l));
       const removed = before.filter((l) => !now.includes(l));
       // The paragraph, its legal basis (rewritten in place) and the retention row.

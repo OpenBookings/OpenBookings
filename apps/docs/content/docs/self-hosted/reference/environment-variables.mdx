@@ -119,7 +119,7 @@ I = invoice job, R = root scripts. The SiteMinder app has [its own section](#sit
 | `ADMIN_DEV_EMAIL` | A | no | Development only (with `ADMIN_SUPER_MODE`): the email the console treats as the signed-in staff member. Default `dev@localhost`. No staff lookup happens in this mode. |
 | `CF_ACCESS_TEAM_DOMAIN` | A | in production | Your Cloudflare Zero Trust team domain, e.g. `yourteam.cloudflareaccess.com`. The console fetches Access's signing keys from it. Unset in production (with `CF_ACCESS_AUD`): every request gets `503 Admin is not configured`. |
 | `CF_ACCESS_AUD` | A | in production | The Access application's AUD tag. A request whose Access token is missing, invalid or for another application gets `403`. |
-| `TUNNEL_TOKEN` | A | in production | The Cloudflare Tunnel's token. When set, the image starts `cloudflared` next to the server; unset, only the server starts (local `docker run`). |
+| `TUNNEL_TOKEN` | A | no | The Cloudflare Tunnel's token, when the console has a tunnel of its own (not with [Docker Compose](/self-hosted/how-to/run-with-docker-compose)). When set, the image starts `cloudflared` next to the server; unset, only the server starts (local `docker run`). |
 | `ADMIN_DATABASE_URL_READ` | A | no | A login user acting as `ob_admin_read` (SELECT only). Every admin page reads through it. Unset (with `_WRITE` unset too): `DATABASE_URL`. |
 | `ADMIN_DATABASE_URL_WRITE` | A | no | A login user acting as `ob_admin_write`, for admin actions only. Unset while `_READ` is set: the console is read-only. Set alone: refused. |
 | `ADMIN_TOTP_KEY` | A | for step-up | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts authenticator-app secrets at rest. Changing it makes every enrolled authenticator app unusable. |

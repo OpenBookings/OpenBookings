@@ -6,6 +6,7 @@
     "take-a-test-payment",
     "add-a-migration",
     "refresh-the-schema-snapshot",
+    "run-with-docker-compose",
     "build-the-production-images",
     "run-the-admin-console",
     "schedule-the-background-jobs",

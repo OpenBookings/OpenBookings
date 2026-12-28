@@ -112,8 +112,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.10 states what the code does", () => {
-  const body = text("1.10");
+describe("Host Agreement 1.11 states what the code does", () => {
+  const body = text("1.11");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -309,8 +309,8 @@ describe("Host Agreement 1.10 states what the code does", () => {
   });
 });
 
-describe("Host Agreement 1.10 keeps the onboarding of 1.8", () => {
-  const body = text("1.10");
+describe("Host Agreement 1.11 keeps the onboarding of 1.8", () => {
+  const body = text("1.11");
   const clause = (from: string, to: string) => body.slice(body.indexOf(from), body.indexOf(to));
   const onboarding = clause("### 2.2", "### 2.3");
   const taxes = clause("### 4.6", "### 4.7");
@@ -318,7 +318,11 @@ describe("Host Agreement 1.10 keeps the onboarding of 1.8", () => {
   const providers = clause("### A.4", "### A.5");
 
   test("is the version hosts accept now", () => {
-    expect(HOST_AGREEMENT_VERSION).toBe("1.10");
+    expect(HOST_AGREEMENT_VERSION).toBe("1.11");
+  });
+
+  test("only who hosts the apps changed from 1.10", () => {
+    expect(body.replace("[HOSTING] (hosting)", "Scaleway (hosting)")).toBe(text("1.10"));
   });
 
   test("2.2: the portal opens once Stripe has the details; going live needs a connected account (completeOnboarding, goLiveBlockers)", () => {
