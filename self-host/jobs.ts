@@ -41,6 +41,9 @@ export function due(now: Date, done: Map<string, number>, running: Set<string>, 
   );
 }
 
+/** A daily job that failed runs again an hour later; the others come round soon enough. */
+export const retryInMs = (job: Job, status: number) => (job.at && status >= 500 ? 60 * 60_000 : null);
+
 if (import.meta.main) {
   const secret = process.env.CRON_SECRET;
   if (!secret) {
@@ -64,6 +67,9 @@ if (import.meta.main) {
         signal: AbortSignal.timeout(10 * 60_000),
       });
       log(`${response.status} ${(await response.text()).slice(0, 300)}`);
+      const wait = retryInMs(job, response.status);
+      // Unless the next day's run came first.
+      if (wait) setTimeout(() => done.get(job.path) === thisSlot && done.delete(job.path), wait);
     } catch (error) {
       // The app wasn't there, so nothing ran: try again. After a timeout it may have run.
       if ((error as Error).name !== "TimeoutError") done.delete(job.path);

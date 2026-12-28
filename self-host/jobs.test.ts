@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { due, JOBS, type Job, slot } from "./jobs";
+import { due, JOBS, type Job, retryInMs, slot } from "./jobs";
 
 const at = (time: string) => new Date(`2026-12-28T${time}:00Z`);
 const daily: Job = { url: "BUSINESS_URL", path: "/daily", at: "03:00" };
@@ -37,6 +37,13 @@ describe("a daily job", () => {
     expect(pick([daily], at("09:01"), done)).toEqual([]);
     expect(pick([daily], at("23:59"), done)).toEqual([]);
   });
+});
+
+test("only a daily job that failed is tried again, an hour later", () => {
+  expect(retryInMs(daily, 503)).toBe(3_600_000);
+  expect(retryInMs(daily, 200)).toBeNull();
+  expect(retryInMs(daily, 401)).toBeNull();
+  expect(retryInMs(quarterly, 500)).toBeNull();
 });
 
 test("an interval job runs once per interval", () => {
