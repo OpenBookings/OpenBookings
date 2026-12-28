@@ -571,6 +571,15 @@
         "react": "^19",
       },
     },
+    "self-host": {
+      "name": "@openbookings/self-host",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@openbookings/config": "workspace:*",
+        "@types/bun": "^1.5.0",
+        "typescript": "^5.9.3",
+      },
+    },
     "testing": {
       "name": "@openbookings/testing",
       "version": "0.0.0",
@@ -1051,6 +1060,8 @@
     "@openbookings/moderation": ["@openbookings/moderation@workspace:packages/moderation"],
 
     "@openbookings/pricing": ["@openbookings/pricing@workspace:packages/pricing"],
+
+    "@openbookings/self-host": ["@openbookings/self-host@workspace:self-host"],
 
     "@openbookings/siteminder": ["@openbookings/siteminder@workspace:apps/siteminder"],
 
