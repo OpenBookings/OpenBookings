@@ -5,6 +5,9 @@
  */
 export type ConsentSite = "guest" | "host";
 
+/** Accept on the guest site also covers the last searches kept on the device: this long. */
+export const RECENT_SEARCH_DAYS = 90;
+
 export const CONSENT_SITES: Record<
   ConsentSite,
   {

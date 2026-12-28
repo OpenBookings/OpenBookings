@@ -322,8 +322,7 @@ export async function backfillSupportTicket(ticket: {
  * Support conversations, guests' and hosts', are kept for this many years
  * after their last message, then deleted from Chatwoot by the support bot
  * (apps/support-bot, POST /cron/support-conversation-retention) together with
- * our own copies below. The Privacy notice for hosts states the number;
- * apps/business/lib/legal/host-privacy.test.ts checks it.
+ * our own copies below. The Privacy notice for hosts states the number.
  */
 export const SUPPORT_CONVERSATION_RETENTION_YEARS = 2;
 

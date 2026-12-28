@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
 import type { Queryable } from "@openbookings/db";
-import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { AGREEMENT, NEWER_AGREEMENT } from "@/lib/onboarding/example-agreement";
 import { applyPendingMigrations } from "@openbookings/db/testing";
 import { recordSelfAcceptance } from "./self-accept";
 
@@ -22,7 +22,8 @@ const input = (userId: string) => ({
   email: `${userId}@example.test`,
   ip: "203.0.113.7",
   now: new Date("2026-12-12T09:00:00.000Z"),
-  documentUrl: "/legal/host-agreement/v/x",
+  agreement: AGREEMENT,
+  version: AGREEMENT.version,
 });
 
 describeWithDb("recordSelfAcceptance against Postgres", () => {
@@ -79,8 +80,8 @@ describeWithDb("recordSelfAcceptance against Postgres", () => {
     expect(outcome.kind).toBe("signed");
     expect(statements[0]).toMatch(/^SELECT step_data, completed_steps FROM host_onboarding WHERE user_id = \$1 FOR UPDATE$/);
     const a = await acceptanceOf(userId);
-    expect(a.docId).toBe(HOST_AGREEMENT_DOC_ID);
-    expect(a.version).toBe(HOST_AGREEMENT_VERSION);
+    expect(a.docId).toBe(AGREEMENT.docId);
+    expect(a.version).toBe(AGREEMENT.version);
     expect(a.legalCompanyName).toBe("Self Accept Hotels B.V.");
     expect(a.signerIp).toBe("203.0.113.7");
   });
@@ -101,7 +102,13 @@ describeWithDb("recordSelfAcceptance against Postgres", () => {
 
   test("refuses when there is no agreement text to link", async () => {
     const userId = await host({ company });
-    expect(await recordSelfAcceptance(transaction, { ...input(userId), documentUrl: null })).toEqual({ kind: "unavailable" });
+    expect(await recordSelfAcceptance(transaction, { ...input(userId), agreement: null })).toEqual({ kind: "unavailable" });
+    expect(await acceptanceOf(userId)).toBeNull();
+  });
+
+  test("a version that is no longer in force is refused, and nothing is recorded", async () => {
+    const userId = await host({ company });
+    expect(await recordSelfAcceptance(transaction, { ...input(userId), agreement: NEWER_AGREEMENT })).toEqual({ kind: "outdated" });
     expect(await acceptanceOf(userId)).toBeNull();
   });
 });

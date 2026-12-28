@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { RECENT_SEARCH_DAYS } from "@openbookings/analytics/consent-versions";
 import type { SearchCriteria } from "./search-request";
 import {
   MAX_RECENT_SEARCHES,
   RECENT_SEARCHES_KEY,
-  RECENT_SEARCH_DAYS,
   clearRecentSearches,
   deviceStorage,
   localToday,

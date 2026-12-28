@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { HOST_AGREEMENT_DOC_ID, hostAgreementUrl } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 import { UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import type { Queryable } from "@openbookings/db";
-import { decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import type { InForce } from "@openbookings/site-config/legal";
+import { AGREEMENT_UNAVAILABLE, decideHostAgreementSignature, type NewAgreementRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
 import {
   companyData,
@@ -80,7 +80,7 @@ export type SignRequestMailer = {
     expiresAt: Date;
   }) => Promise<void>;
   /** The copy of the record and text (sendAgreementCopy), to the signer and the host. Never throws. */
-  copy: (input: { record: LegalSignatureRecord & { version: string }; legalCompanyName: string; to: string[] }) => Promise<unknown>;
+  copy: (input: { record: NewAgreementRecord; legalCompanyName: string; to: string[]; copyUrl: string | null }) => Promise<unknown>;
   /** "X accepted", to the host. */
   accepted: (input: { to: string; signerName: string; legalCompanyName: string }) => Promise<void>;
 };
@@ -92,6 +92,8 @@ export type SignRequestDeps = {
   mail: SignRequestMailer;
   /** Whether the signer's domain can receive email (@openbookings/mailing/email-domain). */
   acceptsMail: (email: string) => Promise<boolean>;
+  /** The Host Agreement in force, or null when there is none to read. */
+  agreement: () => Promise<InForce | null>;
   now?: () => Date;
   /** Logs a failed email. */
   log?: (message: string, detail: unknown) => void;
@@ -110,14 +112,14 @@ export type SignRequestResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /** The host's wizard row, and whether its company step is done and the agreement accepted. */
-async function hostState(db: Queryable, userId: string) {
+async function hostState(db: Queryable, userId: string, agreement: InForce | null) {
   const [row] = await rowsOf<{ step_data: OnboardingStepData; completed_steps: string[] }>(
     db,
     `SELECT step_data, completed_steps FROM host_onboarding WHERE user_id = $1`,
     [userId],
   );
   const stepData = row?.step_data ?? {};
-  const progress = deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [] });
+  const progress = deriveProgress({ stepData, agreement, completedSteps: row?.completed_steps ?? [] });
   return { stepData, progress };
 }
 
@@ -138,9 +140,11 @@ export async function createSignRequest(
     return { ok: false, error: "Some fields need another look.", fieldErrors };
   }
   const signer = parsed.data;
-  const { stepData, progress } = await hostState(deps.db, input.userId);
+  const agreement = await deps.agreement();
+  const { stepData, progress } = await hostState(deps.db, input.userId, agreement);
   if (progress.company !== "complete") return { ok: false, error: "Finish your company details first." };
   if (progress.agreement === "accepted") return { ok: false, error: "The Host Agreement is already accepted." };
+  if (!agreement) return { ok: false, error: AGREEMENT_UNAVAILABLE };
   if (!(await deps.acceptsMail(signer.email))) {
     return { ok: false, error: "Some fields need another look.", fieldErrors: { email: UNDELIVERABLE_EMAIL } };
   }
@@ -167,7 +171,7 @@ export async function createSignRequest(
          created_at = EXCLUDED.created_at,
          last_sent_at = EXCLUDED.last_sent_at,
          expires_at = EXCLUDED.expires_at`,
-      [input.userId, signer.name, signer.role, signer.email, legalCompanyName, HOST_AGREEMENT_DOC_ID, hash, now, expiresAt],
+      [input.userId, signer.name, signer.role, signer.email, legalCompanyName, agreement.docId, hash, now, expiresAt],
     );
     return {
       to: signer.email,
@@ -219,7 +223,8 @@ async function sendInTransaction(
 /**
  * Send the request again, with a new link (only the hash of the old one was
  * kept). At most once per RESEND_INTERVAL_MS; the daily cap is the caller's
- * (it counts sends across requests, see the server action). The row is locked
+ * (it counts sends across requests, see the server action). It asks for the
+ * agreement in force now, so a new link also works after a new version. The row is locked
  * while it is replaced and sent, so two resends at once send one email.
  */
 export async function resendSignRequest(
@@ -227,6 +232,8 @@ export async function resendSignRequest(
   input: { userId: string; host: Host },
 ): Promise<SignRequestResult> {
   const now = deps.now?.() ?? new Date();
+  const agreement = await deps.agreement();
+  if (!agreement) return { ok: false, error: AGREEMENT_UNAVAILABLE };
   // Locked, replaced and sent in one transaction: a failed email leaves the
   // old link working and last_sent_at as it was, so the host can try again.
   return sendInTransaction(deps, async (tx) => {
@@ -252,9 +259,9 @@ export async function resendSignRequest(
     const expiresAt = new Date(now.getTime() + SIGN_REQUEST_TTL_MS);
     await tx.query(
       `UPDATE host_agreement_sign_requests
-          SET token_hash = $2, last_sent_at = $3, expires_at = $4
+          SET token_hash = $2, last_sent_at = $3, expires_at = $4, doc_id = $5
         WHERE requested_by_user_id = $1`,
-      [input.userId, hash, now, expiresAt],
+      [input.userId, hash, now, expiresAt, agreement.docId],
     );
     return {
       to: current.signer_email,
@@ -372,12 +379,13 @@ export type AcceptSignRequestResult =
  */
 export async function acceptSignRequest(
   deps: SignRequestDeps,
-  input: { token: unknown; authorised: unknown; ip: string },
+  input: { token: unknown; authorised: unknown; version: string; ip: string },
 ): Promise<AcceptSignRequestResult> {
   if (input.authorised !== true) return { ok: false, reason: "not-authorised" };
   if (!isWellFormedToken(input.token)) return { ok: false, reason: "expired" };
   const hash = hashSignToken(input.token);
   const now = deps.now?.() ?? new Date();
+  const agreement = await deps.agreement();
 
   const outcome = await deps.transaction(async (tx) => {
     const [request] = await rowsOf<{
@@ -401,7 +409,10 @@ export async function acceptSignRequest(
       [hash],
     );
     if (!request || request.expires_at <= now) return { ok: false as const, reason: "expired" as const };
-    if (request.doc_id !== HOST_AGREEMENT_DOC_ID) return { ok: false as const, reason: "outdated" as const };
+    if (!agreement) return { ok: false as const, reason: "unavailable" as const };
+    if (request.doc_id !== agreement.docId || input.version !== agreement.version) {
+      return { ok: false as const, reason: "outdated" as const };
+    }
 
     const [host] = await rowsOf<{ step_data: OnboardingStepData }>(
       tx,
@@ -428,7 +439,7 @@ export async function acceptSignRequest(
       },
       ip: input.ip,
       now,
-      documentUrl: hostAgreementUrl(),
+      agreement,
     });
     if (decision.kind === "unavailable") return { ok: false as const, reason: "unavailable" as const };
     if (decision.kind === "already-signed" || !(await writeAgreementRecord(runner(tx), request.requested_by_user_id, decision.data))) {
@@ -443,9 +454,10 @@ export async function acceptSignRequest(
   const { record, request } = outcome;
   const log = deps.log ?? ((message: string, detail: unknown) => console.error(message, detail));
   await deps.mail.copy({
-    record: { ...record, version: record.version! },
+    record,
     legalCompanyName: request.legal_company_name,
     to: [request.signer_email, request.host_email],
+    copyUrl: agreement?.copyUrl ?? null,
   });
   await deps.mail
     .accepted({ to: request.host_email, signerName: request.signer_name, legalCompanyName: request.legal_company_name })

@@ -50,12 +50,15 @@ setup.
 
 **Knowledge and scope** (`src/knowledge/`, `src/agent/scope.ts`).
 `search_help` is a keyword search (BM25, in memory) over the texts that bind
-each audience: hosts get the Business help docs and the current Host
-Agreement, guests the current Terms of Service and Privacy Policy (English).
-There are no guest help docs yet. The files are read from the repository at
-startup (the Dockerfile copies them in, CI rebuilds the image when they
-change), and a missing one fails the boot. Each passage comes with a link,
-versioned for legal texts, so what the bot read is what the link shows.
+each audience: hosts get the Business help docs, the Host Agreement and the
+Privacy notice for hosts, guests the Terms of Service and the Privacy Policy.
+There are no guest help docs yet. The help docs are read from the repository
+at startup (the Dockerfile copies them in, CI rebuilds the image when they
+change). The legal texts come from the legal site (`NEXT_PUBLIC_LEGAL_SITE_URL`)
+at startup and again every hour. A missing one fails the boot; a failed refresh
+keeps the last text. Each passage comes with a link, versioned for legal texts,
+so what the bot read is what the link shows. A self-hosted bot has only the
+help docs.
 
 Keyword search matches words, not meaning: a host who writes "transferred"
 finds nothing where the docs say "payout". Two things make up for that. The
@@ -254,7 +257,7 @@ anonymised, as they come in.
 - `src/agent/` — system prompt (`prompt.ts`), tool registry with Zod-validated
   dispatch (`tools.ts`), the model loop and the per-turn failover (`loop.ts`)
 - `src/escalation.ts` — rule-driven escalation checks
-- `src/knowledge/` — docs and legal texts: MDX parsing, sources per audience, search
+- `src/knowledge/` — docs and legal texts: parsing, sources per audience, search
 - `src/evals/` — retrieval and behaviour evals; `scripts/eval-behaviour.ts` runs the live one
 - `src/limits.ts` — rate limits and the daily token budget
 - `src/handoff-message.ts` — the public hand-off line

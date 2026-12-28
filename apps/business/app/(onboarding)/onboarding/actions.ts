@@ -26,7 +26,8 @@ import {
   type LegalNBoringData,
   type OnboardingStepData,
 } from "./_lib/step-data";
-import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
+import { currentLegal } from "@openbookings/site-config/legal";
+import { AGREEMENT_UNAVAILABLE } from "./_lib/host-agreement";
 import { recordSelfAcceptance } from "@/lib/onboarding/self-accept";
 import { clientIp } from "@/lib/client-ip";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
@@ -94,7 +95,7 @@ export async function saveDraft(step: ClientStep, data: unknown): Promise<StepAc
 
   if (step === "company") {
     // Checked under the row's lock: an acceptance can't land in between.
-    const written = await writeCompanyStep(withTransaction, session.user.id, clean, false);
+    const written = await writeCompanyStep(withTransaction, session.user.id, clean, false, await currentLegal("host-agreement"));
     return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
   }
   await mergeStep(pool, session.user.id, step, clean, false);
@@ -121,8 +122,8 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
   if (step === "company") {
     // Early, so a locked field doesn't cost a VIES call; writeCompanyStep
     // checks again under the row's lock.
-    const stepData = await loadStepData();
-    const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>);
+    const [stepData, agreement] = await Promise.all([loadStepData(), currentLegal("host-agreement")]);
+    const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>, agreement);
     if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
 
     // The VIES rule holds on the server too: the form checks on blur, but a
@@ -141,6 +142,7 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
       session.user.id,
       validated.data as unknown as Record<string, unknown>,
       true,
+      agreement,
     );
     return written.ok ? written : { ok: false, error: LOCKED_MESSAGE, fieldErrors: written.locked };
   }
@@ -267,8 +269,8 @@ export type SignHostAgreementResult =
 /**
  * Record that the host accepted the current Host Agreement themselves.
  *
- * The browser only confirms the host is authorised to sign
- * (`{ authorised: true }`). Who signs, in what role and for which company come
+ * The browser only confirms the host is authorised to sign, and says which
+ * version they read: another one than is in force now is refused. Who signs, in what role and for which company come
  * from the saved company step on the server; the email from the session; the
  * IP from the request. The record keeps the version and where its text was
  * published, and a copy is emailed to the host (from legal@, untracked).
@@ -278,10 +280,10 @@ export type SignHostAgreementResult =
  * record. Accepting a newer version later is a new record. An open request to
  * someone else to accept is withdrawn: the host signed instead.
  *
- * Refused when there is no text to link (a malformed HOST_AGREEMENT_URL):
+ * Refused when there is no text to read (see currentLegal):
  * accepting an agreement nobody can read is no agreement.
  */
-export async function signHostAgreement(input: { authorised: true }): Promise<SignHostAgreementResult> {
+export async function signHostAgreement(input: { authorised: true; version: string }): Promise<SignHostAgreementResult> {
   const session = await getSession();
   if (input?.authorised !== true) {
     return { ok: false, error: "Confirm that you're authorised to sign for the company." };
@@ -289,16 +291,21 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
   if (await ownsCompletedOrg(session.user.id)) return { ok: false, error: ALREADY_COMPLETE };
 
   const ip = clientIp(await headers());
+  const agreement = await currentLegal("host-agreement");
   const outcome = await recordSelfAcceptance(withTransaction, {
     userId: session.user.id,
     email: session.user.email,
     ip,
     now: new Date(),
-    documentUrl: hostAgreementUrl(),
+    agreement,
+    version: input.version,
   });
   if (outcome.kind === "already-signed") return { ok: true, signedAt: outcome.signedAt, alreadySigned: true };
   if (outcome.kind === "unavailable") {
-    return { ok: false, error: "The Host Agreement is not published yet, so it cannot be accepted." };
+    return { ok: false, error: AGREEMENT_UNAVAILABLE };
+  }
+  if (outcome.kind === "outdated") {
+    return { ok: false, error: "The agreement changed. Read the new version first." };
   }
   if (outcome.kind === "company-incomplete") return { ok: false, error: "Finish your company details first." };
   const record = outcome.record;
@@ -308,9 +315,10 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
 
   // Sent only by the write that recorded the acceptance; never throws.
   await sendAgreementCopy({
-    record: { ...record, version: record.version! },
+    record,
     legalCompanyName: record.legalCompanyName!,
     to: [session.user.email],
+    copyUrl: agreement?.copyUrl ?? null,
   });
 
   return { ok: true, signedAt: record.signedAt, alreadySigned: false };
@@ -434,6 +442,7 @@ export async function completeOnboarding(): Promise<CompleteOnboardingResult> {
       db: { query: async (text, values) => ({ rows: await query(text, values) }) },
       transaction: withTransaction,
       retrieveAccount: retrieveConnectAccount,
+      agreement: await currentLegal("host-agreement"),
     },
     { id: session.user.id, email: session.user.email },
   );

@@ -37,7 +37,7 @@ export default async function CompanyPage() {
       progress={rowProgress(row)}
       initial={values}
       initialVies={vies}
-      locked={isCurrentHostAgreement(row.step_data["legal-n-boring"]?.hostAgreement)}
+      locked={isCurrentHostAgreement(row.step_data["legal-n-boring"]?.hostAgreement, row.agreement)}
     />
   );
 }

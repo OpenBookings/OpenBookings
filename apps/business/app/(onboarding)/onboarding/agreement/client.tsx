@@ -50,7 +50,8 @@ export function AgreementStep({
   document,
 }: {
   progress: OnboardingProgress;
-  version: string;
+  /** Null when there is no text to accept. */
+  version: string | null;
   inShort: readonly string[];
   signer: { name: string; role: string; company: string };
   accepted: AgreementState["accepted"];
@@ -75,13 +76,15 @@ export function AgreementStep({
     if (status?.progress.agreement === "accepted") router.refresh();
   }, [status, router]);
 
-  function accept() {
+  function accept(version: string) {
     setError(null);
     startTransition(async () => {
-      const outcome = await runAction(() => signHostAgreement({ authorised: true }));
+      const outcome = await runAction(() => signHostAgreement({ authorised: true, version }));
       const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         setError(result.error);
+        // A newer version may be in force: show it.
+        router.refresh();
         return;
       }
       update({ accepted: { version, signedAt: result.signedAt, by: signer.name }, request: null });
@@ -91,7 +94,7 @@ export function AgreementStep({
 
   const canContinue = accepted !== null || request !== null;
 
-  let panel: ReactNode;
+  let panel: ReactNode = null;
   if (accepted) {
     panel = <AcceptedReceipt version={accepted.version} when={formatAcceptedAt(accepted.signedAt)} by={accepted.by} />;
   } else if (request) {
@@ -105,9 +108,10 @@ export function AgreementStep({
         }}
       />
     );
-  } else {
+  } else if (version) {
     panel = (
-      <SignPanel name={signer.name} role={signer.role} company={signer.company} pending={pending} error={error} onAccept={accept}>
+      // Keyed: a new version is confirmed again.
+      <SignPanel key={version} name={signer.name} role={signer.role} company={signer.company} pending={pending} error={error} onAccept={() => accept(version)}>
         <button type="button" className={`${linkButton} justify-self-center`} onClick={() => setAsking(true)}>
           Someone else signs
         </button>
@@ -134,7 +138,7 @@ export function AgreementStep({
         />
       }
     >
-      <StepHeading title={STEP_HEADINGS.agreement} subtitle={`Version ${version}`} />
+      <StepHeading title={STEP_HEADINGS.agreement} subtitle={version ? `Version ${version}` : undefined} />
       <AgreementColumns
         document={document}
         side={

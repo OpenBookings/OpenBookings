@@ -1,0 +1,37 @@
+name: Legal texts
+
+# Warns when the texts on the legal site and the app state different
+# numbers (apps/legal/scripts/check-numbers.ts). It blocks nothing: on a pull
+# request a difference is only a note. A failed daily run makes GitHub email us.
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legal-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  numbers:
+    name: Same numbers as the app
+    # Skipped until the legal site is live and its address is set.
+    if: github.repository == 'OpenBookings/OpenBookings' && vars.NEXT_PUBLIC_LEGAL_SITE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun apps/legal/scripts/check-numbers.ts "${LEGAL_SITE_URL%/}"
+        env:
+          LEGAL_SITE_URL: ${{ vars.NEXT_PUBLIC_LEGAL_SITE_URL }}

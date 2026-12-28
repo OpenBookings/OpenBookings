@@ -1,3 +1,4 @@
+import { currentLegal } from "@openbookings/site-config/legal";
 import type { Metadata } from "next";
 import { PostHogProvider, CookieConsentProvider } from "@openbookings/analytics/client";
 import { AnalyticsIdentity } from "@/components/AnalyticsIdentity";
@@ -8,7 +9,6 @@ import { RecentSearchesConsentGate } from "@/components/search/RecentSearchesCon
 import { BACKDROP_SCRIPT_ID } from "@openbookings/images";
 import { BACKDROP_SCRIPT } from "@openbookings/images/backdrop-script";
 import { NAV_HINT_SCRIPT } from "@/lib/nav-hint";
-import { documentVersionId, getCurrentVersion, getDocument } from "@/lib/legal/documents";
 import { gloock, libreFranklin } from "./fonts";
 import "./globals.css";
 
@@ -45,16 +45,14 @@ export const metadata: Metadata = {
   },
 };
 
-// The privacy policy version the cookie banner links to. The consent provider
-// adds the guest site's consent version and stores both with every consent event.
-const privacyPolicy = getDocument("privacy")!;
-const PRIVACY_DOC_ID = documentVersionId("privacy", getCurrentVersion(privacyPolicy).version, "en");
-
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // The privacy policy the cookie banner links to, stored with every cookie
+  // choice. Every page waits for this, so not for long.
+  const privacy = await currentLegal("privacy", { timeoutMs: 1000 });
   return (
     // suppressHydrationWarning: the scripts below set an attribute and CSS
     // variables on <html> before React hydrates.
@@ -72,7 +70,7 @@ export default function RootLayout({
       </head>
       <body>
         <NavigationProgress />
-        <CookieConsentProvider site="guest" documentId={PRIVACY_DOC_ID}>
+        <CookieConsentProvider site="guest" documentId={privacy?.docId}>
           <PostHogProvider>
             <AnalyticsIdentity />
             <RecentSearchesConsentGate />

@@ -52,7 +52,7 @@ onboarding (`/onboarding/welcome`, then `/onboarding/company`, `hotel`, `agreeme
 `payments`). Its answers are kept in `host_onboarding` and deleted when onboarding finishes and the
 organisation is created.
 
-Two pages on the host dashboard need no session at all: the Privacy notice for hosts
-(`/legal/host-privacy`) and `/sign/<token>`, where someone a host asked can accept the Host
+Some pages on the host dashboard need no session at all: `/legal/host-agreement` and
+`/legal/host-privacy`, which send people to those texts, and `/sign/<token>`, where someone a host asked can accept the Host
 Agreement for the company. The token is the key: only its hash is stored, in
 `host_agreement_sign_requests`, and the row is deleted when it is used or expires.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
+import { AGREEMENT } from "@/lib/onboarding/example-agreement";
 import {
   resolveOnboardingRedirect,
   stepRedirect,
@@ -31,6 +31,7 @@ const row = (over: Partial<OnboardingRow> = {}): OnboardingRow => ({
   step_data: { company, hotel, stripe_account_id: "acct_1" },
   signRequestOpen: false,
   wizardFinished: false,
+  agreement: AGREEMENT,
   ...over,
 });
 const ctx = (r: OnboardingRow | null, over: Partial<OnboardingContext> = {}): OnboardingContext => ({
@@ -79,11 +80,19 @@ describe("resolveOnboardingRedirect", () => {
   });
 
   test("agreement accepted or awaiting someone else: payments", () => {
-    const signed = { signedAt: "x", signerIp: "x", docId: HOST_AGREEMENT_DOC_ID };
+    const signed = { signedAt: "x", signerIp: "x", docId: AGREEMENT.docId };
     expect(
       resolveOnboardingRedirect(ctx(row({ step_data: { company, hotel, "legal-n-boring": { hostAgreement: signed } } }))),
     ).toBe("/onboarding/payments");
     expect(resolveOnboardingRedirect(ctx(row({ signRequestOpen: true })))).toBe("/onboarding/payments");
+  });
+});
+
+describe("when the legal site can't be reached", () => {
+  test("a host who already accepted goes on to payments", () => {
+    const signed = { signedAt: "x", signerIp: "x", docId: AGREEMENT.docId };
+    const step_data = { company, hotel, "legal-n-boring": { hostAgreement: signed } };
+    expect(resolveOnboardingRedirect(ctx(row({ step_data, agreement: null })))).toBe("/onboarding/payments");
   });
 });
 

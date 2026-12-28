@@ -139,17 +139,17 @@ export default function HelpPage() {
             <Row
               icon={<FileText aria-hidden className="size-5" />}
               name={
-                <Link href="/legal/en/terms" className="hover:underline">
+                <a href="/legal/en/terms" target="_blank" rel="noopener noreferrer" className="hover:underline">
                   Terms of service
-                </Link>
+                </a>
               }
             />
             <Row
               icon={<FileText aria-hidden className="size-5" />}
               name={
-                <Link href="/legal/en/privacy" className="hover:underline">
+                <a href="/legal/en/privacy" target="_blank" rel="noopener noreferrer" className="hover:underline">
                   Privacy policy
-                </Link>
+                </a>
               }
             />
           </ul>

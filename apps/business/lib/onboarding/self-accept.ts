@@ -1,13 +1,16 @@
 import type { Queryable } from "@openbookings/db";
-import { decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import type { InForce } from "@openbookings/site-config/legal";
+import { decideHostAgreementSignature, type NewAgreementRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
 import { companyData, type LegalNBoringData, type OnboardingStepData } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { writeAgreementRecord } from "./agreement-record";
 
 export type SelfAcceptOutcome =
-  | { kind: "signed"; record: LegalSignatureRecord }
+  | { kind: "signed"; record: NewAgreementRecord }
   | { kind: "already-signed"; signedAt: string }
   | { kind: "unavailable" }
+  /** The host read a version that is no longer in force. */
+  | { kind: "outdated" }
   | { kind: "company-incomplete" };
 
 /**
@@ -21,7 +24,7 @@ export type SelfAcceptOutcome =
  */
 export async function recordSelfAcceptance(
   transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>,
-  input: { userId: string; email: string; ip: string; now: Date; documentUrl: string | null },
+  input: { userId: string; email: string; ip: string; now: Date; agreement: InForce | null; version: string },
 ): Promise<SelfAcceptOutcome> {
   return transaction(async (tx) => {
     const { rows } = await tx.query(
@@ -43,13 +46,14 @@ export async function recordSelfAcceptance(
       },
       ip: input.ip,
       now: input.now,
-      documentUrl: input.documentUrl,
+      agreement: input.agreement,
     });
     if (decision.kind === "already-signed") return { kind: "already-signed", signedAt: decision.record.signedAt };
     if (decision.kind === "unavailable") return { kind: "unavailable" };
+    if (decision.record.version !== input.version) return { kind: "outdated" };
 
     // The acceptance names the company and the signer, so that step must be done.
-    if (deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [] }).company !== "complete") {
+    if (deriveProgress({ stepData, agreement: input.agreement, completedSteps: row?.completed_steps ?? [] }).company !== "complete") {
       return { kind: "company-incomplete" };
     }
 

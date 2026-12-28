@@ -1,24 +1,7 @@
 /**
- * The agreement step and the signer's page: which part of the Host Agreement
- * each tab shows, how an acceptance time reads, and what the signer is told
- * when accepting fails. Pure.
+ * The agreement step and the signer's page: how an acceptance time reads, and
+ * what the signer is told when accepting fails. Pure.
  */
-
-export type AgreementTab = "payments" | "cancellation" | "data" | "all";
-
-/** The tabs over the text: the three parts hosts check, then everything. */
-export const AGREEMENT_TABS: readonly { value: AgreementTab; label: string; section: string | null }[] = [
-  { value: "payments", label: "Payments", section: "payments" },
-  { value: "cancellation", label: "Cancellation", section: "annex-b" },
-  { value: "data", label: "Data", section: "annex-a" },
-  { value: "all", label: "All sections", section: null },
-];
-
-/** Whether the text's `<Section id>` shows under `tab`. */
-export function sectionShown(tab: AgreementTab, sectionId: string): boolean {
-  const section = AGREEMENT_TABS.find((t) => t.value === tab)?.section ?? null;
-  return section === null || section === sectionId;
-}
 
 const WHEN = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",

@@ -8,13 +8,13 @@
 #
 # What Turborepo cannot see stays a path rule in ci.yml's `detect` job:
 # ci.yml, .github/scripts, the root package.json and turbo.json (every app),
-# and the docs and legal texts the support bot searches.
+# and the help docs the support bot searches.
 #
 # Fails safe: without a usable base commit, or when Turborepo errors, every app
 # counts as affected.
 #
 # Usage: affected-apps.sh <base-sha> <head-sha>
-#   prints one `app=true|false` line per app (web, business, docs, admin,
+#   prints one `app=true|false` line per app (web, business, docs, legal, admin,
 #   support, siteminder, invoice-job), ready for $GITHUB_OUTPUT. Needs the history between
 #   the two commits (fetch-depth: 0) and Bun; nothing installed.
 set -euo pipefail
@@ -23,7 +23,7 @@ BASE="${1:-}"
 HEAD_SHA="${2:?head commit required}"
 
 # output key : workspace path
-APPS="web:apps/web business:apps/business docs:apps/docs admin:apps/admin support:apps/support-bot siteminder:apps/siteminder invoice-job:apps/invoice-job"
+APPS="web:apps/web business:apps/business docs:apps/docs legal:apps/legal admin:apps/admin support:apps/support-bot siteminder:apps/siteminder invoice-job:apps/invoice-job"
 
 all() {
   for pair in $APPS; do echo "${pair%%:*}=$1"; done

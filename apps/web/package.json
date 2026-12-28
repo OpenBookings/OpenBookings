@@ -12,8 +12,6 @@
   },
   "dependencies": {
     "@maplibre/maplibre-gl-style-spec": "^27.7.0",
-    "@mdx-js/loader": "^3.1.1",
-    "@next/mdx": "^16.5.3",
     "@openbookings/analytics": "workspace:*",
     "@openbookings/auth": "workspace:*",
     "@openbookings/authz": "workspace:*",
@@ -27,6 +25,7 @@
     "@openbookings/messaging": "workspace:*",
     "@openbookings/moderation": "workspace:*",
     "@openbookings/pricing": "workspace:*",
+    "@openbookings/site-config": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/turnstile": "workspace:*",
     "@sentry/nextjs": "^11.28.0",
@@ -51,7 +50,6 @@
     "react-day-picker": "^10.0.3",
     "react-dom": "^19.3.1",
     "react-instantsearch": "^8.0.0",
-    "remark-gfm": "^4.0.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3"
   },
@@ -60,7 +58,6 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@types/bun": "^1.5.0",
     "@types/geojson": "^7946.0.16",
-    "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/react": "19.3.4",

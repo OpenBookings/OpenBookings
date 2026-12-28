@@ -1,0 +1,45 @@
+{
+  "name": "@openbookings/legal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3007",
+    "build": "next build",
+    "start": "next start -p ${PORT:-8086} -H 0.0.0.0",
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "bun test",
+    "payload": "payload"
+  },
+  "dependencies": {
+    "@openbookings/site-config": "workspace:*",
+    "@payloadcms/db-postgres": "3.97.0",
+    "@payloadcms/next": "3.97.0",
+    "@payloadcms/richtext-lexical": "3.97.0",
+    "graphql": "^16.8.1",
+    "next": "^16.5.3",
+    "payload": "3.97.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@openbookings/analytics": "workspace:*",
+    "@openbookings/auth": "workspace:*",
+    "@openbookings/authz": "workspace:*",
+    "@openbookings/config": "workspace:*",
+    "@openbookings/db": "workspace:*",
+    "@openbookings/messaging": "workspace:*",
+    "@openbookings/pricing": "workspace:*",
+    "@openbookings/stripe": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.3",
+    "pg": "^8.23.1",
+    "typescript": "^5.9.3"
+  }
+}

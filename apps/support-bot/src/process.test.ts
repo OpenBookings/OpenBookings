@@ -25,6 +25,9 @@ import { GUEST_AI_NOTICE, withGuestAiNotice } from "./ai-notice";
  */
 
 const { processConversation, MAX_MESSAGE_CHARS, helpSearchCounts } = await import("./process");
+const { setKnowledgeForTests } = await import("./knowledge");
+const { loadTestKnowledge } = await import("./testing/legal");
+setKnowledgeForTests(await loadTestKnowledge());
 
 /** A chat fn that replays a fixed script and counts how often it was called. */
 function scriptedChat(responses: ChatResponse[]) {

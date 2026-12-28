@@ -1,6 +1,5 @@
 import type { MetadataRoute } from "next";
 import { getPool } from "@openbookings/db";
-import { getCurrentVersion, LEGAL_DOCUMENTS, LEGAL_LOCALES } from "@/lib/legal/documents";
 import { absoluteUrl, propertyPath } from "@/lib/seo/site";
 
 // Read on every request: the build has no database, and a listing a host
@@ -9,8 +8,8 @@ import { absoluteUrl, propertyPath } from "@/lib/seo/site";
 export const dynamic = "force-dynamic";
 
 /**
- * Only pages that may appear in search: the homepage, every live listing, the
- * reviewed legal texts and the review rules. Search, account, checkout and
+ * Only pages that may appear in search: the homepage, every live listing
+ * and the review rules. Search, account, checkout and
  * booking pages are `noindex` and stay out.
  *
  * Demo hotels are left out even in testing mode, which must never be indexed
@@ -37,21 +36,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: row.last_modified,
   }));
 
-  const legal: MetadataRoute.Sitemap = LEGAL_DOCUMENTS.flatMap((doc) => {
-    const version = getCurrentVersion(doc);
-    const reviewed = LEGAL_LOCALES.filter((locale) => version.locales[locale]?.status === "translated");
-    const languages = Object.fromEntries(
-      reviewed.map((locale) => [locale, absoluteUrl(`/legal/${locale}/${doc.slug}`)]),
-    );
-    return reviewed.map((locale) => ({
-      url: absoluteUrl(`/legal/${locale}/${doc.slug}`),
-      lastModified: version.lastUpdated,
-      alternates: { languages },
-    }));
-  });
-
   // One English page, not a versioned legal text (see app/legal/review-rules).
   const reviewRules: MetadataRoute.Sitemap = [{ url: absoluteUrl("/legal/review-rules") }];
 
-  return [{ url: absoluteUrl("/") }, ...properties, ...legal, ...reviewRules];
+  return [{ url: absoluteUrl("/") }, ...properties, ...reviewRules];
 }

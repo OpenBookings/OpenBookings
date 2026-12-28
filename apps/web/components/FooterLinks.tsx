@@ -63,7 +63,7 @@ export function FooterLinks({ photoName }: FooterLinksProps) {
             <div
               className={`flex items-center gap-x-3 pl-3 py-0.5 whitespace-nowrap transition-opacity duration-500 ease-in-out motion-reduce:transition-none ${linksOpen ? "opacity-100" : "opacity-0"}`}
             >
-              <Link href="/legal/en/privacy" className={`${lineLink} ${tapArea}`}>Privacy</Link>
+              <a href="/legal/en/privacy" target="_blank" rel="noopener noreferrer" className={`${lineLink} ${tapArea}`}>Privacy</a>
               <a href="/terms" className={`${lineLink} ${tapArea}`}>Terms</a>
               <Link href="/account/help" className={`${lineLink} ${tapArea}`}>Support</Link>
               {/* AGPL-3.0 §13: users of the service can get its source code. */}

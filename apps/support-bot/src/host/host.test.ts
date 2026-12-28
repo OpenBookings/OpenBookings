@@ -8,6 +8,9 @@ const { hostTicketNote } = await import("./prompt");
 const { processConversation } = await import("../process");
 const { renderSupportReplyEmail } = await import("../support/notify");
 const { requiredAtStartup } = await import("../env");
+const { setKnowledgeForTests } = await import("../knowledge");
+const { loadTestKnowledge } = await import("../testing/legal");
+setKnowledgeForTests(await loadTestKnowledge());
 
 const BOOKING_ID = "0a1b2c3d-1111-4222-8333-444455556666";
 
