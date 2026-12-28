@@ -120,7 +120,6 @@ updates:
       - "/apps/business"
       - "/apps/admin"
       - "/apps/docs"
-      - "/apps/legal"
       - "/apps/support-bot"
       - "/apps/siteminder"
       - "/apps/invoice-job"

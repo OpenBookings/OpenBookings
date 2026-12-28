@@ -1,10 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AGREEMENT_TABS,
   formatAcceptedAt,
   localAgreementState,
+  sectionShown,
   shownAgreementState,
   signerErrorMessage,
 } from "./agreement-view";
+
+describe("the agreement's tabs", () => {
+  test("Payments, Cancellation, Data and All sections, in that order", () => {
+    expect(AGREEMENT_TABS.map((t) => t.label)).toEqual(["Payments", "Cancellation", "Data", "All sections"]);
+  });
+
+  test("a tab shows only its section; All shows every one", () => {
+    expect(sectionShown("payments", "payments")).toBe(true);
+    expect(sectionShown("payments", "annex-b")).toBe(false);
+    expect(sectionShown("cancellation", "annex-b")).toBe(true);
+    expect(sectionShown("data", "annex-a")).toBe(true);
+    expect(sectionShown("data", "payments")).toBe(false);
+    expect(sectionShown("all", "liability")).toBe(true);
+  });
+});
 
 describe("when an acceptance was made", () => {
   test("in UTC, as the emailed copy says it", () => {

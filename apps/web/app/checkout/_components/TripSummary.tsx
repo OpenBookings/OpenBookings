@@ -563,7 +563,7 @@ export function PolicyFooter({
           Terms of service
         </a>
         <a
-          href="/legal/en/terms#cancellations-changes-and-refunds"
+          href="/legal/en/terms#cancellations"
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-h-11 items-center underline-offset-4 transition-colors hover:text-white/85 hover:underline lg:min-h-0"

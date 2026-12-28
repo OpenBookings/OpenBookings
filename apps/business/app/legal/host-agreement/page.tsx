@@ -1,9 +1,12 @@
-import { legalUrl } from "@openbookings/site-config/legal";
-import { notFound, redirect } from "next/navigation";
+import { HOST_AGREEMENT_PATH, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { hostAgreementMetadata, renderHostAgreement } from "./_lib/render";
 
-// The address is a setting of the running site, not of the build.
+// Reads the session on every request; never prerendered or shared.
 export const dynamic = "force-dynamic";
 
+export const metadata = hostAgreementMetadata;
+
+/** The current Host Agreement. Sign-in required (see `_lib/render.tsx`). */
 export default function HostAgreementPage() {
-  redirect(legalUrl("host-agreement") ?? notFound());
+  return renderHostAgreement(HOST_AGREEMENT_VERSION, HOST_AGREEMENT_PATH);
 }

@@ -39,9 +39,8 @@ His link is
 ```
 
 and works for 14 days from the moment you ran setup, minus that day. The database keeps only its
-sha256, as it does for real requests. The request is for the agreement in
-`apps/business/.env.example`. If you use another one, run setup with the same `HOST_AGREEMENT_URL`
-and `NEXT_PUBLIC_HOST_AGREEMENT_VERSION`, or the page says there is a newer version.
+sha256, as it does for real requests. `testing/scripts/setup.ts` writes the request for the
+current Host Agreement version, so the link keeps working after the version changes.
 
 ## Hotels
 

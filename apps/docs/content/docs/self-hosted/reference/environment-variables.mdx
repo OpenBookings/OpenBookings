@@ -38,11 +38,7 @@ I = invoice job, R = root scripts. The SiteMinder app has [its own section](#sit
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | W | no | Google sign-in for guests. |
 | `APPLE_CLIENT_ID` / `APPLE_CLIENT_SECRET` | W | no | Sign in with Apple for guests. |
 | `TIRRENO_URL` / `TIRRENO_API_KEY` | B | no | Sign-in risk scoring with Tirreno. Off when unset. |
-| `NEXT_PUBLIC_LEGAL_SITE_URL` | W, B, S | no | Only for openbookings.co: the site with OpenBookings B.V.'s own legal texts. You need your own, so leave it out and set the addresses below. |
-| `NEXT_PUBLIC_TERMS_URL` / `NEXT_PUBLIC_PRIVACY_URL` | W, B | yes | Your terms for guests and your privacy policy. |
-| `NEXT_PUBLIC_HOST_PRIVACY_URL` | B | no | A separate privacy notice for hosts. Default: the privacy policy. |
-| `HOST_AGREEMENT_URL` | B | yes | Where hosts read the agreement between them and you (http or https). There is no default: without it hosts can't finish onboarding. |
-| `NEXT_PUBLIC_HOST_AGREEMENT_VERSION` | B | no | The version of the agreement at `HOST_AGREEMENT_URL`, default `1`. Raise it when the text changes: it is stored with each acceptance. |
+| `HOST_AGREEMENT_URL` | B | no | Where hosts read the Host Agreement they accept (http or https). Unset, it is the agreement in this repository, published on the business app at `/legal/host-agreement` to signed-in users. Set it only if you publish your own agreement elsewhere. |
 
 ## Payments (Stripe)
 
@@ -195,8 +191,7 @@ ROLE admin_reader;` (or `admin_writer`).
 | `SUPPORT_CHAT_ENABLED` / `SUPPORT_ASSISTANT_ENABLED` | no | Host support chat and its assistant (also read by the host dashboard). |
 | `CHATWOOT_BUSINESS_INBOX_ID` / `CHATWOOT_BUSINESS_INBOX_IDENTIFIER` / `CHATWOOT_ACCOUNT_WEBHOOK_SECRET` / `BUSINESS_APP_URL` | with host support | The host-support inbox: its number, and its long identifier (the same value as in the host dashboard), with which the bot reads a ticket's messages. With email tracking, `BUSINESS_APP_URL` must equal `NEXT_PUBLIC_BUSINESS_URL`, or the links in support replies are not tracked. |
 | `REFUND_ESCALATION_THRESHOLD_EUR` | no | On guest conversations, refunds of this amount or more go to a human (default 250). |
-| `DOCS_URL` | no | The help docs' public URL, for the links the bot gives (default `https://docs.openbookings.co`). |
-| `NEXT_PUBLIC_SELF_HOSTED` | without our legal site | `true`: the bot knows only the help docs, no legal texts. Without it the bot needs `NEXT_PUBLIC_LEGAL_SITE_URL` to start. |
+| `DOCS_URL` | no | The help docs' public URL, for the links the bot gives (default `https://docs.openbookings.co`). Its legal links use `NEXT_PUBLIC_WEB_URL` and `BUSINESS_APP_URL`. |
 | `GUEST_ASSISTANT_ENABLED` | no | On unless `false`. Off: every guest message goes straight to the support team, with a message telling the guest a person will reply. |
 | `SUPPORT_BOT_DAILY_TOKEN_BUDGET` | no | Tokens the bot may use per UTC day, guest and host together (default 5,000,000). Once spent, new messages go to the support team until midnight UTC. |
 

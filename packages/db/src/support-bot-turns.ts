@@ -146,7 +146,7 @@ export async function lastSupportBotModelRef(conversationId: number): Promise<st
 
 /**
  * How long the support bot keeps what it stores. The Privacy Policy states
- * these numbers literally.
+ * these numbers literally; apps/web/lib/legal/documents.test.ts checks them.
  *
  * The context cache is the assistant's working copy of a conversation's
  * recent messages. The bot uses it for this long at most, and nothing needs it

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import path from "path";
 import { withSentryConfig } from "@sentry/nextjs/config";
+import createMDX from "@next/mdx";
 import { DEVICE_SIZES, IMAGE_QUALITIES, IMAGE_SIZES } from "@openbookings/images";
 
 // Stripe.js and the Payment Element load scripts, open iframes and call the
@@ -44,7 +45,7 @@ const ContentSecurityPolicy = `
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/site-config", "@openbookings/turnstile"],
+  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 
@@ -153,7 +154,21 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSentryConfig(nextConfig, {
+// Legal documents live in `content/legal` as MDX and are imported by the
+// `/legal/[locale]/[doc]` routes. They are not pages themselves, so
+// `pageExtensions` is deliberately left alone — this only registers the
+// loader for `.mdx` imports.
+// `remark-gfm` enables tables, which legal documents lean on heavily. The
+// plugin is named as a string rather than imported: Turbopack serialises the
+// MDX config across to its Rust side, so a function reference cannot be
+// passed through.
+const withMDX = createMDX({
+  options: {
+    remarkPlugins: [["remark-gfm", {}]],
+  },
+});
+
+export default withSentryConfig(withMDX(nextConfig), {
   org: "openbookings",
   project: "openbookings-guests",
   authToken: process.env.SENTRY_AUTH_TOKEN,

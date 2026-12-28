@@ -21,12 +21,12 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
+import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { commissionSplit } from "@openbookings/billing/commission";
 import { confirmBookingPolicy } from "@openbookings/db";
 import { loadBookingState, planCancellation } from "@openbookings/db/booking-lifecycle";
-import { currentLegal } from "@openbookings/site-config/legal";
 import { PENDING_MIGRATIONS, pendingMigrationSql } from "../../packages/db/src/testing/pending-migrations";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
 import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
@@ -230,9 +230,7 @@ async function main(): Promise<void> {
        VALUES ('seed-org-lantern', $1, 'seed-user-owner', 'Sanne de Vries', 'Owner', now() - interval '118 days')`,
       [RATES_TAX_INCLUSIVE_DOC_ID],
     );
-    // The open sign request: for the agreement in force (without settings here,
-    // the one in apps/business/.env.example), expiring like a fresh one.
-    const agreement = await currentLegal("host-agreement");
+    // The open sign request: for the current agreement, expiring like a fresh one.
     await db.query(
       `INSERT INTO host_agreement_sign_requests
          (requested_by_user_id, signer_name, signer_role, signer_email, legal_company_name, doc_id,
@@ -240,7 +238,7 @@ async function main(): Promise<void> {
        VALUES ('seed-user-onboarding', 'Joris Peeters', 'Director', 'signer@openbookings.test',
                'Harbour Light Hotels B.V.', $1, $2, now() - interval '1 day', now() - interval '1 day',
                now() - interval '1 day' + make_interval(days => $3))`,
-      [agreement?.docId ?? "operator-host-agreement@1", createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
+      [HOST_AGREEMENT_DOC_ID, createHash("sha256").update(SEED_SIGN_TOKEN, "utf8").digest("hex"), SIGN_REQUEST_TTL_DAYS],
     );
     const account = process.env.STRIPE_CONNECT_ACCOUNT_ID?.trim();
     if (account) {

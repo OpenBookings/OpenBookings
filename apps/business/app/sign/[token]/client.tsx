@@ -32,7 +32,7 @@ export function SignerAccept({
   function accept() {
     setError(null);
     startTransition(async () => {
-      const outcome = await runAction(() => acceptAsSigner(token, { authorised: true, version }));
+      const outcome = await runAction(() => acceptAsSigner(token, { authorised: true }));
       if (!outcome.ok) {
         setError(outcome.message);
         return;

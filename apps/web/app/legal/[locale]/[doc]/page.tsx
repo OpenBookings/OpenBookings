@@ -1,8 +1,20 @@
-import { redirectToLegal } from "../../redirect";
+import type { Metadata } from "next";
+import {
+  generateLegalMetadata,
+  legalStaticParams,
+  renderLegalPage,
+} from "@/components/legal/LegalPage";
 
-// The address is a setting of the running site, not of the build.
-export const dynamic = "force-dynamic";
+type Props = { params: Promise<{ locale: string; doc: string }> };
 
-export default async function LegalDocumentPage({ params }: { params: Promise<{ doc: string }> }) {
-  redirectToLegal((await params).doc);
+export function generateStaticParams() {
+  return legalStaticParams();
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  return generateLegalMetadata(await params);
+}
+
+export default async function LegalDocumentPage({ params }: Props) {
+  return renderLegalPage(await params);
 }

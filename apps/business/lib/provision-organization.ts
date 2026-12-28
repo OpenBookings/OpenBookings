@@ -1,6 +1,6 @@
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { recordViesResult, upsertBillingProfile } from "@openbookings/billing/profiles";
-import type { LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { isCurrentHostAgreement, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import type { PoolClient } from "pg";
 import {
@@ -176,8 +176,9 @@ export async function provisionOrganizationTx(
   // 4. Consent rows. The Host Agreement row's doc_id carries the version
   // accepted (`host-agreement@1.2`); the DPA is part of it. Legacy
   // `partnerAgreement` / `dpa` clicks showed no text and are not carried over.
-  // Whether it is the version in force was checked before (complete.ts).
-  const hostAgreement = input.legal.hostAgreement?.docId ? input.legal.hostAgreement : undefined;
+  const hostAgreement = isCurrentHostAgreement(input.legal.hostAgreement)
+    ? input.legal.hostAgreement!
+    : undefined;
   if (hostAgreement) await insertAgreementConsentTx(client, organizationId, input, hostAgreement);
   // The old wizard asked for the rates statement too; new hosts give it on
   // the rates page. Without it the organisation cannot set prices.

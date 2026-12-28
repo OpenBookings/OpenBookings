@@ -1,8 +1,14 @@
-import { legalUrl } from "@openbookings/site-config/legal";
-import { notFound, redirect } from "next/navigation";
+import { hostPrivacyMetadata, hostPrivacyVersionParams, renderHostPrivacy } from "../../_lib/render";
 
-export const dynamic = "force-dynamic";
+export const metadata = hostPrivacyMetadata;
 
-export default async function HostPrivacyVersionPage({ params }: { params: Promise<{ version: string }> }) {
-  redirect(legalUrl("host-privacy", { version: (await params).version }) ?? notFound());
+export const dynamicParams = false;
+export const generateStaticParams = hostPrivacyVersionParams;
+
+type Props = { params: Promise<{ version: string }> };
+
+/** One exact version, current or superseded. Public. */
+export default async function HostPrivacyVersionPage({ params }: Props) {
+  const { version } = await params;
+  return renderHostPrivacy(version);
 }

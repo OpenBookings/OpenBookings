@@ -1,38 +1,45 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { HOST_AGREEMENT_TITLE } from "@openbookings/authz/host-agreement";
-import { HOST_PRIVACY_TITLE } from "@openbookings/authz/host-privacy";
-import { SELF_HOSTED } from "@openbookings/site-config";
-import { currentLegal, type LegalSlug } from "@openbookings/site-config/legal";
-import { parseLegal, parseMdx, splitLong, type MdxPage } from "./mdx";
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { HOST_PRIVACY_TITLE, HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
+import { parseMdx, splitLong } from "./mdx";
 import { KnowledgeIndex, type KnowledgeChunk } from "./search";
 
 /**
  * What each assistant may search. Each audience gets the texts that bind it,
  * and nothing else:
  *
- *  - hosts: the Business help docs, the Host Agreement and the Privacy notice
- *    for hosts;
- *  - guests: the Terms of Service and the Privacy Policy. There are no guest
- *    help docs yet (apps/docs/content/docs/guest says so); add them here when
- *    there are.
+ *  - hosts: the Business help docs, the current Host Agreement and the
+ *    current Privacy notice for hosts;
+ *  - guests: the current Terms of Service and Privacy Policy (English: the
+ *    other locales are unreviewed drafts). There are no guest help docs yet
+ *    (apps/docs/content/docs/guest says so); add them here when there are.
  *
  * The self-hosting docs are for people running their own install and are not
  * support material for either.
  *
- * The help docs are read from the repository, not copied into the bot: a copy
- * would go stale silently, because CI only runs a package's tests when that
- * package changes. The Docker image copies the folder in, and CI rebuilds the
- * bot's image when it changes (.github/workflows/ci.yml). Its numbers are
- * checked against the code's constants (apps/docs/lib/claims.test.ts).
+ * The files are read from the repository at startup, not copied into the bot:
+ * a copy would go stale silently, because CI only runs a package's tests when
+ * that package changes. The Docker image copies these folders in, and CI
+ * rebuilds the bot's image when they change (.github/workflows/ci.yml).
  *
- * The legal texts are the versions in force on the legal site (apps/legal).
+ * Every text here is checked against the code's constants by its own tests
+ * (apps/docs/lib/claims.test.ts, apps/web/lib/legal/*.test.ts,
+ * apps/business/lib/legal/host-agreement.test.ts and host-privacy.test.ts),
+ * which is what makes it safe
+ * for the bot to repeat.
  */
 
 /** The repository root: src/knowledge → src → support-bot → apps → root. */
 export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 
-const BUSINESS_DOCS = join(REPO_ROOT, "apps/docs/content/docs/business");
+export const KNOWLEDGE_PATHS = {
+  businessDocs: "apps/docs/content/docs/business",
+  legalRegistry: "apps/web/lib/legal/documents.ts",
+  guestLegal: "apps/web/content/legal",
+  hostAgreement: "apps/business/content/legal/host-agreement",
+  hostPrivacy: "apps/business/content/legal/host-privacy",
+} as const;
 
 /** Longest passage the search returns; longer sections are split. */
 const MAX_PASSAGE_CHARS = 1_500;
@@ -41,6 +48,8 @@ const MAX_PASSAGE_CHARS = 1_500;
 const CHANNEL_MANAGER_PAGES = "/business/channel-managers";
 const CHANNEL_MANAGER_WORDS = ["channel", "SiteMinder", "minder"];
 
+export type KnowledgeUrls = { docs: string; web: string; business: string };
+
 function mdxFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
     .filter((e) => e.isFile() && e.name.endsWith(".mdx"))
@@ -48,71 +57,103 @@ function mdxFiles(dir: string): string[] {
     .sort();
 }
 
-function chunksOf(source: string, page: MdxPage, link: string, version: string | null): KnowledgeChunk[] {
+function chunksOf(
+  source: string,
+  text: string,
+  fallbackTitle: string,
+  link: (anchor: string | null) => string,
+  version: string | null,
+): KnowledgeChunk[] {
+  const page = parseMdx(text, fallbackTitle);
   return page.sections.flatMap((s) => {
     const title = s.heading === page.title ? page.title : `${page.title} › ${s.heading}`;
     return splitLong(s.text, MAX_PASSAGE_CHARS).map((piece) => ({
       source,
       title,
-      url: s.anchor ? `${link}#${s.anchor}` : link,
+      url: link(s.anchor),
       version,
       text: piece,
     }));
   });
 }
 
-function helpDocs(docsUrl: string): KnowledgeChunk[] {
-  return mdxFiles(BUSINESS_DOCS).flatMap((file) => {
+/**
+ * The version a legal document is served at now, read from the web app's
+ * registry (`currentVersion` next to its slug). Throws rather than guess: an
+ * old version quoted as current is exactly the false information this tool
+ * must not produce.
+ */
+export function currentLegalVersion(registrySource: string, slug: "terms" | "privacy"): string {
+  const m = new RegExp(`slug:\\s*"${slug}"[\\s\\S]*?currentVersion:\\s*"([^"]+)"`).exec(registrySource);
+  if (!m) throw new Error(`No currentVersion for "${slug}" in ${KNOWLEDGE_PATHS.legalRegistry}`);
+  return m[1]!;
+}
+
+export function hostChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] {
+  const docsDir = join(root, KNOWLEDGE_PATHS.businessDocs);
+  const docs = mdxFiles(docsDir).flatMap((file) => {
     // business/getting-paid/index.mdx → /business/getting-paid
-    const page = `/business/${relative(BUSINESS_DOCS, file)}`.replace(/\.mdx$/, "").replace(/\/index$/, "");
-    const chunks = chunksOf("Help docs", parseMdx(readFileSync(file, "utf8"), page), `${docsUrl}${page}`, null);
+    const page = `/business/${relative(docsDir, file)}`.replace(/\.mdx$/, "").replace(/\/index$/, "");
+    const chunks = chunksOf(
+      "Help docs",
+      readFileSync(file, "utf8"),
+      page,
+      (anchor) => `${urls.docs}${page}${anchor ? `#${anchor}` : ""}`,
+      null,
+    );
     return page === CHANNEL_MANAGER_PAGES || page.startsWith(`${CHANNEL_MANAGER_PAGES}/`)
       ? chunks.map((chunk) => ({ ...chunk, topicWords: CHANNEL_MANAGER_WORDS }))
       : chunks;
   });
+  const agreementFile = join(root, KNOWLEDGE_PATHS.hostAgreement, HOST_AGREEMENT_VERSION, "en.mdx");
+  const agreement = chunksOf(
+    "Host Agreement",
+    readFileSync(agreementFile, "utf8"),
+    "Host Agreement",
+    // The agreement's headings carry their section numbers; the page has no
+    // stable anchors, so the link is the version's page and the title names
+    // the section.
+    () => `${urls.business}/legal/host-agreement/v/${HOST_AGREEMENT_VERSION}`,
+    HOST_AGREEMENT_VERSION,
+  );
+  const privacyFile = join(root, KNOWLEDGE_PATHS.hostPrivacy, HOST_PRIVACY_VERSION, "en.mdx");
+  // Versioned, like the guest texts: the text the bot read is the text the link shows.
+  const privacyPage = `${urls.business}/legal/host-privacy/v/${HOST_PRIVACY_VERSION}`;
+  const privacy = chunksOf(
+    HOST_PRIVACY_TITLE,
+    readFileSync(privacyFile, "utf8"),
+    HOST_PRIVACY_TITLE,
+    (anchor) => (anchor ? `${privacyPage}#${anchor}` : privacyPage),
+    HOST_PRIVACY_VERSION,
+  );
+  return [...docs, ...agreement, ...privacy];
 }
 
-type LegalSite = { env?: Record<string, string | undefined>; fetch?: typeof fetch };
-
-/** The legal site may be starting up when the bot does. */
-const LEGAL_TIMEOUT_MS = 20_000;
-
-/** Throws without a text: a bot that doesn't know the rules must not answer about them. */
-async function legalText(slug: LegalSlug, name: string, { env, fetch: get = fetch }: LegalSite): Promise<KnowledgeChunk[]> {
-  const inForce = await currentLegal(slug, { env, fetch: get, timeoutMs: LEGAL_TIMEOUT_MS });
-  if (!inForce?.textUrl) throw new Error(`No ${slug} on the legal site (NEXT_PUBLIC_LEGAL_SITE_URL)`);
-  const response = await get(inForce.textUrl, { signal: AbortSignal.timeout(LEGAL_TIMEOUT_MS) });
-  if (!response.ok) throw new Error(`The legal site answered ${response.status} for the text of ${slug}`);
-  // That version's address: the text the bot read is the text the link shows,
-  // even after a newer version is published.
-  const chunks = chunksOf(name, parseLegal(await response.text(), name), inForce.url, inForce.version);
-  if (chunks.length === 0) throw new Error(`The text of ${slug} on the legal site is empty`);
-  return chunks;
+export function guestChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] {
+  const registry = readFileSync(join(root, KNOWLEDGE_PATHS.legalRegistry), "utf8");
+  return (
+    [
+      ["terms", "Terms of Service"],
+      ["privacy", "Privacy Policy"],
+    ] as const
+  ).flatMap(([slug, name]) => {
+    const version = currentLegalVersion(registry, slug);
+    const file = join(root, KNOWLEDGE_PATHS.guestLegal, slug, version, "en.mdx");
+    // The versioned URL: the text the bot read is the text the link shows,
+    // even after a newer version is published.
+    const page = `${urls.web}/legal/en/${slug}/v/${version}`;
+    return chunksOf(name, readFileSync(file, "utf8"), name, (anchor) => (anchor ? `${page}#${anchor}` : page), version);
+  });
 }
 
 export type Knowledge = { guest: KnowledgeIndex; host: KnowledgeIndex };
 
-/**
- * Read and index every source. Throws if one is missing or empty. A
- * self-hosted bot knows only the help docs: the legal texts are OpenBookings
- * B.V.'s, not its operator's.
- */
-export async function loadKnowledge(
-  docsUrl: string,
-  { selfHosted = SELF_HOSTED, ...site }: LegalSite & { selfHosted?: boolean } = {},
-): Promise<Knowledge> {
-  const docs = helpDocs(docsUrl);
-  if (docs.length === 0) throw new Error("The help docs are empty");
-  if (selfHosted) return { guest: new KnowledgeIndex([]), host: new KnowledgeIndex(docs) };
-
-  const [terms, privacy, agreement, hostPrivacy] = await Promise.all([
-    legalText("terms", "Terms of Service", site),
-    legalText("privacy", "Privacy Policy", site),
-    legalText("host-agreement", HOST_AGREEMENT_TITLE, site),
-    legalText("host-privacy", HOST_PRIVACY_TITLE, site),
-  ]);
-  return {
-    guest: new KnowledgeIndex([...terms, ...privacy]),
-    host: new KnowledgeIndex([...docs, ...agreement, ...hostPrivacy]),
-  };
+/** Read and index every source. Throws if a source is missing or empty. */
+export function loadKnowledge(urls: KnowledgeUrls, root: string = REPO_ROOT): Knowledge {
+  const guest = guestChunks(root, urls);
+  const host = hostChunks(root, urls);
+  if (guest.length === 0 || host.length === 0) {
+    throw new Error(`Support knowledge is empty (guest ${guest.length}, host ${host.length} passages)`);
+  }
+  return { guest: new KnowledgeIndex(guest), host: new KnowledgeIndex(host) };
 }

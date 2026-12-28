@@ -13,10 +13,6 @@ Affero General Public License for more details.
 The OpenBookings name, logo and branding are trademarks of OpenBookings B.V. and are **not**
 covered by that license. Their use is governed by the [Trademark Policy](./TRADEMARKS.md).
 
-The legal texts of OpenBookings (terms, privacy policies and agreements), including those in this
-repository's history, belong to OpenBookings B.V. They are not covered by the AGPL and are not a
-template or legal advice. If you run your own copy, you need your own.
-
 ## Third-party software
 
 OpenBookings depends on third-party open-source packages. Each is distributed under its own

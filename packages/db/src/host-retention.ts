@@ -2,8 +2,9 @@ import { query } from "./index";
 
 /**
  * How long we keep what the business console stores about the people who use
- * it. The Privacy notice for hosts states these numbers literally;
- * apps/legal/scripts/check-numbers.ts compares them with these constants.
+ * it. The Privacy notice for hosts (apps/business/content/legal/host-privacy)
+ * states these numbers literally; apps/business/lib/legal/host-privacy.test.ts
+ * checks them against these constants.
  *
  * Run daily by apps/business, POST /api/cron/host-retention.
  */
