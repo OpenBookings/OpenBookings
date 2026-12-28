@@ -25,6 +25,7 @@
     "@openbookings/messaging": "workspace:*",
     "@openbookings/moderation": "workspace:*",
     "@openbookings/pricing": "workspace:*",
+    "@openbookings/site-config": "workspace:*",
     "@openbookings/stripe": "workspace:*",
     "@openbookings/turnstile": "workspace:*",
     "@sentry/nextjs": "^11.28.0",

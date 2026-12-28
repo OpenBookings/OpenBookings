@@ -1,6 +1,6 @@
 name: Legal texts
 
-# Warns when the texts on legal.openbookings.co and the app state different
+# Warns when the texts on the legal site and the app state different
 # numbers (apps/legal/scripts/check-numbers.ts). It blocks nothing: on a pull
 # request a difference is only a note. A failed daily run makes GitHub email us.
 on:
@@ -19,7 +19,8 @@ concurrency:
 jobs:
   numbers:
     name: Same numbers as the app
-    if: github.repository == 'OpenBookings/OpenBookings'
+    # Skipped until the legal site is live and its address is set.
+    if: github.repository == 'OpenBookings/OpenBookings' && vars.NEXT_PUBLIC_LEGAL_SITE_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: ${{ github.event_name == 'pull_request' }}
@@ -31,4 +32,6 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
-      - run: bun apps/legal/scripts/check-numbers.ts
+      - run: bun apps/legal/scripts/check-numbers.ts "${LEGAL_SITE_URL%/}"
+        env:
+          LEGAL_SITE_URL: ${{ vars.NEXT_PUBLIC_LEGAL_SITE_URL }}

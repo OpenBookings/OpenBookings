@@ -64,7 +64,7 @@ export function legalUrl(slug: LegalSlug, { env = settings(), version }: { env?:
 /** A heading's address on the legal site: its title, without the number, which moves when a section is added. */
 export function headingId(heading: string): string {
   return heading
-    .replace(/^\d+\.(\d+\.?)*\s+/, "")
+    .replace(/^\d+\.(?:\d+\.)*\d*\s+/, "")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s-]/gu, "")
     .trim()
