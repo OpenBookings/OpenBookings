@@ -45,6 +45,12 @@ What each setting does: [Environment variables](/self-hosted/reference/environme
 
 `COMPOSE_PROFILES` in `.env` switches on the rest, for example `tunnel,jobs`.
 
+SiteMinder has a database of its own. Set it up before the first start, and after an update that changes it:
+
+```bash
+docker compose run --rm siteminder bun run apps/siteminder/src/db/migrate.ts
+```
+
 ## Start
 
 ```bash
