@@ -5,7 +5,7 @@
 #
 # Without a token the server just listens on PORT (a local `docker run`).
 # With one, the container is only useful while both processes live, so when
-# either exits the container exits too and Scaleway restarts it.
+# either exits the container exits too and is started again.
 set -eu
 
 export HOSTNAME=0.0.0.0
@@ -20,7 +20,7 @@ tunnel=$!
 bun apps/admin/server.js &
 server=$!
 
-# Forward a stop signal to both, so a Scaleway stop is a clean one.
+# Forward a stop signal to both, so a stop is a clean one.
 trap 'kill "$tunnel" "$server" 2>/dev/null || true' TERM INT
 
 # Portable (BusyBox ash has no dependable `wait -n`): poll until one is gone.
