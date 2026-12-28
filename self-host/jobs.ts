@@ -49,6 +49,7 @@ if (import.meta.main) {
   }
   process.on("SIGTERM", () => process.exit(0));
 
+  const siteminder = (process.env.COMPOSE_PROFILES ?? "").split(",").includes("siteminder");
   const done = new Map<string, number>();
   const running = new Set<string>();
 
@@ -74,7 +75,7 @@ if (import.meta.main) {
 
   for (;;) {
     const now = new Date();
-    for (const job of due(now, done, running, JOBS, process.env.SITEMINDER === "on")) void run(job, slot(job, now));
+    for (const job of due(now, done, running, JOBS, siteminder)) void run(job, slot(job, now));
     await Bun.sleep(30_000);
   }
 }

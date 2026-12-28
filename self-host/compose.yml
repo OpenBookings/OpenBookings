@@ -1,0 +1,131 @@
+# Every OpenBookings app, one container each.
+# Guide: apps/docs/content/docs/self-hosted/how-to/run-with-docker-compose.mdx
+name: openbookings
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-health: &health
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 60s
+  start_interval: 3s
+
+# Ports are open on this computer only: the apps believe the visitor address
+# that Cloudflare sends along, so nothing else may reach them.
+services:
+  web:
+    <<: *defaults
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-web:${VERSION:-live}
+    env_file:
+      - { path: "${ENV_DIR:-./env}/shared.env", required: false }
+      - { path: "${ENV_DIR:-./env}/web.env", required: false }
+    environment:
+      PORT: "8080"
+      AUTH_COOKIE_PREFIX: ob-guest
+      CRON_SECRET: ${CRON_SECRET:-}
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/health"]
+
+  business:
+    <<: *defaults
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-business:${VERSION:-live}
+    env_file:
+      - { path: "${ENV_DIR:-./env}/shared.env", required: false }
+      - { path: "${ENV_DIR:-./env}/business.env", required: false }
+    environment:
+      PORT: "8081"
+      AUTH_COOKIE_PREFIX: ob-host
+      CRON_SECRET: ${CRON_SECRET:-}
+    ports: ["127.0.0.1:8081:8081"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8081/api/health"]
+
+  docs:
+    <<: *defaults
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-docs:${VERSION:-live}
+    environment:
+      PORT: "8082"
+    ports: ["127.0.0.1:8082:8082"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8082/"]
+
+  support-bot:
+    <<: *defaults
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-support:${VERSION:-live}
+    env_file:
+      - { path: "${ENV_DIR:-./env}/support-bot.env", required: false }
+    environment:
+      PORT: "8080"
+      CRON_SECRET: ${CRON_SECRET:-}
+    ports: ["127.0.0.1:8083:8080"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+
+  # Behind Cloudflare Access. No port: it can only be reached through the tunnel.
+  admin:
+    <<: *defaults
+    profiles: [admin]
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-admin:${VERSION:-live}
+    env_file:
+      - { path: "${ENV_DIR:-./env}/admin.env", required: false }
+    environment:
+      PORT: "8080"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+
+  siteminder:
+    <<: *defaults
+    profiles: [siteminder]
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-siteminder:${VERSION:-live}
+    env_file:
+      - { path: "${ENV_DIR:-./env}/siteminder.env", required: false }
+    environment:
+      PORT: "8080"
+      SITEMINDER_RUN_MODE: always-on
+    ports: ["127.0.0.1:8084:8080"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"]
+
+  jobs:
+    <<: *defaults
+    profiles: [jobs]
+    image: oven/bun:1.5-alpine
+    user: bun
+    init: true
+    command: ["bun", "/jobs.ts"]
+    volumes: ["./jobs.ts:/jobs.ts:ro"]
+    environment:
+      CRON_SECRET: ${CRON_SECRET:-}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+      WEB_URL: ${JOBS_WEB_URL:-http://web:8080}
+      BUSINESS_URL: ${JOBS_BUSINESS_URL:-http://business:8081}
+      SUPPORT_URL: ${JOBS_SUPPORT_URL:-http://support-bot:8080}
+
+  # One step at a time: docker compose run --rm invoice-job --step=draft
+  invoice-job:
+    profiles: [invoices]
+    image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-invoice-job:${VERSION:-live}
+    env_file:
+      - { path: "${ENV_DIR:-./env}/invoice-job.env", required: false }
+    volumes: ["./out:/app/out"]
+
+  # One tunnel for every address.
+  cloudflared:
+    <<: *defaults
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.11.2
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}

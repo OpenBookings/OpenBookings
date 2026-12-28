@@ -36,6 +36,8 @@ yarn-error.log*
 # env files: only the examples are committed
 .env*
 !.env.example
+/self-host/env/*.env
+/self-host/out/
 
 # vercel
 .vercel
