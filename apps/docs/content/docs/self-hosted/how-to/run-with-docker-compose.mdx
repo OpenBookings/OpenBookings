@@ -27,7 +27,7 @@ git clone --filter=blob:none --sparse https://github.com/OpenBookings/OpenBookin
 cd ~/openbookings && git sparse-checkout set self-host && cd self-host
 ```
 
-The images are private and built for ARM. Sign in with `docker login`, or
+The images are private, and built for Intel/AMD and ARM. Sign in with `docker login`, or
 [build your own](/self-hosted/how-to/build-the-production-images) and set `IMAGES` (your registry) and
 `VERSION` (the tag) in `.env`. Name them `openbookings-<app>`, with `openbookings-support` for the bot. The addresses of the sites are fixed when an image is built.
 

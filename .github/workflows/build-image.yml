@@ -1,0 +1,147 @@
+# Builds one app's image for Intel/AMD and for ARM, each on its own kind of
+# runner (emulating the other chip takes many times longer), and puts both
+# under one tag: a server pulls the one that fits it. Called by ci.yml, per app.
+name: Build an image
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: The image is openbookings-<app>
+        type: string
+        required: true
+      dockerfile:
+        type: string
+        required: true
+      build-args:
+        type: string
+        default: ""
+      push:
+        type: boolean
+        required: true
+    secrets:
+      SCW_SECRET_KEY:
+        required: true
+      # Only for apps that upload source maps.
+      SENTRY_AUTH_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  SCW_REGISTRY: rg.nl-ams.scw.cloud
+  IMAGE: rg.nl-ams.scw.cloud/namespace-distracted-saha/openbookings-${{ inputs.app }}
+
+jobs:
+  # On the push to main, the merge queue has already built and pushed this
+  # exact commit: point `main` at that image instead of building it again. Not
+  # there (see the script), and the jobs below build it.
+  reuse:
+    runs-on: ubuntu-latest
+    outputs:
+      reused: ${{ steps.reuse.outputs.reused }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
+        with:
+          registry: ${{ env.SCW_REGISTRY }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+      - id: reuse
+        if: github.event_name == 'push'
+        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
+
+  build:
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The bot's release version counts this week's merges to main, so it
+          # needs the history (.github/scripts/release-version.sh).
+          fetch-depth: ${{ inputs.app == 'support' && '0' || '1' }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: inputs.push
+        with:
+          registry: ${{ env.SCW_REGISTRY }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+      # For the bot's root endpoint: the release version (YEAR.WEEK.N, from
+      # the commit and its history, never the clock) and the commit's own
+      # date. Both follow the commit, so a rollback still names the code it runs.
+      - name: Release version and commit date
+        id: commit
+        if: inputs.app == 'support'
+        run: |
+          {
+            echo "args<<END"
+            echo "RELEASE_VERSION=$(.github/scripts/release-version.sh HEAD)"
+            echo "GIT_COMMIT_DATE=$(git show -s --format=%cI HEAD)"
+            echo "END"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          file: ${{ inputs.dockerfile }}
+          # Pushed without a tag; `combine` gives the pair its tags. A tag per
+          # chip would outlive prune-registry.sh, and deleting one deletes the
+          # image under the shared tag too.
+          outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+          # A mounted secret, not a build arg: build args are recorded in build
+          # metadata and provenance attestations, and this token can write to
+          # every project in the org. It is only needed to upload source maps --
+          # without it the build still succeeds, it just ships minified traces.
+          # Whenever the image is pushed: in the merge queue that is the build
+          # main will run, as the push to main reuses it.
+          secrets: ${{ inputs.push && secrets.SENTRY_AUTH_TOKEN && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
+          build-args: |
+            ${{ inputs.build-args }}
+            ${{ steps.commit.outputs.args }}
+      - id: digest
+        if: inputs.push
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "${ARCH}=${DIGEST:?the build gave no digest}" >> "$GITHUB_OUTPUT"
+
+  combine:
+    needs: build
+    if: inputs.push
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.SCW_REGISTRY }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+      # The SHA tag is immutable and is what `release` and `rollback` point at.
+      # `main` moves, and exists only so a human can say "the current release"
+      # -- never `latest`, which invites a platform to pull something nobody
+      # chose.
+      - name: Tag both as one image
+        env:
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+          tags=(--tag "${IMAGE}:${GITHUB_SHA}")
+          if [ "$GITHUB_EVENT_NAME" != "merge_group" ]; then tags+=(--tag "${IMAGE}:main"); fi
+          docker buildx imagetools create "${tags[@]}" \
+            "${IMAGE}@${AMD64:?no amd64 image}" "${IMAGE}@${ARM64:?no arm64 image}"

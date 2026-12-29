@@ -29,9 +29,13 @@ for app in "$@"; do
   if ! platform="$(docker buildx imagetools inspect "$image" --format '{{json .Image}}')"; then
     echo "::error::${image} is not in the registry: ${app} wasn't built for this commit, or the image has been pruned"
     failed=1
-  elif ! grep -q '"architecture": *"arm64"' <<< "$platform"; then
-    echo "::error::${image} is not built for arm64, which the server runs on"
-    failed=1
+  else
+    for arch in amd64 arm64; do
+      if ! grep -q "\"architecture\": *\"${arch}\"" <<< "$platform"; then
+        echo "::error::${image} is not built for ${arch}"
+        failed=1
+      fi
+    done
   fi
 done
 [ "$failed" = 0 ] || exit 1

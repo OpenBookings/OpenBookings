@@ -431,6 +431,7 @@ jobs:
           filters: |
             shared: &shared
               - '.github/workflows/ci.yml'
+              - '.github/workflows/build-image.yml'
               - '.github/scripts/**'
               - 'package.json'
               - 'turbo.json'
@@ -548,356 +549,141 @@ jobs:
             echo "publish=$publish"
           } | tee -a "$GITHUB_OUTPUT"
 
-  # Built on ARM, for ARM: that is what the server is (set-live.sh refuses
-  # anything else). An Intel server later needs a second build per image.
+  # Each for Intel/AMD and ARM: see build-image.yml.
   build-web:
     needs: detect
     if: needs.detect.outputs.web == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/web/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # A mounted secret, not a build arg: build args are recorded in build
-          # metadata and provenance attestations, and this token can write to
-          # every project in the org. It is only needed to upload source maps --
-          # without it the build still succeeds, it just ships minified traces.
-          # Whenever the image is pushed: in the merge queue that is the build
-          # main will run, as the push to main reuses it.
-          secrets: ${{ needs.detect.outputs.push_images == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-web:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-web:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
-          build-args: |
-            # Both origins, under the same names the code reads. Every image
-            # gets both because the two apps link at each other.
-            NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
-            NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: web
+      dockerfile: ./apps/web/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+      build-args: |
+        # Both origins, under the same names the code reads. Every image
+        # gets both because the two apps link at each other.
+        NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
+        NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
 
-            # App specific Args
-            #
-            # The DSN picks which Sentry project an event lands in, so each app
-            # needs its own -- one shared var piles both apps' errors into a
-            # single project. Web reports to `openbookings-guests` and business
-            # to `openbookings-business`, matching `project` in next.config.ts.
-            NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_WEB_SENTRY_DSN }}
+        # App specific Args
+        #
+        # The DSN picks which Sentry project an event lands in, so each app
+        # needs its own -- one shared var piles both apps' errors into a
+        # single project. Web reports to `openbookings-guests` and business
+        # to `openbookings-business`, matching `project` in next.config.ts.
+        NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_WEB_SENTRY_DSN }}
 
-            # General Args
-            NEXT_PUBLIC_MAPTILER_API_KEY=${{ vars.NEXT_PUBLIC_MAPTILER_API_KEY }}
-            NEXT_PUBLIC_MAPTILER_STYLE_ID=${{ vars.NEXT_PUBLIC_MAPTILER_STYLE_ID }}
-            NEXT_PUBLIC_POSTHOG_HOST=${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
-            NEXT_PUBLIC_POSTHOG_KEY=${{ vars.NEXT_PUBLIC_POSTHOG_KEY }}
-            NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+        # General Args
+        NEXT_PUBLIC_MAPTILER_API_KEY=${{ vars.NEXT_PUBLIC_MAPTILER_API_KEY }}
+        NEXT_PUBLIC_MAPTILER_STYLE_ID=${{ vars.NEXT_PUBLIC_MAPTILER_STYLE_ID }}
+        NEXT_PUBLIC_POSTHOG_HOST=${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
+        NEXT_PUBLIC_POSTHOG_KEY=${{ vars.NEXT_PUBLIC_POSTHOG_KEY }}
+        NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
 
-            # Baked into the image so /api/health, Sentry and PostHog can all
-            # name the commit serving a request.
-            NEXT_PUBLIC_RELEASE_SHA=${{ github.sha }}
+        # Baked into the image so /api/health, Sentry and PostHog can all
+        # name the commit serving a request.
+        NEXT_PUBLIC_RELEASE_SHA=${{ github.sha }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
   build-business:
     needs: detect
     if: needs.detect.outputs.business == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/business/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # A mounted secret, not a build arg: build args are recorded in build
-          # metadata and provenance attestations, and this token can write to
-          # every project in the org. It is only needed to upload source maps --
-          # without it the build still succeeds, it just ships minified traces.
-          # Whenever the image is pushed: in the merge queue that is the build
-          # main will run, as the push to main reuses it.
-          secrets: ${{ needs.detect.outputs.push_images == 'true' && format('sentry_auth_token={0}', secrets.SENTRY_AUTH_TOKEN) || '' }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-business:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-business:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
-          build-args: |
-            # Both origins, under the same names the code reads. Every image
-            # gets both because the two apps link at each other.
-            NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
-            NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: business
+      dockerfile: ./apps/business/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+      build-args: |
+        # Both origins, under the same names the code reads. Every image
+        # gets both because the two apps link at each other.
+        NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
+        NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
 
-            # App specific Args
-            NEXT_PUBLIC_REALTIME_WORKER_URL=${{ vars.NEXT_PUBLIC_BUSINESS_REALTIME_WORKER_URL }}
-            # Its own Sentry project -- see build-web for why these are split.
-            NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_BUSINESS_SENTRY_DSN }}
-            # Host support: the browser's Chatwoot websocket origin (also added
-            # to the CSP). Runtime switches and secrets are set on the deployment.
-            NEXT_PUBLIC_CHATWOOT_BASE_URL=${{ vars.NEXT_PUBLIC_CHATWOOT_BASE_URL }}
+        # App specific Args
+        NEXT_PUBLIC_REALTIME_WORKER_URL=${{ vars.NEXT_PUBLIC_BUSINESS_REALTIME_WORKER_URL }}
+        # Its own Sentry project -- see build-web for why these are split.
+        NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_BUSINESS_SENTRY_DSN }}
+        # Host support: the browser's Chatwoot websocket origin (also added
+        # to the CSP). Runtime switches and secrets are set on the deployment.
+        NEXT_PUBLIC_CHATWOOT_BASE_URL=${{ vars.NEXT_PUBLIC_CHATWOOT_BASE_URL }}
 
-            # General Args
-            NEXT_PUBLIC_MAPTILER_API_KEY=${{ vars.NEXT_PUBLIC_MAPTILER_API_KEY }}
-            NEXT_PUBLIC_MAPTILER_STYLE_ID=${{ vars.NEXT_PUBLIC_MAPTILER_STYLE_ID }}
-            NEXT_PUBLIC_POSTHOG_HOST=${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
-            NEXT_PUBLIC_POSTHOG_KEY=${{ vars.NEXT_PUBLIC_POSTHOG_KEY }}
+        # General Args
+        NEXT_PUBLIC_MAPTILER_API_KEY=${{ vars.NEXT_PUBLIC_MAPTILER_API_KEY }}
+        NEXT_PUBLIC_MAPTILER_STYLE_ID=${{ vars.NEXT_PUBLIC_MAPTILER_STYLE_ID }}
+        NEXT_PUBLIC_POSTHOG_HOST=${{ vars.NEXT_PUBLIC_POSTHOG_HOST }}
+        NEXT_PUBLIC_POSTHOG_KEY=${{ vars.NEXT_PUBLIC_POSTHOG_KEY }}
 
-            # Baked into the image so /api/health, Sentry and PostHog can all
-            # name the commit serving a request.
-            NEXT_PUBLIC_RELEASE_SHA=${{ github.sha }}
+        # Baked into the image so /api/health, Sentry and PostHog can all
+        # name the commit serving a request.
+        NEXT_PUBLIC_RELEASE_SHA=${{ github.sha }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
 
   build-docs:
     needs: detect
     if: needs.detect.outputs.docs == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/docs/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-docs:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-docs:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: docs
+      dockerfile: ./apps/docs/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
 
   build-admin:
     needs: detect
     if: needs.detect.outputs.admin == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/admin/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-admin:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-admin:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
-          build-args: |
-            # The origins the emails the admin sends link to (cancel, refund),
-            # under the names the code reads.
-            NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
-            NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: admin
+      dockerfile: ./apps/admin/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+      build-args: |
+        # The origins the emails the admin sends link to (cancel, refund),
+        # under the names the code reads.
+        NEXT_PUBLIC_WEB_URL=${{ vars.NEXT_PUBLIC_WEB_URL }}
+        NEXT_PUBLIC_BUSINESS_URL=${{ vars.NEXT_PUBLIC_BUSINESS_URL }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
 
   build-support:
     needs: detect
     if: needs.detect.outputs.support == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The release version counts this week's merges to main, so it
-          # needs the history (.github/scripts/release-version.sh).
-          fetch-depth: 0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # For the bot's root endpoint: the release version (YEAR.WEEK.N, from
-      # the commit and its history, never the clock) and the commit's own
-      # date. Both follow the commit, so a rollback still names the code it runs.
-      - name: Release version and commit date
-        id: commit
-        run: |
-          echo "version=$(.github/scripts/release-version.sh HEAD)" >> "$GITHUB_OUTPUT"
-          echo "date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/support-bot/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          build-args: |
-            RELEASE_VERSION=${{ steps.commit.outputs.version }}
-            GIT_SHA=${{ github.sha }}
-            GIT_COMMIT_DATE=${{ steps.commit.outputs.date }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-support:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-support:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: support
+      dockerfile: ./apps/support-bot/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+      build-args: |
+        GIT_SHA=${{ github.sha }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
 
   # The SiteMinder channel-manager app.
   build-siteminder:
     needs: detect
     if: needs.detect.outputs.siteminder == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-siteminder
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/siteminder/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-siteminder:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-siteminder:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: siteminder
+      dockerfile: ./apps/siteminder/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
 
   # The monthly commission-invoice job, run by hand (see apps/invoice-job/README.md).
   build-invoice-job:
     needs: detect
     if: needs.detect.outputs.invoice-job == 'true'
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: needs.detect.outputs.push_images == 'true'
-        with:
-          registry: ${{ env.SCW_REGISTRY }}
-          username: nologin
-          password: ${{ secrets.SCW_SECRET_KEY }}
-      # On the push to main, the merge queue has already built and pushed
-      # this exact commit: point `main` at that image instead of building it
-      # again. Not there (see the script), and the step below builds it.
-      - name: Reuse the image the merge queue built
-        id: reuse
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job
-        run: .github/scripts/reuse-image.sh "$IMAGE" "$GITHUB_SHA"
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: steps.reuse.outputs.reused != 'true'
-        with:
-          context: .
-          file: ./apps/invoice-job/Dockerfile
-          push: ${{ needs.detect.outputs.push_images == 'true' }}
-          # The SHA tag is immutable and is what `release` and `rollback`
-          # point at. `main` moves, and exists only so a human can say
-          # "the current release" -- never `latest`, which invites a
-          # platform to pull something nobody chose.
-          tags: |
-            ${{ env.SCW_REGISTRY }}/${{ env.SCW_NAMESPACE }}/openbookings-invoice-job:${{ github.sha }}
-            ${{ github.event_name != 'merge_group' && format('{0}/{1}/openbookings-invoice-job:main', env.SCW_REGISTRY, env.SCW_NAMESPACE) || '' }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: invoice-job
+      dockerfile: ./apps/invoice-job/Dockerfile
+      push: ${{ needs.detect.outputs.push_images == 'true' }}
+    secrets:
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
 
   release:
     name: Release

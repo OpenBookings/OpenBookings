@@ -7,7 +7,7 @@ const SHA = "a".repeat(40);
 let dir: string;
 let log: string;
 
-/** A stand-in for docker: "missing" isn't in the registry, "intel" is built for another chip. */
+/** A stand-in for docker: "missing" isn't in the registry, "intel" and "arm" are built for one chip only. */
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "set-live-"));
   log = join(dir, "moved");
@@ -17,7 +17,8 @@ beforeAll(() => {
 case "$*" in
   *inspect*missing*) exit 1 ;;
   *inspect*intel*) echo '{"architecture":"amd64","os":"linux"}' ;;
-  *inspect*) echo '{"architecture":"arm64","os":"linux"}' ;;
+  *inspect*arm*) echo '{"architecture":"arm64","os":"linux"}' ;;
+  *inspect*) echo '{"linux/amd64":{"architecture":"amd64"},"linux/arm64":{"architecture":"arm64"}}' ;;
   *create*) echo "$*" >> "${"$"}MOVED" ;;
 esac
 `,
@@ -47,8 +48,8 @@ test("moves nothing when one image is missing", () => {
   expect(setLive(SHA, "web", "missing")).toEqual({ code: 1, moved: [] });
 });
 
-test("moves nothing when one image is for another chip", () => {
-  expect(setLive(SHA, "web", "intel")).toEqual({ code: 1, moved: [] });
+test.each(["intel", "arm"])("moves nothing when one image is for %s only", (app) => {
+  expect(setLive(SHA, "web", app)).toEqual({ code: 1, moved: [] });
 });
 
 test("refuses anything but a full commit sha", () => {
