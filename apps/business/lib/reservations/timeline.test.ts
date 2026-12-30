@@ -38,6 +38,7 @@ const row = (extra: Partial<HostReservationRow> = {}): HostReservationRow => ({
   departed_early_on: null,
   confirmed_at: "2031-10-01T10:00:00+00:00",
   refunded_cents: 0,
+  refunded_tourist_tax_cents: 0,
   unsettled_refunds: 0,
   rooms: [room("1")],
   ...extra,

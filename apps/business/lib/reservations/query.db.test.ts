@@ -122,6 +122,24 @@ describeWithDb("loadHostReservations against Postgres", () => {
     expect(booking).toMatchObject({ guests: 4, partyLabel: "4 adults, 1 infant", extrasLabel: "1 cot", atHotelCents: 5050 });
   });
 
+  test("tourist tax refunded on its own comes off the tax left, not the room price; a failed one comes off nothing", async () => {
+    await db.query(
+      `UPDATE reservations SET nights = (
+         SELECT jsonb_agg(n || '{"touristTaxCents": 200}'::jsonb) FROM jsonb_array_elements(nights) n
+       ) WHERE booking_id = $1`,
+      [bookingId],
+    );
+    for (const status of ["succeeded", "failed"]) {
+      await db.query(
+        `INSERT INTO refunds (booking_id, reason, accommodation_cents, tourist_tax_cents, amount_cents, status, idempotency_key)
+         VALUES ($1, 'goodwill', 0, 300, 300, $2::payment_status, $3)`,
+        [bookingId, status, `test:${crypto.randomUUID()}`],
+      );
+    }
+    const booking = (await loadHostReservations(session(owner), propertyId, propertyDb(session(owner)))).find((r) => r.id === bookingId);
+    expect(booking?.refundLeft).toEqual({ roomPriceCents: 40_000, touristTaxCents: 500 });
+  });
+
   test("a refund the host made in their own Stripe shows as its own line, and counts as refunded", async () => {
     const pi = `pi_${crypto.randomUUID()}`;
     await db.query(`UPDATE bookings SET stripe_payment_intent_id = $2 WHERE id = $1`, [bookingId, pi]);

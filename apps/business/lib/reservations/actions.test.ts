@@ -97,7 +97,7 @@ describe("refund mails outside a cancellation", () => {
   it("mails the guest after an early departure, a goodwill refund and a retry, with what Stripe did", async () => {
     lifecycle = { ok: true, refunds };
     await hostRecordEarlyDeparture("b1", "2031-11-10", "");
-    await hostGoodwillRefund("b1", "20");
+    await hostGoodwillRefund("b1", { roomPrice: "20", touristTax: "" });
     await hostRetryRefunds("b1");
     await hostMarkNoShow("b1");
     expect(refundMails).toEqual([
@@ -115,20 +115,32 @@ describe("refund mails outside a cancellation", () => {
 
   it("mails nothing when the lifecycle refuses", async () => {
     lifecycle = { ok: false, error: "not_allowed" };
-    await hostGoodwillRefund("b1", "20");
+    await hostGoodwillRefund("b1", { roomPrice: "20", touristTax: "" });
     expect(refundMails).toEqual([]);
   });
 });
 
 describe("hostGoodwillRefund amount", () => {
-  it('refunds "12,50" as 1250 cents', async () => {
-    expect(await hostGoodwillRefund("b1", "12,50")).toEqual({ ok: true, refunds: [] });
-    expect(goodwillCalls).toEqual([{ bookingId: "b1", actor: { kind: "host", userId: "host-1" }, amountCents: 1250 }]);
+  it("sends room price and tourist tax apart, in cents", async () => {
+    expect(await hostGoodwillRefund("b1", { roomPrice: "12,50", touristTax: "3" })).toEqual({ ok: true, refunds: [] });
+    expect(goodwillCalls).toEqual([
+      { bookingId: "b1", actor: { kind: "host", userId: "host-1" }, roomPriceCents: 1250, touristTaxCents: 300 },
+    ]);
   });
 
-  it("refuses an amount it can't read, before the lifecycle is asked", async () => {
-    for (const bad of ["abc", "0", "12.505", 12.5 as unknown as string]) {
-      expect(await hostGoodwillRefund("b1", bad)).toEqual({ ok: false, error: "invalid_amount" });
+  it("refuses amounts it can't read, before the lifecycle is asked", async () => {
+    const bad = [
+      { roomPrice: "", touristTax: "" },
+      { roomPrice: "-1", touristTax: "5" },
+      { roomPrice: "5", touristTax: "abc" },
+      { roomPrice: 12.5, touristTax: "" },
+      "20",
+    ];
+    for (const amounts of bad) {
+      expect(await hostGoodwillRefund("b1", amounts as { roomPrice: string; touristTax: string })).toEqual({
+        ok: false,
+        error: "invalid_amount",
+      });
     }
     expect(goodwillCalls).toEqual([]);
   });
