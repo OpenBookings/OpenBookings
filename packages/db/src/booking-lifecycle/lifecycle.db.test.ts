@@ -9,6 +9,7 @@ import {
   issueGoodwillRefund,
   markCheckedIn,
   markNoShow,
+  previewRefund,
   recordEarlyDeparture,
   retryRefunds,
   type LifecycleDb,
@@ -215,16 +216,16 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   test("goodwill is capped at what was paid, and a second one has nothing left", async () => {
-    const first = await issueGoodwillRefund(deps(), { bookingId, actor: host, amountCents: 1_000_000 });
+    const first = await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000_000, touristTaxCents: 1_000_000 });
     expect(first.ok && first.refunds[0].amountCents).toBe(61_800);
-    expect(await issueGoodwillRefund(deps(), { bookingId, actor: host, amountCents: 1_000 })).toEqual({
+    expect(await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000, touristTaxCents: 0 })).toEqual({
       ok: false,
       error: "nothing_to_refund",
     });
   });
 
   test("a guest can't give goodwill", async () => {
-    expect(await issueGoodwillRefund(deps(), { bookingId, actor: guest, amountCents: 1_000 })).toEqual({
+    expect(await issueGoodwillRefund(deps(), { bookingId, actor: guest, roomPriceCents: 1_000, touristTaxCents: 0 })).toEqual({
       ok: false,
       error: "not_allowed",
     });
@@ -346,7 +347,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   test("goodwill first, then a host cancellation: never more than was paid in total", async () => {
-    await issueGoodwillRefund(deps(), { bookingId, actor: host, amountCents: 50_000 });
+    await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 50_000, touristTaxCents: 0 });
     await cancelRooms(deps(), { bookingId, actor: host, reservationIds: null });
     const total = await one<{ total: number }>(
       `SELECT SUM(amount_cents)::int AS total FROM refunds WHERE booking_id = $1`,
@@ -430,11 +431,10 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   test("goodwill writes goodwill_refund with the requested and capped amount", async () => {
-    await issueGoodwillRefund(deps(), { bookingId, actor: host, amountCents: 1_000_000 });
+    await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000_000, touristTaxCents: 1_000_000 });
     const events = (await loadBookingEvents(db, bookingId)).filter((e) => e.kind === "goodwill_refund");
     expect(events).toHaveLength(1);
-    expect(events[0].data.requestedCents).toBe(1_000_000);
-    expect(events[0].data.amountCents).toBe(61_800);
+    expect(events[0].data).toEqual({ requestedCents: 2_000_000, amountCents: 61_800, touristTaxCents: 1_800 });
   });
 
   test("a refund Stripe refuses writes refund_failed as the system", async () => {
@@ -548,7 +548,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
   test('a host goodwill of "12,50" refunds 1250', async () => {
     const typed = parseEuroInput("12,50");
     if (!typed.ok) throw new Error(typed.error);
-    const result = await issueGoodwillRefund(deps(), { bookingId, actor: host, amountCents: typed.cents });
+    const result = await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: typed.cents, touristTaxCents: 0 });
     expect(result).toEqual({ ok: true, refunds: [{ reservationId: null, amountCents: 1_250, status: "succeeded" }] });
     expect(calls.map((c) => c.amountCents)).toEqual([1_250]);
     const row = await one<{ amount_cents: string; accommodation_cents: string; breakdown: unknown }>(
@@ -556,6 +556,60 @@ describeWithDb("booking lifecycle against Postgres", () => {
       [bookingId],
     );
     expect([row.amount_cents, row.accommodation_cents].map(Number)).toEqual([1_250, 1_250]);
-    expect(row.breakdown).toEqual({ requestedCents: 1_250, cappedCents: 1_250 });
+    expect(row.breakdown).toEqual({ requestedCents: 1_250, requestedTouristTaxCents: 0, cappedCents: 1_250 });
+  });
+
+  const goodwill = (roomPriceCents: number, touristTaxCents: number) =>
+    issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents, touristTaxCents });
+  const refundedParts = () =>
+    one<{ room: number; tax: number }>(
+      `SELECT SUM(accommodation_cents)::int AS room, SUM(tourist_tax_cents)::int AS tax FROM refunds WHERE booking_id = $1`,
+      [bookingId],
+    );
+
+  test("refunding only tourist tax tells Stripe no room price went back", async () => {
+    await goodwill(0, 600);
+    expect(calls.map((c) => [c.amountCents, c.roomPrice])).toEqual([[600, { refundCents: 0, totalCents: 60_000 }]]);
+    expect(await refundedParts()).toEqual({ room: 0, tax: 600 });
+  });
+
+  test("refunding both keeps the split", async () => {
+    await goodwill(1_000, 600);
+    expect(calls.map((c) => [c.amountCents, c.roomPrice?.refundCents])).toEqual([[1_600, 1_000]]);
+  });
+
+  test("tax first, then the hotel cancels: all room price goes back, so all commission does", async () => {
+    await goodwill(0, 600);
+    await cancelRooms(deps(), { bookingId, actor: host, reservationIds: null });
+    expect(await refundedParts()).toEqual({ room: 60_000, tax: 1_800 });
+    expect(calls.reduce((sum, c) => sum + (c.roomPrice?.refundCents ?? 0), 0)).toBe(60_000);
+  });
+
+  test("tax first, then an early departure: the tax isn't refunded again, and the preview says so", async () => {
+    const during = new Date(CHECK_IN_AT + 3_600_000);
+    await goodwill(0, 1_200);
+    await markCheckedIn(deps(during), { bookingId, actor: host });
+    const event = { kind: "early_departure" as const, lastNightStayed: CHECK_IN };
+    expect((await previewRefund({ bookingId, reservationIds: null, event }, deps(during)))?.totalCents).toBe(0);
+    expect(await recordEarlyDeparture(deps(during), { bookingId, actor: host, lastNightStayed: CHECK_IN })).toEqual({ ok: true, refunds: [] });
+  });
+
+  test("tax first, then a no-show: only the rest of the tax goes back, and the preview says so", async () => {
+    const afterWindow = new Date(CHECK_IN_AT + 12 * 3_600_000);
+    await goodwill(0, 600);
+    expect((await previewRefund({ bookingId, reservationIds: null, event: { kind: "no_show" } }, deps(afterWindow)))?.totalCents).toBe(1_200);
+    const result = await markNoShow(deps(afterWindow), { bookingId, actor: host });
+    expect(result.ok && result.refunds.map((r) => r.amountCents)).toEqual([300, 900]);
+  });
+
+  test("a refused tax refund keeps its split when it is retried", async () => {
+    const works = refund;
+    refund = async () => {
+      throw new Error("card_declined");
+    };
+    await goodwill(0, 600);
+    refund = works;
+    await retryRefunds({ ...deps(), findRefund: async () => null }, { bookingId });
+    expect(calls.map((c) => c.roomPrice?.refundCents)).toEqual([0]);
   });
 });

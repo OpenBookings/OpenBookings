@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { buildPolicySnapshot, type CancellationTier, type NightValue } from "@openbookings/pricing";
-import { planCancellation, planEarlyDeparture, planGoodwill, planNoShow, roomPaidCents, type RoomState } from "./plan";
+import { planCancellation, planEarlyDeparture, planGoodwill, planNoShow, roomPaidCents, roomPaidParts, type RefundParts, type RoomState } from "./plan";
 
 const DAY = 86_400_000;
 const ARRIVAL = "2026-11-10";
 const CHECK_IN_AT = new Date("2026-11-10T14:00:00Z");
+
+const parts = (roomPriceCents: number, touristTaxCents: number): RefundParts => ({ roomPriceCents, touristTaxCents });
 
 const nights = (count: number): NightValue[] =>
   Array.from({ length: count }, (_, i) => ({
@@ -24,7 +26,7 @@ const room = (id: string, tier: CancellationTier = "flex", extra: Partial<RoomSt
   }),
   nights: nights(3),
   cancelledAt: null,
-  refundedCents: 0,
+  refunded: parts(0, 0),
   ...extra,
 });
 
@@ -79,7 +81,7 @@ describe("planCancellation", () => {
   });
 
   test("never refunds more than is left on the room", () => {
-    const plan = planCancellation({ rooms: [room("a", "flex", { refundedCents: 30_000 })], reservationIds: null, actor: "host", now: TEN_DAYS_BEFORE });
+    const plan = planCancellation({ rooms: [room("a", "flex", { refunded: parts(30_000, 0) })], reservationIds: null, actor: "host", now: TEN_DAYS_BEFORE });
     expect(plan.ok && plan.totalCents).toBe(900);
   });
 });
@@ -103,6 +105,7 @@ describe("rooms priced with cents (Review Focus 4)", () => {
   test("what a room paid is the exact sum of its nights", () => {
     expect(roomPaidCents(priced("a"))).toBe(18_650);
     expect(roomPaidCents(room("a"))).toBe(30_900);
+    expect(roomPaidParts(room("a"))).toEqual(parts(30_000, 900));
   });
 });
 
@@ -176,51 +179,96 @@ describe("planNoShow", () => {
   });
 
   test("cancelled rooms are left out, and the booking cap applies", () => {
-    const plan = planNoShow({ rooms: [room("a", "flex", { cancelledAt: new Date() }), room("b")], bookingLeftCents: 500 });
+    const plan = planNoShow({ rooms: [room("a", "flex", { cancelledAt: new Date() }), room("b")], bookingLeft: parts(0, 500) });
     expect(plan.rooms.map((r) => [r.reservationId, r.refund.totalCents])).toEqual([["b", 500]]);
   });
 });
 
 describe("planGoodwill", () => {
-  test("capped at what is left unrefunded", () => {
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: 0, amountCents: 1_000_000 })).toEqual({ ok: true, amountCents: 61_800 });
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: 1_800, amountCents: 5_000 })).toEqual({ ok: true, amountCents: 5_000 });
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: 0, amountCents: 1_250 })).toEqual({ ok: true, amountCents: 1_250 });
+  const left = parts(60_000, 1_800);
+
+  test("caps each part at what is left of it", () => {
+    expect(planGoodwill({ left, asked: parts(1_000_000, 1_000_000) })).toEqual({ ok: true, refund: parts(60_000, 1_800) });
+    expect(planGoodwill({ left, asked: parts(1_250, 0) })).toEqual({ ok: true, refund: parts(1_250, 0) });
+    expect(planGoodwill({ left, asked: parts(0, 600) })).toEqual({ ok: true, refund: parts(0, 600) });
+    expect(planGoodwill({ left: parts(60_000, 0), asked: parts(5_000, 600) })).toEqual({ ok: true, refund: parts(5_000, 0) });
+  });
+
+  test("an old refund counted as room price: both maximums refund exactly what is left", () => {
+    // €610 went back as room price on a booking of €600 + €18 tax: €8 is left.
+    expect(planGoodwill({ left: parts(-1_000, 1_800), asked: parts(60_000, 1_800) })).toEqual({ ok: true, refund: parts(0, 800) });
   });
 
   test("nothing left, or nothing asked → nothing to refund", () => {
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: 61_800, amountCents: 1_000 })).toEqual({ ok: false, error: "nothing_to_refund" });
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: 0, amountCents: 0 })).toEqual({ ok: false, error: "nothing_to_refund" });
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: 0, amountCents: -500 })).toEqual({ ok: false, error: "nothing_to_refund" });
+    const nothing = { ok: false, error: "nothing_to_refund" } as const;
+    expect(planGoodwill({ left: parts(0, 0), asked: parts(1_000, 0) })).toEqual(nothing);
+    expect(planGoodwill({ left, asked: parts(0, 0) })).toEqual(nothing);
+    expect(planGoodwill({ left: parts(60_000, 0), asked: parts(0, 600) })).toEqual(nothing);
   });
 
   // NaN <= 0 is false, so a `<= 0` guard let it through to a numeric column.
-  test("NaN, Infinity and fractions of a cent are rejected, never planned", () => {
-    for (const amountCents of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 12.5]) {
-      expect(planGoodwill({ paidCents: 61_800, refundedCents: 0, amountCents })).toEqual({ ok: false, error: "invalid_amount" });
+  test("NaN, Infinity, fractions of a cent and negatives are rejected in either part, never netted", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 12.5, -100]) {
+      expect(planGoodwill({ left, asked: parts(bad, 600) })).toEqual({ ok: false, error: "invalid_amount" });
+      expect(planGoodwill({ left, asked: parts(600, bad) })).toEqual({ ok: false, error: "invalid_amount" });
     }
   });
 
   test("a NaN in the booking's own totals refunds nothing rather than NaN", () => {
-    expect(planGoodwill({ paidCents: Number.NaN, refundedCents: 0, amountCents: 1_000 })).toEqual({ ok: false, error: "nothing_to_refund" });
-    expect(planGoodwill({ paidCents: 61_800, refundedCents: Number.NaN, amountCents: 1_000 })).toEqual({ ok: false, error: "nothing_to_refund" });
+    expect(planGoodwill({ left: parts(Number.NaN, 0), asked: parts(1_000, 0) })).toEqual({ ok: false, error: "nothing_to_refund" });
+    expect(planGoodwill({ left: parts(60_000, Number.NaN), asked: parts(1_000, 0) })).toEqual({ ok: false, error: "nothing_to_refund" });
+  });
+});
+
+describe("tourist tax that already went back on the booking", () => {
+  test("isn't counted again when the hotel cancels: all room price goes back", () => {
+    const plan = planCancellation({
+      rooms: [room("a"), room("b")],
+      reservationIds: null,
+      actor: "host",
+      now: TEN_DAYS_BEFORE,
+      bookingLeft: parts(60_000, 1_200),
+    });
+    expect(plan.ok && plan.rooms.map((r) => [r.refund.accommodationCents, r.refund.touristTaxCents])).toEqual([
+      [30_000, 900],
+      [30_000, 300],
+    ]);
+  });
+
+  test("comes off what an early departure still owes, room by room", () => {
+    const tax = (back: number) => {
+      const plan = planEarlyDeparture({
+        rooms: [room("a"), room("b")],
+        lastNightStayed: ARRIVAL,
+        bookingLeft: parts(60_000, 1_800 - back),
+        taxAlreadyBackCents: back,
+      });
+      return plan.ok && plan.rooms.map((r) => r.refund.touristTaxCents);
+    };
+    expect(tax(0)).toEqual([600, 600]);
+    expect(tax(800)).toEqual([0, 400]);
+    expect(tax(1_200)).toEqual([0, 0]);
+  });
+
+  test("comes off what a no-show still owes", () => {
+    expect(planNoShow({ rooms: [room("a")], bookingLeft: parts(30_000, 300), taxAlreadyBackCents: 600 }).totalCents).toBe(300);
   });
 });
 
 describe("never refunds more than is left on the whole booking", () => {
   test("goodwill already paid (stored against no room) shrinks a later host cancellation", () => {
     // One room, €309 paid; €250 goodwill already refunded at booking level.
-    const plan = planCancellation({ rooms: [room("a")], reservationIds: null, actor: "host", now: TEN_DAYS_BEFORE, bookingLeftCents: 5_900 });
+    const plan = planCancellation({ rooms: [room("a")], reservationIds: null, actor: "host", now: TEN_DAYS_BEFORE, bookingLeft: parts(5_000, 900) });
     expect(plan.ok && plan.totalCents).toBe(5_900);
   });
 
   test("the booking cap is shared across rooms, in order", () => {
-    const plan = planCancellation({ rooms: [room("a"), room("b")], reservationIds: null, actor: "host", now: TEN_DAYS_BEFORE, bookingLeftCents: 40_000 });
+    const plan = planCancellation({ rooms: [room("a"), room("b")], reservationIds: null, actor: "host", now: TEN_DAYS_BEFORE, bookingLeft: parts(38_200, 1_800) });
     expect(plan.ok && plan.rooms.map((r) => r.refund.totalCents)).toEqual([30_900, 9_100]);
   });
 
   test("an early departure is capped the same way", () => {
-    const plan = planEarlyDeparture({ rooms: [room("a")], lastNightStayed: "2026-11-10", bookingLeftCents: 200 });
+    const plan = planEarlyDeparture({ rooms: [room("a")], lastNightStayed: "2026-11-10", bookingLeft: parts(0, 200) });
     expect(plan.ok && plan.totalCents).toBe(200);
   });
 });

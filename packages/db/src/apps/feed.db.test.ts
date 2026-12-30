@@ -286,6 +286,12 @@ describeWithDb("booking change feed", () => {
        VALUES ($1, $2, 'guest_cancellation', 20000, 600, 20600, 'pending', $3)`,
       [a.bookingId, a.reservationIds[0], `test-${crypto.randomUUID()}`],
     );
+    // Tourist tax refunded on its own gives no commission back.
+    await db.query(
+      `INSERT INTO refunds (booking_id, reason, accommodation_cents, tourist_tax_cents, amount_cents, status, idempotency_key)
+       VALUES ($1, 'goodwill', 0, 600, 600, 'succeeded', $2)`,
+      [a.bookingId, `test-${crypto.randomUUID()}`],
+    );
     const got = (await changes(installation, cursor)).bookings[0]!;
     const cancelledById = new Map(got.rooms.map((r) => [r.reservationId, r.cancelled]));
     expect([cancelledById.get(a.reservationIds[0]!), cancelledById.get(a.reservationIds[1]!)]).toEqual([true, false]);

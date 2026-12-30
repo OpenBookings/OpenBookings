@@ -13,23 +13,25 @@ const untouchable: NonNullable<LifecycleDeps["db"]> = {
 };
 const deps: LifecycleDeps = { refund: async () => ({ id: "re_1" }) as never, db: untouchable };
 const host = { kind: "host" as const, userId: "host-1" };
+const issue = (roomPriceCents: number, touristTaxCents: number) =>
+  issueGoodwillRefund(deps, { bookingId: "b", actor: host, roomPriceCents, touristTaxCents });
 
 describe("issueGoodwillRefund input", () => {
   test("rejects NaN, Infinity and fractions of a cent before touching the database", async () => {
-    for (const amountCents of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 12.5]) {
-      await expect(issueGoodwillRefund(deps, { bookingId: "b", actor: host, amountCents })).rejects.toThrow(RangeError);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 12.5]) {
+      await expect(issue(bad, 600)).rejects.toThrow(RangeError);
+      await expect(issue(600, bad)).rejects.toThrow(RangeError);
     }
   });
 
   test("rejects a non-number that got past the type system", async () => {
-    await expect(
-      issueGoodwillRefund(deps, { bookingId: "b", actor: host, amountCents: "1000" as unknown as number }),
-    ).rejects.toThrow(RangeError);
+    await expect(issue("1000" as unknown as number, 0)).rejects.toThrow(RangeError);
+    await expect(issue(0, undefined as unknown as number)).rejects.toThrow(RangeError);
   });
 
   test("a guest is still refused first, without an error", async () => {
     expect(
-      await issueGoodwillRefund(deps, { bookingId: "b", actor: { kind: "guest", userId: "g" }, amountCents: Number.NaN }),
+      await issueGoodwillRefund(deps, { bookingId: "b", actor: { kind: "guest", userId: "g" }, roomPriceCents: Number.NaN, touristTaxCents: 0 }),
     ).toEqual({ ok: false, error: "not_allowed" });
   });
 });

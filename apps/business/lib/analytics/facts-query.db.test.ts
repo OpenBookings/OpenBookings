@@ -148,6 +148,12 @@ describeWithDb("live analytics facts", () => {
       );
     await insert("succeeded", 5_000, `t-${crypto.randomUUID()}`);
     await insert("pending", 7_000, `t-${crypto.randomUUID()}`);
+    // Tourist tax refunded on its own isn't revenue.
+    await db.query(
+      `INSERT INTO refunds (booking_id, reason, accommodation_cents, tourist_tax_cents, amount_cents, status, idempotency_key)
+       VALUES ($1, 'goodwill', 0, 600, 600, 'succeeded', $2)`,
+      [made.bookingId, `t-${crypto.randomUUID()}`],
+    );
     const facts = await loadWindowFacts(a.propertyId, {
       from: "2031-03-01",
       to: "2031-03-31",

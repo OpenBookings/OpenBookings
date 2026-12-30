@@ -228,13 +228,13 @@ describeWithDb("admin console as its own database roles", () => {
       expect(cancelled.ok).toBe(true);
       if (cancelled.ok && cancelled.cancelled) await sendBookingCancelled(bookingId, cancelled.cancelled, report, mail);
 
-      const goodwill = await issueGoodwillRefund(deps(), { bookingId, actor: host, amountCents: 1_000 });
+      const goodwill = await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000, touristTaxCents: 100 });
       expect(goodwill.ok).toBe(true);
       if (goodwill.ok) await sendRefundIssued(bookingId, { reason: "goodwill", refunds: goodwill.refunds }, report, mail);
 
       // A refund Stripe refused, then retried.
       const failing = { ...deps(), refund: async () => Promise.reject(new Error("card_declined")) };
-      expect((await issueGoodwillRefund(failing, { bookingId, actor: host, amountCents: 500 })).ok).toBe(true);
+      expect((await issueGoodwillRefund(failing, { bookingId, actor: host, roomPriceCents: 500, touristTaxCents: 0 })).ok).toBe(true);
       expect((await retryRefunds({ ...deps(), findRefund: async () => null }, { bookingId, via: "admin" })).ok).toBe(true);
 
       const during = new Date(CHECK_IN_AT + 3_600_000);

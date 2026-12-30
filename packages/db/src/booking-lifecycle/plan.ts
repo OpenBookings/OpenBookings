@@ -21,14 +21,17 @@ export type RefundReason =
   | "travel_restriction"
   | "goodwill";
 
+/** An amount split into room price and tourist tax, cents. */
+export type RefundParts = { roomPriceCents: number; touristTaxCents: number };
+
 /** One reserved room as the lifecycle sees it. Every amount is in cents. */
 export type RoomState = {
   reservationId: string;
   snapshot: PolicySnapshot;
   nights: NightValue[];
   cancelledAt: Date | null;
-  /** Refunded on this room so far (refund rows that did not fail), cents. */
-  refundedCents: number;
+  /** Refunded on this room so far, cents. */
+  refunded: RefundParts;
 };
 
 export type PlannedRefund = {
@@ -48,23 +51,38 @@ export type PlanError =
   | "invalid_amount";
 type Planned<T> = ({ ok: true } & T) | { ok: false; error: PlanError };
 
-/** What a room's guest paid, cents: every night's price and tourist tax. */
-export function roomPaidCents(room: Pick<RoomState, "nights">): number {
-  return room.nights.reduce((sum, n) => sum + n.priceCents + (n.touristTaxCents ?? 0), 0);
-}
-
-function capped(room: RoomState, reason: RefundReason, result: RefundResult, bookingLeftCents: number): PlannedRefund {
-  const left = Math.max(0, Math.min(roomPaidCents(room) - room.refundedCents, bookingLeftCents));
-  const total = Math.min(result.refund.totalCents, left);
-  // Tourist tax first: it is never the host's money to keep.
-  const touristTax = Math.min(result.refund.touristTaxCents, total);
+/** What a room's guest paid, cents: every night's price, and its tourist tax. */
+export function roomPaidParts(room: Pick<RoomState, "nights">): RefundParts {
   return {
-    reservationId: room.reservationId,
-    reason,
-    result,
-    refund: { accommodationCents: total - touristTax, touristTaxCents: touristTax, totalCents: total },
+    roomPriceCents: room.nights.reduce((sum, n) => sum + n.priceCents, 0),
+    touristTaxCents: room.nights.reduce((sum, n) => sum + (n.touristTaxCents ?? 0), 0),
   };
 }
+
+/** What a room's guest paid in all, cents. */
+export function roomPaidCents(room: Pick<RoomState, "nights">): number {
+  const paid = roomPaidParts(room);
+  return paid.roomPriceCents + paid.touristTaxCents;
+}
+
+/**
+ * `want`, capped by every one of `lefts`: each part by what is left of it, and
+ * both together by what is left in all. One part of a `left` may be negative:
+ * an older refund of tourist tax was recorded as room price, and its excess
+ * comes off the other part. Tourist tax first: it is never the host's money to
+ * keep.
+ */
+function fit(want: RefundParts, lefts: RefundParts[]): RefundParts {
+  const total = Math.min(...lefts.map((l) => Math.max(0, l.roomPriceCents + l.touristTaxCents)));
+  const touristTaxCents = Math.min(want.touristTaxCents, total, ...lefts.map((l) => Math.max(0, l.touristTaxCents)));
+  const roomPriceCents = Math.min(want.roomPriceCents, total - touristTaxCents, ...lefts.map((l) => Math.max(0, l.roomPriceCents)));
+  return { roomPriceCents, touristTaxCents };
+}
+
+export const minusParts = (a: RefundParts, b: RefundParts): RefundParts => ({
+  roomPriceCents: a.roomPriceCents - b.roomPriceCents,
+  touristTaxCents: a.touristTaxCents - b.touristTaxCents,
+});
 
 const sumCents = (rooms: PlannedRefund[]) => rooms.reduce((sum, r) => sum + r.refund.totalCents, 0);
 
@@ -72,16 +90,37 @@ const sumCents = (rooms: PlannedRefund[]) => rooms.reduce((sum, r) => sum + r.re
  * Cap each room at what is left on it AND, room by room, at what is left on
  * the whole booking: goodwill refunds belong to no room, so a per-room cap
  * alone would let goodwill-then-cancel refund more than was paid.
+ *
+ * `taxAlreadyBackCents` is tourist tax the booking already refunded outside
+ * any room: it comes off the tax owed, room by room, until it is used up.
  */
 function cappedAll(
   items: { room: RoomState; reason: RefundReason; result: RefundResult }[],
-  bookingLeftCents: number | undefined,
+  bookingLeft: RefundParts | undefined,
+  taxAlreadyBackCents = 0,
 ): PlannedRefund[] {
-  let left = bookingLeftCents === undefined ? Number.POSITIVE_INFINITY : Math.max(0, bookingLeftCents);
+  let left = bookingLeft;
+  let taxBack = taxAlreadyBackCents;
   return items.map(({ room, reason, result }) => {
-    const planned = capped(room, reason, result, left);
-    left -= planned.refund.totalCents;
-    return planned;
+    const { accommodationCents, touristTaxCents } = result.refund;
+    const settled = Math.min(touristTaxCents, taxBack);
+    taxBack -= settled;
+    const roomLeft = minusParts(roomPaidParts(room), room.refunded);
+    const refund = fit(
+      { roomPriceCents: accommodationCents, touristTaxCents: touristTaxCents - settled },
+      left ? [roomLeft, left] : [roomLeft],
+    );
+    left = left && minusParts(left, refund);
+    return {
+      reservationId: room.reservationId,
+      reason,
+      result,
+      refund: {
+        accommodationCents: refund.roomPriceCents,
+        touristTaxCents: refund.touristTaxCents,
+        totalCents: refund.roomPriceCents + refund.touristTaxCents,
+      },
+    };
   });
 }
 
@@ -95,8 +134,8 @@ export function planCancellation(i: {
   reservationIds: string[] | null;
   actor: "guest" | "host";
   now: Date;
-  /** What is left unrefunded on the whole booking, cents. */
-  bookingLeftCents?: number;
+  /** What is left unrefunded on the whole booking: paid less refunded, per part. */
+  bookingLeft?: RefundParts;
 }): Planned<{ rooms: PlannedRefund[]; cancelsBooking: boolean; totalCents: number }> {
   const ids = i.reservationIds ?? i.rooms.filter((r) => !r.cancelledAt).map((r) => r.reservationId);
   const chosen = ids.map((id) => i.rooms.find((r) => r.reservationId === id));
@@ -115,7 +154,7 @@ export function planCancellation(i: {
         reason === "host_cancellation" ? { kind: "host_cancellation" } : { kind: "guest_cancellation", at: i.now },
       ),
     })),
-    i.bookingLeftCents,
+    i.bookingLeft,
   );
   const stillActive = i.rooms.filter((r) => !r.cancelledAt && !active.includes(r));
   return { ok: true, rooms, cancelsBooking: stillActive.length === 0, totalCents: sumCents(rooms) };
@@ -136,8 +175,10 @@ export function planEarlyDeparture(i: {
   rooms: RoomState[];
   lastNightStayed: string;
   roomRefundCents?: number;
-  /** What is left unrefunded on the whole booking, cents. */
-  bookingLeftCents?: number;
+  /** What is left unrefunded on the whole booking: paid less refunded, per part. */
+  bookingLeft?: RefundParts;
+  /** Tourist tax already refunded on the booking, not on a room, cents. */
+  taxAlreadyBackCents?: number;
 }): Planned<{ rooms: PlannedRefund[]; totalCents: number; range: { minCents: number; maxCents: number } }> {
   const active = i.rooms.filter((r) => !r.cancelledAt);
   const stayNights = active[0]?.nights.map((n) => n.date) ?? [];
@@ -167,7 +208,8 @@ export function planEarlyDeparture(i: {
         }),
       };
     }),
-    i.bookingLeftCents,
+    i.bookingLeft,
+    i.taxAlreadyBackCents,
   );
   return { ok: true, rooms, totalCents: sumCents(rooms), range };
 }
@@ -178,28 +220,33 @@ export function planEarlyDeparture(i: {
  * not stayed. Rooms booked under rev. 3 get nothing back. Rooms with nothing
  * to refund are in the plan with 0 and are not written.
  */
-export function planNoShow(i: { rooms: RoomState[]; bookingLeftCents?: number }): { rooms: PlannedRefund[]; totalCents: number } {
+export function planNoShow(i: { rooms: RoomState[]; bookingLeft?: RefundParts; taxAlreadyBackCents?: number }): {
+  rooms: PlannedRefund[];
+  totalCents: number;
+} {
   const rooms = cappedAll(
     i.rooms
       .filter((r) => !r.cancelledAt)
       .map((room) => ({ room, reason: "no_show" as const, result: calculateRefund(room.snapshot, room.nights, { kind: "no_show" }) })),
-    i.bookingLeftCents,
+    i.bookingLeft,
+    i.taxAlreadyBackCents,
   );
   return { rooms, totalCents: sumCents(rooms) };
 }
 
 /**
- * A goodwill refund (Path A, the host's choice), capped at what is left
- * unrefunded. Every amount is in cents.
+ * A goodwill refund (Path A, the host's choice): room price, tourist tax or
+ * both, each capped at what is left of it. Every amount is in cents.
  *
- * `amountCents` comes from the client. It must be a whole number of cents,
- * and every comparison here is written so NaN fails it: `NaN <= 0` is false,
- * so a `<= 0` guard would let NaN through to the refund row.
+ * `asked` comes from the client. Both parts must be a whole number of cents,
+ * and the comparison at the end is written so NaN fails it: `NaN <= 0` is
+ * false, so a `<= 0` guard would let NaN through to the refund row.
  */
-export function planGoodwill(i: { paidCents: number; refundedCents: number; amountCents: number }): Planned<{ amountCents: number }> {
-  if (!Number.isSafeInteger(i.amountCents)) return { ok: false, error: "invalid_amount" };
-  const left = Math.max(0, i.paidCents - i.refundedCents);
-  const amountCents = Math.min(i.amountCents, left);
-  if (!(amountCents > 0)) return { ok: false, error: "nothing_to_refund" };
-  return { ok: true, amountCents };
+export function planGoodwill(i: { left: RefundParts; asked: RefundParts }): Planned<{ refund: RefundParts }> {
+  if (![i.asked.roomPriceCents, i.asked.touristTaxCents].every((c) => Number.isSafeInteger(c) && c >= 0)) {
+    return { ok: false, error: "invalid_amount" };
+  }
+  const refund = fit(i.asked, [i.left]);
+  if (!(refund.roomPriceCents + refund.touristTaxCents > 0)) return { ok: false, error: "nothing_to_refund" };
+  return { ok: true, refund };
 }
