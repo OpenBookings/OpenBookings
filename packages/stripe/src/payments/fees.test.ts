@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applicationFeeCents, bookingSplitCents, commissionRefundDue, roomPriceOfRefunds } from "./fees";
+import { applicationFeeCents, bookingSplitCents, commissionBack, commissionRefundDue, roomPriceOfRefunds } from "./fees";
 
 describe("applicationFeeCents", () => {
   test("4.5% of the full guest price", () => {
@@ -159,4 +159,25 @@ describe("bookingSplitCents", () => {
       expect(() => bookingSplitCents({ stayCents: 100_00, touristTaxCents, rate: 0.045 })).toThrow();
     }
   });
+});
+
+describe("commissionBack", () => {
+  // OB-9BF6-209D: €2,360.00 room price, €141.60 tourist tax, €106.20 commission.
+  const booking = { chargeCents: 250_160, feeCents: 10_620, roomTotalCents: 236_000 };
+  const back = (refundedRoom: number, refundedAmount: number, room: number, tax: number, feeCents = 10_620) =>
+    commissionBack({
+      ...booking,
+      feeCents,
+      refunded: { roomPriceCents: refundedRoom, amountCents: refundedAmount },
+      toDo: { roomPriceCents: room, touristTaxCents: tax },
+    });
+
+  test("tourist tax returns none", () => expect(back(0, 0, 0, 7_080)).toEqual({ totalCents: 0, alreadyCents: 0, toDoCents: 0 }));
+  test("half the room price returns half", () => expect(back(0, 0, 118_000, 7_080)).toEqual({ totalCents: 5_310, alreadyCents: 0, toDoCents: 5_310 }));
+  test("what already went back counts", () => {
+    expect(back(118_000, 125_080, 118_000, 7_080)).toEqual({ totalCents: 10_620, alreadyCents: 5_310, toDoCents: 5_310 });
+    expect(back(118_000, 125_080, 0, 0)).toEqual({ totalCents: 5_310, alreadyCents: 5_310, toDoCents: 0 });
+  });
+  test("rounded down to the cent", () => expect(back(0, 0, 7_080, 0).toDoCents).toBe(318));
+  test("no commission, nothing back", () => expect(back(0, 0, 236_000, 14_160, 0)).toEqual({ totalCents: 0, alreadyCents: 0, toDoCents: 0 }));
 });
