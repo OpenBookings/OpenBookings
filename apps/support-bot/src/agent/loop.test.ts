@@ -4,7 +4,8 @@ import { APICallError, MockLanguageModelV4 } from "@openbookings/ai/testing";
 import {
   AgentLoopError,
   GUEST_AGENT,
-  MAX_REPLY_TOKENS,
+  MAX_OUTPUT_TOKENS,
+  MAX_REPLY_CHARS,
   MAX_TOOL_ITERATIONS,
   modelChat,
   promptCacheKey,
@@ -102,7 +103,7 @@ describe("runAgentLoop", () => {
     expect(outcome).toMatchObject({ kind: "escalate", code: "cant_answer" });
   });
 
-  it("carries the partial answer with the hand-off, trimmed, and drops an empty one", async () => {
+  it("carries the partial answer with the hand-off, trimmed, and drops an empty or overlong one", async () => {
     const answered = scriptedChat([
       { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Change dates", reply: " Check-in is from 15:00. " })] },
     ]);
@@ -110,9 +111,11 @@ describe("runAgentLoop", () => {
       kind: "escalate",
       reply: "Check-in is from 15:00.",
     });
-    const blank = scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", reply: "  " })] }]);
-    const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat: blank.chat, toolContext: GUEST });
-    expect(outcome).not.toHaveProperty("reply");
+    for (const reply of ["  ", "x".repeat(MAX_REPLY_CHARS + 1)]) {
+      const { chat } = scriptedChat([{ content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", reply })] }]);
+      const outcome = await runAgentLoop({ turns: [{ role: "user", content: "Hi" }], chat, toolContext: GUEST });
+      expect(outcome).not.toHaveProperty("reply");
+    }
   });
 
   it("keeps the reason and the partial answer when the model names a case that doesn't exist", async () => {
@@ -315,7 +318,9 @@ describe("modelChat (one call through the AI SDK)", () => {
       usage: { promptTokens: 1200, completionTokens: 40, cachedTokens: 1024 },
     });
     const call = model.doGenerateCalls[0]!;
-    expect(call.maxOutputTokens).toBe(MAX_REPLY_TOKENS);
+    expect(call.maxOutputTokens).toBe(MAX_OUTPUT_TOKENS);
+    // Some models refuse any temperature but their own.
+    expect(call.temperature).toBeUndefined();
     expect(call.providerOptions).toEqual({ mistral: { promptCacheKey: "support-7" } });
     expect(call.prompt.filter((m) => m.role === "system").map((m) => m.content)).toEqual([
       "You are the assistant.",
@@ -336,6 +341,21 @@ describe("modelChat (one call through the AI SDK)", () => {
     const response = await modelChat(model)(history);
     expect(response.toolCalls).toEqual([{ id: "XyZ987abc", function: { name: "search_help", arguments: { query: "check-in" } } }]);
     expect(response.truncated).toBe(true);
+  });
+
+  it.each([[MAX_REPLY_CHARS, false], [MAX_REPLY_CHARS + 1, true]])("limits the answer, not the reasoning: %d characters", async (length, truncated) => {
+    const model = new MockLanguageModelV4({
+      doGenerate: {
+        content: [
+          { type: "reasoning", text: "x".repeat(MAX_REPLY_CHARS * 2) },
+          { type: "text", text: "x".repeat(length) },
+        ],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: usage(10, 5000),
+        warnings: [],
+      },
+    });
+    expect((await modelChat(model)(history)).truncated).toBe(truncated);
   });
 
   it("passes a call to an unknown tool on to the loop, which answers with an error", async () => {

@@ -96,7 +96,7 @@ the call into the outcome, and only a profile that lists the tool in `cards`
 can end a turn that way (guests have none).
 
 Limits per turn: each message is cut to 2,000 characters before the model sees
-it, a model answer is capped at 700 tokens (a cut-off answer hands off rather
+it, a model answer is capped at 2,800 characters (a cut-off answer hands off rather
 than posting half a sentence), and a model call times out after 30 seconds
 with a few quick retries. If the model still fails, the turn moves to the next
 configured model; if every model fails, the guest is handed to a person
@@ -124,6 +124,11 @@ used still count toward the limits.
 
 Mistral's prompt cache (`promptCacheKey`) applies to `mistral:` models only;
 while another model answers, turns cost more.
+
+When the production container starts, it calls each model in `AI_MODELS` once
+(`src/model-check.ts`). A model that refuses the call or doesn't hand off when
+asked is reported to Sentry as `Model check failed for <model>`; the bot starts
+anyway.
 
 Before a model goes into `AI_MODELS`:
 
