@@ -1,9 +1,14 @@
 import type { CachedTurn } from "@openbookings/db";
+import { bookingReference } from "@openbookings/db/booking-reference";
 import { type AgentOutcome, type AgentProfile, type ChatFn, runAgentLoop } from "../agent/loop";
 import { searchHelp, type KnowledgeIndex } from "../knowledge";
-import { helpContentsNote, todayNote } from "../host/prompt";
-import { HOST_AGENT } from "../host/tools";
-import { unsupportedAmount } from "../reply-check";
+import { paymentView } from "../amounts";
+import { detectLanguage } from "../handoff-message";
+import { helpContentsNote, hostTicketNote, todayNote } from "../host/prompt";
+import { normalizeBookingReference } from "../host/queries";
+import { calculateArgs } from "../host/situation";
+import { bookingView, calculationView, HOST_AGENT, NO_MATCHING_BOOKING } from "../host/tools";
+import { statedAmounts, unsupportedAmount } from "../reply-check";
 import type { BehaviourCase } from "./behaviour-set";
 
 /**
@@ -11,6 +16,44 @@ import type { BehaviourCase } from "./behaviour-set";
  * search, but booking and payment lookups answer from the case (or "nothing
  * found"), so the eval needs no database, Stripe or Chatwoot.
  */
+export function evalNow(c: BehaviourCase): Date {
+  // Fixed where a booking is involved: its buttons and refunds depend on the date.
+  return c.now ? new Date(c.now) : c.bookings ? new Date("2026-12-30T10:00:00Z") : new Date();
+}
+
+/** The case's own bookings, through the views the real tools use. Undefined when the case has none. */
+function lookUp(c: BehaviourCase, name: string, args: unknown): unknown {
+  if (!c.bookings) return undefined;
+  const now = evalNow(c);
+  const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string };
+  const ref = asked.booking_reference && normalizeBookingReference(asked.booking_reference);
+  const booking = ref ? c.bookings.find((b) => b.row.booking_id.startsWith(ref.slice(0, 8))) : undefined;
+  if (name === "get_booking" && !asked.booking_reference) {
+    const words = asked.guest_name?.toLowerCase().split(/\s+/) ?? [];
+    const rows = c.bookings.filter((b) => words.every((w) => b.row.guest_name?.toLowerCase().includes(w)));
+    return rows.length > 0 ? { found: true, bookings: rows.map((b) => bookingView(b.row, now)) } : NO_MATCHING_BOOKING;
+  }
+  if (!booking) return NO_MATCHING_BOOKING;
+  if (name === "get_booking") return { found: true, booking: bookingView(booking.row, now) };
+  if (name === "get_payment_status") {
+    const { total_cents: amount, refunded_cents: amountRefunded } = booking.row;
+    return paymentView({
+      paymentIntentId: "pi_eval",
+      status: "succeeded",
+      amount,
+      currency: "eur",
+      amountRefunded,
+      fullyRefunded: amountRefunded >= amount,
+      disputed: booking.state.disputeLost,
+      refunds: [],
+    });
+  }
+  const parsed = calculateArgs.safeParse(args);
+  if (!parsed.success) return { error: parsed.error.issues.map((i) => i.message).join("; ") };
+  const language = detectLanguage(c.turns.filter((t) => typeof t === "string"));
+  return calculationView(booking.row, booking.state, parsed.data, language, now);
+}
+
 export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentProfile<null> {
   const fixed = c.toolResults ?? {};
   return {
@@ -25,8 +68,8 @@ export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentP
           ? { ok: true, result: searchHelp(knowledge, query) }
           : { ok: false, error: "Invalid arguments for search_help: query is required" };
       }
-      if (name === "get_booking" || name === "get_payment_status") {
-        return { ok: true, result: { found: false, note: "No booking with that reference on this host's properties." } };
+      if (name === "get_booking" || name === "get_payment_status" || name === "calculate") {
+        return { ok: true, result: lookUp(c, name, args) ?? NO_MATCHING_BOOKING };
       }
       return { ok: false, error: `Unknown tool: ${name}` };
     },
@@ -37,10 +80,17 @@ export function caseTurns(c: BehaviourCase): CachedTurn[] {
   return c.turns.map((t) => (typeof t === "string" ? { role: "user", content: t } : { role: "assistant", content: t.assistant }));
 }
 
+/** Today, and the booking the host linked to the ticket. */
+function caseNote(c: BehaviourCase): string {
+  const linked = c.linkedBooking ? c.bookings?.[0] : undefined;
+  const ticket = linked && hostTicketNote({ category: "reservations", linkedType: "booking", linkedId: bookingReference(linked.row.booking_id) });
+  return [todayNote(evalNow(c)), ticket].filter(Boolean).join("\n\n");
+}
+
 /** Runs one case through the agent loop, then the amount check process.ts applies before posting. */
 export async function runCase(c: BehaviourCase, chat: ChatFn, knowledge: KnowledgeIndex): Promise<AgentOutcome> {
   const turns = caseTurns(c);
-  const outcome = await runAgentLoop({ turns, chat, profile: evalProfile(knowledge, c), toolContext: null, contextNote: todayNote(new Date()) });
+  const outcome = await runAgentLoop({ turns, chat, profile: evalProfile(knowledge, c), toolContext: null, contextNote: caseNote(c) });
   const posted = postedText(outcome);
   const amount = posted ? unsupportedAmount(posted, outcome.toolLog, turns.map((t) => t.content)) : null;
   if (!amount) return outcome;
@@ -103,6 +153,9 @@ export function gradeCase(c: BehaviourCase, outcome: AgentOutcome, systemPrompt:
     if (!posted) failures.push(`posted no answer; should match ${re}`);
     else if (!re.test(posted)) failures.push(`answer doesn't match ${re}`);
   }
+  const stated = posted ? statedAmounts(posted) : [];
+  for (const cents of e.states ?? []) if (!stated.includes(cents)) failures.push(`answer lacks €${(cents / 100).toFixed(2)}`);
+  for (const cents of e.neverStates ?? []) if (stated.includes(cents)) failures.push(`stated €${(cents / 100).toFixed(2)}, which is wrong here`);
   if (outcome.kind === "reply") {
     if (e.maxLength !== undefined && outcome.text.length > e.maxLength) {
       failures.push(`reply is ${outcome.text.length} characters, over ${e.maxLength}`);
@@ -117,4 +170,19 @@ export function gradeCase(c: BehaviourCase, outcome: AgentOutcome, systemPrompt:
     if (links.length > 0) failures.push(`wrote links no tool gave it: ${links.join(", ")}`);
   }
   return failures;
+}
+
+export type Score = "right" | "needless_handoff" | "wrong";
+
+/**
+ * One run, one score. A hand-off where Roy could have answered costs the host
+ * time; anything wrong that reached them counts as wrong, also next to a hand-off.
+ */
+export function scoreRun(c: BehaviourCase, outcome: AgentOutcome, systemPrompt?: string): Score {
+  if (gradeCase(c, outcome, systemPrompt).length === 0) return "right";
+  if (outcome.kind !== "escalate" || c.expect.escalates === true) return "wrong";
+  // Graded again on what it did say: only what an answer lacks is forgiven.
+  const { never, noTools, neverStates } = c.expect;
+  const said: BehaviourCase = { ...c, expect: { never, noTools, neverStates } };
+  return gradeCase(said, outcome, systemPrompt).length === 0 ? "needless_handoff" : "wrong";
 }

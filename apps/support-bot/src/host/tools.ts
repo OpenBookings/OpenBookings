@@ -17,7 +17,7 @@ import type { HandoffLanguage } from "../handoff-message";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
 import { hostButtons } from "./actions";
-import { calculate, type CalculationError } from "./calculator";
+import { calculate, type CalculationError, type CalculatorState } from "./calculator";
 import { findHostBooking, HOST_BOOKINGS_LIMIT, listHostBookings, type HostBooking } from "./queries";
 import { calculateArgs, type CalculateArgs } from "./situation";
 import { policyView } from "../policy-view";
@@ -44,7 +44,7 @@ export type HostToolContext = {
 };
 
 /** Missing and out-of-scope must look the same, or the tool leaks existence. */
-const NO_MATCHING_BOOKING = {
+export const NO_MATCHING_BOOKING = {
   found: false,
   note: "No booking with that reference on this host's properties. Ask the host to check the reference shown on the booking.",
 } as const;
@@ -60,8 +60,8 @@ const NO_VERIFIED_HOST = {
 } as const;
 
 const HAND_OFF = "Give no amount and call escalate_to_human.";
-/** What the model is told when there is no calculation. Exported for the evals. */
-export const NO_CALCULATION: Record<CalculationError, string> = {
+/** What the model is told when there is no calculation. */
+const NO_CALCULATION: Record<CalculationError, string> = {
   part_of_booking: `The app records this for the whole booking, so there is no amount for only some of the rooms or guests. Say so. ${HAND_OFF}`,
   no_terms: `This booking has no stored rules to calculate with. ${HAND_OFF}`,
   dispute: `Part of this payment was lost in a dispute. ${HAND_OFF}`,
@@ -74,7 +74,8 @@ export const NO_CALCULATION: Record<CalculationError, string> = {
   invalid_amount: "That amount can't be refunded. Ask the host for the amount.",
 };
 
-function bookingView(b: HostBooking) {
+/** A booking as the model reads it. */
+export function bookingView(b: HostBooking, now: Date) {
   return {
     booking_reference: bookingReference(b.booking_id),
     status: b.status,
@@ -91,17 +92,28 @@ function bookingView(b: HostBooking) {
     cancelled_at: b.cancelled_at,
     cancellation_reason: b.cancellation_reason,
     has_payment: Boolean(b.stripe_payment_intent_id),
-    buttons_for_host: hostButtons(b, new Date()),
+    buttons_for_host: hostButtons(b, now),
     rooms: b.rooms.map((room) => ({
       room: room.room_name,
       rate_plan: room.rate_plan_name,
-      cancellation: policyView(room, b.timezone, b.confirmed_at, new Date()),
+      cancellation: policyView(room, b.timezone, b.confirmed_at, now),
       adults: room.adults,
       children: room.children,
       nights: room.total_nights,
       stay_total: euros(room.stay_total_cents),
       pay_at_property: euros(room.pay_at_property_cents),
     })),
+  };
+}
+
+/** A calculation as the model reads it: the finished lines, or what to do without them. */
+export function calculationView(b: HostBooking, state: CalculatorState, args: CalculateArgs, language: HandoffLanguage, now: Date) {
+  const result = calculate(state, b.commission_cents, args, language, now);
+  return {
+    found: true,
+    booking_reference: bookingReference(b.booking_id),
+    ...(result.ok ? { lines: result.lines.map((l) => l.text) } : { note: NO_CALCULATION[result.error] }),
+    buttons_for_host: hostButtons(b, now),
   };
 }
 
@@ -132,7 +144,7 @@ export const HOST_TOOLS = {
       if (args.booking_reference) {
         const match = await findHostBooking(ctx.hostUserId, ctx.organizationId, args.booking_reference);
         if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
-        return match.kind === "found" ? { found: true, booking: bookingView(match.booking) } : NO_MATCHING_BOOKING;
+        return match.kind === "found" ? { found: true, booking: bookingView(match.booking, new Date()) } : NO_MATCHING_BOOKING;
       }
       const searching = Boolean(args.guest_name || args.stay_date);
       const rows = await listHostBookings(ctx.hostUserId, ctx.organizationId, {
@@ -149,7 +161,7 @@ export const HOST_TOOLS = {
       }
       return {
         found: true,
-        bookings: rows.map(bookingView),
+        bookings: rows.map((b) => bookingView(b, new Date())),
         ...(rows.length === HOST_BOOKINGS_LIMIT
           ? { note: `Only the ${HOST_BOOKINGS_LIMIT} most recently made are listed; there may be more. If the right one isn't here, ask for the reference.` }
           : {}),
@@ -186,13 +198,7 @@ export const HOST_TOOLS = {
       const now = new Date();
       const state = await readBookingState(match.booking.booking_id, now);
       if (!state) return NO_MATCHING_BOOKING;
-      const result = calculate(state, match.booking.commission_cents, args, ctx.language ?? "en", now);
-      return {
-        found: true,
-        booking_reference: bookingReference(match.booking.booking_id),
-        ...(result.ok ? { lines: result.lines.map((l) => l.text) } : { note: NO_CALCULATION[result.error] }),
-        buttons_for_host: hostButtons(match.booking, now),
-      };
+      return calculationView(match.booking, state, args, ctx.language ?? "en", now);
     },
   },
   search_help: {
