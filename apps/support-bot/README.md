@@ -30,7 +30,7 @@ requests outside a 5-minute window.
 
 **Host tickets** (the Business support inbox, `CHATWOOT_BUSINESS_INBOX_ID`)
 take the same pipeline with a separate agent: `src/host/` has its own prompt
-and tools (`get_booking`, `get_payment_status`, `search_help`, `point_to_stripe`,
+and tools (`get_booking`, `get_payment_status`, `calculate`, `search_help`, `point_to_stripe`,
 `escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
@@ -41,6 +41,13 @@ colleague told the host. Guest tools never see a host conversation, and the
 reverse. Host tickets are only answered while `SUPPORT_CHAT_ENABLED` and
 `SUPPORT_ASSISTANT_ENABLED` are both on. An API-channel message from any
 other inbox is dropped rather than treated as a guest.
+
+**Calculator** (`src/host/calculator.ts`). `calculate` takes a booking and a
+situation (left early, no-show, cancellation, a refund of an amount), never loose
+numbers, and returns finished lines in the host's language (`fact-lines.ts`, EN/NL/DE/FR)
+for the assistant to copy. The bot holds no refund rule: `settle` in
+`@openbookings/db/booking-lifecycle` and `commissionBack` in `@openbookings/stripe/fees`
+sit next to the code that moves the money and are tested against it.
 
 `POST /webhooks/business-support` is a second account webhook with its own
 secret. It keeps `support_tickets` current for the business app and

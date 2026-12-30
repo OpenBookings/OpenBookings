@@ -42,7 +42,7 @@ import type { SupportBotOutcome } from "@openbookings/db";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { escalationNote } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
-import { handoffMessage } from "./handoff-message";
+import { detectLanguage, handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
 import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
@@ -382,7 +382,7 @@ export async function processConversation(
             preferred,
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
-            toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId },
+            toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId, language: detectLanguage(guestTexts) },
             contextNote: [todayNote(new Date()), payload.ticket && hostTicketNote(payload.ticket)].filter(Boolean).join("\n\n"),
             onToolResult,
           })

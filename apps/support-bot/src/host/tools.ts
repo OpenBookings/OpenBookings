@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBookingState } from "@openbookings/db/booking-lifecycle";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { getPaymentSummary } from "@openbookings/stripe";
 import type { AgentProfile } from "../agent/loop";
@@ -12,10 +13,13 @@ import {
   type ToolDefinition,
 } from "../agent/tools";
 import { euros, paymentView } from "../amounts";
+import type { HandoffLanguage } from "../handoff-message";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
 import { hostButtons } from "./actions";
+import { calculate, type CalculationError } from "./calculator";
 import { findHostBooking, HOST_BOOKINGS_LIMIT, listHostBookings, type HostBooking } from "./queries";
+import { calculateArgs, type CalculateArgs } from "./situation";
 import { policyView } from "../policy-view";
 
 /**
@@ -35,6 +39,8 @@ export type HostToolContext = {
    * Booking lookups stay inside it and return nothing when it is null.
    */
   organizationId: string | null;
+  /** The language the host writes in, for calculated lines. English when left out. */
+  language?: HandoffLanguage;
 };
 
 /** Missing and out-of-scope must look the same, or the tool leaks existence. */
@@ -52,6 +58,21 @@ const NO_VERIFIED_HOST = {
   found: false,
   note: "This conversation has no verified host account attached, so booking data cannot be looked up. Call escalate_to_human.",
 } as const;
+
+const HAND_OFF = "Give no amount and call escalate_to_human.";
+/** What the model is told when there is no calculation. Exported for the evals. */
+export const NO_CALCULATION: Record<CalculationError, string> = {
+  part_of_booking: `The app records this for the whole booking, so there is no amount for only some of the rooms or guests. Say so. ${HAND_OFF}`,
+  no_terms: `This booking has no stored rules to calculate with. ${HAND_OFF}`,
+  dispute: `Part of this payment was lost in a dispute. ${HAND_OFF}`,
+  bad_date: "That is not a date the guests can have left early on. Ask the host which night was the last one they stayed.",
+  bad_amount: "That amount can't be read. Ask the host how much of the room price they want to refund, and whether the tourist tax goes back too.",
+  not_allowed: "That can't have happened on this booking as it stands (its status, or what is already recorded, rules it out). Look at the booking, and ask the host what happened if it isn't clear.",
+  nothing_to_refund: "Nothing is left to refund on this booking: everything the guest paid went back already.",
+  already_cancelled: `This booking is already cancelled. ${HAND_OFF}`,
+  not_found: `The booking could not be read. ${HAND_OFF}`,
+  invalid_amount: "That amount can't be refunded. Ask the host for the amount.",
+};
 
 function bookingView(b: HostBooking) {
   return {
@@ -151,6 +172,27 @@ export const HOST_TOOLS = {
       const summary = await getPaymentSummary(b.stripe_payment_intent_id, b.stripe_account_id);
       if (!summary) return { found: false, note: "No payment found for that booking." };
       return new ResultWithFacts(paymentView(summary), summary);
+    },
+  },
+  calculate: {
+    description:
+      "Work out what a booking's refund comes to: room price, tourist tax and the commission the host gets back, what was already refunded and what is left to do. Call it for every question about money on a booking after an early departure, a no-show, a cancellation or a refund, also when the host only asks about commission. Returns finished lines: copy them all, word for word.",
+    schema: calculateArgs,
+    execute: async (args: CalculateArgs, ctx: HostToolContext) => {
+      if (!ctx.hostUserId) return NO_VERIFIED_HOST;
+      const match = await findHostBooking(ctx.hostUserId, ctx.organizationId, args.booking_reference);
+      if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
+      if (match.kind === "none") return NO_MATCHING_BOOKING;
+      const now = new Date();
+      const state = await readBookingState(match.booking.booking_id, now);
+      if (!state) return NO_MATCHING_BOOKING;
+      const result = calculate(state, match.booking.commission_cents, args, ctx.language ?? "en", now);
+      return {
+        found: true,
+        booking_reference: bookingReference(match.booking.booking_id),
+        ...(result.ok ? { lines: result.lines.map((l) => l.text) } : { note: NO_CALCULATION[result.error] }),
+        buttons_for_host: hostButtons(match.booking, now),
+      };
     },
   },
   search_help: {

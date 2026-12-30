@@ -694,5 +694,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
     expect(state.refunded).toEqual({ roomPriceCents: 33_000, touristTaxCents: 900 });
     expect(state.returnsCommission).toEqual({ roomPriceCents: 30_000, amountCents: 30_900 });
     expect(state.notThroughCents).toBe(2_000);
+    expect(state.refundedInStripeCents).toBe(1_000);
+    expect(state.disputeLost).toBe(false);
   });
 });

@@ -203,6 +203,10 @@ export type BookingState = {
   returnsCommission: { roomPriceCents: number; amountCents: number };
   /** Of `refunded`: refused by Stripe, or not confirmed yet, cents. */
   notThroughCents: number;
+  /** Of `refunded`: made by the hotel in Stripe itself, cents. Returns no commission. */
+  refundedInStripeCents: number;
+  /** Money was lost in a dispute: what is owed is then for a person to say. */
+  disputeLost: boolean;
 };
 
 /**
@@ -262,12 +266,14 @@ export async function loadBookingState(
             COALESCE(SUM(accommodation_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_room_price_cents,
             COALESCE(SUM(accommodation_cents) FILTER (WHERE source = 'openbookings' AND status <> 'failed'), 0)::float8 AS own_room_price_cents,
             COALESCE(SUM(amount_cents) FILTER (WHERE source = 'openbookings' AND status <> 'failed'), 0)::float8 AS own_amount_cents,
-            COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('pending', 'failed')), 0)::float8 AS not_through_cents
+            COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('pending', 'failed')), 0)::float8 AS not_through_cents,
+            COALESCE(SUM(amount_cents) FILTER (WHERE source = 'stripe_dashboard'), 0)::float8 AS in_stripe_cents,
+            COALESCE(SUM(amount_cents) FILTER (WHERE source = 'dispute'), 0)::float8 AS dispute_cents
        FROM refunds WHERE booking_id = $1`,
     [bookingId],
   );
   const total = totals[0] as Record<
-    "room_price_cents" | "tourist_tax_cents" | "booking_tax_cents" | "booking_room_price_cents" | "own_room_price_cents" | "own_amount_cents" | "not_through_cents",
+    "room_price_cents" | "tourist_tax_cents" | "booking_tax_cents" | "booking_room_price_cents" | "own_room_price_cents" | "own_amount_cents" | "not_through_cents" | "in_stripe_cents" | "dispute_cents",
     number
   >;
 
@@ -324,6 +330,8 @@ export async function loadBookingState(
     roomPriceRefundedOnBookingCents: Number(total.booking_room_price_cents),
     returnsCommission: { roomPriceCents: Number(total.own_room_price_cents), amountCents: Number(total.own_amount_cents) },
     notThroughCents: Number(total.not_through_cents),
+    refundedInStripeCents: Number(total.in_stripe_cents),
+    disputeLost: Number(total.dispute_cents) > 0,
   };
 }
 
