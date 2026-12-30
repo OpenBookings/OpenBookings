@@ -195,6 +195,8 @@ export type BookingState = {
   refunded: RefundParts;
   /** The tourist tax in `refunded` that belongs to no room: a goodwill or an outside refund. */
   taxRefundedOnBookingCents: number;
+  /** The room price in `refunded` that belongs to no room. */
+  roomPriceRefundedOnBookingCents: number;
 };
 
 /**
@@ -247,11 +249,12 @@ export async function loadBookingState(
   const { rows: totals } = await db.query(
     `SELECT COALESCE(SUM(accommodation_cents), 0)::float8 AS room_price_cents,
             COALESCE(SUM(tourist_tax_cents), 0)::float8 AS tourist_tax_cents,
-            COALESCE(SUM(tourist_tax_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_tax_cents
+            COALESCE(SUM(tourist_tax_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_tax_cents,
+            COALESCE(SUM(accommodation_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_room_price_cents
        FROM refunds WHERE booking_id = $1`,
     [bookingId],
   );
-  const total = totals[0] as { room_price_cents: number; tourist_tax_cents: number; booking_tax_cents: number };
+  const total = totals[0] as { room_price_cents: number; tourist_tax_cents: number; booking_tax_cents: number; booking_room_price_cents: number };
 
   const snapshotted = reservations.length > 0 && reservations.every((r) => r.cancellation_tier && r.check_in_at);
   const rooms: RoomState[] = snapshotted
@@ -302,6 +305,7 @@ export async function loadBookingState(
     actions,
     refunded: { roomPriceCents: Number(total.room_price_cents), touristTaxCents: Number(total.tourist_tax_cents) },
     taxRefundedOnBookingCents: Number(total.booking_tax_cents),
+    roomPriceRefundedOnBookingCents: Number(total.booking_room_price_cents),
   };
 }
 
@@ -555,6 +559,7 @@ export async function previewRefund(
       lastNightStayed: event.lastNightStayed,
       roomRefundCents: event.roomRefundCents,
       bookingLeft: left,
+      roomPriceAlreadyBackCents: state.roomPriceRefundedOnBookingCents,
       taxAlreadyBackCents: state.taxRefundedOnBookingCents,
     });
     if (!plan.ok) return null;
@@ -711,6 +716,7 @@ export async function recordEarlyDeparture(
       lastNightStayed: i.lastNightStayed,
       roomRefundCents: i.roomRefundCents,
       bookingLeft: bookingLeft(state),
+      roomPriceAlreadyBackCents: state.roomPriceRefundedOnBookingCents,
       taxAlreadyBackCents: state.taxRefundedOnBookingCents,
     });
     if (!plan.ok) return plan;

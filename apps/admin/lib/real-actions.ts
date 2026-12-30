@@ -241,7 +241,10 @@ export async function adminGoodwillRefund(
   if (!goodwill) {
     return { ok: true, value: { ok: false, error: "invalid_amount" } satisfies LifecycleResult } as const;
   }
-  const detail = { room_price_cents: goodwill.roomPriceCents, tourist_tax: goodwill.touristTax };
+  const detail = {
+    room_price_cents: goodwill.roomPriceCents,
+    tourist_tax_cents: goodwill.touristTax ? (await allowedFor(bookingId, "host")).touristTaxLeftCents : 0,
+  };
   return runConfirmed("booking.goodwill_refund", bookingId, confirm, detail, () =>
     run(bookingId, "host", async (actor) => {
       const result = await issueGoodwillRefund(deps(), { bookingId, actor, ...goodwill });

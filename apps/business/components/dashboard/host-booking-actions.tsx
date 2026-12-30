@@ -323,11 +323,14 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
             onChange={(e) => setAmount(e.target.value)}
           />
         )}
+        {reservation.refundedCents > 0 && (
+          <p className="text-xs text-muted-foreground">Already refunded: {refundText(reservation.refundedCents)}</p>
+        )}
         {canChoose && range && (
           <p className="text-xs text-muted-foreground">
             {range.minCents > 0
               ? `Booked under the old rules: at least ${refundText(range.minCents)}, up to ${refundText(range.maxCents)}.`
-              : `Up to ${refundText(range.maxCents)}, the room price of the nights not stayed.`}
+              : `Up to ${refundText(range.maxCents)} of the room price of the nights not stayed.`}
           </p>
         )}
       </div>

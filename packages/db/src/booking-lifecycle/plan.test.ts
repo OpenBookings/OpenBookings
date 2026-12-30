@@ -268,6 +268,31 @@ describe("tourist tax that already went back on the booking", () => {
   });
 });
 
+describe("old rules: room price that already went back counts towards the least a hotel must refund", () => {
+  const long = (id: string) => legacyRoom(id, { nights: nights(14) });
+  // Left after night 3: 11 nights not stayed, the last 4 (€400) have to go back.
+  const plan = (back: number, roomRefundCents?: number) =>
+    planEarlyDeparture({
+      rooms: [long("a")],
+      lastNightStayed: "2026-11-12",
+      roomRefundCents,
+      bookingLeft: parts(140_000 - back, 4_200),
+      roomPriceAlreadyBackCents: back,
+    });
+
+  test("all of it, part of it, or none", () => {
+    const got = (back: number, chosen?: number) => {
+      const p = plan(back, chosen);
+      return p.ok && { range: p.range, room: p.rooms[0]!.refund.accommodationCents };
+    };
+    expect(got(0)).toEqual({ range: { minCents: 40_000, maxCents: 110_000 }, room: 40_000 });
+    expect(got(40_000)).toEqual({ range: { minCents: 0, maxCents: 70_000 }, room: 0 });
+    expect(got(15_000)).toEqual({ range: { minCents: 25_000, maxCents: 95_000 }, room: 25_000 });
+    expect(got(90_000)).toEqual({ range: { minCents: 0, maxCents: 70_000 }, room: 0 });
+    expect(got(40_000, 10_000)).toEqual({ range: { minCents: 0, maxCents: 70_000 }, room: 10_000 });
+  });
+});
+
 describe("never refunds more than is left on the whole booking", () => {
   test("goodwill already paid (stored against no room) shrinks a later host cancellation", () => {
     // One room, €309 paid; €250 goodwill already refunded at booking level.

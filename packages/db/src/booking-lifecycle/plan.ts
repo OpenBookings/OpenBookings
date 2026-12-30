@@ -110,19 +110,20 @@ const sumCents = (rooms: PlannedRefund[]) => rooms.reduce((sum, r) => sum + r.re
  * any room: it comes off the tax owed, room by room, until it is used up.
  */
 function cappedAll(
-  items: { room: RoomState; reason: RefundReason; result: RefundResult }[],
+  /** `roomPriceBackCents`: the part of the room's owed room price the booking already refunded. */
+  items: { room: RoomState; reason: RefundReason; result: RefundResult; roomPriceBackCents?: number }[],
   bookingLeft: RefundParts | undefined,
   taxAlreadyBackCents = 0,
 ): PlannedRefund[] {
   let left = bookingLeft;
   let taxBack = taxAlreadyBackCents;
-  return items.map(({ room, reason, result }) => {
+  return items.map(({ room, reason, result, roomPriceBackCents = 0 }) => {
     const { accommodationCents, touristTaxCents } = result.refund;
     const settled = Math.min(touristTaxCents, taxBack);
     taxBack -= settled;
     const roomLeft = minusParts(roomPaidParts(room), room.refunded);
     const refund = fit(
-      { roomPriceCents: accommodationCents, touristTaxCents: touristTaxCents - settled },
+      { roomPriceCents: accommodationCents - roomPriceBackCents, touristTaxCents: touristTaxCents - settled },
       left ? [roomLeft, left] : [roomLeft],
     );
     left = left && minusParts(left, refund);
@@ -182,8 +183,9 @@ export function planCancellation(i: {
  * `roomRefundCents` is how much of the unused nights' room price the hotel
  * refunds, for the whole booking (Annex B B.5.2: the hotel decides). It is
  * shared over the rooms in order, each up to its own unused nights, and never
- * below what a room's own rules require (rooms booked under rev. 3 keep their
- * nights after the next 7). Left out = that minimum. `range` is what the hotel
+ * below what a room's own rules require (rooms booked under rev. 3 refund their
+ * nights after the next 7), less the room price the booking already refunded.
+ * Left out = that minimum. `range` is what the hotel
  * can choose from, for the whole booking.
  */
 export function planEarlyDeparture(i: {
@@ -194,6 +196,8 @@ export function planEarlyDeparture(i: {
   bookingLeft?: RefundParts;
   /** Tourist tax already refunded on the booking, not on a room, cents. */
   taxAlreadyBackCents?: number;
+  /** Room price already refunded on the booking, not on a room, cents. */
+  roomPriceAlreadyBackCents?: number;
 }): Planned<{ rooms: PlannedRefund[]; totalCents: number; range: { minCents: number; maxCents: number } }> {
   const active = i.rooms.filter((r) => !r.cancelledAt);
   const stayNights = active[0]?.nights.map((n) => n.date) ?? [];
@@ -202,9 +206,12 @@ export function planEarlyDeparture(i: {
   if (i.roomRefundCents !== undefined && !Number.isSafeInteger(i.roomRefundCents)) return { ok: false, error: "invalid_amount" };
 
   const ranges = active.map((room) => earlyDepartureRange(room.snapshot, room.nights, i.lastNightStayed));
+  const required = ranges.reduce((sum, r) => sum + r.minCents, 0);
+  // Only against what the rules require: a refund for something else doesn't limit what the hotel may choose on top.
+  let back = Math.min(Math.max(0, i.roomPriceAlreadyBackCents ?? 0), required);
   const range = {
-    minCents: ranges.reduce((sum, r) => sum + r.minCents, 0),
-    maxCents: ranges.reduce((sum, r) => sum + r.maxCents, 0),
+    minCents: required - back,
+    maxCents: ranges.reduce((sum, r) => sum + r.maxCents, 0) - back,
   };
   // What the hotel adds on top of the rooms' minimums, room by room.
   let extra = Math.max(0, (i.roomRefundCents ?? range.minCents) - range.minCents);
@@ -213,8 +220,11 @@ export function planEarlyDeparture(i: {
     active.map((room, n) => {
       const add = Math.min(extra, ranges[n].maxCents - ranges[n].minCents);
       extra -= add;
+      const roomPriceBackCents = Math.min(back, ranges[n].minCents);
+      back -= roomPriceBackCents;
       return {
         room,
+        roomPriceBackCents,
         reason: "early_departure" as const,
         result: calculateRefund(room.snapshot, room.nights, {
           kind: "early_departure",

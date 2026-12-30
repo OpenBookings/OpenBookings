@@ -73,6 +73,7 @@ describeWithDb("delivery watchdog", () => {
     // Checked out on the connect day (and an early departure), both completed: not in the connect snapshot either.
     await booking({ eventAt: ago(3000), checkIn: "2031-04-29", status: "completed" });
     await booking({ eventAt: ago(3000), checkIn: "2031-04-30", status: "completed" });
+    await booking({ eventAt: ago(40), checkIn: "2031-04-20", status: "completed" }); // changed since, but stayed before connecting
     const other = await seedProperty(db);
     await booking({ eventAt: ago(40), property: other }); // no app
 

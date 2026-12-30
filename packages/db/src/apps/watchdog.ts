@@ -22,6 +22,7 @@
  */
 import type { Queryable } from "../reservation-policy";
 import { DELIVERY_EVENT_KINDS } from "./feed";
+import { STAY_FOR_APP_SQL } from "./installations";
 
 /** How long the app has to confirm a booking change before the hotel is told. */
 export const DELIVERY_DEADLINE_MINUTES = 30;
@@ -43,10 +44,10 @@ const UNCLAIMED_SQL = (t: string, now: string) =>
  * be. $kinds is DELIVERY_EVENT_KINDS.
  */
 export const EXPECTED_DELIVERY_SQL = (kinds: string) => `(
-    EXISTS (
+    (EXISTS (
       SELECT 1 FROM booking_events e
        WHERE e.booking_id = b.id AND e.kind = ANY (${kinds}::text[]) AND e.created_at > ai.connected_at
-    )
+    ) AND ${STAY_FOR_APP_SQL})
     OR (
       -- The connect snapshot's own rule (upcomingBookings in installations.ts):
       -- a booking already completed then (checked out that day, or left early)

@@ -275,6 +275,19 @@ describeWithDb("booking change feed", () => {
     expect(got.touristTaxCents).toBe(300);
   });
 
+  test("an early departure recorded for a stay that ended before connecting isn't sent, unless the app has the booking", async () => {
+    const { ids, installation } = await setup();
+    const { bookingId } = await confirmed(ids, "2031-02-10", { nights: 3, status: "completed" });
+    const cursor = await hereCursor();
+    await event(bookingId, "early_departure");
+    expect((await changes(installation, cursor)).bookings).toEqual([]);
+    await db.query(`INSERT INTO app_booking_delivery (installation_id, booking_id, status) VALUES ($1, $2, 'delivered')`, [
+      installation.id,
+      bookingId,
+    ]);
+    expect((await changes(installation, cursor)).bookings.map((b) => b.bookingId)).toEqual([bookingId]);
+  });
+
   test("after one of two rooms is cancelled, totals and commission are the remaining room's", async () => {
     const { ids, installation } = await setup();
     const a = await confirmed(ids, "2031-06-10", { rooms: 2 }); // rooms_total_cents 40000, commission 1678

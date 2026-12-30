@@ -16,6 +16,17 @@ export type Installation = {
   connectedAt: string;
 };
 
+/**
+ * Boolean: booking `b` of property `p` ended after installation `ai` connected,
+ * or the app has it already. An older stay the app never got stays out, also
+ * when it changes later (an early departure recorded weeks after): to the
+ * channel it would be a new booking for past dates.
+ */
+export const STAY_FOR_APP_SQL = `(
+    b.check_out_date >= (ai.connected_at AT TIME ZONE p.timezone)::date
+    OR EXISTS (SELECT 1 FROM app_booking_delivery k WHERE k.installation_id = ai.id AND k.booking_id = b.id)
+  )`;
+
 const KEY_ALPHABET = [..."0123456789", ...range("A", 26), ...range("a", 26)].join("");
 
 function range(first: string, count: number): string[] {

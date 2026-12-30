@@ -153,7 +153,7 @@ export function RealActionsPanel({
         : "";
       return {
         action: "booking.early_departure",
-        summary: `Record that the guest left ${ref} after the night of ${date}, as the ${as}.${range} ${refundLine(p?.totalCents)} The guest gets an email about the refund. ${IRREVERSIBLE}`,
+        summary: `Record that the guest left ${ref} after the night of ${date}, as the ${as}.${range} ${refundLine(p?.totalCents)} (Of the ${eur(heldCents)} paid and not refunded.) The guest gets an email about the refund. ${IRREVERSIBLE}`,
         run: (c) => adminRecordEarlyDeparture(bookingId, as, date, roomRefund, c),
       };
     });
