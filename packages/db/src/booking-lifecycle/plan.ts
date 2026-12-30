@@ -79,6 +79,21 @@ function fit(want: RefundParts, lefts: RefundParts[]): RefundParts {
   return { roomPriceCents, touristTaxCents };
 }
 
+/**
+ * What can still be refunded, per part, as `fit` caps it. More room price
+ * refunded than was paid (tourist tax counted as room price, before the two
+ * were kept apart) comes off the tax, so the two parts always add up to what
+ * is left on the booking.
+ */
+export function refundLeft(paid: RefundParts, refunded: RefundParts): RefundParts {
+  const left = minusParts(paid, refunded);
+  const total = Math.max(0, left.roomPriceCents + left.touristTaxCents);
+  return {
+    roomPriceCents: Math.min(Math.max(0, left.roomPriceCents), total),
+    touristTaxCents: Math.min(Math.max(0, left.touristTaxCents), total),
+  };
+}
+
 export const minusParts = (a: RefundParts, b: RefundParts): RefundParts => ({
   roomPriceCents: a.roomPriceCents - b.roomPriceCents,
   touristTaxCents: a.touristTaxCents - b.touristTaxCents,
@@ -235,18 +250,24 @@ export function planNoShow(i: { rooms: RoomState[]; bookingLeft?: RefundParts; t
 }
 
 /**
- * A goodwill refund (Path A, the host's choice): room price, tourist tax or
- * both, each capped at what is left of it. Every amount is in cents.
+ * A goodwill refund (Path A, the host's choice): room price up to what is left
+ * of it, and all tourist tax that is left, or none. Nobody types a tax amount:
+ * what a guest owes in tax follows the town's rules, not the hotel. In cents.
  *
- * `asked` comes from the client. Both parts must be a whole number of cents,
+ * `roomPriceCents` comes from the client. It must be a whole number of cents,
  * and the comparison at the end is written so NaN fails it: `NaN <= 0` is
  * false, so a `<= 0` guard would let NaN through to the refund row.
  */
-export function planGoodwill(i: { left: RefundParts; asked: RefundParts }): Planned<{ refund: RefundParts }> {
-  if (![i.asked.roomPriceCents, i.asked.touristTaxCents].every((c) => Number.isSafeInteger(c) && c >= 0)) {
-    return { ok: false, error: "invalid_amount" };
-  }
-  const refund = fit(i.asked, [i.left]);
+export function planGoodwill(i: {
+  left: RefundParts;
+  roomPriceCents: number;
+  touristTax: boolean;
+}): Planned<{ refund: RefundParts }> {
+  if (!Number.isSafeInteger(i.roomPriceCents) || i.roomPriceCents < 0) return { ok: false, error: "invalid_amount" };
+  const refund = fit(
+    { roomPriceCents: i.roomPriceCents, touristTaxCents: i.touristTax ? Math.max(0, i.left.touristTaxCents) : 0 },
+    [i.left],
+  );
   if (!(refund.roomPriceCents + refund.touristTaxCents > 0)) return { ok: false, error: "nothing_to_refund" };
   return { ok: true, refund };
 }

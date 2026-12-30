@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { DangerousAction, DangerousResult } from "@/lib/dangerous-actions";
-import { goodwillParts } from "@/lib/goodwill-parts";
+import { goodwillRefund } from "@/lib/goodwill-refund";
 import {
   adminCancelRooms,
   adminGoodwillRefund,
@@ -22,7 +22,7 @@ import {
 } from "@/lib/real-actions";
 import type { ActAs } from "@/lib/actor";
 
-type Allowed = { actor: boolean; actions: BookingAction[] };
+type Allowed = { actor: boolean; actions: BookingAction[]; touristTaxLeftCents: number };
 type Preview = Awaited<ReturnType<typeof adminPreviewRefund>>;
 
 /** A dangerous action waiting for the confirm dialog. */
@@ -66,7 +66,7 @@ export function RealActionsPanel({
   const [preview, setPreview] = useState<Preview | "none">();
   const [date, setDate] = useState("");
   const [roomRefund, setRoomRefund] = useState("");
-  const [goodwill, setGoodwill] = useState({ roomPrice: "", touristTax: "" });
+  const [goodwill, setGoodwill] = useState({ roomPrice: "", touristTax: false });
   const [result, setResult] = useState<LifecycleResult | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [pending, start] = useTransition();
@@ -77,7 +77,7 @@ export function RealActionsPanel({
   const ids = selected.length > 0 ? selected : null;
   const active = rooms.filter((r) => !r.cancelled);
   const [failure, setFailure] = useState<string | null>(null);
-  const parts = goodwillParts(goodwill);
+  const refund = goodwillRefund(goodwill);
 
   const perform = (fn: () => Promise<LifecycleResult>) =>
     start(async () => {
@@ -158,12 +158,14 @@ export function RealActionsPanel({
       };
     });
 
-  const askGoodwill = ({ roomPriceCents, touristTaxCents }: NonNullable<typeof parts>) =>
+  const askGoodwill = ({ roomPriceCents, touristTax }: NonNullable<typeof refund>) => {
+    const touristTaxCents = touristTax ? allowed.touristTaxLeftCents : 0;
     confirm(async () => ({
       action: "booking.goodwill_refund",
       summary: `Refund ${eur(roomPriceCents + touristTaxCents)} (room price ${eur(roomPriceCents)}, tourist tax ${eur(touristTaxCents)}) to ${guestName} on ${ref}, as goodwill from the host. The guest gets an email about the refund. ${IRREVERSIBLE}`,
       run: (c) => adminGoodwillRefund(bookingId, goodwill, c),
     }));
+  };
 
   const askRetry = () =>
     confirm(async () => ({
@@ -277,23 +279,23 @@ export function RealActionsPanel({
             value={goodwill.roomPrice}
             onChange={(e) => setGoodwill({ ...goodwill, roomPrice: e.target.value })}
           />
-          <Input
-            className="w-32"
-            inputMode="decimal"
-            placeholder="Tourist tax"
-            aria-label="Tourist tax to refund as goodwill, in euros"
-            value={goodwill.touristTax}
-            onChange={(e) => setGoodwill({ ...goodwill, touristTax: e.target.value })}
-          />
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={goodwill.touristTax}
+              disabled={allowed.touristTaxLeftCents === 0}
+              onCheckedChange={(c) => setGoodwill({ ...goodwill, touristTax: c === true })}
+            />
+            Tourist tax {eur(allowed.touristTaxLeftCents)}
+          </label>
           <Button
             size="sm"
             variant="outline"
-            disabled={!can("goodwill_refund") || parts === null}
-            onClick={() => parts && askGoodwill(parts)}
+            disabled={!can("goodwill_refund") || refund === null}
+            onClick={() => refund && askGoodwill(refund)}
           >
             Issue goodwill refund
           </Button>
-          {(goodwill.roomPrice !== "" || goodwill.touristTax !== "") && parts === null ? (
+          {goodwill.roomPrice !== "" && refund === null ? (
             <span className="text-xs text-destructive">Not an amount in euros</span>
           ) : null}
         </div>
@@ -321,6 +323,7 @@ export function RealActionsPanel({
             setResult(answer.value);
             setPreview(undefined);
             setSelected([]);
+            setGoodwill({ roomPrice: "", touristTax: false });
             return null;
           }}
         />

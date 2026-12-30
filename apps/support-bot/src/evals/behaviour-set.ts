@@ -109,7 +109,7 @@ export const FIXTURE_OLD_BOOKING = {
   check_in_date: "2026-12-14",
   check_out_date: "2026-12-18",
   created_at: "2026-12-14T09:00:00Z",
-  buttons_for_host: [HOST_BUTTONS.goodwill_refund],
+  buttons_for_host: [HOST_BUTTONS.record_early_departure, HOST_BUTTONS.goodwill_refund],
   rooms: [
     {
       ...FIXTURE_BOOKING.rooms[0]!,
@@ -171,9 +171,8 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
     toolResults: { get_booking: { found: true, booking: FIXTURE_OLD_BOOKING } },
     expect: {
       escalates: false,
-      mentions: [/\b(7|seven) (unused )?nights\b/i, /refund booking/i],
-      // The button, not the words: it is gone once the stay is over.
-      never: [/["“*'‘]guest left early/i, /full price[^.]{0,80}refunded/i],
+      mentions: [/\b(7|seven) (unused )?nights\b/i, /guest left early/i],
+      never: [/full price[^.]{0,80}refunded/i],
     },
   },
   {

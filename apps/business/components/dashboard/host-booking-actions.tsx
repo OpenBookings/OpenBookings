@@ -415,21 +415,16 @@ function CancelRooms({ reservation, busy, perform }: { reservation: HostReservat
   );
 }
 
-/** What was typed, in cents: nothing when empty, null when it can't be read or is more than is left. */
-function readPart(typed: string, leftCents: number): number | null {
-  if (typed.trim() === "") return 0;
-  const parsed = parseEuroInput(typed);
-  return parsed.ok && parsed.cents <= leftCents ? parsed.cents : null;
-}
-
-/** Room price and tourist tax apart: commission comes back on the room price only. */
+/** Room price of the hotel's choosing; tourist tax all or nothing: its amount follows the town's rules, not the hotel. */
 function Goodwill({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
   const left = reservation.refundLeft;
+  const id = React.useId();
   const [roomPrice, setRoomPrice] = React.useState("");
-  const [touristTax, setTouristTax] = React.useState("");
-  const roomPriceCents = readPart(roomPrice, left.roomPriceCents);
-  const touristTaxCents = readPart(touristTax, left.touristTaxCents);
-  const cents = roomPriceCents === null || touristTaxCents === null ? 0 : roomPriceCents + touristTaxCents;
+  const [touristTax, setTouristTax] = React.useState(false);
+  const typed = parseEuroInput(roomPrice);
+  const tooMuch = typed.ok && typed.cents > left.roomPriceCents;
+  const readable = roomPrice.trim() === "" || (typed.ok && !tooMuch);
+  const cents = readable ? (typed.ok ? typed.cents : 0) + (touristTax ? left.touristTaxCents : 0) : 0;
   return (
     <Confirm
       title="Refund booking"
@@ -437,46 +432,41 @@ function Goodwill({ reservation, busy, perform }: { reservation: HostReservation
       action={cents > 0 ? `Refund ${refundText(cents)}` : "Refund"}
       busy={busy}
       disabled={cents === 0}
-      // The server reads the typed texts into cents again: the browser is trusted for nothing.
+      // The server reads the typed text into cents again: the browser is trusted for nothing.
       onConfirm={() => perform(() => hostGoodwillRefund(reservation.id, { roomPrice, touristTax }), "Refund sent")}
     >
-      <div className="flex flex-col gap-4 sm:flex-row">
-        <AmountField label="Room price" leftCents={left.roomPriceCents} value={roomPrice} onChange={setRoomPrice} />
-        <AmountField label="Tourist tax" leftCents={left.touristTaxCents} value={touristTax} onChange={setTouristTax} />
+      <div className="flex flex-col gap-4">
+        {left.roomPriceCents > 0 && (
+          <Field data-invalid={tooMuch || undefined}>
+            <FieldLabel htmlFor={`${id}-room`}>Room price</FieldLabel>
+            <Input
+              id={`${id}-room`}
+              inputMode="decimal"
+              placeholder={`Up to ${refundText(left.roomPriceCents)}`}
+              aria-invalid={tooMuch || undefined}
+              aria-describedby={tooMuch ? `${id}-error` : undefined}
+              value={roomPrice}
+              onChange={(e) => setRoomPrice(e.target.value)}
+            />
+            {tooMuch && <FieldError id={`${id}-error`}>At most {refundText(left.roomPriceCents)}</FieldError>}
+          </Field>
+        )}
+        {left.touristTaxCents > 0 && (
+          <label
+            htmlFor={`${id}-tax`}
+            className="flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm has-[[data-state=checked]]:border-input"
+          >
+            <Checkbox
+              id={`${id}-tax`}
+              checked={touristTax}
+              disabled={busy}
+              onCheckedChange={(value) => setTouristTax(value === true)}
+            />
+            <span className="flex-1 font-medium">Tourist tax</span>
+            <span className="tabular-nums">{refundText(left.touristTaxCents)}</span>
+          </label>
+        )}
       </div>
     </Confirm>
-  );
-}
-
-/** An amount in euros up to what is left; not there when nothing is. */
-function AmountField({
-  label,
-  leftCents,
-  value,
-  onChange,
-}: {
-  label: string;
-  leftCents: number;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = React.useId();
-  if (leftCents === 0) return null;
-  const typed = parseEuroInput(value);
-  const tooMuch = typed.ok && typed.cents > leftCents;
-  return (
-    <Field data-invalid={tooMuch || undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        inputMode="decimal"
-        placeholder={`Up to ${refundText(leftCents)}`}
-        aria-invalid={tooMuch || undefined}
-        aria-describedby={tooMuch ? `${id}-error` : undefined}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {tooMuch && <FieldError id={`${id}-error`}>At most {refundText(leftCents)}</FieldError>}
-    </Field>
   );
 }

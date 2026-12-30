@@ -21,7 +21,7 @@ import { findRefundForRow, isDefiniteRefundFailure, refundPayment } from "@openb
 import { ringBookingChanged } from "@/lib/apps/doorbell";
 import { getServerSession } from "@/lib/auth";
 import { currentPropertyPin, pinnedAccess, switchedReason, type PinnedAccess } from "@/lib/current-property";
-import { goodwillAmounts, roomRefundAmount } from "./goodwill-amount";
+import { goodwillRefund, roomRefundAmount } from "./goodwill-amount";
 import { sendCancellation, sendRefundMail } from "@/lib/mailing/booking-mail";
 import { ACTION_PERMISSION, CHOOSE_ROOM_REFUND_PERMISSION, RETRY_REFUND_PERMISSION } from "./permissions";
 
@@ -128,9 +128,12 @@ export async function hostRecordEarlyDeparture(bookingId: string, lastNightStaye
   });
 }
 
-/** `amounts` are the texts the host typed ("12,50"), whatever the browser sent; they are read into cents here. */
-export async function hostGoodwillRefund(bookingId: string, amounts: { roomPrice: string; touristTax: string }) {
-  const parsed = goodwillAmounts.safeParse(amounts);
+/**
+ * `refund.roomPrice` is the text the host typed ("12,50"), whatever the browser
+ * sent; it is read into cents here. `refund.touristTax`: all that is left, or none.
+ */
+export async function hostGoodwillRefund(bookingId: string, refund: { roomPrice: string; touristTax: boolean }) {
+  const parsed = goodwillRefund.safeParse(refund);
   if (!parsed.success) return { ok: false, error: "invalid_amount" } satisfies LifecycleResult;
   return run(bookingId, ACTION_PERMISSION.goodwill_refund, async (actor) => {
     const result = await issueGoodwillRefund(deps, { bookingId, actor, ...parsed.data });

@@ -13,9 +13,8 @@ import {
   type CancellationTier,
   type NightValue,
 } from "@openbookings/pricing";
-import { roomPaidParts, type RefundParts } from "@openbookings/db/booking-lifecycle";
+import { refundLeft, roomPaidParts, type RefundParts } from "@openbookings/db/booking-lifecycle";
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { refundLeft } from "./refund-left";
 import { buildHostTimeline, type HostTimeline } from "./timeline";
 import type { ReservationStatus, ReservationSummary } from "@/components/dashboard/reservation-types";
 

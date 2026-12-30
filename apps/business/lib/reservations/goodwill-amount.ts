@@ -21,16 +21,14 @@ export const roomRefundAmount = z.union([
     .pipe(z.number().int().nonnegative()),
 ]);
 
-/** One of the two amounts of a goodwill refund, as typed. Empty is nothing. */
-const goodwillPart = roomRefundAmount.transform((cents) => cents ?? 0);
-
 /**
- * A goodwill refund from the browser: the texts the host typed for room price
- * and tourist tax ("12,50", "12.5"), read into cents on the server. Anything
- * else is refused: a number (the browser is trusted for nothing), junk, a
- * negative, three decimals, a thousands separator, or nothing at all.
+ * A goodwill refund from the browser: the room price the host typed ("12,50",
+ * "12.5"), read into cents on the server, and whether they ticked the tourist
+ * tax. Anything else is refused: a number (the browser is trusted for
+ * nothing), junk, a negative, three decimals, a thousands separator, a typed
+ * amount of tax, or nothing at all.
  */
-export const goodwillAmounts = z
-  .object({ roomPrice: goodwillPart, touristTax: goodwillPart })
-  .transform((typed) => ({ roomPriceCents: typed.roomPrice, touristTaxCents: typed.touristTax }))
-  .refine((refund) => refund.roomPriceCents + refund.touristTaxCents > 0);
+export const goodwillRefund = z
+  .object({ roomPrice: roomRefundAmount, touristTax: z.boolean() })
+  .transform((typed) => ({ roomPriceCents: typed.roomPrice ?? 0, touristTax: typed.touristTax }))
+  .refine((refund) => refund.roomPriceCents > 0 || refund.touristTax);

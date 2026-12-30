@@ -112,8 +112,8 @@ describe("Host Agreement registry keeps old versions", () => {
   });
 });
 
-describe("Host Agreement 1.11 states what the code does", () => {
-  const body = text("1.11");
+describe("Host Agreement 1.12 states what the code does", () => {
+  const body = text("1.12");
   const reviews = body.slice(body.indexOf("### 6.5 Guest Reviews"), body.indexOf("### 6.6"));
 
   test("names the licence the code is under", () => {
@@ -165,6 +165,12 @@ describe("Host Agreement 1.11 states what the code does", () => {
   test("B.5.2: on leaving early the Host decides, from nothing up to all of it (earlyDepartureRange)", () => {
     expect(body).toContain(
       "the Host decides how much of the Accommodation Price of the Unused Nights to refund, from nothing up to all of it",
+    );
+  });
+
+  test("5.1: a goodwill refund is any room price up to what is left, and all tourist tax left or none (planGoodwill)", () => {
+    expect(body).toContain(
+      "give a goodwill refund of any part of the Accommodation Price up to what is left of it, all Tourist Tax that is left, or both, through the business portal",
     );
   });
 
@@ -309,8 +315,8 @@ describe("Host Agreement 1.11 states what the code does", () => {
   });
 });
 
-describe("Host Agreement 1.11 keeps the onboarding of 1.8", () => {
-  const body = text("1.11");
+describe("Host Agreement 1.12 keeps the onboarding of 1.8", () => {
+  const body = text("1.12");
   const clause = (from: string, to: string) => body.slice(body.indexOf(from), body.indexOf(to));
   const onboarding = clause("### 2.2", "### 2.3");
   const taxes = clause("### 4.6", "### 4.7");
@@ -318,11 +324,17 @@ describe("Host Agreement 1.11 keeps the onboarding of 1.8", () => {
   const providers = clause("### A.4", "### A.5");
 
   test("is the version hosts accept now", () => {
-    expect(HOST_AGREEMENT_VERSION).toBe("1.11");
+    expect(HOST_AGREEMENT_VERSION).toBe("1.12");
   });
 
-  test("only who hosts the apps changed from 1.10", () => {
-    expect(body.replace("[HOSTING] (hosting)", "Scaleway (hosting)")).toBe(text("1.10"));
+  test("1.11 changed only who hosts the apps", () => {
+    expect(text("1.11").replace("[HOSTING] (hosting)", "Scaleway (hosting)")).toBe(text("1.10"));
+  });
+
+  test("1.12 changed only what a goodwill refund can be", () => {
+    expect(getHostAgreementVersion("1.11")).toBeDefined();
+    const now = "a goodwill refund of any part of the Accommodation Price up to what is left of it, all Tourist Tax that is left, or both,";
+    expect(body.replace(now, "a goodwill refund of any amount up to what is left on the Booking,")).toBe(text("1.11"));
   });
 
   test("2.2: the portal opens once Stripe has the details; going live needs a connected account (completeOnboarding, goLiveBlockers)", () => {

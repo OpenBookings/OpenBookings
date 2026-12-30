@@ -716,7 +716,9 @@ export async function recordEarlyDeparture(
     if (!plan.ok) return plan;
 
     await tx.query(
-      `UPDATE bookings SET departed_early_on = $2::date, status = 'checked_in', updated_at = NOW() WHERE id = $1`,
+      `UPDATE bookings SET departed_early_on = $2::date,
+              status = CASE WHEN status = 'completed' THEN status ELSE 'checked_in' END, updated_at = NOW()
+       WHERE id = $1`,
       [i.bookingId, i.lastNightStayed],
     );
     const rows = await insertPlanned(tx, i.bookingId, i.actor, plan.rooms);
@@ -736,35 +738,32 @@ export async function recordEarlyDeparture(
 }
 
 /**
- * The host refunds room price, tourist tax or both, in amounts of their
- * choosing, in cents, each capped at what is left of it. Commission goes back
- * on the room price only. Hosts only. Callers parse what the host typed with
+ * The host refunds room price of their choosing, in cents and capped at what is
+ * left of it, all tourist tax that is left, or both. Commission goes back on
+ * the room price only. Hosts only. Callers parse what the host typed with
  * `parseEuroInput` (@openbookings/pricing/money).
  */
 export async function issueGoodwillRefund(
   deps: LifecycleDeps,
-  i: { bookingId: string; actor: Actor; roomPriceCents: number; touristTaxCents: number },
+  i: { bookingId: string; actor: Actor; roomPriceCents: number; touristTax: boolean },
 ): Promise<LifecycleResult> {
   if (i.actor.kind !== "host") return { ok: false, error: "not_allowed" };
   // Before any query: NaN, Infinity, a fraction of a cent or a non-number here
   // is a caller bug or a tampered request, never something to plan around.
-  if (!Number.isSafeInteger(i.roomPriceCents) || !Number.isSafeInteger(i.touristTaxCents)) {
-    throw new RangeError("Goodwill refund amounts must be a whole number of cents");
+  if (!Number.isSafeInteger(i.roomPriceCents) || typeof i.touristTax !== "boolean") {
+    throw new RangeError("A goodwill refund takes a whole number of cents, and tourist tax or not");
   }
-  const requestedCents = i.roomPriceCents + i.touristTaxCents;
   const { db, now } = context(deps);
   const done = await db.transaction(async (tx) => {
     const state = await loadBookingState(tx, i.bookingId, now, true);
     if (!state) return { ok: false as const, error: "not_found" as const };
     if (!state.actions.includes("goodwill_refund")) return { ok: false as const, error: "not_allowed" as const };
 
-    const plan = planGoodwill({
-      left: bookingLeft(state),
-      asked: { roomPriceCents: i.roomPriceCents, touristTaxCents: i.touristTaxCents },
-    });
+    const plan = planGoodwill({ left: bookingLeft(state), roomPriceCents: i.roomPriceCents, touristTax: i.touristTax });
     if (!plan.ok) return plan;
     const { roomPriceCents, touristTaxCents } = plan.refund;
     const amountCents = roomPriceCents + touristTaxCents;
+    const requestedCents = i.roomPriceCents + touristTaxCents;
 
     const { rows: count } = await tx.query(
       `SELECT COUNT(*)::int AS n FROM refunds WHERE booking_id = $1 AND reason = 'goodwill'`,
@@ -776,7 +775,7 @@ export async function issueGoodwillRefund(
       accommodationCents: roomPriceCents,
       touristTaxCents,
       key: `refund:${i.bookingId}:goodwill:${(count[0] as { n: number }).n}`,
-      breakdown: { requestedCents, requestedTouristTaxCents: i.touristTaxCents, cappedCents: amountCents },
+      breakdown: { requestedCents, cappedCents: amountCents },
     });
     await recordBookingEvent(tx, {
       bookingId: i.bookingId,

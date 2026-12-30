@@ -153,9 +153,11 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   because its WebGL context was released while the canvas was still in use.
 - Reservations: the amount fields in **Refund booking** and **Guest left early** took no typing. The
   panel and the dialog each used their own copy of Radix's focus trap; they now share one.
-- **Refund booking** takes room price and tourist tax as two amounts, in the business app and the admin
-  console. It used to count everything as room price, so refunding tourist tax gave commission back
+- **Refund booking** keeps room price and tourist tax apart, in the business app and the admin console:
+  an amount of room price, and all tourist tax that is left or none (Host Agreement 1.12). It used to count everything as room price, so refunding tourist tax gave commission back
   that was never charged, and a later cancellation or early departure refunded the same tax again.
+- **Guest left early** stays available after check-out, until it is recorded once. It was gone as soon
+  as the stay ended, which left only a goodwill refund. A one-night stay no longer offers it.
 
 ### Removed
 

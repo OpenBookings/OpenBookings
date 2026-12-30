@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildPolicySnapshot, type CancellationTier, type NightValue } from "@openbookings/pricing";
-import { planCancellation, planEarlyDeparture, planGoodwill, planNoShow, roomPaidCents, roomPaidParts, type RefundParts, type RoomState } from "./plan";
+import { planCancellation, planEarlyDeparture, planGoodwill, planNoShow, refundLeft, roomPaidCents, roomPaidParts, type RefundParts, type RoomState } from "./plan";
 
 const DAY = 86_400_000;
 const ARRIVAL = "2026-11-10";
@@ -184,39 +184,52 @@ describe("planNoShow", () => {
   });
 });
 
-describe("planGoodwill", () => {
-  const left = parts(60_000, 1_800);
-
-  test("caps each part at what is left of it", () => {
-    expect(planGoodwill({ left, asked: parts(1_000_000, 1_000_000) })).toEqual({ ok: true, refund: parts(60_000, 1_800) });
-    expect(planGoodwill({ left, asked: parts(1_250, 0) })).toEqual({ ok: true, refund: parts(1_250, 0) });
-    expect(planGoodwill({ left, asked: parts(0, 600) })).toEqual({ ok: true, refund: parts(0, 600) });
-    expect(planGoodwill({ left: parts(60_000, 0), asked: parts(5_000, 600) })).toEqual({ ok: true, refund: parts(5_000, 0) });
+describe("refundLeft", () => {
+  test("each part less what went back of it", () => {
+    expect(refundLeft(parts(40_000, 1_300), parts(0, 0))).toEqual(parts(40_000, 1_300));
+    expect(refundLeft(parts(40_000, 1_300), parts(0, 650))).toEqual(parts(40_000, 650));
+    expect(refundLeft(parts(40_000, 1_300), parts(40_000, 1_300))).toEqual(parts(0, 0));
   });
 
-  test("an old refund counted as room price: both maximums refund exactly what is left", () => {
+  test("an old refund of tax counted as room price: the two never offer more than is left in all", () => {
+    expect(refundLeft(parts(40_000, 1_300), parts(40_500, 0))).toEqual(parts(0, 800));
+  });
+});
+
+describe("planGoodwill", () => {
+  const left = parts(60_000, 1_800);
+  const plan = (roomPriceCents: number, touristTax: boolean, of = left) => planGoodwill({ left: of, roomPriceCents, touristTax });
+
+  test("room price up to what is left of it; tourist tax all that is left, or none", () => {
+    expect(plan(1_000_000, true)).toEqual({ ok: true, refund: parts(60_000, 1_800) });
+    expect(plan(1_250, false)).toEqual({ ok: true, refund: parts(1_250, 0) });
+    expect(plan(0, true)).toEqual({ ok: true, refund: parts(0, 1_800) });
+    expect(plan(0, true, parts(60_000, 600))).toEqual({ ok: true, refund: parts(0, 600) });
+    expect(plan(5_000, true, parts(60_000, 0))).toEqual({ ok: true, refund: parts(5_000, 0) });
+  });
+
+  test("an old refund counted as room price: both refund exactly what is left", () => {
     // €610 went back as room price on a booking of €600 + €18 tax: €8 is left.
-    expect(planGoodwill({ left: parts(-1_000, 1_800), asked: parts(60_000, 1_800) })).toEqual({ ok: true, refund: parts(0, 800) });
+    expect(plan(60_000, true, parts(-1_000, 1_800))).toEqual({ ok: true, refund: parts(0, 800) });
   });
 
   test("nothing left, or nothing asked → nothing to refund", () => {
     const nothing = { ok: false, error: "nothing_to_refund" } as const;
-    expect(planGoodwill({ left: parts(0, 0), asked: parts(1_000, 0) })).toEqual(nothing);
-    expect(planGoodwill({ left, asked: parts(0, 0) })).toEqual(nothing);
-    expect(planGoodwill({ left: parts(60_000, 0), asked: parts(0, 600) })).toEqual(nothing);
+    expect(plan(1_000, true, parts(0, 0))).toEqual(nothing);
+    expect(plan(0, false)).toEqual(nothing);
+    expect(plan(0, true, parts(60_000, 0))).toEqual(nothing);
   });
 
   // NaN <= 0 is false, so a `<= 0` guard let it through to a numeric column.
-  test("NaN, Infinity, fractions of a cent and negatives are rejected in either part, never netted", () => {
+  test("NaN, Infinity, fractions of a cent and negatives are rejected, never netted", () => {
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 12.5, -100]) {
-      expect(planGoodwill({ left, asked: parts(bad, 600) })).toEqual({ ok: false, error: "invalid_amount" });
-      expect(planGoodwill({ left, asked: parts(600, bad) })).toEqual({ ok: false, error: "invalid_amount" });
+      expect(plan(bad, true)).toEqual({ ok: false, error: "invalid_amount" });
     }
   });
 
   test("a NaN in the booking's own totals refunds nothing rather than NaN", () => {
-    expect(planGoodwill({ left: parts(Number.NaN, 0), asked: parts(1_000, 0) })).toEqual({ ok: false, error: "nothing_to_refund" });
-    expect(planGoodwill({ left: parts(60_000, Number.NaN), asked: parts(1_000, 0) })).toEqual({ ok: false, error: "nothing_to_refund" });
+    expect(plan(1_000, true, parts(Number.NaN, 0))).toEqual({ ok: false, error: "nothing_to_refund" });
+    expect(plan(1_000, true, parts(60_000, Number.NaN))).toEqual({ ok: false, error: "nothing_to_refund" });
   });
 });
 

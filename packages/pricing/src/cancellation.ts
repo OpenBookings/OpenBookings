@@ -492,6 +492,11 @@ export function allowedActions(i: {
   const now = i.now.getTime();
   const checkIn = i.checkInAt.getTime();
   const stayOver = now >= localTimeToUtc(i.checkOutDate, "00:00", i.timeZone).getTime();
+  // Also after check-out: a hotel often hears of it, or records it, later. Never
+  // for one night: leaving after the last night is just checking out.
+  const lastNight = new Date(Date.parse(`${i.checkOutDate}T00:00:00Z`) - DAY).toISOString().slice(0, 10);
+  const severalNights = localTimeToUtc(lastNight, "00:00", i.timeZone).getTime() > checkIn;
+  const canLeaveEarly = severalNights && now >= checkIn;
   const actions: BookingAction[] = [];
 
   switch (i.status) {
@@ -501,14 +506,14 @@ export function allowedActions(i: {
       if (now >= i.checkInClosesAt.getTime() && (!i.noShowUntil || now < i.noShowUntil.getTime())) {
         actions.push("mark_no_show");
       }
-      if (!stayOver && now >= checkIn) actions.push("record_early_departure");
+      if (canLeaveEarly) actions.push("record_early_departure");
       actions.push("goodwill_refund");
       break;
     case "checked_in":
-      if (!stayOver) actions.push("record_early_departure");
+    case "completed":
+      if (canLeaveEarly) actions.push("record_early_departure");
       actions.push("goodwill_refund");
       break;
-    case "completed":
     // A late cancellation or a no-show is exactly when a host may want to be generous.
     case "cancelled":
     case "no_show":

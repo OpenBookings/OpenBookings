@@ -144,13 +144,13 @@ describeWithDb("outside refunds on the booking", () => {
       [900, 0],
     ]);
 
-    const goodwill = await issueGoodwillRefund(deps(), { bookingId, actor: { kind: "host", userId: "h" }, roomPriceCents: 1_000, touristTaxCents: 0 });
+    const goodwill = await issueGoodwillRefund(deps(), { bookingId, actor: { kind: "host", userId: "h" }, roomPriceCents: 1_000, touristTax: false });
     expect(goodwill).toEqual({ ok: false, error: "nothing_to_refund" });
   });
 
   test("a goodwill refund after a Dashboard refund is capped too", async () => {
     await recordOutsideRefund(db, outside({ amountCents: 60_000 }));
-    const result = await issueGoodwillRefund(deps(), { bookingId, actor: { kind: "host", userId: "h" }, roomPriceCents: 10_000, touristTaxCents: 10_000 });
+    const result = await issueGoodwillRefund(deps(), { bookingId, actor: { kind: "host", userId: "h" }, roomPriceCents: 10_000, touristTax: true });
     expect(result.ok && result.refunds.map((r) => r.amountCents)).toEqual([1_800]);
   });
 
