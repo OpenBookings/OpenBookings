@@ -3,13 +3,14 @@
 import { useState, useTransition } from "react";
 import type { BookingAction } from "@openbookings/pricing";
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { formatCents, parseEuroInput } from "@openbookings/pricing/money";
+import { formatCents } from "@openbookings/pricing/money";
 import type { LifecycleResult } from "@openbookings/db/booking-lifecycle";
 import { DangerousDialog } from "@/components/dangerous-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { DangerousAction, DangerousResult } from "@/lib/dangerous-actions";
+import { goodwillParts } from "@/lib/goodwill-parts";
 import {
   adminCancelRooms,
   adminGoodwillRefund,
@@ -65,7 +66,7 @@ export function RealActionsPanel({
   const [preview, setPreview] = useState<Preview | "none">();
   const [date, setDate] = useState("");
   const [roomRefund, setRoomRefund] = useState("");
-  const [amount, setAmount] = useState("");
+  const [goodwill, setGoodwill] = useState({ roomPrice: "", touristTax: "" });
   const [result, setResult] = useState<LifecycleResult | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [pending, start] = useTransition();
@@ -76,8 +77,7 @@ export function RealActionsPanel({
   const ids = selected.length > 0 ? selected : null;
   const active = rooms.filter((r) => !r.cancelled);
   const [failure, setFailure] = useState<string | null>(null);
-  const goodwill = amount === "" ? null : parseEuroInput(amount);
-  const goodwillCents = goodwill?.ok && goodwill.cents > 0 ? goodwill.cents : null;
+  const parts = goodwillParts(goodwill);
 
   const perform = (fn: () => Promise<LifecycleResult>) =>
     start(async () => {
@@ -158,11 +158,11 @@ export function RealActionsPanel({
       };
     });
 
-  const askGoodwill = () =>
+  const askGoodwill = ({ roomPriceCents, touristTaxCents }: NonNullable<typeof parts>) =>
     confirm(async () => ({
       action: "booking.goodwill_refund",
-      summary: `Refund ${eur(goodwillCents!)} to ${guestName} on ${ref}, as goodwill from the host. The guest gets an email about the refund. ${IRREVERSIBLE}`,
-      run: (c) => adminGoodwillRefund(bookingId, amount, c),
+      summary: `Refund ${eur(roomPriceCents + touristTaxCents)} (room price ${eur(roomPriceCents)}, tourist tax ${eur(touristTaxCents)}) to ${guestName} on ${ref}, as goodwill from the host. The guest gets an email about the refund. ${IRREVERSIBLE}`,
+      run: (c) => adminGoodwillRefund(bookingId, goodwill, c),
     }));
 
   const askRetry = () =>
@@ -269,16 +269,31 @@ export function RealActionsPanel({
       {as === "host" ? (
         <div className="flex items-center gap-2">
           <span className="text-sm">Goodwill refund (EUR)</span>
-          <Input className="w-32" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <Input
+            className="w-32"
+            inputMode="decimal"
+            placeholder="Room price"
+            aria-label="Room price to refund as goodwill, in euros"
+            value={goodwill.roomPrice}
+            onChange={(e) => setGoodwill({ ...goodwill, roomPrice: e.target.value })}
+          />
+          <Input
+            className="w-32"
+            inputMode="decimal"
+            placeholder="Tourist tax"
+            aria-label="Tourist tax to refund as goodwill, in euros"
+            value={goodwill.touristTax}
+            onChange={(e) => setGoodwill({ ...goodwill, touristTax: e.target.value })}
+          />
           <Button
             size="sm"
             variant="outline"
-            disabled={!can("goodwill_refund") || goodwillCents === null}
-            onClick={askGoodwill}
+            disabled={!can("goodwill_refund") || parts === null}
+            onClick={() => parts && askGoodwill(parts)}
           >
             Issue goodwill refund
           </Button>
-          {amount !== "" && goodwillCents === null ? (
+          {(goodwill.roomPrice !== "" || goodwill.touristTax !== "") && parts === null ? (
             <span className="text-xs text-destructive">Not an amount in euros</span>
           ) : null}
         </div>

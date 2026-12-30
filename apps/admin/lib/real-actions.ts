@@ -22,6 +22,7 @@ import { actorFor, type ActAs } from "./actor";
 import { dangerousAction } from "./dangerous";
 import type { Confirmation, DangerousAction, DangerousResult } from "./dangerous-actions";
 import { readLifecycleDb, readPool, writeLifecycleDb, writePool } from "./db";
+import { goodwillParts } from "./goodwill-parts";
 import { UUID_RE } from "./search";
 import { stripeKeyAllowed } from "./super-admin";
 import { requireStaff } from "./staff";
@@ -221,18 +222,22 @@ export async function adminRecordEarlyDeparture(
   );
 }
 
-/** Always as host. `amount` is the euros staff typed ("12,50"), read into cents here. */
-export async function adminGoodwillRefund(bookingId: string, amount: string, confirm: Confirmation) {
+/** Always as host. `amounts` are the euros staff typed ("12,50"), read into cents here. */
+export async function adminGoodwillRefund(
+  bookingId: string,
+  amounts: { roomPrice: string; touristTax: string },
+  confirm: Confirmation,
+) {
   await requireStaff();
   if (badIds(bookingId, null)) return { ok: true, value: invalid } as const;
-  const typed = typeof amount === "string" ? parseEuroInput(amount) : null;
-  if (!typed?.ok || typed.cents <= 0) {
+  const parts = goodwillParts(amounts);
+  if (!parts) {
     return { ok: true, value: { ok: false, error: "invalid_amount" } satisfies LifecycleResult } as const;
   }
-  const amountCents = typed.cents;
-  return runConfirmed("booking.goodwill_refund", bookingId, confirm, { amount_cents: amountCents }, () =>
+  const detail = { room_price_cents: parts.roomPriceCents, tourist_tax_cents: parts.touristTaxCents };
+  return runConfirmed("booking.goodwill_refund", bookingId, confirm, detail, () =>
     run(bookingId, "host", async (actor) => {
-      const result = await issueGoodwillRefund(deps(), { bookingId, actor, amountCents });
+      const result = await issueGoodwillRefund(deps(), { bookingId, actor, ...parts });
       if (result.ok) await sendRefundIssued(bookingId, { reason: "goodwill", refunds: result.refunds }, undefined, mailDeps());
       return result;
     }),
