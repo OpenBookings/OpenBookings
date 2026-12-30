@@ -12,7 +12,7 @@ export const HOST_BUTTONS: Record<BookingAction | "retry_refund", { button: stri
   mark_no_show: { button: "Mark as no-show", does: "Records that the guest never came, and refunds what the no_show line says." },
   record_early_departure: { button: "Guest left early", does: "Records an early departure, and refunds what the leaving_early and tourist_tax lines say." },
   cancel: { button: "Cancel booking", does: "Cancels the booking for the hotel. The guest gets a full refund, whatever the cancellation rules say." },
-  goodwill_refund: { button: "Refund booking", does: "Refunds the amount the host fills in there, for any reason and whatever the cancellation rules say." },
+  goodwill_refund: { button: "Refund booking", does: "Refunds the room price and the tourist tax the host fills in there, for any reason and whatever the cancellation rules say. Commission comes back on the room price only." },
   retry_refund: { button: "Retry refund", does: "Sends a refund that didn't go through again." },
 };
 

@@ -151,6 +151,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   the page in on iOS.
 - Docs site: the animated hero stayed blank in development ("shader compile failed: null"),
   because its WebGL context was released while the canvas was still in use.
+- **Refund booking** takes room price and tourist tax as two amounts, in the business app and the admin
+  console. It used to count everything as room price, so refunding tourist tax gave commission back
+  that was never charged, and a later cancellation or early departure refunded the same tax again.
 
 ### Removed
 
