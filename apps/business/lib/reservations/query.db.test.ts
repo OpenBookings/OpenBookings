@@ -122,7 +122,7 @@ describeWithDb("loadHostReservations against Postgres", () => {
     expect(booking).toMatchObject({ guests: 4, partyLabel: "4 adults, 1 infant", extrasLabel: "1 cot", atHotelCents: 5050 });
   });
 
-  test("tourist tax refunded on its own comes off the tax left, not the room price; a failed one comes off nothing", async () => {
+  test("tourist tax refunded on its own comes off the tax left, not the room price, even while Stripe refused it, as the server counts", async () => {
     await db.query(
       `UPDATE reservations SET nights = (
          SELECT jsonb_agg(n || '{"touristTaxCents": 200}'::jsonb) FROM jsonb_array_elements(nights) n
@@ -137,7 +137,9 @@ describeWithDb("loadHostReservations against Postgres", () => {
       );
     }
     const booking = (await loadHostReservations(session(owner), propertyId, propertyDb(session(owner)))).find((r) => r.id === bookingId);
-    expect(booking?.refundLeft).toEqual({ roomPriceCents: 40_000, touristTaxCents: 500 });
+    expect(booking?.refundLeft).toEqual({ roomPriceCents: 40_000, touristTaxCents: 200 });
+    // The guest hasn't had the refused one, so it doesn't show as refunded.
+    expect(booking?.refundedCents).toBe(300);
   });
 
   test("a refund the host made in their own Stripe shows as its own line, and counts as refunded", async () => {

@@ -87,8 +87,12 @@ export type HostReservationRow = {
   confirmed_at: string | null;
   /** Refunded so far on the booking (rows that did not fail), cents. */
   refunded_cents: number;
-  /** The tourist tax in `refunded_cents`. */
-  refunded_tourist_tax_cents: number;
+  /**
+   * Every refund row per part, failed ones included until they are retried:
+   * the server caps a new refund by these, so what is left has to as well.
+   */
+  taken_room_price_cents: number;
+  taken_tourist_tax_cents: number;
   /** Refund rows still pending or failed: money the guest is owed but hasn't had. */
   unsettled_refunds: number;
   /**
@@ -278,8 +282,8 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     timeline: buildHostTimeline(row, now),
     refundedCents: Number(row.refunded_cents),
     refundLeft: refundLeft(roomPaidParts({ nights: row.rooms.flatMap((r) => r.nights) }), {
-      roomPriceCents: Number(row.refunded_cents) - Number(row.refunded_tourist_tax_cents),
-      touristTaxCents: Number(row.refunded_tourist_tax_cents),
+      roomPriceCents: Number(row.taken_room_price_cents),
+      touristTaxCents: Number(row.taken_tourist_tax_cents),
     }),
     outsideRefunds: (row.outside_refunds ?? []).map((r) => ({
       kind: r.source === "dispute" ? "dispute" : "refund",
