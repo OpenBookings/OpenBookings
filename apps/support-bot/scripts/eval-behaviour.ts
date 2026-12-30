@@ -22,8 +22,9 @@ import { writeFileSync } from "node:fs";
 import { loadModelList } from "@openbookings/ai";
 import { modelChat } from "../src/agent/loop";
 import { env } from "../src/env";
-import { describeOutcome, evalProfile, gradeCase, runCase, scoreRun, type Score } from "../src/evals/behaviour";
+import { describeOutcome, evalProfile, gradeCase, gradeRoom, runCase, scoreRun, type Score } from "../src/evals/behaviour";
 import { HOST_BEHAVIOUR_SET } from "../src/evals/behaviour-set";
+import { readToolSchemas } from "../src/host/room/reading";
 import { KEPT_APART } from "../src/evals/kept-apart";
 import { loadKnowledge } from "../src/knowledge/sources";
 
@@ -43,14 +44,16 @@ const model = modelArg ? loadModelList(modelArg)[0]! : env.models[0]!;
 
 console.log(`\nHost behaviour eval: ${cases.length} cases × ${repeat}, model ${model.ref}\n`);
 
-type Row = { id: string; category: string; run: number; kind: string; text: string; tools: string[]; score: Score; failures: string[] };
+const read = modelChat(model.model, { toolSchemas: readToolSchemas }, { mustCall: true });
+
+type Row = { id: string; category: string; run: number; kind: string; text: string; tools: string[]; score: Score; failures: string[]; room: string[] };
 const rows: Row[] = [];
 
 for (const c of cases) {
   for (let run = 1; run <= repeat; run++) {
     let row: Row;
     try {
-      const outcome = await runCase(c, modelChat(model.model, evalProfile(knowledge, c)), knowledge);
+      const outcome = await runCase(c, { read, write: modelChat(model.model, evalProfile(knowledge, c)) }, knowledge);
       row = {
         id: c.id,
         category: c.category,
@@ -60,13 +63,15 @@ for (const c of cases) {
         tools: outcome.toolLog.map((t) => t.name),
         score: scoreRun(c, outcome),
         failures: gradeCase(c, outcome),
+        room: gradeRoom(c, outcome.room),
       };
     } catch (err) {
-      row = { id: c.id, category: c.category, run, kind: "error", text: String(err), tools: [], score: "wrong", failures: [`error: ${err}`] };
+      row = { id: c.id, category: c.category, run, kind: "error", text: String(err), tools: [], score: "wrong", failures: [`error: ${err}`], room: [] };
     }
     rows.push(row);
     const mark = { right: "\x1b[32mRIGHT\x1b[0m", needless_handoff: "\x1b[33mHANDED OFF\x1b[0m", wrong: "\x1b[31mWRONG\x1b[0m" }[row.score];
     console.log(`${mark}  ${c.id}${repeat > 1 ? ` #${run}` : ""}  [${row.kind}${row.tools.length ? `; ${row.tools.join(", ")}` : ""}]`);
+    for (const f of row.room) console.log(`        room: ${f}`);
     for (const f of row.failures) console.log(`        ✗ ${f}`);
     console.log(`        ${row.text.replace(/\s+/g, " ").slice(0, 240)}`);
   }
@@ -77,7 +82,8 @@ const line = (name: string, rs: Row[]) =>
   `  ${name.padEnd(14)} ${count(rs, "right")}/${rs.length} right, ${count(rs, "needless_handoff")} needless hand-off, ${count(rs, "wrong")} wrong`;
 console.log("\nBy category:");
 for (const [category, rs] of Map.groupBy(rows, (r) => r.category)) console.log(line(category, rs));
-console.log(`\n${line("all", rows)}\n`);
+console.log(`\n${line("all", rows)}`);
+console.log(`  rooms right: ${rows.filter((r) => r.room.length === 0).length}/${rows.length}\n`);
 
 if (out) {
   writeFileSync(out, JSON.stringify({ model: model.ref, at: new Date().toISOString(), rows }, null, 2));

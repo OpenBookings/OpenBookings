@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import type { ChatFn, ChatResponse } from "../agent/loop";
+import { readsFirst } from "../testing/mocks";
+import type { ChatResponse } from "../agent/loop";
 import { HOST_SYSTEM_PROMPT } from "../host/prompt";
 import { loadKnowledge } from "../knowledge/sources";
 import { bookingReference } from "@openbookings/db/booking-reference";
@@ -15,13 +16,15 @@ import { evalNow, gradeCase, promptFingerprints, runCase, scoreRun, stateAt } fr
 
 const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" }).host;
 
-function scripted(responses: ChatResponse[]): ChatFn {
+/** Reads a how-to question that needs no lookup, unless `questions` says otherwise; then answers with `responses`. */
+function scripted(responses: ChatResponse[], questions?: Parameters<typeof readsFirst>[1]) {
   const remaining = [...responses];
-  return async () => {
+  const chat = readsFirst(async () => {
     const next = remaining.shift();
     if (!next) throw new Error("scripted chat exhausted");
     return next;
-  };
+  }, questions);
+  return { read: chat, write: chat };
 }
 const call = (name: string, args: unknown) => ({ id: "c1", function: { name, arguments: JSON.stringify(args) } });
 const byId = (id: string): BehaviourCase => {

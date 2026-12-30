@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { botTurns, chatwootCalls, contextCache, hostMessages, resetMocks, sqlCalls, sqlResults, stripePayment, supportTickets, typingCalls } from "../testing/mocks";
+import { botTurns, chatwootCalls, contextCache, hostMessages, readsFirst, resetMocks, sqlCalls, sqlResults, stripePayment, supportTickets, typingCalls } from "../testing/mocks";
 import type { ChatFn, ChatResponse } from "../agent/loop";
 
 const { HOST_AGENT, HOST_TOOLS } = await import("./tools");
@@ -218,7 +218,7 @@ describe("host pipeline", () => {
       if (!next) throw new Error("exhausted");
       return next;
     };
-    return Object.assign(fn, { seen });
+    return readsFirst(Object.assign(fn, { seen }));
   }
 
   const payload = {
@@ -283,8 +283,6 @@ describe("host pipeline", () => {
       said(2, 1, "Roy passed this on.", "agent_bot"),
       said(3, 1, "Done, we refunded it.", "user"),
       said(7, 0, "When does it arrive?"),
-      // Written while this one waited: answered in its own turn.
-      said(8, 0, "Hello?"),
     ]);
     const fn = chat([{ content: "[OpenBookings support team] Within 10 days." }]);
     await processConversation({ ...payload, eventId: "message_created:30", content: "When does it arrive?" }, { chat: fn });
@@ -296,6 +294,39 @@ describe("host pipeline", () => {
     ]);
     // Roy never signs as the team.
     expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "Within 10 days." }]);
+  });
+
+  it("leaves two messages in a row to the newest one's turn", async () => {
+    const { recordSupportBotTurn } = await import("@openbookings/db");
+    const turn = (eventId: string) => recordSupportBotTurn({ eventId, conversationId: 88, contactId: null, audience: "host" });
+    await turn("message_created:34");
+    hostMessages.set(88, [said(7, 0, "How do I close a room?"), said(8, 0, "For next weekend")]);
+    const early = chat([]);
+    await processConversation({ ...payload, eventId: "message_created:34", content: "How do I close a room?" }, { chat: early });
+    expect(early.seen).toHaveLength(0);
+
+    // Written while the model worked.
+    await turn("message_created:35");
+    hostMessages.set(88, [said(7, 0, "How do I close a room?")]);
+    const late = chat([{ content: "In Availability." }]);
+    const writing: ChatFn = async (messages) => {
+      hostMessages.set(88, [said(7, 0, "How do I close a room?"), said(8, 0, "For next weekend")]);
+      return late(messages);
+    };
+    await processConversation({ ...payload, eventId: "message_created:35", content: "How do I close a room?" }, { chat: writing });
+    expect(chatwootCalls).toEqual([]);
+    expect(botTurns.map((t) => t.outcome)).toEqual(["superseded", "superseded"]);
+
+    const newest = chat([{ content: "In Availability, for those dates." }]);
+    await processConversation({ ...payload, eventId: "message_created:36", messageId: 8, content: "For next weekend" }, { chat: newest });
+    expect(turnsSeen(newest).map(([, content]) => content)).toEqual(["How do I close a room?", "For next weekend"]);
+    expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "In Availability, for those dates." }]);
+  });
+
+  it("still hands off a dispute in an older message", async () => {
+    hostMessages.set(88, [said(7, 0, "The guest opened a chargeback"), said(8, 0, "Hello?")]);
+    await processConversation({ ...payload, eventId: "message_created:37", content: "The guest opened a chargeback" }, { chat: chat([]) });
+    expect(chatwootCalls.at(-1)).toMatchObject({ kind: "handoff", content: "dispute" });
   });
 
   it("falls back to its own copy when Chatwoot can't be read", async () => {

@@ -42,9 +42,12 @@ import type { SupportBotOutcome } from "@openbookings/db";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
 import { escalationNote } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
-import { detectLanguage, handoffMessage } from "./handoff-message";
+import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
 import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
+import { answerHost, type RoyModel } from "./host/room/answer";
+import { readToolSchemas } from "./host/room/reading";
+import { getKnowledge } from "./knowledge";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
@@ -117,32 +120,42 @@ async function fetchTurnsFromChatwoot(conversationId: number): Promise<CachedTur
     }));
 }
 
-/**
- * A host ticket's conversation as Chatwoot has it, up to the message being
- * answered (left out here): what the host, the assistant and the support team
- * wrote, whenever that was. Null when it can't be read; the cache then stands
- * in, which holds only what the assistant itself saw in the last day.
- */
-async function hostHistory(payload: ProcessConversationPayload): Promise<CachedTurn[] | null> {
-  const { conversationId, messageId, hostUserId, eventId } = payload;
+/** What the host, the assistant and the support team wrote in a ticket. Null when Chatwoot can't be read. */
+async function ticketMessages(payload: ProcessConversationPayload) {
+  const { conversationId, hostUserId, eventId } = payload;
   try {
     const contact = hostUserId ? await getSupportContact(hostUserId) : null;
     if (!contact) return null;
     const messages = await listContactMessages(contact.source_id, conversationId);
-    return messages
-      .filter((m) => m.content && !m.private && (m.message_type === 0 || m.message_type === 1))
-      // A later message of the host's gets its own turn; replies stay, whenever they came.
-      .filter((m) => m.message_type === 1 || m.id < messageId)
-      .map((m): CachedTurn => {
-        if (m.message_type === 0) return { role: "user", content: m.content! };
-        const byPerson = m.sender?.type === "user";
-        return { role: "assistant", content: byPerson ? `${SUPPORT_TEAM_MARKER} ${m.content}` : m.content! };
-      });
+    return messages.filter((m) => m.content && !m.private && (m.message_type === 0 || m.message_type === 1));
   } catch (err) {
     console.error("Reading the messages of conversation %d failed", conversationId, String(err).slice(0, 120));
     reportError(err, { area: "history", conversationId, eventId });
     return null;
   }
+}
+type TicketMessages = Awaited<ReturnType<typeof ticketMessages>>;
+
+/** The host wrote again after `messageId`: that message's turn answers everything, this one stops. */
+const wroteAgain = (messages: TicketMessages, messageId: number) =>
+  messages?.some((m) => m.message_type === 0 && m.id > messageId) ?? false;
+
+/**
+ * A host ticket's conversation up to the message being answered (left out
+ * here), whenever it was. Null when it can't be read; the cache then stands
+ * in, which holds only what the assistant itself saw in the last day.
+ */
+function hostHistory(messages: TicketMessages, messageId: number): CachedTurn[] | null {
+  return (
+    messages
+      // Replies stay, whenever they came.
+      ?.filter((m) => m.message_type === 1 || m.id < messageId)
+      .map((m): CachedTurn => {
+        if (m.message_type === 0) return { role: "user", content: m.content! };
+        const byPerson = m.sender?.type === "user";
+        return { role: "assistant", content: byPerson ? `${SUPPORT_TEAM_MARKER} ${m.content}` : m.content! };
+      }) ?? null
+  );
 }
 
 /** The marker is for the model to read. In a reply it would pass the assistant off as a person. */
@@ -292,7 +305,14 @@ export async function processConversation(
   // A host ticket is read back from Chatwoot each time, so the assistant also
   // knows what a colleague told the host. Guests' conversations can't be (see
   // fetchTurnsFromChatwoot), so those run on the cache.
-  const history = isHost ? await hostHistory(payload) : null;
+  const messages = isHost ? await ticketMessages(payload) : null;
+  if (wroteAgain(messages, payload.messageId)) {
+    trace("process", "the host wrote again, leaving it to that message's turn", { conversationId });
+    await markEventReplied(eventId);
+    await finish("superseded");
+    return;
+  }
+  const history = hostHistory(messages, payload.messageId);
   const cached = history ? null : await getConversationCache(conversationId, CONTEXT_CACHE_TTL_MS);
   let turns = history ?? cached ?? (await fetchTurnsFromChatwoot(conversationId));
   trace("process", "context loaded", {
@@ -346,13 +366,13 @@ export async function processConversation(
 
   // A host's first message also names the ticket, so the support panel lists
   // what it is about. Beside the turn, never in its way: it can't fail it.
-  // First: nothing before it in the history, and no earlier turn reached a
+  // First: nobody answered yet (the host may have sent two in a row), and no earlier turn reached a
   // model (the history can be unavailable to the bot; the turn record isn't).
-  const firstMessage = turns.length === 1 && turns[0]!.role === "user" && preferred === null;
+  const firstMessage = turns.every((t) => t.role === "user") && preferred === null;
   // Tests that inject `chat` and no `title` make no title call.
   const title = deps.title ?? (deps.chat ? null : (message: string) => titleModel(env.models, null)(message));
   if (isHost && firstMessage && title) {
-    naming = nameTicket(conversationId, content, { model: title });
+    naming = nameTicket(conversationId, turns.map((t) => t.content).join("\n\n"), { model: title });
   }
 
   // The contact sees "Writing a reply…" while the model works. Best effort:
@@ -372,17 +392,29 @@ export async function processConversation(
     deps.chat
       ? [{ ref: "injected", chat: deps.chat }]
       : env.models.map((m) => ({ ref: m.ref, chat: modelChat(m.model, profile, { cacheKey }) }));
+  // A host turn has its own steps (src/host/room), each with its own kind of call.
+  const hostModels = (): RoyModel[] =>
+    deps.chat
+      ? [{ ref: "injected", read: deps.chat, write: deps.chat }]
+      : env.models.map((m) => ({
+          ref: m.ref,
+          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true }),
+          write: modelChat(m.model, HOST_AGENT, { cacheKey }),
+        }));
   let outcome: AgentOutcome;
   try {
     outcome =
       payload.audience === "host"
-        ? await runTurn({
+        ? await answerHost({
             turns,
-            models: modelsFor(HOST_AGENT),
+            models: hostModels(),
             preferred,
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
-            toolContext: { hostUserId: payload.hostUserId?.trim() || null, organizationId, language: detectLanguage(guestTexts) },
+            toolContext: (language) => ({ hostUserId: payload.hostUserId?.trim() || null, organizationId, language }),
+            contents: getKnowledge().host,
+            linkedBooking: payload.ticket?.linkedType === "booking" ? payload.ticket.linkedId : null,
+            onError: (err) => reportError(err, { area: "host-reading", conversationId, eventId }),
             contextNote: [todayNote(new Date()), payload.ticket && hostTicketNote(payload.ticket)].filter(Boolean).join("\n\n"),
             onToolResult,
           })
@@ -468,6 +500,14 @@ export async function processConversation(
     trace("process", "a person took over while the model worked, staying quiet", { conversationId });
     await markEventReplied(eventId);
     await finish("taken_over", outcome.usage, allLookups(outcome.toolLog));
+    return;
+  }
+
+  // The host wrote again while this answer was made: one answer, to everything.
+  if (isHost && wroteAgain(await ticketMessages(payload), payload.messageId)) {
+    trace("process", "the host wrote again while the model worked, leaving it to that message's turn", { conversationId });
+    await markEventReplied(eventId);
+    await finish("superseded", outcome.usage, allLookups(outcome.toolLog));
     return;
   }
 

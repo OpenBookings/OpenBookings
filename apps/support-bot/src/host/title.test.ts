@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { botTurns, chatwootCalls, resetMocks, supportTickets } from "../testing/mocks";
-import type { ChatFn } from "../agent/loop";
+import { readsFirst, botTurns, chatwootCalls, resetMocks, supportTickets } from "../testing/mocks";
 
 const { cleanTicketTitle, nameTicket, TICKET_TITLE_MAX } = await import("./title");
 const { processConversation } = await import("../process");
@@ -74,7 +73,7 @@ describe("host pipeline: ticket title", () => {
     hostUserId: "user_host_1",
     ticket: { category: "bookings", linkedType: null, linkedId: null },
   };
-  const reply: ChatFn = async () => ({ content: "Yes, you can." });
+  const reply = readsFirst(async () => ({ content: "Yes, you can." }));
 
   it("names the ticket from the first message, beside the reply", async () => {
     supportTickets.set(91, { id: "t-1", organization_id: "org_a", opened_by_user_id: "user_host_1", status: "open", title: "Booking" });

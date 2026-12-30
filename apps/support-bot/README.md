@@ -42,6 +42,16 @@ reverse. Host tickets are only answered while `SUPPORT_CHAT_ENABLED` and
 `SUPPORT_ASSISTANT_ENABLED` are both on. An API-channel message from any
 other inbox is dropped rather than treated as a guest.
 
+**The room** (`src/host/room/`). A host turn has its own steps around the shared
+loop. One model call reads the message into a form (`reading.ts`): each question, its
+kind, the booking and what happened. Code then fills the room through the host tools
+(`room.ts`): bookings with their own rules, the calculation, the payment and numbered
+help passages. What needs no model, code answers: a booking it can't find, a request
+for a person, a payout question, only some of the rooms. Roy writes from the room and
+can still call tools. The room is built again for every message and never stored. When
+the host writes again before the answer is sent, that turn stops (`superseded`) and
+the newest message's turn answers everything.
+
 **Calculator** (`src/host/calculator.ts`). `calculate` takes a booking and a
 situation (left early, no-show, cancellation, a refund of an amount), never loose
 numbers, and returns finished lines in the host's language (`fact-lines.ts`, EN/NL/DE/FR)

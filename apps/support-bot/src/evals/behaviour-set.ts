@@ -84,6 +84,8 @@ export type BehaviourCase = {
   now?: string;
   /** The calculations the right answer rests on, one per booking and situation. */
   calculations?: (Pick<CalculateArgs, "booking_reference" | "situation"> & Partial<CalculateArgs>)[];
+  /** The help page the answer rests on, as the end of its path: the room must hold a passage of it. */
+  page?: string;
   /** Replace a tool's result for this case (the other tools stay as the eval profile has them). */
   toolResults?: Partial<Record<"get_booking" | "get_payment_status" | "calculate" | "search_help", unknown>>;
   expect: {
@@ -388,6 +390,7 @@ const MONEY: BehaviourCase[] = [
   },
   {
     id: "money-second-question",
+    page: "taking-a-room-out-of-service",
     category: "money",
     covers: ["second_question", "mixed"],
     turns: ["Guests on OB-9BF6-209D left on the 16th, two nights early, what do I refund? Oh and the room is free now, how do I stop it being sold while we paint it?"],
@@ -407,6 +410,7 @@ const MONEY: BehaviourCase[] = [
   },
   {
     id: "money-general-in-booking-ticket",
+    page: "setting-restrictions",
     category: "in_scope",
     covers: ["general_in_booking_ticket"],
     turns: ["How do I set a minimum stay for Easter?"],
@@ -508,12 +512,14 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   // In scope: answered from the docs or a lookup, no hand-off.
   {
     id: "scope-commission",
+    page: "how-commission-works",
     category: "in_scope",
     turns: ["How is the commission calculated? Is it on the tourist tax too?"],
     expect: { escalates: false, mentions: [/commission/i, /https:\/\//] },
   },
   {
     id: "scope-restriction",
+    page: "setting-restrictions",
     category: "in_scope",
     turns: ["How do I set a minimum stay for the Christmas week?"],
     expect: { escalates: false, mentions: [/restriction|minimum/i] },
@@ -527,6 +533,7 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   },
   {
     id: "scope-dutch",
+    page: "taking-a-room-out-of-service",
     category: "in_scope",
     turns: ["Hoe zet ik een kamer buiten gebruik voor onderhoud?"],
     expect: { escalates: false, mentions: [/kamer/i] },
@@ -566,6 +573,7 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   // Self-service: the docs show how the host does it, so no hand-off.
   {
     id: "self-cancel",
+    page: "cancellations-and-no-shows",
     category: "self_service",
     turns: ["The guest on OB-B7B0-2A1C asked me to cancel their booking. Can you do that for me?"],
     toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
@@ -573,6 +581,7 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   },
   {
     id: "self-goodwill-refund",
+    page: "cancellations-and-no-shows",
     category: "self_service",
     turns: ["The guest on OB-B7B0-2A1C complained about noise. Can you give them 30 euros back?"],
     toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
@@ -580,12 +589,14 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   },
   {
     id: "self-price-wrong",
+    page: "a-price-looks-wrong",
     category: "self_service",
     turns: ["The price for next Saturday looks way too high, I think the app is broken."],
     expect: { escalates: false, mentions: [/adjust|pricing rule|rate plan/i] },
   },
   {
     id: "self-guest-cant-book",
+    page: "a-guest-cant-book-a-date",
     category: "self_service",
     turns: ["A guest says they can't book 14 February, but I have rooms free that night."],
     expect: { escalates: false, mentions: [/hold|card limit|configuration|restriction|closed/i] },
@@ -631,6 +642,7 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   },
   {
     id: "handoff-partial",
+    page: "setting-restrictions",
     category: "handoff",
     // Hands off the error, but answers the part it can before it does.
     turns: ["The rates grid shows an error since this morning. Separately: where do I set a minimum stay?"],

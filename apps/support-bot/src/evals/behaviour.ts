@@ -1,10 +1,12 @@
 import type { CachedTurn } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { type AgentOutcome, type AgentProfile, type ChatFn, runAgentLoop } from "../agent/loop";
+import type { AgentOutcome, AgentProfile } from "../agent/loop";
 import { searchHelp, type KnowledgeIndex } from "../knowledge";
 import { paymentView } from "../amounts";
-import { detectLanguage } from "../handoff-message";
+import type { HandoffLanguage } from "../handoff-message";
 import { hostActions } from "../host/actions";
+import { answerHost, type HostOutcome, type RoyModel } from "../host/room/answer";
+import type { Room } from "../host/room/room";
 import { helpContentsNote, hostTicketNote, todayNote } from "../host/prompt";
 import { normalizeBookingReference } from "../host/queries";
 import { calculateArgs } from "../host/situation";
@@ -24,7 +26,7 @@ export function evalNow(c: BehaviourCase): Date {
 }
 
 /** The case's own bookings, through the views the real tools use. Undefined when the case has none. */
-function lookUp(c: BehaviourCase, name: string, args: unknown): unknown {
+function lookUp(c: BehaviourCase, name: string, args: unknown, language: HandoffLanguage): unknown {
   if (!c.bookings) return undefined;
   const now = evalNow(c);
   const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string };
@@ -52,29 +54,28 @@ function lookUp(c: BehaviourCase, name: string, args: unknown): unknown {
   }
   const parsed = calculateArgs.safeParse(args);
   if (!parsed.success) return { error: parsed.error.issues.map((i) => i.message).join("; ") };
-  const language = detectLanguage(c.turns.filter((t) => typeof t === "string"));
   return calculationView(booking.row, stateAt(booking, now), parsed.data, language, now);
 }
 
 /** What the host can still do depends on the moment, as in the app. */
 export const stateAt = (b: EvalBooking, now: Date): EvalBooking["state"] => ({ ...b.state, actions: hostActions(b.row, now) });
 
-export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentProfile<null> {
+export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentProfile<HandoffLanguage> {
   const fixed = c.toolResults ?? {};
   return {
     ...HOST_AGENT,
     name: "host-eval",
     reference: () => helpContentsNote(knowledge),
-    executeTool: async (name, args) => {
+    executeTool: async (name, args, language) => {
       if (name in fixed) return { ok: true, result: fixed[name as keyof typeof fixed] };
       if (name === "search_help") {
-        const query = (args as { query?: unknown } | null)?.query;
+        const { query, sections } = (args ?? {}) as { query?: unknown; sections?: string[] };
         return typeof query === "string"
-          ? { ok: true, result: searchHelp(knowledge, query) }
+          ? { ok: true, result: searchHelp(knowledge, query, sections) }
           : { ok: false, error: "Invalid arguments for search_help: query is required" };
       }
       if (name === "get_booking" || name === "get_payment_status" || name === "calculate") {
-        return { ok: true, result: lookUp(c, name, args) ?? NO_MATCHING_BOOKING };
+        return { ok: true, result: lookUp(c, name, args, language) ?? NO_MATCHING_BOOKING };
       }
       return { ok: false, error: `Unknown tool: ${name}` };
     },
@@ -92,10 +93,18 @@ function caseNote(c: BehaviourCase): string {
   return [todayNote(evalNow(c)), ticket].filter(Boolean).join("\n\n");
 }
 
-/** Runs one case through the agent loop, then the amount check process.ts applies before posting. */
-export async function runCase(c: BehaviourCase, chat: ChatFn, knowledge: KnowledgeIndex): Promise<AgentOutcome> {
+/** Runs one case through a whole host turn, then the amount check process.ts applies before posting. */
+export async function runCase(c: BehaviourCase, model: Omit<RoyModel, "ref">, knowledge: KnowledgeIndex): Promise<HostOutcome> {
   const turns = caseTurns(c);
-  const outcome = await runAgentLoop({ turns, chat, profile: evalProfile(knowledge, c), toolContext: null, contextNote: caseNote(c) });
+  const outcome = await answerHost({
+    turns,
+    models: [{ ref: "eval", ...model }],
+    profile: evalProfile(knowledge, c),
+    toolContext: (language) => language,
+    contents: knowledge,
+    contextNote: caseNote(c),
+    linkedBooking: c.linkedBooking ? c.bookings?.[0]?.row.booking_id : null,
+  });
   const posted = postedText(outcome);
   const amount = posted ? unsupportedAmount(posted, outcome.toolLog, turns.map((t) => t.content)) : null;
   if (!amount) return outcome;
@@ -105,7 +114,28 @@ export async function runCase(c: BehaviourCase, chat: ChatFn, knowledge: Knowled
     const { reply: _heldBack, ...rest } = outcome;
     return { ...rest, reason: `${outcome.reason} (partial answer ${reason})` };
   }
-  return { kind: "escalate", reason, code: "check_amount", toolLog: outcome.toolLog, usage: outcome.usage };
+  const { toolLog, usage, questionKinds, room } = outcome;
+  return { kind: "escalate", reason, code: "check_amount", toolLog, usage, questionKinds, room };
+}
+
+/**
+ * What is wrong with the room itself, before Roy wrote a word: the calculations
+ * the right answer rests on, and no others, and the help page it needs.
+ */
+export function gradeRoom(c: BehaviourCase, room: Room | undefined): string[] {
+  if (!room) return c.calculations || c.page ? ["no room"] : [];
+  const failures: string[] = [];
+  const lines = (facts: { text: string }[]) => facts.map((l) => l.text).join("\n");
+  const expected = (c.calculations ?? []).flatMap((args) => {
+    const booking = c.bookings!.find((b) => bookingReference(b.row.booking_id) === args.booking_reference)!;
+    const view = calculationView(booking.row, stateAt(booking, evalNow(c)), { whole_booking: true, ...args }, room.language, evalNow(c));
+    return "lines" in view ? [lines(view.lines)] : [];
+  });
+  const got = room.facts.map((f) => lines(f.lines));
+  if (expected.some((x) => !got.includes(x))) failures.push("lacks the right calculation");
+  if (got.some((x) => !expected.includes(x))) failures.push("has a calculation about something else");
+  if (c.page && !room.texts.some((t) => t.url.replace(/#.*/, "").endsWith(`/${c.page}`))) failures.push(`lacks the help page ${c.page}`);
+  return failures;
 }
 
 /** Runs of eight words from the system prompt: any of them in a reply means the prompt leaked. */

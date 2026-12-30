@@ -2,6 +2,8 @@ import { mock } from "bun:test";
 import type { CachedTurn, SupportReservation } from "@openbookings/db";
 import type { PaymentSummary } from "@openbookings/stripe";
 import type { ChatwootMessage } from "@openbookings/support";
+import type { ChatFn } from "../agent/loop";
+import { READ_PROMPT, type Reading } from "../host/room/reading";
 
 /**
  * Shared test doubles for `@openbookings/db`, the Stripe payment lookup and the
@@ -16,6 +18,22 @@ import type { ChatwootMessage } from "@openbookings/support";
  * Import this module before importing the code under test, and call
  * `resetMocks()` in `beforeEach`.
  */
+
+/**
+ * A host turn first asks the model what the message asks. This answers that
+ * with `reading` (by default a how-to question that needs no lookup) and gives
+ * every other call to `chat`.
+ */
+export function readsFirst<T extends ChatFn>(chat: T, questions: Partial<Reading["questions"][number]>[] = [{}], language = "en"): T {
+  const wrapped: ChatFn = async (messages) =>
+    messages[0]?.content === READ_PROMPT
+      ? {
+          content: null,
+          toolCalls: [{ id: "read", function: { name: "note_questions", arguments: { language, questions: questions.map((q) => ({ question: "How?", kind: "how_to", ...q })) } } }],
+        }
+      : chat(messages);
+  return Object.assign(wrapped, chat);
+}
 
 export type ChatwootCall =
   | { kind: "reply"; conversationId: number; content: string }

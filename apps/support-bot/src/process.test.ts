@@ -5,6 +5,7 @@ import {
   contextCache,
   conversationStatuses,
   processedEvents,
+  readsFirst,
   reservations,
   resetMocks,
   stripePayment,
@@ -38,6 +39,9 @@ function scriptedChat(responses: ChatResponse[]) {
   };
   return Object.assign(chat, { callCount: () => calls });
 }
+
+/** The same for a host turn, whose first call reads the question. */
+const hostChat = (responses: ChatResponse[]) => readsFirst(scriptedChat(responses));
 
 function toolCall(name: string, args: unknown, id = "c1") {
   return { id, function: { name, arguments: JSON.stringify(args) } };
@@ -191,7 +195,7 @@ describe("hand-off notice", () => {
 
   it("posts no guest notice on host tickets, but the hand-off line with its reason", async () => {
     await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1", content: "I need a person" }), {
-      chat: scriptedChat([
+      chat: hostChat([
         { content: null, toolCalls: [toolCall("escalate_to_human", { reason: "Asked", why: "asked_for_person" })] },
       ]),
     });
@@ -494,7 +498,7 @@ describe("limits and usage", () => {
   it("keeps answering hosts when only the guest assistant is off", async () => {
     process.env.GUEST_ASSISTANT_ENABLED = "false";
     await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1" }), {
-      chat: scriptedChat([{ content: "Payouts run weekly." }]),
+      chat: hostChat([{ content: "Payouts run weekly." }]),
     });
     expect(handoffState().publicReplies).toEqual(["Payouts run weekly."]);
   });
@@ -586,7 +590,7 @@ describe("partial answer before a hand-off", () => {
 
   it("posts what it could answer first, then the note, the status and the hand-off line", async () => {
     await processConversation(host("The rates grid shows an error. Also, where do I set a minimum stay?"), {
-      chat: scriptedChat([
+      chat: hostChat([
         {
           content: null,
           toolCalls: [
@@ -634,7 +638,7 @@ describe("Stripe payouts card", () => {
   it("posts the card, keeps the ticket with the assistant and records the turn as redirected", async () => {
     seedTurn(EVENT_ID);
     await processConversation(host("My payout hasn't arrived yet."), {
-      chat: scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }]),
+      chat: hostChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }]),
     });
     expect(chatwootCalls).toEqual([{ kind: "card", conversationId: 77, content: "stripe_payouts" }]);
     expect(processedEvents.get(EVENT_ID)?.repliedAt).toBe(true);
@@ -644,7 +648,7 @@ describe("Stripe payouts card", () => {
 
   it("posts an answer to the rest of the message before the card", async () => {
     await processConversation(host("My payout is late, and how do I close a room?"), {
-      chat: scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Close a room in Availability." })] }]),
+      chat: hostChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Close a room in Availability." })] }]),
     });
     expect(chatwootCalls).toEqual([
       { kind: "reply", conversationId: 77, content: "Close a room in Availability." },
@@ -654,14 +658,14 @@ describe("Stripe payouts card", () => {
 
   it("hands off instead when the answer with the card states an amount nobody gave the bot", async () => {
     await processConversation(host("Where is my payout?"), {
-      chat: scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Your payout of €480.00 is on its way." })] }]),
+      chat: hostChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Your payout of €480.00 is on its way." })] }]),
     });
     expect(chatwootCalls.map((c) => c.kind)).toEqual(["note", "status", "handoff"]);
     expect(chatwootCalls.find((c) => c.kind === "handoff")?.content).toBe("check_amount");
   });
 
   it("doesn't post a card a second time when the queue retries the task", async () => {
-    const chat = scriptedChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }]);
+    const chat = hostChat([{ content: null, toolCalls: [toolCall("point_to_stripe", {})] }]);
     await processConversation(host("My payout hasn't arrived yet."), { chat });
     await processConversation(host("My payout hasn't arrived yet."), { chat });
     expect(chatwootCalls.filter((c) => c.kind === "card").length).toBe(1);
@@ -706,7 +710,7 @@ describe("AI notice (EU AI Act art. 50)", () => {
 
   it("leaves host replies alone: the panel labels the assistant itself", async () => {
     await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1" }), {
-      chat: scriptedChat([{ content: "Payouts run weekly." }]),
+      chat: hostChat([{ content: "Payouts run weekly." }]),
     });
     expect(handoffState().publicReplies).toEqual(["Payouts run weekly."]);
   });

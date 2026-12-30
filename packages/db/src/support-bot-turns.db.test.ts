@@ -50,6 +50,12 @@ describeWithDb("support bot turns: the conversation's model", () => {
     expect(rows[0]).toEqual({ outcome: "reply", tools_used: ["get_booking", "search_help"] });
   });
 
+  test("a turn can end because a newer message answers it", async () => {
+    await turn("t:10", 990005, 1, null);
+    await db.query(FINISH_TURN_SQL, ["t:10", "superseded", 0, 0, 0, 0, 10, 0, null, null, 0, 0, null, []]);
+    expect((await db.query("SELECT outcome FROM support_bot_turns WHERE event_id = 't:10'")).rows).toEqual([{ outcome: "superseded" }]);
+  });
+
   test("a new conversation has none", async () => {
     expect(await modelOf(990003)).toBeNull();
   });

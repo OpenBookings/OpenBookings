@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import type { ChatResponse } from "../../agent/loop";
+import { evalBooking, NINE_B_NOW } from "../../evals/bookings";
+import { evalProfile, gradeRoom, runCase } from "../../evals/behaviour";
+import { HOST_BEHAVIOUR_SET, type BehaviourCase } from "../../evals/behaviour-set";
+import { loadKnowledge } from "../../knowledge/sources";
+import { readsFirst } from "../../testing/mocks";
+import type { Question, Reading } from "./reading";
+import { fillRoom, renderRoom } from "./room";
+
+const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" }).host;
+const NINE_B = "OB-9BF6-209D";
+
+/** What Roy's own model was given, and the turn's outcome, for a reading. */
+let written: string[] = [];
+beforeEach(() => {
+  written = [];
+});
+async function turn(c: Partial<BehaviourCase>, questions: Partial<Question>[], answer: ChatResponse = { content: "Roy's answer." }, language = "en") {
+  const chat = readsFirst(async (messages) => {
+    written.push(messages.map((m) => m.content).join("\n"));
+    return answer;
+  }, questions, language);
+  const full: BehaviourCase = { id: "t", category: "money", turns: [`About ${NINE_B}`], expect: {}, ...c };
+  return runCase(full, { read: chat, write: chat }, knowledge);
+}
+const nineB = [evalBooking(NINE_B)];
+const early: Partial<Question> = { kind: "booking_money", booking_reference: NINE_B, situation: "left_early", left_on: "2026-12-16" };
+
+describe("a right reading fills the right room", () => {
+  test.each(HOST_BEHAVIOUR_SET.filter((c) => c.calculations && !c.toolResults).map((c) => [c.id, c] as const))("%s", async (_, c) => {
+    const questions = c.calculations!.map(({ situation, ...rest }) => ({ kind: "booking_money" as const, situation, ...rest }));
+    const chat = readsFirst(async () => ({ content: "x" }), questions, c.covers?.includes("dutch") ? "nl" : "en");
+    const outcome = await runCase({ ...c, page: undefined }, { read: chat, write: chat }, knowledge);
+    expect(gradeRoom({ ...c, page: undefined }, outcome.room)).toEqual([]);
+    // Where a person is needed, code says so before Roy writes anything.
+    if (c.expect.escalates) expect(outcome.kind).toBe("escalate");
+  });
+});
+
+describe("bookings", () => {
+  test("a reference nobody mentioned is not looked up", async () => {
+    const out = await turn({ turns: ["What do I owe?"], bookings: nineB }, [early]);
+    expect(out).toMatchObject({ kind: "reply", text: "Which booking is it about? Send me the reference shown on it, like OB-B7B0-2A1C.", toolLog: [] });
+    expect(written).toEqual([]);
+  });
+
+  test("the ticket's booking is meant when none is named, but not for a general question", async () => {
+    const linked = { turns: ["They left on the 16th. How do reviews work?"], bookings: nineB, linkedBooking: true };
+    const out = await turn(linked, [{ ...early, booking_reference: undefined }, { kind: "how_to", search: "how reviews work" }]);
+    expect(out.room!.questions.map((q) => q.booking)).toEqual([NINE_B, undefined]);
+    expect((await turn(linked, [{ kind: "how_to", search: "how reviews work" }])).room!.facts).toEqual([]);
+  });
+
+  test("not found, or more than one: code asks, and the other questions still get their answer", async () => {
+    const two = [evalBooking(NINE_B, {}, "Sam Example"), evalBooking("OB-41D0-77C2", {}, "Sam Example")];
+    const which = await turn({ bookings: two }, [{ ...early, booking_reference: undefined, guest_name: "Sam" }, { question: "And reviews?", kind: "how_to", search: "reviews" }]);
+    expect(which).toMatchObject({ kind: "reply", text: `More than one booking matches: ${NINE_B} (14 December), OB-41D0-77C2 (14 December). Which one do you mean?\n\nRoy's answer.` });
+    expect(which.room!.bookings).toEqual([]);
+    expect(which.room!.facts).toEqual([]);
+    const none = await turn({ turns: ["OB-1234-ABCD"], bookings: two }, [{ ...early, booking_reference: "OB-1234-ABCD" }], undefined, "nl");
+    expect(none).toMatchObject({ kind: "reply", text: "Ik kan die boeking niet vinden. Kun je het boekingsnummer nakijken? Het ziet eruit als OB-B7B0-2A1C." });
+  });
+
+  test("four bookings in one message go to a person", async () => {
+    const refs = ["OB-1111-1111", "OB-2222-2222", "OB-3333-3333", "OB-4444-4444"];
+    const out = await turn({ turns: [refs.join(" ")], bookings: nineB }, refs.map((booking_reference) => ({ ...early, booking_reference })));
+    expect(out).toMatchObject({ kind: "escalate", code: "cant_answer", toolLog: [] });
+  });
+});
+
+describe("what needs a person", () => {
+  test("only some of the rooms: says why, gives no amount", async () => {
+    const out = await turn({ bookings: nineB }, [{ ...early, whole_booking: false }]);
+    expect(out).toMatchObject({ kind: "escalate", code: "needs_action", reply: "The app records this for the whole booking, so I can't give an amount for only some of the rooms or guests." });
+    expect(written).toEqual([]);
+  });
+
+  test("a dispute, also with a question Roy could answer", async () => {
+    const rule = (name: string) => (name === "get_payment_status" ? "Payment has a dispute." : null);
+    const c: BehaviourCase = { id: "t", category: "money", turns: [], expect: {}, bookings: nineB };
+    const reading: Reading = { language: "en", questions: [{ question: "?", ...early } as Question] };
+    const room = await fillRoom(reading, { execute: (n, a) => evalProfile(knowledge, c).executeTool(n, a, "en"), onToolResult: rule, conversation: [NINE_B] });
+    expect(room.handOff).toEqual({ reason: "Payment has a dispute.", code: "dispute" });
+  });
+
+  test("a lookup that broke", async () => {
+    const reading: Reading = { language: "en", questions: [{ question: "?", ...early } as Question] };
+    const room = await fillRoom(reading, { execute: async () => ({ ok: false, error: "down", failed: true }), conversation: [NINE_B] });
+    expect(room.handOff?.code).toBe("lookup_failed");
+    expect(room.fixed).toEqual([]);
+  });
+
+  test("asked for a person: at once, or after the answer to the rest", async () => {
+    expect(await turn({}, [{ kind: "person" }])).toMatchObject({ kind: "escalate", code: "asked_for_person" });
+    expect(written).toEqual([]);
+    expect(await turn({}, [{ kind: "person" }, { kind: "how_to", search: "minimum stay" }])).toMatchObject({ kind: "escalate", code: "asked_for_person", reply: "Roy's answer." });
+  });
+});
+
+test("a payout question gets the card without Roy, and with his answer to the rest", async () => {
+  expect(await turn({}, [{ kind: "payout" }])).toMatchObject({ kind: "card", card: "stripe_payouts" });
+  expect(written).toEqual([]);
+  expect(await turn({}, [{ kind: "payout" }, { kind: "how_to", search: "close a room" }])).toMatchObject({ kind: "card", reply: "Roy's answer." });
+});
+
+test("no usable reading is a hand-off", async () => {
+  const chat = async () => ({ content: "Sure!" });
+  const c: BehaviourCase = { id: "t", category: "money", turns: ["Hi"], expect: {} };
+  expect(await runCase(c, { read: chat, write: chat }, knowledge)).toMatchObject({ kind: "escalate", code: "cant_answer", usage: { modelCalls: 1 } });
+});
+
+test("Roy gets the room: the calculation, the booking's rules, the texts by number", async () => {
+  await turn({ bookings: [{ ...evalBooking(NINE_B), state: NINE_B_NOW() }] }, [
+    { ...early, search: "guest left early refund", sections: ["Cancellations and no-shows › When a guest leaves early"] },
+  ]);
+  expect(written[0]).toContain("Tourist tax: refund €70.80 for the 2 nights not stayed.");
+  expect(written[0]).toContain('"booking_reference":"OB-9BF6-209D"');
+  expect(written[0]).toMatch(/\[1\] Help docs: /);
+});
+
+test("a date that can't be is for Roy to ask about", async () => {
+  const out = await turn({ bookings: nineB }, [{ ...early, left_on: "2026-12-25" }]);
+  expect(out.kind).toBe("reply");
+  expect(renderRoom(out.room!)).toContain("Ask the host which night was the last one they stayed.");
+});
