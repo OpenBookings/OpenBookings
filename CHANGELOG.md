@@ -151,6 +151,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   the page in on iOS.
 - Docs site: the animated hero stayed blank in development ("shader compile failed: null"),
   because its WebGL context was released while the canvas was still in use.
+- Reservations: the amount fields in **Refund booking** and **Guest left early** took no typing. The
+  panel and the dialog each used their own copy of Radix's focus trap; they now share one.
 - **Refund booking** takes room price and tourist tax as two amounts, in the business app and the admin
   console. It used to count everything as room price, so refunding tourist tax gave commission back
   that was never charged, and a later cancellation or early departure refunded the same tax again.
