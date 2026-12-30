@@ -27,13 +27,14 @@ import { trace } from "../trace";
 export const MAX_TOOL_ITERATIONS = 5;
 
 /**
- * Cap on one model answer. A support reply is a few short paragraphs; the cap
- * stops a runaway (or steered) answer from costing a page of tokens.
+ * Cap on everything a model writes in one call. Many models reason first and
+ * that counts too (up to 5,140 tokens seen), so this is far above any answer:
+ * it only stops a runaway. MAX_REPLY_CHARS limits the answer itself.
  */
-export const MAX_REPLY_TOKENS = 700;
+export const MAX_OUTPUT_TOKENS = 6000;
 
-/** Low, so answers stay close to the tool results and the docs. */
-export const MODEL_TEMPERATURE = 0.2;
+/** A support reply is a few short paragraphs; a longer (or steered) one goes to a person. */
+export const MAX_REPLY_CHARS = 2800;
 
 /** One model call, retries included, may take this long before it counts as failed. */
 export const MODEL_TIMEOUT_MS = 30_000;
@@ -68,7 +69,7 @@ export type ChatResponse = {
   usage?: TokenUsage;
   /** The model that actually answered, as the provider names it. */
   model?: string;
-  /** The answer hit MAX_REPLY_TOKENS and stops mid-sentence. */
+  /** The answer was cut off at MAX_OUTPUT_TOKENS, or is longer than MAX_REPLY_CHARS. */
   truncated?: boolean;
 };
 
@@ -151,7 +152,7 @@ export type AgentOutcome = (
 /** A signal tool's optional partial answer: trimmed, or absent when empty. */
 function partialReplyOf(reply: string | undefined): { reply?: string } {
   const text = reply?.trim();
-  return text ? { reply: text } : {};
+  return text && text.length <= MAX_REPLY_CHARS ? { reply: text } : {};
 }
 
 /**
@@ -231,7 +232,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       const text = response.content?.trim();
       if (text && response.truncated) {
         // Half a sentence about someone's money is worse than a hand-off.
-        trace("loop", "reply cut off at the token cap → escalate");
+        trace("loop", "reply over its length limit → escalate");
         return {
           kind: "escalate",
           reason: "The assistant's answer ran over its length limit.",
@@ -430,8 +431,7 @@ export function modelChat<Ctx>(
       messages,
       tools,
       toolChoice: "auto",
-      maxOutputTokens: MAX_REPLY_TOKENS,
-      temperature: MODEL_TEMPERATURE,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MODEL_RETRIES,
       abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
       providerOptions: promptCacheOptions(opts.cacheKey),
@@ -442,7 +442,7 @@ export function modelChat<Ctx>(
         id: tc.toolCallId,
         function: { name: tc.toolName, arguments: (tc.input ?? {}) as Record<string, unknown> },
       })),
-      truncated: result.finishReason === "length",
+      truncated: result.finishReason === "length" || result.text.length > MAX_REPLY_CHARS,
       model: result.response.modelId,
       usage: {
         promptTokens: result.usage.inputTokens ?? 0,

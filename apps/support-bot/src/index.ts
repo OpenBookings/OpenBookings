@@ -17,6 +17,7 @@ import { buildInfo } from './build-info'
 import { assertRequiredEnv, env } from './env'
 import { getKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
+import { checkModels } from './model-check'
 import { reportError, reportRequestError, sentryRequests, withTurn } from './observability'
 import { processConversation } from './process'
 import { purgeOldSupportConversations } from './retention'
@@ -38,6 +39,8 @@ if (import.meta.main) {
   // boot instead of leaving an assistant that knows nothing.
   const { guest, host } = getKnowledge()
   console.log('support knowledge: %d guest passages, %d host passages', guest.chunks.length, host.chunks.length)
+  // Not awaited: the bot serves meanwhile. Not in dev, where every reload would call the models.
+  if (process.env.NODE_ENV === 'production') void checkModels(env.models)
 }
 
 const app = new Hono()

@@ -1,6 +1,6 @@
 import { generateText, withFailover, type ModelEntry } from "@openbookings/ai";
 import { setSupportTicketTitle } from "@openbookings/db";
-import type { LoopUsage } from "../agent/loop";
+import { MAX_OUTPUT_TOKENS, type LoopUsage } from "../agent/loop";
 
 /**
  * A short title for a host's new ticket, written by the model from the first
@@ -49,8 +49,7 @@ export function titleModel(models: ModelEntry[], preferred: string | null): Titl
           model: entry.model,
           instructions: [{ role: "system" as const, content: TITLE_INSTRUCTIONS }],
           messages: [{ role: "user" as const, content: message }],
-          maxOutputTokens: 40,
-          temperature: 0.2,
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
           maxRetries: 1,
           abortSignal: AbortSignal.timeout(15_000),
         }),
