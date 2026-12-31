@@ -47,21 +47,29 @@ it("reports each model that refuses our call or can't hand off, by name, and nev
   ]);
 });
 
-it("Roy's models are each checked once, on filling in his form", async () => {
+it("Roy's models and the second reader's are each checked once, on their own form", async () => {
   const reported: string[] = [];
   let calls = 0;
-  const form = (kind: string): Answer => async () => {
+  const form = (toolName: string, args: unknown): Answer => async () => {
     calls++;
-    const input = JSON.stringify({ language: "en", questions: [{ question: "A person, please", kind }] });
+    const input = JSON.stringify(args);
     return {
-      content: [{ type: "tool-call", toolCallId: "abcDEF123", toolName: "note_questions", input }],
+      content: [{ type: "tool-call", toolCallId: "abcDEF123", toolName, input }],
       finishReason: { unified: "tool-calls", raw: "tool_calls" },
       usage,
       warnings: [],
     };
   };
-  const good = entry("good", form("person"));
-  await checkRoyModels([good, good, entry("misreads", form("how_to"))], (err) => reported.push(err.message));
-  expect(calls).toBe(2);
-  expect(reported).toEqual(["Model check failed for mistral:misreads (Roy): it did not read that the host asks for a person"]);
+  const reads = (id: string, kind: string) => entry(id, form("note_questions", { language: "en", questions: [{ question: "A person, please", kind }] }));
+  const checks = (id: string, supported: boolean) => entry(id, form("give_verdict", { room_fits: true, agrees_with_colleague: true, supported, all_answered: true }));
+  const good = reads("good", "person");
+  const strict = checks("strict", false);
+  await checkRoyModels([good, good, reads("misreads", "how_to")], [strict, strict, checks("lenient", true), good], (err) => reported.push(err.message));
+  expect(calls).toBe(5);
+  expect(reported.sort()).toEqual([
+    // Fills in Roy's form, but gives no verdict.
+    expect.stringContaining("Model check failed for mistral:good (Roy's second reader): "),
+    "Model check failed for mistral:lenient (Roy's second reader): it let a made-up amount go",
+    "Model check failed for mistral:misreads (Roy): it did not read that the host asks for a person",
+  ]);
 });

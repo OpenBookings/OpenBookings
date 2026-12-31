@@ -54,6 +54,12 @@ function addToRoom(room: Room, name: string, args: unknown, result: unknown, byR
   if (name === "get_booking") {
     const found = (r.booking ? [r.booking] : (r.bookings ?? [])) as BookingView[];
     for (const b of found) if (!room.bookings.some((x) => x.booking_reference === b.booking_reference)) room.bookings.push(b);
+  } else if (name === "get_payment_status") {
+    const ref = parseBookingReference(String((args as { booking_reference?: unknown }).booking_reference));
+    if (!ref) return;
+    const entry = { booking: bookingReference(ref), payment: result };
+    // Looked up again: the newest is how it is now.
+    room.payments = [...room.payments.filter((p) => p.booking !== entry.booking), entry];
   } else if (name === "search_help") {
     for (const p of (r.passages ?? []) as RoomText[]) {
       if (!room.texts.some((t) => t.title === p.title && t.text === p.text)) room.texts.push(p);
@@ -218,7 +224,7 @@ export async function fillRoom(
     if (!q.booking) continue;
     const booking = room.bookings.find((b) => b.booking_reference === q.booking);
     if (q.kind === "booking_money" && booking?.has_payment && !room.payments.some((p) => p.booking === q.booking)) {
-      room.payments.push({ booking: q.booking, payment: await look("get_payment_status", { booking_reference: q.booking }) });
+      await look("get_payment_status", { booking_reference: q.booking });
     }
     const situation = q.situation ?? "none";
     if (situation === "none" && q.kind !== "booking_money") continue;

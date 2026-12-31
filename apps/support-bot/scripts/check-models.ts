@@ -93,7 +93,7 @@ for (const entry of models) {
 
 // The forms a host turn asks for: a model that can't fill them in can't be Roy or his second reader.
 console.log("\nRoy's forms\n");
-await checkRoyModels(candidate ? models : [...env.royModels, ...env.royCheckModels], () => failures++);
+await checkRoyModels(candidate ? models : env.royModels, candidate ? models : env.royCheckModels, () => failures++);
 
 console.log(failures === 0 ? "\nAll models OK\n" : `\n${failures} check(s) failed\n`);
 process.exit(failures === 0 ? 0 : 1);

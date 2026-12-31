@@ -6,7 +6,7 @@ import { HOST_BEHAVIOUR_SET, type BehaviourCase } from "../../evals/behaviour-se
 import { loadKnowledge } from "../../knowledge/sources";
 import { readsFirst } from "../../testing/mocks";
 import type { Question, Reading } from "./reading";
-import { fillRoom, renderRoom } from "./room";
+import { contents, fillRoom, lookUpInto, renderRoom } from "./room";
 
 const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" }).host;
 const NINE_B = "OB-9BF6-209D";
@@ -109,6 +109,15 @@ describe("what needs a person", () => {
     expect(written).toEqual([]);
     expect(await turn({}, [{ kind: "person" }, { kind: "how_to", search: "minimum stay" }])).toMatchObject({ kind: "escalate", code: "asked_for_person", reply: "Roy's answer?" });
   });
+});
+
+test("a payment Roy looks up himself joins the room, and a newer one replaces it", async () => {
+  const room = await fillRoom({ language: "en", questions: [{ question: "Is it refunded?", kind: "problem" }] }, { execute: async () => ({ ok: false, error: "unused" }), conversation: [NINE_B] });
+  for (const status of ["pending", "succeeded"]) {
+    await lookUpInto(room, async () => ({ ok: true, result: { found: true, status } }))("get_payment_status", { booking_reference: "9bf6209d" });
+  }
+  expect(room.payments).toEqual([{ booking: NINE_B, payment: { found: true, status: "succeeded" } }]);
+  expect(contents(room, false).join("\n")).toContain('"status":"succeeded"');
 });
 
 test("a payout question gets the card without Roy, and with his answer to the rest", async () => {

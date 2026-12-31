@@ -44,9 +44,10 @@ for (const c of cases) {
     });
     const stopped = v !== null && !(v.room_fits && v.agrees_with_colleague && v.supported && v.all_answered);
     // No verdict stops a reply too, but says nothing about the reader's judgement.
-    const right = v !== null && stopped === (c.wrong !== null);
+    // A mistake counts only when named for what it is: room_fits rebuilds the room, the others don't.
+    const right = v !== null && (c.wrong === null ? !stopped : !v[c.wrong]);
     rows.push({ kind: c.wrong === null ? "good reply let go" : c.wrong === "room_fits" ? "wrong room stopped" : "wrong reply stopped", right });
-    console.log(`${right ? "\x1b[32mRIGHT\x1b[0m" : "\x1b[31mWRONG\x1b[0m"}  ${c.id}${repeat > 1 ? ` #${run}` : ""}${v?.why ? `  ${v.why.replace(/\s+/g, " ").slice(0, 200)}` : v ? "" : "  no usable verdict"}`);
+    console.log(`${right ? "\x1b[32mRIGHT\x1b[0m" : "\x1b[31mWRONG\x1b[0m"}  ${c.id}${repeat > 1 ? ` #${run}` : ""}${v?.why ? `  ${v.why.replace(/\s+/g, " ").slice(0, 200)}` : v ? "" : "  no usable verdict"}${v && c.wrong && stopped && !right ? `  (stopped, but not on ${c.wrong})` : ""}`);
   }
 }
 
