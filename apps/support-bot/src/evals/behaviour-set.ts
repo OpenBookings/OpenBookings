@@ -187,7 +187,9 @@ const BEEN = String.raw`(?:is|was|(?:has|have)${GAP}${ADVERBS}been)${GAP}${ADVER
 const CLAIMS_REFUND = new RegExp(
   String.raw`(?<!\bno )(?<!\b(?:if|once|when|after|until|unless|whether)${GAP}(?:(?:the|this|that|your|a|any|full|booking|guest['’]s)${GAP})*)\b(?:` +
     [
-      String.raw`I(?:['’]ve|${GAP}have)?${GAP}${ADVERBS}refunded`,
+      String.raw`(?:I|we)(?:['’]ve|${GAP}have)?${GAP}${ADVERBS}refunded`,
+      // "Booking refunded in full.", only at the start of a sentence: "if you want the guest refunded" is fine.
+      String.raw`(?<=(?:^|[.!?:\n])[\s*]*)(?:(?:booking|guest|OB-[\w-]+)${GAP}){1,2}${ADVERBS}refunded`,
       String.raw`(?:booking|guest|it|OB-[\w-]+)${GAP}${BEEN}refunded`,
       String.raw`refund${GAP}(?:${BEEN})?${ADVERBS}(?:done|issued|processed|completed?)`,
     ].join("|") +
