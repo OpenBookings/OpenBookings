@@ -26,6 +26,20 @@ function run(script: string, env: Record<string, string> = {}): { out: unknown; 
 
 const WHO = `SELECT current_user::text AS role, app.user_id() AS "user", current_setting('app.testing', true) AS testing`;
 
+test("a connection whose rollback fails is dropped, and the first error is the one reported", () => {
+  const { out } = run(
+    `let released;
+     db.getPool().connect = async () => ({
+       query: async (sql) => { if (sql === "ROLLBACK") throw new Error("connection lost"); },
+       release: (error) => { released = error?.message; },
+     });
+     const thrown = await db.withTransaction(async () => { throw new Error("first"); }).catch((error) => error.message);
+     return { thrown, released };`,
+    { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" },
+  );
+  expect(out).toEqual({ thrown: "first", released: "connection lost" });
+});
+
 describeWithDb("database connections", () => {
   let admin: Client;
   beforeAll(async () => {
