@@ -7,7 +7,7 @@ import { calculate } from "../host/calculator";
 import { statedAmounts } from "../reply-check";
 import { COVERS, HOST_BEHAVIOUR_SET, type BehaviourCase } from "./behaviour-set";
 import { KEPT_APART } from "./kept-apart";
-import { evalNow, gradeCase, promptFingerprints, runCase, scoreRun } from "./behaviour";
+import { evalNow, gradeCase, promptFingerprints, runCase, scoreRun, stateAt } from "./behaviour";
 
 // The live runs happen in scripts/eval-behaviour.ts. These tests check the
 // grading itself with scripted model answers, so a check that can never fail
@@ -49,7 +49,7 @@ describe("behaviour set", () => {
     for (const c of HOST_BEHAVIOUR_SET.filter((x) => x.calculations)) {
       const given = c.calculations!.flatMap((args) => {
         const b = c.bookings!.find((x) => bookingReference(x.row.booking_id) === args.booking_reference)!;
-        const r = calculate(b.state, b.row.commission_cents, { whole_booking: true, ...args }, "en", evalNow(c));
+        const r = calculate(stateAt(b, evalNow(c)), b.row.commission_cents, { whole_booking: true, ...args }, "en", evalNow(c));
         return r.ok ? r.lines.flatMap((l) => statedAmounts(l.text)) : [];
       });
       expect({ id: c.id, missing: (c.expect.states ?? []).filter((x) => !given.includes(x)) }).toEqual({ id: c.id, missing: [] });
@@ -69,8 +69,8 @@ describe("behaviour set", () => {
       const [args] = c.calculations!;
       // The amount of a chosen refund is in the question only.
       if (args!.situation === "refund_amount") continue;
-      const { row, state } = c.bookings![0]!;
-      expect({ id: c.id, ok: calculate(state, row.commission_cents, { whole_booking: true, ...args! }, "en", evalNow(c)).ok }).toEqual({ id: c.id, ok: true });
+      const b = c.bookings![0]!;
+      expect({ id: c.id, ok: calculate(stateAt(b, evalNow(c)), b.row.commission_cents, { whole_booking: true, ...args! }, "en", evalNow(c)).ok }).toEqual({ id: c.id, ok: true });
     }
   });
 

@@ -35,11 +35,12 @@ function room(id: string, extra: Partial<RoomState> & { policyVersion?: string; 
   };
 }
 
-function booking(rooms: RoomState[], extra: { status?: BookingState["booking"]["status"]; departed?: string; onBooking?: RefundParts } = {}): SettleState {
+function booking(rooms: RoomState[], extra: { status?: BookingState["booking"]["status"]; departed?: string; onBooking?: RefundParts; actions?: SettleState["actions"] } = {}): SettleState {
   const onBooking = extra.onBooking ?? parts(0, 0);
   return {
     booking: { status: extra.status ?? "confirmed", departed_early_on: extra.departed ?? null },
     rooms,
+    actions: extra.actions ?? ["cancel", "goodwill_refund"],
     refunded: rooms.reduce(
       (sum, r) => parts(sum.roomPriceCents + r.refunded.roomPriceCents, sum.touristTaxCents + r.refunded.touristTaxCents),
       onBooking,
@@ -79,10 +80,20 @@ describe("settle: left early", () => {
     expect(s.least).toEqual({ owed: parts(0, 7_080), already: parts(0, 7_080), toDo: parts(0, 0) });
   });
 
-  test("room price that already went back as goodwill counts", () => {
+  test("an earlier goodwill refund doesn't limit what the hotel may refund on top", () => {
     const s = settled(booking(OLD(), { onBooking: parts(50_000, 0) }), LEFT);
-    expect(s.least.toDo).toEqual(parts(0, 7_080));
-    expect(s.most.toDo).toEqual(parts(68_000, 7_080));
+    expect(s.least).toEqual({ owed: parts(0, 7_080), already: parts(0, 0), toDo: parts(0, 7_080) });
+    expect(s.most.toDo).toEqual(parts(118_000, 7_080));
+  });
+
+  test("everything already refunded in Stripe, which counts as room price: the tax is back too", () => {
+    const s = settled(booking(NOW(), { onBooking: parts(250_160, 0) }), LEFT);
+    expect(s.least).toEqual({ owed: parts(0, 7_080), already: parts(0, 7_080), toDo: parts(0, 0) });
+  });
+
+  test("recorded without room price in a town that taxes nights not stayed: no tax is due anymore", () => {
+    const s = settled(booking(NOW(1_770), { status: "checked_in", departed: "2026-12-15" }), LEFT);
+    expect([s.least.toDo, s.most.owed.touristTaxCents]).toEqual([parts(0, 0), 0]);
   });
 
   test("already recorded and refunded: nothing left, and the recorded night wins", () => {
@@ -111,6 +122,16 @@ describe("settle: no-show", () => {
     expect(settled(booking(OLD()), { kind: "no_show" }).least.toDo).toEqual(parts(0, 0));
   });
 
+  test("not once it can't be marked anymore", () => {
+    expect(settle(booking(NOW(), { actions: ["record_early_departure", "goodwill_refund"] }), { kind: "no_show" })).toEqual({ ok: false, error: "not_allowed" });
+    expect(settle(booking(NOW(), { actions: ["mark_no_show"] }), { kind: "no_show" }).ok).toBe(true);
+  });
+
+  test("everything already refunded in Stripe: nothing left to do", () => {
+    const s = settled(booking(NOW(), { onBooking: parts(250_160, 0) }), { kind: "no_show" });
+    expect(s.least).toEqual({ owed: parts(0, 14_160), already: parts(0, 14_160), toDo: parts(0, 0) });
+  });
+
   test("not for guests who arrived", () => {
     expect(settle(booking(NOW(), { status: "checked_in" }), { kind: "no_show" })).toEqual({ ok: false, error: "not_allowed" });
     expect(settle(booking(NOW(), { departed: "2026-12-15" }), { kind: "no_show" })).toEqual({ ok: false, error: "not_allowed" });
@@ -134,6 +155,16 @@ describe("settle: cancellation", () => {
   test("the hotel, after tax went back", () => {
     const s = settled(booking(OLD(), { onBooking: parts(0, 7_080) }), { kind: "host_cancellation" });
     expect(s.least.toDo).toEqual(parts(236_000, 7_080));
+  });
+
+  test("one room cancelled late and €500 given back: the other room still goes back whole", () => {
+    const gone = room("a", { cancelledAt: new Date(deadline + 60_000), cancelledBy: "guest", refunded: parts(0, 7_080) });
+    const s = settled(booking([gone, room("b")], { onBooking: parts(50_000, 0) }), { kind: "host_cancellation" });
+    expect(s.least).toEqual({ owed: parts(118_000, 7_080), already: parts(0, 0), toDo: parts(118_000, 7_080) });
+  });
+
+  test("the hotel can't cancel a stay that is over", () => {
+    expect(settle(booking(OLD(), { actions: ["goodwill_refund"] }), { kind: "host_cancellation" })).toEqual({ ok: false, error: "not_allowed" });
   });
 
   test("already cancelled: each room by who cancelled it and when, whatever was asked", () => {

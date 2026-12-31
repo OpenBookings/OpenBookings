@@ -657,16 +657,25 @@ describeWithDb("booking lifecycle against Postgres", () => {
          FROM refunds WHERE booking_id = $1`,
       [bookingId],
     );
-  for (const taxBack of [false, true]) {
+  const before = {
+    nothing: async () => {},
+    "tax back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 0, touristTax: true })),
+    "room price back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false })),
+    "one room cancelled and room price back": async (now: Date) => {
+      await cancelRooms(deps(LATE), { bookingId, actor: guest, reservationIds: [reservationIds[0]] });
+      await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false });
+    },
+  };
+  for (const [first, prepare] of Object.entries(before)) {
     for (const oldTerms of [false, true]) {
-      test.each(cases)(`settle says what the action refunds (tax back first: ${taxBack}, old terms: ${oldTerms}): $name`, async (c) => {
+      test.each(cases)(`settle says what the action refunds (first: ${first}, old terms: ${oldTerms}): $name`, async (c) => {
         if (oldTerms) await db.query(`UPDATE reservations SET policy_version = 'annex-b-2026-10-30-rev3' WHERE booking_id = $1`, [bookingId]);
-        if (taxBack) await issueGoodwillRefund(deps(c.now), { bookingId, actor: host, roomPriceCents: 0, touristTax: true });
-        const before = settle((await loadBookingState(lifecycleDb(), bookingId, c.now))!, c.situation);
+        await prepare(c.now);
+        const said = settle((await loadBookingState(lifecycleDb(), bookingId, c.now))!, c.situation);
         const rowsBefore = await refundRows();
         expect((await c.act(deps(c.now))).ok).toBe(true);
         const rowsAfter = await refundRows();
-        expect(before.ok && before[c.end].toDo).toEqual({
+        expect(said.ok && said[c.end].toDo).toEqual({
           roomPriceCents: rowsAfter.roomPriceCents - rowsBefore.roomPriceCents,
           touristTaxCents: rowsAfter.touristTaxCents - rowsBefore.touristTaxCents,
         });

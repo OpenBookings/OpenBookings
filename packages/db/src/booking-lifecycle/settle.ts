@@ -25,6 +25,7 @@ export type Situation =
   | { kind: "host_cancellation" }
   | { kind: "goodwill"; roomPriceCents: number; touristTax: boolean };
 
+/** `toDo` is what the action would refund now; `already` is the part of `owed` that went back before. */
 export type Settlement = { owed: RefundParts; already: RefundParts; toDo: RefundParts };
 
 export type Settled =
@@ -38,6 +39,8 @@ export type Settled =
       left: RefundParts;
       /** The nights paid for and not stayed; only for leaving early. */
       unusedNights: string[];
+      /** It already happened: the booking is cancelled, a no-show, or the departure is recorded. */
+      recorded: boolean;
     }
   | { ok: false; error: PlanError | "no_terms" };
 
@@ -45,6 +48,7 @@ export type SettleState = {
   booking: Pick<BookingState["booking"], "status" | "departed_early_on">;
   rooms: RoomState[];
   refunded: RefundParts;
+  actions: BookingState["actions"];
 };
 
 const sum = (parts: RefundParts[]): RefundParts => ({
@@ -69,7 +73,7 @@ export function settle(state: SettleState, situation: Situation): Settled {
     const plan = planGoodwill({ left, roomPriceCents: situation.roomPriceCents, touristTax: situation.touristTax });
     if (!plan.ok) return plan;
     const one = { owed: plan.refund, already: NONE, toDo: plan.refund };
-    return { ok: true, least: one, most: one, left: minusParts(left, plan.refund), unusedNights: [] };
+    return { ok: true, least: one, most: one, left: minusParts(left, plan.refund), unusedNights: [], recorded: false };
   }
 
   const cancelled = booking.status === "cancelled";
@@ -77,26 +81,41 @@ export function settle(state: SettleState, situation: Situation): Settled {
   if (counted.length === 0) return no("no_terms");
   // Refunds on these rooms, and those that belong to no room.
   const onAllRooms = sum(rooms.map((r) => r.refunded));
-  const already = sum([minusParts(state.refunded, onAllRooms), ...counted.map((r) => r.refunded)]);
-  const settlement = (owed: RefundParts): Settlement => ({
-    owed,
-    already,
-    toDo: {
-      roomPriceCents: Math.min(Math.max(0, owed.roomPriceCents - already.roomPriceCents), left.roomPriceCents),
-      touristTaxCents: Math.min(Math.max(0, owed.touristTaxCents - already.touristTaxCents), left.touristTaxCents),
-    },
-  });
-  const same = (owed: RefundParts): Settled => ({ ok: true, least: settlement(owed), most: settlement(owed), left, unusedNights: [] });
-  const cancelling = (room: RoomState, actor: "guest" | "host", now: Date) => {
-    const plan = planCancellation({ rooms: [{ ...fresh(room), cancelledAt: null }], reservationIds: null, actor, now });
+  const onBooking = minusParts(state.refunded, onAllRooms);
+  const wentBack = sum([onBooking, ...counted.map((r) => r.refunded)]);
+  /** What the actions in `index.ts` pass their plan, so `toDo` is what they would refund. */
+  const now = {
+    bookingLeft: minusParts(sum(rooms.map(roomPaidParts)), state.refunded),
+    taxAlreadyBackCents: onBooking.touristTaxCents,
+    roomPriceAlreadyBackCents: onBooking.roomPriceCents,
+  };
+  const open = (owed: RefundParts, toDo: RefundParts): Settlement => ({ owed, already: minusParts(owed, toDo), toDo });
+  /** After the fact there is no action left that refunds it: what is short of `owed` can only be a goodwill refund. */
+  const recorded = (owed: RefundParts): Settlement => {
+    const part = (key: keyof RefundParts) => Math.min(Math.max(0, owed[key] - wentBack[key]), left[key]);
+    const toDo = { roomPriceCents: part("roomPriceCents"), touristTaxCents: part("touristTaxCents") };
+    // A refund made in Stripe counts as room price, so the tax can be back without a trace of its own.
+    const already = {
+      roomPriceCents: Math.max(wentBack.roomPriceCents, owed.roomPriceCents - toDo.roomPriceCents),
+      touristTaxCents: Math.max(wentBack.touristTaxCents, owed.touristTaxCents - toDo.touristTaxCents),
+    };
+    return { owed, already, toDo };
+  };
+  const same = (one: Settlement, isRecorded: boolean): Settled => ({ ok: true, least: one, most: one, left, unusedNights: [], recorded: isRecorded });
+  const cancelling = (room: RoomState, actor: "guest" | "host", at: Date) => {
+    const plan = planCancellation({ rooms: [{ ...fresh(room), cancelledAt: null }], reservationIds: null, actor, now: at });
     return plan.ok ? planned(plan.rooms) : NONE;
+  };
+  const cancelsNow = (actor: "guest" | "host", at: Date): Settled => {
+    const plan = planCancellation({ rooms, reservationIds: null, actor, now: at, bookingLeft: now.bookingLeft });
+    return plan.ok ? same(open(sum(counted.map((r) => cancelling(r, actor, at))), planned(plan.rooms)), false) : plan;
   };
 
   // What happened to the booking decides, not what was asked.
   if (cancelled) {
     if (rooms.some((r) => !r.cancelledAt)) return no("no_terms");
     // A room without its own refund was cancelled when nothing was owed or left: the guest's terms say as much.
-    return same(sum(rooms.map((r) => cancelling(r, r.cancelledBy ?? "guest", r.cancelledAt!))));
+    return same(recorded(sum(rooms.map((r) => cancelling(r, r.cancelledBy ?? "guest", r.cancelledAt!)))), true);
   }
   const leftEarly = booking.departed_early_on !== null;
   const arrived = leftEarly || booking.status === "checked_in" || booking.status === "completed";
@@ -105,27 +124,41 @@ export function settle(state: SettleState, situation: Situation): Settled {
     case "early_departure": {
       if (booking.status === "no_show") return no("not_allowed");
       const lastNightStayed = booking.departed_early_on ?? situation.lastNightStayed;
-      const plan = (roomRefundCents?: number) => planEarlyDeparture({ rooms: counted.map(fresh), lastNightStayed, roomRefundCents });
-      const least = plan();
+      const owes = (roomRefundCents?: number) => planEarlyDeparture({ rooms: counted.map(fresh), lastNightStayed, roomRefundCents });
+      const least = owes();
       if (!least.ok) return least;
-      const most = plan(least.range.maxCents);
+      const most = owes(least.range.maxCents);
       if (!most.ok) return most;
-      return {
-        ok: true,
-        least: settlement(planned(least.rooms)),
-        most: settlement(planned(most.rooms)),
-        left,
-        unusedNights: counted[0]!.nights.map((n) => n.date).filter((d) => d > lastNightStayed),
-      };
+      const unusedNights = counted[0]!.nights.map((n) => n.date).filter((d) => d > lastNightStayed);
+      const result = (a: Settlement, b: Settlement): Settled => ({ ok: true, least: a, most: b, left, unusedNights, recorded: leftEarly });
+      if (leftEarly) {
+        // The tax followed the room price the hotel chose then; a later refund doesn't change it.
+        const chosen = sum(counted.map((r) => r.refunded)).roomPriceCents;
+        const then = owes(Math.min(Math.max(chosen, least.range.minCents), least.range.maxCents));
+        if (!then.ok) return then;
+        const { touristTaxCents } = planned(then.rooms);
+        return result(recorded({ ...planned(least.rooms), touristTaxCents }), recorded({ ...planned(most.rooms), touristTaxCents }));
+      }
+      const does = (roomRefundCents?: number) => planEarlyDeparture({ rooms, lastNightStayed, roomRefundCents, ...now });
+      const leastNow = does();
+      if (!leastNow.ok) return leastNow;
+      const mostNow = does(leastNow.range.maxCents);
+      if (!mostNow.ok) return mostNow;
+      return result(open(planned(least.rooms), planned(leastNow.rooms)), open(planned(most.rooms), planned(mostNow.rooms)));
     }
-    case "no_show":
+    case "no_show": {
       if (arrived) return no("not_allowed");
-      return same(planned(planNoShow({ rooms: counted.map(fresh) }).rooms));
+      const owed = planned(planNoShow({ rooms: counted.map(fresh) }).rooms);
+      if (booking.status === "no_show") return same(recorded(owed), true);
+      // Before check-in it is a question about what if; once the stay and the deadline are over it can't be marked anymore.
+      if (!state.actions.includes("cancel") && !state.actions.includes("mark_no_show")) return no("not_allowed");
+      return same(open(owed, planned(planNoShow({ rooms, ...now }).rooms)), false);
+    }
     case "guest_cancellation":
       if (arrived || booking.status === "no_show" || counted.some((r) => situation.at >= r.snapshot.checkInAt)) return no("not_allowed");
-      return same(sum(counted.map((r) => cancelling(r, "guest", situation.at))));
+      return cancelsNow("guest", situation.at);
     case "host_cancellation":
-      if (arrived || booking.status === "no_show") return no("not_allowed");
-      return same(sum(counted.map((r) => cancelling(r, "host", new Date(0)))));
+      if (arrived || booking.status === "no_show" || !state.actions.includes("cancel")) return no("not_allowed");
+      return cancelsNow("host", new Date(0));
   }
 }

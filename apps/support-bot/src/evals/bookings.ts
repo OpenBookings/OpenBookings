@@ -39,6 +39,7 @@ export function fakeBooking(
     inStripeCents?: number;
     notThroughCents?: number;
     disputeLost?: boolean;
+    actions?: CalculatorState["actions"];
   } = {},
 ): CalculatorState {
   const arrival = i.arrival ?? "2026-12-14";
@@ -76,6 +77,7 @@ export function fakeBooking(
   return {
     booking: { status: i.status ?? "confirmed", departed_early_on: i.departed ?? null },
     rooms,
+    actions: i.actions ?? ((i.status ?? "confirmed") === "confirmed" ? ["cancel", "mark_no_show", "goodwill_refund"] : ["goodwill_refund"]),
     // A refund made in Stripe counts as room price until staff split it.
     refunded: { ...refunded, roomPriceCents: refunded.roomPriceCents + inStripe },
     returnsCommission: { roomPriceCents: refunded.roomPriceCents, amountCents: refunded.roomPriceCents + refunded.touristTaxCents },

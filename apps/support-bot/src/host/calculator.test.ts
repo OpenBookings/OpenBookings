@@ -109,7 +109,38 @@ test("no situation: the plain facts, and what is odd about the refunds", () => {
   ]);
 });
 
+describe("after other refunds", () => {
+  const goodwill = { onBooking: { roomPriceCents: 50_000, touristTaxCents: 0 } };
+
+  test("left early after €500: what more can go back, and what went back before", () => {
+    expect(lines(NINE_B_NOW(goodwill), LEFT)).toEqual([
+      "Room price: you don't have to refund it. The 2 nights not stayed (16 and 17 December) cost €1,180.00.",
+      "Tourist tax: refund €70.80 for the 2 nights not stayed.",
+      "Commission: you get back the same share as the room price you refund: €0.00 if you refund no more of it, €53.10 if you refund all of the nights not stayed.",
+      "Refunded so far: room price €500.00, tourist tax €0.00.",
+    ]);
+  });
+
+  test("one room cancelled late, €500 given, and now the hotel cancels the other", () => {
+    const gone = { cancelledAt: new Date("2026-12-14T08:00:00Z"), cancelledBy: "guest" as const, refunded: { roomPriceCents: 0, touristTaxCents: 7_080 } };
+    expect(lines(NINE_B_NOW({ ...goodwill, room: [gone] }), { situation: "hotel_cancels" })).toEqual([
+      "Room price (you cancel): €1,180.00 goes back to the guest.",
+      "Tourist tax (you cancel): €70.80 goes back to the guest.",
+      "Commission (you cancel): you get back €53.10.",
+      "Refunded so far: room price €500.00, tourist tax €70.80.",
+    ]);
+  });
+
+  test("everything refunded in Stripe: the tax isn't due anymore", () => {
+    expect(lines(NINE_B_NOW({ inStripeCents: 250_160 }), LEFT)[1]).toBe(
+      "Tourist tax: refund €70.80 for the 2 nights not stayed. Already refunded: €70.80. Still to refund: €0.00.",
+    );
+  });
+});
+
 test("what it doesn't calculate", () => {
+  expect(run(fakeBooking({ notThroughCents: 100 }), LEFT)).toEqual({ ok: false, error: "not_through" });
+  expect(run(fakeBooking({ actions: ["record_early_departure", "goodwill_refund"] }), { situation: "hotel_cancels" })).toEqual({ ok: false, error: "not_allowed" });
   expect(run(NINE_B(), { ...LEFT, whole_booking: false })).toEqual({ ok: false, error: "part_of_booking" });
   expect(run({ ...NINE_B(), rooms: [] }, LEFT)).toEqual({ ok: false, error: "no_terms" });
   expect(run(fakeBooking({ disputeLost: true }), LEFT)).toEqual({ ok: false, error: "dispute" });

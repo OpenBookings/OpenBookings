@@ -64,10 +64,11 @@ const HAND_OFF = "Give no amount and call escalate_to_human.";
 const NO_CALCULATION: Record<CalculationError, string> = {
   part_of_booking: `The app records this for the whole booking, so there is no amount for only some of the rooms or guests. Say so. ${HAND_OFF}`,
   no_terms: `This booking has no stored rules to calculate with. ${HAND_OFF}`,
+  not_through: `A refund on this booking hasn't gone through yet, so what is still to refund isn't certain. Say so. ${HAND_OFF}`,
   dispute: `Part of this payment was lost in a dispute. ${HAND_OFF}`,
   bad_date: "That is not a date the guests can have left early on. Ask the host which night was the last one they stayed.",
   bad_amount: "That amount can't be read. Ask the host how much of the room price they want to refund, and whether the tourist tax goes back too.",
-  not_allowed: "That can't have happened on this booking as it stands (its status, or what is already recorded, rules it out). Look at the booking, and ask the host what happened if it isn't clear.",
+  not_allowed: "That can't have happened on this booking as it stands (its status, what is already recorded, or the stay being over rules it out). Look at the booking, and ask the host what happened if it isn't clear.",
   nothing_to_refund: "Nothing is left to refund on this booking: everything the guest paid went back already.",
   already_cancelled: `This booking is already cancelled. ${HAND_OFF}`,
   not_found: `The booking could not be read. ${HAND_OFF}`,

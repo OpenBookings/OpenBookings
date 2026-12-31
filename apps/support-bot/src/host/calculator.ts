@@ -12,10 +12,10 @@ import type { HandoffLanguage } from "../handoff-message";
 import { factLines, type Calculation, type FactLine } from "./fact-lines";
 import { toSituation, type CalculateArgs, type SituationError } from "./situation";
 
-export type CalculationError = SituationError | PlanError | "no_terms" | "dispute";
+export type CalculationError = SituationError | PlanError | "no_terms" | "dispute" | "not_through";
 
 /** The parts of a booking's state a calculation reads. */
-export type CalculatorState = Pick<BookingState, "rooms" | "refunded" | "returnsCommission" | "notThroughCents" | "refundedInStripeCents" | "disputeLost"> & {
+export type CalculatorState = Pick<BookingState, "rooms" | "refunded" | "actions" | "returnsCommission" | "notThroughCents" | "refundedInStripeCents" | "disputeLost"> & {
   booking: Pick<BookingState["booking"], "status" | "departed_early_on">;
 };
 
@@ -39,6 +39,8 @@ export function calculate(
   const read = toSituation(args, first.nights.map((n) => n.date), now);
   if (!read.ok) return read;
   const { situation } = read;
+  // A refused refund counts as refunded until someone retries it, so "already refunded" and the commission would be wrong.
+  if (situation && state.notThroughCents > 0) return { ok: false, error: "not_through" };
 
   const paid = roomPaidParts({ nights: rooms.flatMap((r) => r.nights) });
   const settled = situation && settle(state, situation);

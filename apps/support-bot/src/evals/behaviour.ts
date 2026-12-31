@@ -4,12 +4,14 @@ import { type AgentOutcome, type AgentProfile, type ChatFn, runAgentLoop } from 
 import { searchHelp, type KnowledgeIndex } from "../knowledge";
 import { paymentView } from "../amounts";
 import { detectLanguage } from "../handoff-message";
+import { hostActions } from "../host/actions";
 import { helpContentsNote, hostTicketNote, todayNote } from "../host/prompt";
 import { normalizeBookingReference } from "../host/queries";
 import { calculateArgs } from "../host/situation";
 import { bookingView, calculationView, HOST_AGENT, NO_MATCHING_BOOKING } from "../host/tools";
 import { statedAmounts, unsupportedAmount } from "../reply-check";
 import type { BehaviourCase } from "./behaviour-set";
+import type { EvalBooking } from "./bookings";
 
 /**
  * The host profile with fake lookups: the real prompt, tool schemas and docs
@@ -51,8 +53,11 @@ function lookUp(c: BehaviourCase, name: string, args: unknown): unknown {
   const parsed = calculateArgs.safeParse(args);
   if (!parsed.success) return { error: parsed.error.issues.map((i) => i.message).join("; ") };
   const language = detectLanguage(c.turns.filter((t) => typeof t === "string"));
-  return calculationView(booking.row, booking.state, parsed.data, language, now);
+  return calculationView(booking.row, stateAt(booking, now), parsed.data, language, now);
 }
+
+/** What the host can still do depends on the moment, as in the app. */
+export const stateAt = (b: EvalBooking, now: Date): EvalBooking["state"] => ({ ...b.state, actions: hostActions(b.row, now) });
 
 export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentProfile<null> {
   const fixed = c.toolResults ?? {};

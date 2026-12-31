@@ -252,7 +252,14 @@ export function factLines(c: Calculation, language: HandoffLanguage): FactLine[]
   /** "Already refunded: €70.80. Still to refund: €0.00.", once something went back. */
   const progress = (s: Settlement, part: keyof RefundParts) =>
     s.already[part] > 0 && [w.already(eur(s.already[part])), s.owed[part] > 0 && w.stillTo(eur(s.toDo[part]))].filter(Boolean).join(" ");
-  const returned = commission.least.alreadyCents > 0 && w.alreadyReturned(eur(commission.least.alreadyCents));
+  // Before the fact, what came back earlier belongs to other refunds: only what this brings is said.
+  const returned = settled.recorded && commission.least.alreadyCents > 0 && w.alreadyReturned(eur(commission.least.alreadyCents));
+  const brings = (k: Commission) => (settled.recorded ? k.totalCents : k.toDoCents);
+  // A refund for something else isn't in the lines above, and the host has to know it was made.
+  const other =
+    !settled.recorded &&
+    (c.refunded.roomPriceCents > least.already.roomPriceCents || c.refunded.touristTaxCents > least.already.touristTaxCents);
+  if (other) notes.unshift(line("refunded", w.refundedSoFar(eur(c.refunded.roomPriceCents), eur(c.refunded.touristTaxCents))));
 
   if (c.about === "early_departure") {
     const n = settled.unusedNights.length;
@@ -264,11 +271,11 @@ export function factLines(c: Calculation, language: HandoffLanguage): FactLine[]
         ? w.taxFor(eur(least.owed.touristTaxCents), n)
         : w.taxNone(n)
       : w.taxDepends(eur(least.owed.touristTaxCents), eur(most.owed.touristTaxCents), n);
-    const kind = least.toDo.roomPriceCents > 0 ? "minimum" : least.already.roomPriceCents > 0 ? "no_more" : "none";
+    const kind = least.toDo.roomPriceCents > 0 ? "minimum" : c.refunded.roomPriceCents > 0 ? "no_more" : "none";
     const share =
-      commission.least.totalCents === commission.most.totalCents
-        ? w.shareDone(eur(commission.least.totalCents))
-        : w.share(eur(commission.least.totalCents), eur(commission.most.totalCents), kind);
+      commission.least.toDoCents === commission.most.toDoCents
+        ? w.shareDone(eur(brings(commission.least)))
+        : w.share(eur(commission.least.toDoCents), eur(commission.most.toDoCents), kind);
     return [
       line(
         "room_price",
@@ -291,7 +298,7 @@ export function factLines(c: Calculation, language: HandoffLanguage): FactLine[]
   return [
     line("room_price", label(w.room) + back(least.owed.roomPriceCents), progress(least, "roomPriceCents")),
     line("tourist_tax", label(w.tax) + back(least.owed.touristTaxCents), progress(least, "touristTaxCents")),
-    line("commission", label(w.commission) + w.youGet(eur(commission.least.totalCents)), returned),
+    line("commission", label(w.commission) + w.youGet(eur(brings(commission.least))), returned),
     ...notes,
   ];
 }
