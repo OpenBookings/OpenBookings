@@ -113,7 +113,10 @@ export async function askForm<T>(
     try {
       const response = await model.chat(messages);
       countUsage(o.usage, response);
-      return formOf(response, schema);
+      const form = formOf(response, schema);
+      // An answer code writes itself has no other model to its name.
+      if (!o.usage.modelRef) Object.assign(o.usage, { model: response.model, modelRef: model.ref });
+      return form;
     } catch (err) {
       if (isFailoverError(err)) royCooldowns.markFailed(model.ref);
       o.onError(err);

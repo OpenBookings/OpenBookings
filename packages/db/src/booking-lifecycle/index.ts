@@ -180,6 +180,7 @@ type ReservationRow = {
   refunded_room_price_cents: number;
   refunded_tourist_tax_cents: number;
   cancelled_by: "guest" | "host" | null;
+  early_departure_tax_cents: number | null;
 };
 
 export type BookingState = {
@@ -252,7 +253,10 @@ export async function loadBookingState(
             COALESCE((SELECT SUM(rf.tourist_tax_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_tourist_tax_cents,
             (SELECT CASE WHEN rf.reason = 'guest_cancellation' THEN 'guest' ELSE 'host' END FROM refunds rf
               WHERE rf.reservation_id = res.id AND rf.reason::text = ANY($2::text[])
-              ORDER BY rf.created_at LIMIT 1) AS cancelled_by
+              ORDER BY rf.created_at LIMIT 1) AS cancelled_by,
+            (SELECT (rf.breakdown -> 'refund' ->> 'touristTaxCents')::float8 FROM refunds rf
+              WHERE rf.reservation_id = res.id AND rf.reason = 'early_departure'
+              ORDER BY rf.created_at LIMIT 1) AS early_departure_tax_cents
      FROM reservations res WHERE res.booking_id = $1
      ORDER BY res.created_at, res.id`,
     [bookingId, ["guest_cancellation", "host_cancellation", "property_unable", "travel_restriction"] satisfies RefundReason[]],
@@ -291,6 +295,7 @@ export async function loadBookingState(
         nights: r.nights,
         cancelledAt: r.cancelled_at,
         cancelledBy: r.cancelled_by ?? undefined,
+        earlyDepartureTaxCents: r.early_departure_tax_cents ?? undefined,
         refunded: {
           roomPriceCents: Number(r.refunded_room_price_cents),
           touristTaxCents: Number(r.refunded_tourist_tax_cents),

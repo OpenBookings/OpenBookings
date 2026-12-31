@@ -133,6 +133,17 @@ describe("search", () => {
 });
 
 describe("searchHelp", () => {
+  it("gives a page named whole with its sections, after the ones named in full", () => {
+    const passage = (title: string) => ({ source: "Help docs", title, url: `https://docs.example/${title}`, version: null, text: "t" });
+    const index = new KnowledgeIndex(["Cancellations", "Cancellations › Early departure", "Cancellations › No-shows", "Reviews › Replies"].map(passage));
+    const titles = (sections: string[]) => index.sections(sections).map((c) => c.title);
+    expect(titles(["Cancellations"])).toEqual(["Cancellations", "Cancellations › Early departure", "Cancellations › No-shows"]);
+    expect(titles(["Cancellations", "Reviews › Replies"])).toEqual([
+      "Cancellations", "Reviews › Replies", "Cancellations › Early departure", "Cancellations › No-shows",
+    ]);
+    expect(titles(["Reviews › Replies"])).toEqual(["Reviews › Replies"]);
+  });
+
   it("hands back passages with their links and the rule to cite them", () => {
     const result = searchHelp(knowledge.host, "when do I get paid");
     expect(result.found).toBe(true);

@@ -44,7 +44,7 @@ describe("left early", () => {
     expect(lines(fakeBooking({ status: "checked_in", departed: "2026-12-15", room: [{ refunded }, { refunded }] }), LEFT)).toEqual([
       "Room price: you don't have to refund it. The 2 nights not stayed (16 and 17 December) cost €1,180.00. Already refunded: €1,180.00.",
       "Tourist tax: refund €70.80 for the 2 nights not stayed. Already refunded: €70.80. Still to refund: €0.00.",
-      "Commission: you get back €53.10, the same share as the room price refunded. Already returned to you: €53.10.",
+      "Commission: you get back €53.10, the same share as the room price refunded. For the refunds so far, you get back €53.10.",
     ]);
   });
 

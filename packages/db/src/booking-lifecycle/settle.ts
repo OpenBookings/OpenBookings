@@ -132,11 +132,12 @@ export function settle(state: SettleState, situation: Situation): Settled {
       const unusedNights = counted[0]!.nights.map((n) => n.date).filter((d) => d > lastNightStayed);
       const result = (a: Settlement, b: Settlement): Settled => ({ ok: true, least: a, most: b, left, unusedNights, recorded: leftEarly });
       if (leftEarly) {
-        // The tax followed the room price the hotel chose then; a later refund doesn't change it.
+        // The tax followed the room price the hotel chose then, which its refund keeps: what was
+        // really refunded can be less, capped by earlier refunds. A later refund doesn't change it.
         const chosen = sum(counted.map((r) => r.refunded)).roomPriceCents;
         const then = owes(Math.min(Math.max(chosen, least.range.minCents), least.range.maxCents));
         if (!then.ok) return then;
-        const { touristTaxCents } = planned(then.rooms);
+        const touristTaxCents = counted.reduce((s, r, i) => s + (r.earlyDepartureTaxCents ?? then.rooms[i]!.refund.touristTaxCents), 0);
         return result(recorded({ ...planned(least.rooms), touristTaxCents }), recorded({ ...planned(most.rooms), touristTaxCents }));
       }
       const does = (roomRefundCents?: number) => planEarlyDeparture({ rooms, lastNightStayed, roomRefundCents, ...now });

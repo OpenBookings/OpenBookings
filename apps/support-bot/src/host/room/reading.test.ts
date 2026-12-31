@@ -32,7 +32,10 @@ describe("askForm", () => {
     ];
     expect((await askForm(models, [], readingSchema, { usage: u, onError: (e) => errors.push(e) }))?.questions).toHaveLength(1);
     expect(errors).toHaveLength(3);
-    expect(u.modelCalls).toBe(3);
+    expect(u).toMatchObject({ modelCalls: 3, modelRef: "d" });
+    // A form asked for later, as by a checker, doesn't take over the turn's model.
+    await askForm([{ ref: "e", chat: form(good) }], [], readingSchema, { usage: u, onError: () => {} });
+    expect(u.modelRef).toBe("d");
   });
 
   test("is null when no model gives one", async () => {

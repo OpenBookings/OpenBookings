@@ -124,11 +124,12 @@ export class KnowledgeIndex {
     return this.contentsText;
   }
 
-  /** The passages of sections named as in contents(): "Page › Section", or a page for all of it. */
+  /** The passages of sections named as in contents(): "Page › Section", or a page for all of it. Sections named in full come first. */
   sections(titles: string[]): KnowledgeChunk[] {
     const plain = (s: string) => tokenize(s).join(" ");
     const wanted = new Set(titles.map(plain).filter(Boolean));
-    return this.chunks.filter((c) => wanted.has(plain(c.title)));
+    const named = this.chunks.filter((c) => wanted.has(plain(c.title)));
+    return [...new Set([...named, ...this.chunks.filter((c) => wanted.has(plain(c.title.split(" › ")[0]!)))])];
   }
 
   /**
