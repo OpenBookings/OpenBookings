@@ -59,6 +59,7 @@ describe("search_help about one booking", () => {
     const other = await search(OTHER_REF);
     expect(other).toEqual(await search("33333333-3333-3333-3333-333333333333"));
     expect(JSON.stringify(other)).not.toContain("passages");
+    expect(JSON.stringify(other)).toContain("search again without booking_reference");
     expect(JSON.stringify(await search(OWN_REF, ANONYMOUS))).not.toContain("passages");
     expect(JSON.stringify(await search(OWN_OB, UNVERIFIED))).not.toContain("passages");
   });

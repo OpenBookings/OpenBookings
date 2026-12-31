@@ -2,7 +2,7 @@ import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { env } from "../env";
 import { KnowledgeIndex } from "./search";
-import { currentLegalVersion, guestChunks, hostChunks, loadKnowledge, publishedVersions, REPO_ROOT, versionOn, type Knowledge } from "./sources";
+import { currentLegalVersion, guestChunks, hostChunks, loadKnowledge, HELP_DOCS, publishedVersions, REPO_ROOT, versionOn, type Knowledge } from "./sources";
 
 export { type KnowledgeChunk, KnowledgeIndex } from "./search";
 
@@ -77,39 +77,49 @@ export function knowledgeFor(audience: Audience, v: LegalVersions): KnowledgeInd
   return index;
 }
 
-/** `in_force_for`: the bookings this passage is the text of. `note`: what to know when that isn't today's text. */
+/** `in_force_for`: the bookings this passage is the text of. `note`: what to know when that isn't today's text. `no_text_for`: the booking whose own text isn't here. */
 export type SearchHelpResult =
   | {
       found: true;
       passages: { source: string; title: string; url: string; version: string | null; in_force_for?: string[]; text: string }[];
       how_to_use: string;
       note?: string;
+      no_text_for?: string;
     }
-  | { found: false; note: string };
+  | { found: false; note: string; no_text_for?: string };
 
 /** A page named whole must not fill the prompt. */
 const MAX_SECTION_PASSAGES = 4;
+
+/** The booking a search is about. `older`: it has other rules than today's. */
+type AboutBooking = { reference: string; older: boolean };
 
 /** search_help about one booking: the texts in force when it was made, marked with its reference. */
 export function searchHelpForBooking(audience: Audience, b: BookingTexts & { booking_id: string }, query: string, sections?: string[]): SearchHelpResult {
   const versions = legalVersionsOf(b);
   const reference = bookingReference(b.booking_id);
-  const result = searchHelp(knowledgeFor(audience, versions), query, sections, reference);
   const { version, current } = textFor(audience, versions);
+  const result = searchHelp(knowledgeFor(audience, versions), query, sections, { reference, older: !current });
   if (current) return result;
+  const rules = audience === "guest" ? "Terms" : "cancellation rules";
+  // A guest's search gives the best passages of the Terms, not all of them: silence there means nothing.
+  const silence =
+    audience === "host"
+      ? " The help docs describe today's rules. Where the booking's own rules set no limit or say nothing, say that they set none; what the help docs say is not its rule."
+      : "";
   const note = version
-    ? `${reference} was made under an older text. The other passages describe today's rules: for this booking, its own lines and the passages with its reference in in_force_for win.`
-    : `There is no text here of the ${audience === "guest" ? "Terms" : "cancellation rules"} ${reference} was made under, and today's may not hold for it. Answer from the booking's own lines; for what they don't answer, call escalate_to_human.`;
-  return { ...result, note: result.found ? note : `${note} ${result.note}` };
+    ? `${reference} was made under older ${rules}: the passages with its reference in in_force_for.${silence}`
+    : `There is no text here of the ${rules} ${reference} was made under, and today's may not hold for it: don't give them as its rules. Answer from the booking's own lines; for what they don't answer, call escalate_to_human.`;
+  return { ...result, note: result.found ? note : `${note} ${result.note}`, ...(!version && { no_text_for: reference }) };
 }
 
-/**
- * What the search_help tool hands the model. `sections`: the ones to give whatever the search finds.
- * `booking`: the reference of the booking whose texts the index holds.
- */
-export function searchHelp(index: KnowledgeIndex, query: string, sections: string[] = [], booking?: string): SearchHelpResult {
+/** What the search_help tool hands the model. `sections`: the ones to give whatever the search finds. */
+export function searchHelp(index: KnowledgeIndex, query: string, sections: string[] = [], booking?: AboutBooking): SearchHelpResult {
   const found = index.search(query).map((h) => h.chunk);
-  const chunks = [...new Set([...index.sections(sections).slice(0, MAX_SECTION_PASSAGES), ...found])];
+  // Today's help docs state rules too. Older ones that say nothing about them only show it when they are all there.
+  const helpDocs = index.chunks.some((c) => c.source === HELP_DOCS);
+  const own = booking?.older && helpDocs ? index.chunks.filter((c) => c.perBooking) : [];
+  const chunks = [...new Set([...own, ...index.sections(sections).slice(0, MAX_SECTION_PASSAGES), ...found])];
   if (chunks.length === 0) {
     return {
       found: false,
@@ -123,7 +133,7 @@ export function searchHelp(index: KnowledgeIndex, query: string, sections: strin
       title: chunk.title,
       url: chunk.url,
       version: chunk.version,
-      ...(booking && chunk.perBooking && { in_force_for: [booking] }),
+      ...(booking && chunk.perBooking && { in_force_for: [booking.reference] }),
       text: chunk.text,
     })),
     how_to_use:

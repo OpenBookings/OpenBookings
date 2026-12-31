@@ -174,6 +174,36 @@ describe("the texts a booking was made under", () => {
     expect(now.passages.find((p) => p.title.includes("Annex B"))?.in_force_for).toEqual(["OB-9BF6-209D"]);
     expect(now.note).toBeUndefined();
   });
+
+  it("gives a host all the rules of an older booking, whatever the search finds: only then can their silence be read", () => {
+    const annexB = knowledgeFor("host", { terms: null, hostAgreement: "1.9" }).chunks.filter((c) => c.title.includes("Annex B")).map((c) => c.text);
+    for (const query of ["how long guest has to report a problem with the stay", "broken shower report time"]) {
+      const old = searchHelpForBooking("host", booking(null, "1.9"), query);
+      if (!old.found) throw new Error("nothing found");
+      expect(old.passages.slice(0, annexB.length).map((p) => p.text)).toEqual(annexB);
+    }
+    const now = searchHelpForBooking("host", booking(null, HOST_AGREEMENT_VERSION), "how long guest has to report a problem with the stay");
+    if (!now.found) throw new Error("nothing found");
+    expect(now.passages.length).toBeLessThanOrEqual(3);
+  });
+
+  it("tells Roy that silence means no rule only for a host: a guest's search gives some of the Terms, not all", () => {
+    const note = (audience: "guest" | "host", b: ReturnType<typeof booking>) => searchHelpForBooking(audience, b, "cancel refund").note;
+    expect(note("host", booking(null, "1.9"))).toContain("say that they set none");
+    expect(note("guest", booking("2026-11-20", null))).toContain("older Terms");
+    expect(note("guest", booking("2026-11-20", null))).not.toMatch(/set none|help docs/i);
+  });
+
+  it("leaves out the help sections that restate today's rules when the booking has older ones, or ones that aren't here", () => {
+    const helpOf = (hostAgreement: string | null) => knowledgeFor("host", { terms: null, hostAgreement }).chunks.filter((c) => c.source === "Help docs");
+    const says72 = (hostAgreement: string | null) => helpOf(hostAgreement).some((c) => c.text.includes("within 72 hours of finding it"));
+    expect([says72(HOST_AGREEMENT_VERSION), says72("1.9"), says72(null)]).toEqual([true, false, false]);
+    // How the app works is the same for every booking.
+    for (const v of ["1.9", null]) expect(helpOf(v).some((c) => c.title === "Cancellations and no-shows › The actions")).toBe(true);
+    const now = searchHelpForBooking("host", booking(null, HOST_AGREEMENT_VERSION), "how long guest has to report a problem with the stay");
+    if (!now.found) throw new Error("nothing found");
+    expect(now.passages.find((p) => p.title.endsWith("When something is wrong with the stay"))?.in_force_for).toEqual(["OB-9BF6-209D"]);
+  });
 });
 
 describe("search", () => {

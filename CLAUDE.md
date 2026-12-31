@@ -70,6 +70,8 @@ For new bookings only, in two releases:
 2. On the start date (after the notice the Terms and Host Agreement promise), point
    `POLICY_VERSION` at it, set `replacedOn` on the old row, and publish the new legal versions.
    Deploy the support bot before web, so Roy has the new texts before a booking names them.
+   A help section that restates Annex B goes on `HELP_ON_ANNEX_B` in
+   `apps/support-bot/src/knowledge/sources.ts`, so Roy leaves it out for older bookings.
 
 Never edit an existing row or its fixed amounts, and never compare version names in code:
 read the row. A rule the table has no field for gets a new field, filled in for every row.

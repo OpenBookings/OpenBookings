@@ -10,6 +10,7 @@ import {
   ResultWithFacts,
   runTool,
   searchHelpArgs,
+  withoutBooking,
   type ToolDefinition,
 } from "../agent/tools";
 import { euros, paymentView } from "../amounts";
@@ -216,8 +217,8 @@ export const HOST_TOOLS = {
       if (!args.booking_reference) return searchHelp(getKnowledge().host, args.query, args.sections);
       if (!ctx.hostUserId) return NO_VERIFIED_HOST;
       const match = await findHostBooking(ctx.hostUserId, ctx.organizationId, args.booking_reference);
-      if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
-      if (match.kind === "none") return NO_MATCHING_BOOKING;
+      if (match.kind === "ambiguous") return withoutBooking(AMBIGUOUS_BOOKING);
+      if (match.kind === "none") return withoutBooking(NO_MATCHING_BOOKING);
       return searchHelpForBooking("host", match.booking, args.query, args.sections);
     },
   },

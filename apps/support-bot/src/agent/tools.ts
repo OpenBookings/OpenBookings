@@ -170,6 +170,12 @@ const getCancellationPolicyArgs = z.object({
 });
 
 /** Shared by the guest and host registries: one question, in the sources' language. */
+/** search_help with a booking that can't be looked up: the general rules can still be read. */
+export const withoutBooking = <T extends { note: string }>(refusal: T) => ({
+  ...refusal,
+  note: `${refusal.note} For the general rules, search again without booking_reference.`,
+});
+
 export const searchHelpArgs = z.object({
   query: z
     .string()
@@ -288,7 +294,7 @@ export const TOOLS = {
       const guestEmail = identifiedGuest(ctx);
       if (!guestEmail) return NO_VERIFIED_GUEST;
       const r = await findOwnedReservation(args.booking_reference, guestEmail, ctx);
-      return r ? searchHelpForBooking("guest", r, args.query) : NO_MATCHING_BOOKING;
+      return r ? searchHelpForBooking("guest", r, args.query) : withoutBooking(NO_MATCHING_BOOKING);
     },
   },
   escalate_to_human: {

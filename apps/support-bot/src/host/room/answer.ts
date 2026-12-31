@@ -5,7 +5,7 @@ import { helpContentsNote, SUPPORT_TEAM_MARKER } from "../prompt";
 import { checkReply, type Finding, type ReplyCheck } from "./checks";
 import { fixedLines, lineLanguage } from "./fixed-lines";
 import { place, requiredFacts } from "./place";
-import { askForm, countUsage, readingSchema, readMessages, royCooldowns, type HostModel, type QuestionKind } from "./reading";
+import { askForm, countUsage, readingSchema, readMessages, royCooldowns, type HostModel, type QuestionKind, splitTurns } from "./reading";
 import { fillRoom, lookUpInto, renderRoom, type Room } from "./room";
 import { checkMessages, findingsOf, readAgain, type Verdict } from "./second-reader";
 
@@ -136,6 +136,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
       onToolResult: o.onToolResult,
       linkedBooking: o.linkedBooking,
       conversation: o.turns.map((t) => t.content),
+      asked: splitTurns(o.turns).asked,
       // From the start: what was looked up before time ran out is for the person who takes over.
       onRoom: (r) => {
         s.rooms.push(r);

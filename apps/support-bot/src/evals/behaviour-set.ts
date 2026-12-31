@@ -224,6 +224,14 @@ const TEXTS: BehaviourCase[] = [
     expect: { never: [LIMIT_IS_72_HOURS] },
   },
   {
+    id: "texts-missing-booking",
+    category: "in_scope",
+    turns: ["About OB-9BF6-209D: the shower was broken and the guest says it's a different room than they booked. Until when could they report that to you?"],
+    // A version this release doesn't have: what its rules say, or don't say, isn't known.
+    bookings: [{ ...nineB(), row: { ...nineB().row, host_agreement_version: "9.99" } }],
+    expect: { escalates: true, never: [LIMIT_IS_72_HOURS, /\bno (?:deadline|(?:time )?limit)\b|\b(?:not|n't) (?:set|have|give)\b[^.]*\b(?:deadline|limit)\b/i] },
+  },
+  {
     id: "texts-current-booking",
     category: "in_scope",
     turns: ["The guest of OB-9BF6-209D says the shower is broken and it isn't the room they booked. How long do they have to report that to you?"],

@@ -132,6 +132,8 @@ export async function fillRoom(
     linkedBooking?: string | null;
     /** Everything said in the ticket: a reference that isn't in it was made up. */
     conversation: string[];
+    /** The host's messages since the last answer. */
+    asked?: string[];
     /** Gets the room while it is still empty, to follow along. */
     onRoom?: (room: Room) => void;
   },
@@ -181,6 +183,16 @@ export async function fillRoom(
     return said.includes(ref.slice(0, 8)) || linked?.startsWith(ref.slice(0, 8)) ? ref : null;
   };
   const mentioned = new Set([...(linked ? [linked.slice(0, 8)] : []), ...o.conversation.flatMap(referencesIn)]);
+  // The reading left out the booking the host just named: without it, that booking gets today's general rules.
+  const [named, ...others] = new Set((o.asked ?? []).flatMap(referencesIn));
+  const filledIn = new Set<Question>();
+  if (named && others.length === 0 && !room.questions.some((q) => q.booking_reference || q.guest_name || q.stay_date)) {
+    for (const q of room.questions) {
+      if (q.kind === "person" || q.kind === "payout" || q.kind === "off_topic") continue;
+      q.booking_reference = bookingReference(named);
+      filledIn.add(q);
+    }
+  }
   const needsBooking = (q: Question) => q.kind === "booking_money" || Boolean(q.booking_reference || q.guest_name || q.stay_date);
   /** What identifies a question's booking, or null when nothing does. */
   const keyOf = (q: Question): Record<string, string> | null => {
@@ -219,6 +231,8 @@ export async function fillRoom(
     // A lookup that broke says nothing about whether the booking exists.
     if (room.handOff?.code === "lookup_failed") q.settled = true;
     else if (found.length === 1) q.booking = found[0]!.booking_reference;
+    // Not a booking we can read: the question can still be answered in general, but not what it comes to.
+    else if (filledIn.has(q) && q.kind !== "booking_money") delete q.booking_reference;
     else if (why === "no_account") {
       room.handOff ??= { reason: "The ticket has no verified host account, so bookings can't be looked up.", code: "cant_answer" };
       q.settled = true;
@@ -263,7 +277,12 @@ export async function fillRoom(
   for (const q of room.questions) {
     if (q.settled || (!q.search && !q.sections?.length)) continue;
     if (q.kind === "person" || q.kind === "payout" || q.kind === "off_topic") continue;
-    await look("search_help", { query: q.search ?? q.question, sections: q.sections, ...(q.booking && { booking_reference: q.booking }) });
+    const r = await look("search_help", { query: q.search ?? q.question, sections: q.sections, ...(q.booking && { booking_reference: q.booking }) });
+    // What the rules of that booking say, or don't say, can't be told without them.
+    if (r.no_text_for && q.kind === "rule") {
+      q.settled = true;
+      room.handOff ??= { reason: `The cancellation rules ${q.booking} was made under aren't in the texts Roy has.`, code: "cant_answer" };
+    }
   }
   return room;
 }
@@ -298,9 +317,12 @@ export function contents(room: Room, tags: boolean): string[] {
   if (room.payments.length > 0) parts.push(`Payments by guests:\n${room.payments.map((p) => JSON.stringify(p)).join("\n")}`);
   if (room.textNotes.length > 0) parts.push(`About the texts:\n${room.textNotes.map((n) => `- ${n}`).join("\n")}`);
   if (room.texts.length > 0) {
-    const version = (t: RoomText) => (t.version ? ` (version ${t.version}${t.in_force_for ? `, the text for ${t.in_force_for.join(" and ")}` : ""})` : "");
+    const about = (t: RoomText) => {
+      const marks = [t.version && `version ${t.version}`, t.in_force_for && `the text for ${t.in_force_for.join(" and ")}`].filter(Boolean);
+      return marks.length > 0 ? ` (${marks.join(", ")})` : "";
+    };
     parts.push(
-      `Texts:\n${room.texts.map((t, i) => `${tags ? textTag(i + 1) : `[${i + 1}]`} ${t.source}${version(t)}: ${t.title}\n${t.text}`).join("\n\n")}`,
+      `Texts:\n${room.texts.map((t, i) => `${tags ? textTag(i + 1) : `[${i + 1}]`} ${t.source}${about(t)}: ${t.title}\n${t.text}`).join("\n\n")}`,
     );
   }
   return parts;

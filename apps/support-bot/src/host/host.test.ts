@@ -64,7 +64,8 @@ describe("host tools", () => {
     expect(sqlCalls[0]!.values).toEqual(["user_host_1", "0a1b2c3d", "org_a"]);
     // Another host's booking and no booking: both come back as no row.
     const none = await search("OB-9999-9999");
-    expect(none).toEqual(await HOST_AGENT.executeTool("get_booking", { booking_reference: "OB-9999-9999" }, ctx));
+    expect(none).toEqual(await search("OB-8888-8888"));
+    expect(JSON.stringify(none)).toContain("search again without booking_reference");
     expect(JSON.stringify(none)).not.toContain("passages");
     expect(JSON.stringify(await HOST_AGENT.executeTool("search_help", { query: "refund", booking_reference: "OB-0A1B-2C3D" }, { ...ctx, hostUserId: null }))).not.toContain("passages");
   });

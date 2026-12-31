@@ -33,6 +33,9 @@ import { KnowledgeIndex, type KnowledgeChunk } from "./search";
  * for the bot to repeat.
  */
 
+/** The source name of the help docs, which always describe today's rules. */
+export const HELP_DOCS = "Help docs";
+
 /** The repository root: src/knowledge → src → support-bot → apps → root. */
 export const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 
@@ -44,6 +47,14 @@ export const KNOWLEDGE_PATHS = {
   hostAgreementRegistry: "apps/business/lib/legal/host-agreement.ts",
   hostPrivacy: "apps/business/content/legal/host-privacy",
 } as const;
+
+/** Sections of the help docs that restate Annex B as it is today: a booking with older rules doesn't get them. */
+const HELP_ON_ANNEX_B = [
+  "When your town taxes nights not stayed",
+  "When something is wrong with the stay",
+  "Travel bans and emergencies",
+  "When a guest asks for an exception",
+].map((heading) => `Cancellations and no-shows › ${heading}`);
 
 /** Longest passage the search returns; longer sections are split. */
 const MAX_PASSAGE_CHARS = 1_500;
@@ -113,11 +124,11 @@ const ANNEX_B = "annex-b";
 /** `annexB`: the version whose cancellation rules to give; null for none. The rest of the agreement is always the current one. */
 export function hostChunks(root: string, urls: KnowledgeUrls, annexB: string | null = HOST_AGREEMENT_VERSION): KnowledgeChunk[] {
   const docsDir = join(root, KNOWLEDGE_PATHS.businessDocs);
-  const docs = mdxFiles(docsDir).flatMap((file) => {
+  const allDocs = mdxFiles(docsDir).flatMap((file) => {
     // business/getting-paid/index.mdx → /business/getting-paid
     const page = `/business/${relative(docsDir, file)}`.replace(/\.mdx$/, "").replace(/\/index$/, "");
     const chunks = chunksOf(
-      "Help docs",
+      HELP_DOCS,
       readFileSync(file, "utf8"),
       page,
       (anchor) => `${urls.docs}${page}${anchor ? `#${anchor}` : ""}`,
@@ -126,6 +137,12 @@ export function hostChunks(root: string, urls: KnowledgeUrls, annexB: string | n
     return page === CHANNEL_MANAGER_PAGES || page.startsWith(`${CHANNEL_MANAGER_PAGES}/`)
       ? chunks.map((chunk) => ({ ...chunk, topicWords: CHANNEL_MANAGER_WORDS }))
       : chunks;
+  });
+  const gone = HELP_ON_ANNEX_B.filter((title) => !allDocs.some((c) => c.title === title));
+  if (gone.length > 0) throw new Error(`Help sections not found, update HELP_ON_ANNEX_B: ${gone.join("; ")}`);
+  const docs = allDocs.flatMap((chunk) => {
+    if (!HELP_ON_ANNEX_B.includes(chunk.title)) return [chunk];
+    return annexB === HOST_AGREEMENT_VERSION ? [{ ...chunk, perBooking: true as const }] : [];
   });
   const agreementOf = (version: string, keep: (anchor: string | null) => boolean) =>
     chunksOf(
