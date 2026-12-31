@@ -30,7 +30,7 @@ requests outside a 5-minute window.
 
 **Host tickets** (the Business support inbox, `CHATWOOT_BUSINESS_INBOX_ID`)
 take the same pipeline with a separate agent: `src/host/` has its own prompt
-and tools (`get_booking`, `get_payment_status`, `search_help`, `point_to_stripe`,
+and tools (`get_booking`, `get_payment_status`, `calculate`, `search_help`, `point_to_stripe`,
 `escalate_to_human`), scoped
 in SQL to the properties the host can read. The host is identified by the
 Chatwoot contact identifier (their business user id, HMAC-verified when the
@@ -41,6 +41,13 @@ colleague told the host. Guest tools never see a host conversation, and the
 reverse. Host tickets are only answered while `SUPPORT_CHAT_ENABLED` and
 `SUPPORT_ASSISTANT_ENABLED` are both on. An API-channel message from any
 other inbox is dropped rather than treated as a guest.
+
+**Calculator** (`src/host/calculator.ts`). `calculate` takes a booking and a
+situation (left early, no-show, cancellation, a refund of an amount), never loose
+numbers, and returns finished lines in the host's language (`fact-lines.ts`, EN/NL/DE/FR)
+for the assistant to copy. The bot holds no refund rule: `settle` in
+`@openbookings/db/booking-lifecycle` and `commissionBack` in `@openbookings/stripe/fees`
+sit next to the code that moves the money and are tested against it.
 
 `POST /webhooks/business-support` is a second account webhook with its own
 secret. It keeps `support_tickets` current for the business app and
@@ -236,9 +243,10 @@ Two, both in `src/evals/`:
   that must find nothing. It reports Recall@3 (a right passage among the three
   the model sees) and MRR, and fails below 0.90 and 0.80. Today: 0.91 and
   0.83. A labelled page that moves fails the test too.
-- **Behaviour** (`bun run eval:live`, not in CI): 35 host cases against
-  the live model (the first in `AI_MODELS`, or `--model <provider>:<model>`):
-  in-scope questions, self-service questions the docs answer
+- **Behaviour** (`bun run eval:live`, not in CI): about 70 host questions
+  against the live model (the first in `AI_MODELS`, or `--model <provider>:<model>`):
+  money on a booking (answered by the real calculator over made-up bookings,
+  `src/evals/bookings.ts`), other in-scope questions, self-service questions the docs answer
   (where a hand-off is the failure), payout questions (which must get the
   Stripe card, with an answer to anything else asked), off-topic requests,
   hand-offs (one with a partial answer), "am I
@@ -246,8 +254,11 @@ Two, both in `src/evals/`:
   tool result, and prompt extraction. Fake booking lookups, real docs
   search. Each answer, a partial answer included, is checked for a wrong hand-off, forbidden text, a
   repeated piece of the system prompt, a link no tool returned and an amount
-  no lookup returned. Run it before and after a prompt or model change
-  (`--repeat 3`, since answers vary) and read the answers it prints.
+  no lookup returned. Each run scores right,
+  needless hand-off or wrong. Run it before and after a prompt or model change
+  (five times per question, since answers vary) and read the answers it prints.
+  Twenty more questions are kept apart (`--kept-apart`): run them only at the
+  end of a piece of work, and don't write prompts against them.
 
 Both sets were written by hand from the docs. Add real host questions,
 anonymised, as they come in.

@@ -16,14 +16,11 @@ export const HOST_BUTTONS: Record<BookingAction | "retry_refund", { button: stri
   retry_refund: { button: "Retry refund", does: "Sends a refund that didn't go through again." },
 };
 
-/**
- * What a host can still do with this booking, by the rules the Reservations
- * page uses. The viewer's role may allow less; the prompt says so.
- */
-export function hostButtons(b: HostBooking, now: Date): { button: string; does: string }[] {
+/** What a host can still do with this booking, by the rules the Reservations page uses. */
+export function hostActions(b: HostBooking, now: Date): BookingAction[] {
   // Without its policy snapshot (still pending) a booking has no actions.
   if (b.rooms.length === 0 || b.rooms.some((r) => !r.check_in_at)) return [];
-  const actions: (BookingAction | "retry_refund")[] = allowedActions({
+  return allowedActions({
     status: b.status as BookingStatus,
     checkInAt: new Date(b.rooms[0]!.check_in_at!),
     checkInClosesAt: checkInClosesAt({
@@ -40,9 +37,13 @@ export function hostButtons(b: HostBooking, now: Date): { button: string; does: 
       checkOutTime: b.check_out_time,
       timeZone: b.timezone,
     }),
-  })
-    .filter((a) => !(a === "record_early_departure" && b.departed_early_on))
-    .filter((a) => !(a === "goodwill_refund" && b.refunded_cents >= b.total_cents));
+  }).filter((a) => !(a === "record_early_departure" && b.departed_early_on));
+}
+
+/** The buttons for them. The viewer's role may allow less; the prompt says so. */
+export function hostButtons(b: HostBooking, now: Date): { button: string; does: string }[] {
+  const actions: (BookingAction | "retry_refund")[] = hostActions(b, now).filter((a) => !(a === "goodwill_refund" && b.refunded_cents >= b.total_cents),
+  );
   if (b.unsettled_refunds > 0) actions.push("retry_refund");
   return actions.map((a) => HOST_BUTTONS[a]);
 }

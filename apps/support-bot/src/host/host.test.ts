@@ -144,7 +144,68 @@ describe("host tools", () => {
 
   it("offers no guest tools", () => {
     const names = HOST_AGENT.toolSchemas().map((t) => t.function.name);
-    expect(names).toEqual(["get_booking", "get_payment_status", "search_help", "point_to_stripe", "escalate_to_human"]);
+    expect(names).toEqual(["get_booking", "get_payment_status", "calculate", "search_help", "point_to_stripe", "escalate_to_human"]);
+  });
+});
+
+describe("calculate", () => {
+  const ctx = { hostUserId: "user_host_1", organizationId: "org_a" };
+  const ask = { booking_reference: "OB-0A1B-2C3D", situation: "left_early" as const, left_on: "2026-12-16", whole_booking: true };
+  /** The rows behind OB-9BF6-209D: the host's booking, then its state. */
+  function nineB() {
+    const nights = ["14", "15", "16", "17"].map((d) => ({ date: `2026-12-${d}`, priceCents: 29_500, touristTaxCents: 1_770 }));
+    const room = (id: string) => ({
+      id, cancellation_tier: "flex", check_in_at: new Date("2026-12-14T14:00:00Z"), full_refund_until: new Date("2026-12-13T14:00:00Z"),
+      policy_version: "annex-b-2026-10-30-rev3", nights, cancelled_at: null, refunded_room_price_cents: 0, refunded_tourist_tax_cents: 0, cancelled_by: null,
+    });
+    sqlResults.push(
+      [bookingRow({ commission_cents: 10_620, check_in_date: "2026-12-14", check_out_date: "2026-12-18" })],
+      [{ id: BOOKING_ID, status: "confirmed", check_in_date: "2026-12-14", check_out_date: "2026-12-18", confirmed_at: new Date("2026-11-01T10:00:00Z"), departed_early_on: null, timezone: "Europe/Amsterdam", check_in_time: "15:00", check_out_time: "11:00", check_in_until: null }],
+      [room("a"), room("b")],
+      [Object.fromEntries(
+        ["room_price", "tourist_tax", "booking_tax", "booking_room_price", "own_room_price", "own_amount", "not_through", "in_stripe", "dispute"].map((k) => [`${k}_cents`, 0]),
+      )],
+    );
+  }
+
+  it("answers with finished lines, in the host's language", async () => {
+    nineB();
+    const result = await HOST_TOOLS.calculate.execute(ask, ctx);
+    expect(result).toMatchObject({ found: true, booking_reference: "OB-0A1B-2C3D" });
+    expect(JSON.stringify(result)).toContain("Tourist tax: refund €70.80 for the 2 nights not stayed.");
+    // Read by the id the scoped lookup found, never by what the host typed.
+    expect(sqlCalls[1]!.values).toEqual([BOOKING_ID]);
+
+    nineB();
+    expect(JSON.stringify(await HOST_TOOLS.calculate.execute(ask, { ...ctx, language: "nl" }))).toContain("Toeristenbelasting: betaal");
+  });
+
+  it("answers a missing booking and another organization's the same, without reading it", async () => {
+    sqlResults.push([]);
+    const result: unknown = await HOST_TOOLS.calculate.execute(ask, ctx);
+    sqlResults.push([]);
+    expect(result).toEqual(await HOST_TOOLS.get_booking.execute({ booking_reference: ask.booking_reference }, ctx));
+    expect(sqlCalls).toHaveLength(2);
+  });
+
+  it("fails closed without a verified host", async () => {
+    expect(await HOST_TOOLS.calculate.execute(ask, { hostUserId: null, organizationId: "org_a" })).toMatchObject({ found: false });
+    expect(sqlCalls).toHaveLength(0);
+  });
+
+  it("gives no amount for some of the rooms or guests, and says to hand off", async () => {
+    nineB();
+    const result = JSON.stringify(await HOST_TOOLS.calculate.execute({ ...ask, whole_booking: false }, ctx));
+    expect(result).toContain("escalate_to_human");
+    expect(result).not.toContain("€");
+  });
+
+  it("backs its own amounts in the reply check, and no others", async () => {
+    const { unsupportedAmount } = await import("../reply-check");
+    nineB();
+    const log = [{ name: "calculate", args: ask, result: await HOST_TOOLS.calculate.execute(ask, ctx) }];
+    expect(unsupportedAmount("Refund €70.80; you get back up to €53.10.", log, [])).toBeNull();
+    expect(unsupportedAmount("Refund €35.40 per room.", log, [])).toBe("€35.40");
   });
 });
 

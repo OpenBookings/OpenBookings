@@ -195,6 +195,16 @@ mock.module("@openbookings/db", () => ({
     sqlCalls.push({ text, values });
     return sqlResults.shift() ?? [];
   },
+  // The booking lifecycle's pool (readBookingState): scripted like `query`.
+  getPool: () => ({
+    query: async (text: string, values: unknown[] = []) => {
+      sqlCalls.push({ text, values });
+      return { rows: sqlResults.shift() ?? [] };
+    },
+  }),
+  withTransaction: async () => {
+    throw new Error("The bot never writes to a booking");
+  },
   // Imported by @openbookings/authz at load; the bot only uses its SQL helpers.
   queryOne: async (text: string, values: unknown[] = []) => {
     sqlCalls.push({ text, values });

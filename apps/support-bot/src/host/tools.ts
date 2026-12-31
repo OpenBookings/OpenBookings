@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBookingState } from "@openbookings/db/booking-lifecycle";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { getPaymentSummary } from "@openbookings/stripe";
 import type { AgentProfile } from "../agent/loop";
@@ -12,10 +13,13 @@ import {
   type ToolDefinition,
 } from "../agent/tools";
 import { euros, paymentView } from "../amounts";
+import type { HandoffLanguage } from "../handoff-message";
 import { getKnowledge, searchHelp } from "../knowledge";
 import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
 import { hostButtons } from "./actions";
+import { calculate, type CalculationError, type CalculatorState } from "./calculator";
 import { findHostBooking, HOST_BOOKINGS_LIMIT, listHostBookings, type HostBooking } from "./queries";
+import { calculateArgs, type CalculateArgs } from "./situation";
 import { policyView } from "../policy-view";
 
 /**
@@ -35,10 +39,12 @@ export type HostToolContext = {
    * Booking lookups stay inside it and return nothing when it is null.
    */
   organizationId: string | null;
+  /** The language the host writes in, for calculated lines. English when left out. */
+  language?: HandoffLanguage;
 };
 
 /** Missing and out-of-scope must look the same, or the tool leaks existence. */
-const NO_MATCHING_BOOKING = {
+export const NO_MATCHING_BOOKING = {
   found: false,
   note: "No booking with that reference on this host's properties. Ask the host to check the reference shown on the booking.",
 } as const;
@@ -53,7 +59,24 @@ const NO_VERIFIED_HOST = {
   note: "This conversation has no verified host account attached, so booking data cannot be looked up. Call escalate_to_human.",
 } as const;
 
-function bookingView(b: HostBooking) {
+const HAND_OFF = "Give no amount and call escalate_to_human.";
+/** What the model is told when there is no calculation. */
+const NO_CALCULATION: Record<CalculationError, string> = {
+  part_of_booking: `The app records this for the whole booking, so there is no amount for only some of the rooms or guests. Say so. ${HAND_OFF}`,
+  no_terms: `This booking has no stored rules to calculate with. ${HAND_OFF}`,
+  not_through: `A refund on this booking hasn't gone through yet, so what is still to refund isn't certain. Say so. ${HAND_OFF}`,
+  dispute: `Part of this payment was lost in a dispute. ${HAND_OFF}`,
+  bad_date: "That is not a date the guests can have left early on. Ask the host which night was the last one they stayed.",
+  bad_amount: "That amount can't be read. Ask the host how much of the room price they want to refund, and whether the tourist tax goes back too.",
+  not_allowed: "That can't have happened on this booking as it stands (its status, what is already recorded, or the stay being over rules it out). Look at the booking, and ask the host what happened if it isn't clear.",
+  nothing_to_refund: "Nothing is left to refund on this booking: everything the guest paid went back already.",
+  already_cancelled: `This booking is already cancelled. ${HAND_OFF}`,
+  not_found: `The booking could not be read. ${HAND_OFF}`,
+  invalid_amount: "That amount can't be refunded. Ask the host for the amount.",
+};
+
+/** A booking as the model reads it. */
+export function bookingView(b: HostBooking, now: Date) {
   return {
     booking_reference: bookingReference(b.booking_id),
     status: b.status,
@@ -70,17 +93,28 @@ function bookingView(b: HostBooking) {
     cancelled_at: b.cancelled_at,
     cancellation_reason: b.cancellation_reason,
     has_payment: Boolean(b.stripe_payment_intent_id),
-    buttons_for_host: hostButtons(b, new Date()),
+    buttons_for_host: hostButtons(b, now),
     rooms: b.rooms.map((room) => ({
       room: room.room_name,
       rate_plan: room.rate_plan_name,
-      cancellation: policyView(room, b.timezone, b.confirmed_at, new Date()),
+      cancellation: policyView(room, b.timezone, b.confirmed_at, now),
       adults: room.adults,
       children: room.children,
       nights: room.total_nights,
       stay_total: euros(room.stay_total_cents),
       pay_at_property: euros(room.pay_at_property_cents),
     })),
+  };
+}
+
+/** A calculation as the model reads it: the finished lines, or what to do without them. */
+export function calculationView(b: HostBooking, state: CalculatorState, args: CalculateArgs, language: HandoffLanguage, now: Date) {
+  const result = calculate(state, b.commission_cents, args, language, now);
+  return {
+    found: true,
+    booking_reference: bookingReference(b.booking_id),
+    ...(result.ok ? { lines: result.lines.map((l) => l.text) } : { note: NO_CALCULATION[result.error] }),
+    buttons_for_host: hostButtons(b, now),
   };
 }
 
@@ -111,7 +145,7 @@ export const HOST_TOOLS = {
       if (args.booking_reference) {
         const match = await findHostBooking(ctx.hostUserId, ctx.organizationId, args.booking_reference);
         if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
-        return match.kind === "found" ? { found: true, booking: bookingView(match.booking) } : NO_MATCHING_BOOKING;
+        return match.kind === "found" ? { found: true, booking: bookingView(match.booking, new Date()) } : NO_MATCHING_BOOKING;
       }
       const searching = Boolean(args.guest_name || args.stay_date);
       const rows = await listHostBookings(ctx.hostUserId, ctx.organizationId, {
@@ -128,7 +162,7 @@ export const HOST_TOOLS = {
       }
       return {
         found: true,
-        bookings: rows.map(bookingView),
+        bookings: rows.map((b) => bookingView(b, new Date())),
         ...(rows.length === HOST_BOOKINGS_LIMIT
           ? { note: `Only the ${HOST_BOOKINGS_LIMIT} most recently made are listed; there may be more. If the right one isn't here, ask for the reference.` }
           : {}),
@@ -151,6 +185,21 @@ export const HOST_TOOLS = {
       const summary = await getPaymentSummary(b.stripe_payment_intent_id, b.stripe_account_id);
       if (!summary) return { found: false, note: "No payment found for that booking." };
       return new ResultWithFacts(paymentView(summary), summary);
+    },
+  },
+  calculate: {
+    description:
+      "Work out what a booking's refund comes to: room price, tourist tax and the commission the host gets back, what was already refunded and what is left to do. Call it for every question about money on a booking after an early departure, a no-show, a cancellation or a refund, also when the host only asks about commission. Returns finished lines: copy them all, word for word.",
+    schema: calculateArgs,
+    execute: async (args: CalculateArgs, ctx: HostToolContext) => {
+      if (!ctx.hostUserId) return NO_VERIFIED_HOST;
+      const match = await findHostBooking(ctx.hostUserId, ctx.organizationId, args.booking_reference);
+      if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
+      if (match.kind === "none") return NO_MATCHING_BOOKING;
+      const now = new Date();
+      const state = await readBookingState(match.booking.booking_id, now);
+      if (!state) return NO_MATCHING_BOOKING;
+      return calculationView(match.booking, state, args, ctx.language ?? "en", now);
     },
   },
   search_help: {

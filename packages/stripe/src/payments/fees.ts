@@ -185,3 +185,32 @@ export function commissionRefundDue(input: {
 
   return Math.max(0, Math.min(target, feeAmount) - Math.max(feeRefunded, 0));
 }
+
+/**
+ * The commission that goes back when `toDo` is refunded on top of `refunded`
+ * (what OpenBookings refunded itself), cents. Only for telling people:
+ * `commissionRefundDue` with the charge as Stripe has it moves the money.
+ */
+export function commissionBack(i: {
+  chargeCents: number;
+  feeCents: number;
+  roomTotalCents: number;
+  refunded: { roomPriceCents: number; amountCents: number };
+  toDo: { roomPriceCents: number; touristTaxCents: number };
+}): { totalCents: number; alreadyCents: number; toDoCents: number } {
+  const due = (roomRefunded: number, refunded: number) =>
+    commissionRefundDue({
+      chargeAmount: i.chargeCents,
+      feeAmount: i.feeCents,
+      feeRefunded: 0,
+      chargeRefunded: refunded,
+      roomPrice: { roomTotal: i.roomTotalCents, roomRefunded, refunded },
+    });
+  const { refunded, toDo } = i;
+  const alreadyCents = due(refunded.roomPriceCents, refunded.amountCents);
+  const totalCents = due(
+    refunded.roomPriceCents + toDo.roomPriceCents,
+    refunded.amountCents + toDo.roomPriceCents + toDo.touristTaxCents,
+  );
+  return { totalCents, alreadyCents, toDoCents: totalCents - alreadyCents };
+}

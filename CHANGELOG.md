@@ -49,6 +49,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   before it is saved, and a price history shows who changed which price, with undo per save. Price
   changes are deleted after 2 years by the `host-retention` job (Privacy notice for hosts
   2026-12-20). Needs migration `0080`.
+- Support assistant: Roy works out refunds with code. For an early departure, a no-show, a cancellation or
+  a refund of an amount he gives the room price, the tourist tax and the commission that comes back, from
+  the booking's own rules and what was already refunded.
 - Support assistant: answers how-to and policy questions from the help docs, Terms, Privacy
   Policy and Host Agreement, with a link to the exact version it read, and declines questions
   outside OpenBookings in one sentence.

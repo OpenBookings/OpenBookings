@@ -30,6 +30,10 @@ export type RoomState = {
   snapshot: PolicySnapshot;
   nights: NightValue[];
   cancelledAt: Date | null;
+  /** Who cancelled it, as its refund says; left out when nothing was refunded for it. */
+  cancelledBy?: "guest" | "host";
+  /** The tourist tax its recorded early departure came to, before any cap, as its refund says; left out without one. */
+  earlyDepartureTaxCents?: number;
   /** Refunded on this room so far, cents. */
   refunded: RefundParts;
 };

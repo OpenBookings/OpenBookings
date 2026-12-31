@@ -7,14 +7,18 @@ import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, 
 import {
   cancelRooms,
   issueGoodwillRefund,
+  loadBookingState,
   markCheckedIn,
   markNoShow,
   previewRefund,
   recordEarlyDeparture,
   retryRefunds,
+  settle,
   type LifecycleDb,
   type LifecycleDeps,
+  type LifecycleResult,
   type RefundFn,
+  type Situation,
 } from "./index";
 
 const DAY = 86_400_000;
@@ -632,5 +636,90 @@ describeWithDb("booking lifecycle against Postgres", () => {
     refund = works;
     await retryRefunds({ ...deps(), findRefund: async () => null }, { bookingId });
     expect(calls.map((c) => c.roomPrice?.refundCents)).toEqual([0]);
+  });
+
+  // What Roy tells hosts (`settle`) against what the actions really refund.
+  const AFTER_ARRIVAL = new Date(CHECK_IN_AT + 12 * 3_600_000);
+  const LATE = new Date(CHECK_IN_AT - 2 * 3_600_000);
+  const NIGHT_1 = CHECK_IN;
+  const cases: { name: string; now: Date; situation: Situation; end: "least" | "most"; act: (d: LifecycleDeps) => Promise<LifecycleResult> }[] = [
+    { name: "left early, no more than it must", now: AFTER_ARRIVAL, situation: { kind: "early_departure", lastNightStayed: NIGHT_1 }, end: "least", act: (d) => recordEarlyDeparture(d, { bookingId, actor: host, lastNightStayed: NIGHT_1 }) },
+    { name: "left early, every night", now: AFTER_ARRIVAL, situation: { kind: "early_departure", lastNightStayed: NIGHT_1 }, end: "most", act: (d) => recordEarlyDeparture(d, { bookingId, actor: host, lastNightStayed: NIGHT_1, roomRefundCents: 40_000 }) },
+    { name: "no-show", now: AFTER_ARRIVAL, situation: { kind: "no_show" }, end: "least", act: (d) => markNoShow(d, { bookingId, actor: host }) },
+    { name: "guest cancels in time", now: TEN_DAYS_BEFORE, situation: { kind: "guest_cancellation", at: TEN_DAYS_BEFORE }, end: "least", act: (d) => cancelRooms(d, { bookingId, actor: guest, reservationIds: null }) },
+    { name: "guest cancels late", now: LATE, situation: { kind: "guest_cancellation", at: LATE }, end: "least", act: (d) => cancelRooms(d, { bookingId, actor: guest, reservationIds: null }) },
+    { name: "hotel cancels", now: LATE, situation: { kind: "host_cancellation" }, end: "least", act: (d) => cancelRooms(d, { bookingId, actor: host, reservationIds: null }) },
+    { name: "a refund the hotel chooses", now: AFTER_ARRIVAL, situation: { kind: "goodwill", roomPriceCents: 5_000, touristTax: false }, end: "least", act: (d) => issueGoodwillRefund(d, { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false }) },
+  ];
+  const refundRows = () =>
+    one<{ roomPriceCents: number; touristTaxCents: number }>(
+      `SELECT COALESCE(SUM(accommodation_cents), 0)::int AS "roomPriceCents", COALESCE(SUM(tourist_tax_cents), 0)::int AS "touristTaxCents"
+         FROM refunds WHERE booking_id = $1`,
+      [bookingId],
+    );
+  const before = {
+    nothing: async () => {},
+    "tax back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 0, touristTax: true })),
+    "room price back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false })),
+    "one room cancelled and room price back": async (now: Date) => {
+      await cancelRooms(deps(LATE), { bookingId, actor: guest, reservationIds: [reservationIds[0]] });
+      await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false });
+    },
+  };
+  for (const [first, prepare] of Object.entries(before)) {
+    for (const oldTerms of [false, true]) {
+      test.each(cases)(`settle says what the action refunds (first: ${first}, old terms: ${oldTerms}): $name`, async (c) => {
+        if (oldTerms) await db.query(`UPDATE reservations SET policy_version = 'annex-b-2026-10-30-rev3' WHERE booking_id = $1`, [bookingId]);
+        await prepare(c.now);
+        const said = settle((await loadBookingState(lifecycleDb(), bookingId, c.now))!, c.situation);
+        const rowsBefore = await refundRows();
+        expect((await c.act(deps(c.now))).ok).toBe(true);
+        const rowsAfter = await refundRows();
+        expect(said.ok && said[c.end].toDo).toEqual({
+          roomPriceCents: rowsAfter.roomPriceCents - rowsBefore.roomPriceCents,
+          touristTaxCents: rowsAfter.touristTaxCents - rowsBefore.touristTaxCents,
+        });
+        if (c.situation.kind === "goodwill") return;
+        const after = settle((await loadBookingState(lifecycleDb(), bookingId, c.now))!, c.situation);
+        expect(after.ok && after[c.end].toDo).toEqual({ roomPriceCents: 0, touristTaxCents: 0 });
+      });
+    }
+  }
+
+  test("a recorded departure keeps its tax when an earlier refund capped the room price", async () => {
+    // The town taxes nights not stayed, so the tax follows the room price the hotel chooses.
+    await db.query(
+      `UPDATE reservations SET nights = (
+         SELECT jsonb_agg(n || jsonb_build_object('unstayedTaxCents', n->'touristTaxCents')) FROM jsonb_array_elements(nights) n
+       ) WHERE booking_id = $1`,
+      [bookingId],
+    );
+    await issueGoodwillRefund(deps(AFTER_ARRIVAL), { bookingId, actor: host, roomPriceCents: 50_000, touristTax: false });
+    await recordEarlyDeparture(deps(AFTER_ARRIVAL), { bookingId, actor: host, lastNightStayed: NIGHT_1, roomRefundCents: 40_000 });
+    expect(await refundRows()).toEqual({ roomPriceCents: 60_000, touristTaxCents: 1_200 });
+    const s = settle((await loadBookingState(lifecycleDb(), bookingId, AFTER_ARRIVAL))!, { kind: "early_departure", lastNightStayed: NIGHT_1 });
+    if (!s.ok) throw new Error(s.error);
+    expect([s.most.owed, s.most.already, s.most.toDo].map((p) => p.touristTaxCents)).toEqual([1_200, 1_200, 0]);
+  });
+
+  test("the state names who cancelled a room, what returns commission and what didn't go through", async () => {
+    await cancelRooms(deps(), { bookingId, actor: guest, reservationIds: [reservationIds[0]] });
+    await db.query(
+      `INSERT INTO refunds (booking_id, accommodation_cents, tourist_tax_cents, amount_cents, breakdown, status, idempotency_key, source)
+       VALUES ($1, 1000, 0, 1000, '{}', 'succeeded', $2, 'stripe_dashboard')`,
+      [bookingId, crypto.randomUUID()],
+    );
+    refund = async () => {
+      throw new Error("refused");
+    };
+    await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 2_000, touristTax: false });
+    const state = (await loadBookingState(lifecycleDb(), bookingId, TEN_DAYS_BEFORE))!;
+    expect(state.rooms.find((r) => r.reservationId === reservationIds[0])!.cancelledBy).toBe("guest");
+    expect(state.rooms.find((r) => r.reservationId === reservationIds[1])!.cancelledBy).toBeUndefined();
+    expect(state.refunded).toEqual({ roomPriceCents: 33_000, touristTaxCents: 900 });
+    expect(state.returnsCommission).toEqual({ roomPriceCents: 30_000, amountCents: 30_900 });
+    expect(state.notThroughCents).toBe(2_000);
+    expect(state.refundedInStripeCents).toBe(1_000);
+    expect(state.disputeLost).toBe(false);
   });
 });

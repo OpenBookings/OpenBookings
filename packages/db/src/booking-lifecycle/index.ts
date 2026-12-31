@@ -53,6 +53,7 @@ import {
 } from "./plan";
 
 export * from "./plan";
+export * from "./settle";
 
 export type RefundFn = (i: {
   paymentIntentId: string;
@@ -178,6 +179,8 @@ type ReservationRow = {
   cancelled_at: Date | null;
   refunded_room_price_cents: number;
   refunded_tourist_tax_cents: number;
+  cancelled_by: "guest" | "host" | null;
+  early_departure_tax_cents: number | null;
 };
 
 export type BookingState = {
@@ -197,6 +200,14 @@ export type BookingState = {
   taxRefundedOnBookingCents: number;
   /** The room price in `refunded` that belongs to no room. */
   roomPriceRefundedOnBookingCents: number;
+  /** Of `refunded`: refunds OpenBookings made that weren't refused. Only these return commission. */
+  returnsCommission: { roomPriceCents: number; amountCents: number };
+  /** Of `refunded`: refused by Stripe, or not confirmed yet, cents. */
+  notThroughCents: number;
+  /** Of `refunded`: made by the hotel in Stripe itself, cents. Returns no commission. */
+  refundedInStripeCents: number;
+  /** Money was lost in a dispute: what is owed is then for a person to say. */
+  disputeLost: boolean;
 };
 
 /**
@@ -239,10 +250,16 @@ export async function loadBookingState(
             res.policy_version, res.nights, res.cancelled_at,
             -- float8, not int8 (which pg returns as a string); sums of cents stay exact in it.
             COALESCE((SELECT SUM(rf.accommodation_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_room_price_cents,
-            COALESCE((SELECT SUM(rf.tourist_tax_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_tourist_tax_cents
+            COALESCE((SELECT SUM(rf.tourist_tax_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_tourist_tax_cents,
+            (SELECT CASE WHEN rf.reason = 'guest_cancellation' THEN 'guest' ELSE 'host' END FROM refunds rf
+              WHERE rf.reservation_id = res.id AND rf.reason::text = ANY($2::text[])
+              ORDER BY rf.created_at LIMIT 1) AS cancelled_by,
+            (SELECT (rf.breakdown -> 'refund' ->> 'touristTaxCents')::float8 FROM refunds rf
+              WHERE rf.reservation_id = res.id AND rf.reason = 'early_departure'
+              ORDER BY rf.created_at LIMIT 1) AS early_departure_tax_cents
      FROM reservations res WHERE res.booking_id = $1
      ORDER BY res.created_at, res.id`,
-    [bookingId],
+    [bookingId, ["guest_cancellation", "host_cancellation", "property_unable", "travel_restriction"] satisfies RefundReason[]],
   );
   const reservations = rows as ReservationRow[];
 
@@ -250,11 +267,19 @@ export async function loadBookingState(
     `SELECT COALESCE(SUM(accommodation_cents), 0)::float8 AS room_price_cents,
             COALESCE(SUM(tourist_tax_cents), 0)::float8 AS tourist_tax_cents,
             COALESCE(SUM(tourist_tax_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_tax_cents,
-            COALESCE(SUM(accommodation_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_room_price_cents
+            COALESCE(SUM(accommodation_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_room_price_cents,
+            COALESCE(SUM(accommodation_cents) FILTER (WHERE source = 'openbookings' AND status <> 'failed'), 0)::float8 AS own_room_price_cents,
+            COALESCE(SUM(amount_cents) FILTER (WHERE source = 'openbookings' AND status <> 'failed'), 0)::float8 AS own_amount_cents,
+            COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('pending', 'failed')), 0)::float8 AS not_through_cents,
+            COALESCE(SUM(amount_cents) FILTER (WHERE source = 'stripe_dashboard'), 0)::float8 AS in_stripe_cents,
+            COALESCE(SUM(amount_cents) FILTER (WHERE source = 'dispute'), 0)::float8 AS dispute_cents
        FROM refunds WHERE booking_id = $1`,
     [bookingId],
   );
-  const total = totals[0] as { room_price_cents: number; tourist_tax_cents: number; booking_tax_cents: number; booking_room_price_cents: number };
+  const total = totals[0] as Record<
+    "room_price_cents" | "tourist_tax_cents" | "booking_tax_cents" | "booking_room_price_cents" | "own_room_price_cents" | "own_amount_cents" | "not_through_cents" | "in_stripe_cents" | "dispute_cents",
+    number
+  >;
 
   const snapshotted = reservations.length > 0 && reservations.every((r) => r.cancellation_tier && r.check_in_at);
   const rooms: RoomState[] = snapshotted
@@ -269,6 +294,8 @@ export async function loadBookingState(
         },
         nights: r.nights,
         cancelledAt: r.cancelled_at,
+        cancelledBy: r.cancelled_by ?? undefined,
+        earlyDepartureTaxCents: r.early_departure_tax_cents ?? undefined,
         refunded: {
           roomPriceCents: Number(r.refunded_room_price_cents),
           touristTaxCents: Number(r.refunded_tourist_tax_cents),
@@ -306,7 +333,16 @@ export async function loadBookingState(
     refunded: { roomPriceCents: Number(total.room_price_cents), touristTaxCents: Number(total.tourist_tax_cents) },
     taxRefundedOnBookingCents: Number(total.booking_tax_cents),
     roomPriceRefundedOnBookingCents: Number(total.booking_room_price_cents),
+    returnsCommission: { roomPriceCents: Number(total.own_room_price_cents), amountCents: Number(total.own_amount_cents) },
+    notThroughCents: Number(total.not_through_cents),
+    refundedInStripeCents: Number(total.in_stripe_cents),
+    disputeLost: Number(total.dispute_cents) > 0,
   };
+}
+
+/** `loadBookingState` on the shared pool, without a lock: for showing, never for acting. */
+export function readBookingState(bookingId: string, now: Date = new Date()): Promise<BookingState | null> {
+  return loadBookingState(defaultDb, bookingId, now);
 }
 
 // ── Writing ───────────────────────────────────────────────────────────────────
