@@ -299,6 +299,12 @@ describe("modelChat (one call through the AI SDK)", () => {
     ]);
   });
 
+  it("asks for more thinking only when told to", async () => {
+    const model = new MockLanguageModelV4({ doStream: streamed([{ type: "text", text: "Hi." }], "stop", usage(1, 1, 0)) });
+    await modelChat(model, GUEST_AGENT, { cacheKey: "support-7", thinking: "high" })(history);
+    expect(model.doStreamCalls[0]!.providerOptions).toEqual({ mistral: { promptCacheKey: "support-7", reasoningEffort: "high" } });
+  });
+
   it("returns the reply, the model, and the usage with cached tokens", async () => {
     const model = new MockLanguageModelV4({
       modelId: "mistral-small-2603",

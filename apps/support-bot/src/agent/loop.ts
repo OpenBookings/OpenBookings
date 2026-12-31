@@ -429,8 +429,11 @@ function sdkTools(schemas: ReturnType<typeof guestToolSchemas>): ToolSet {
 export function modelChat<Ctx>(
   model: LanguageModel,
   profile: Pick<AgentProfile<Ctx>, "toolSchemas"> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
-  /** `mustCall`: the answer is a tool call (a form to fill in), never text. */
-  opts: { cacheKey?: string; mustCall?: boolean; limits?: CallLimits } = {},
+  /**
+   * `mustCall`: the answer is a tool call (a form to fill in), never text.
+   * `thinking`: the model's own default when left out; only Mistral models with a choice get it.
+   */
+  opts: { cacheKey?: string; mustCall?: boolean; limits?: CallLimits; thinking?: "high" } = {},
 ): ChatFn {
   const tools = sdkTools(profile.toolSchemas());
   return async (loopMessages, signal) => {
@@ -446,7 +449,7 @@ export function modelChat<Ctx>(
       maxRetries: MODEL_RETRIES,
       abortSignal: signal,
       timeout: opts.limits ?? { totalMs: MODEL_TIMEOUT_MS },
-      providerOptions: promptCacheOptions(opts.cacheKey),
+      providerOptions: { mistral: { ...promptCacheOptions(opts.cacheKey)?.mistral, ...(opts.thinking && { reasoningEffort: opts.thinking }) } },
       // The SDK would log it, request and all, and reject with a vaguer error.
       onError: ({ error }) => {
         failed ??= error;

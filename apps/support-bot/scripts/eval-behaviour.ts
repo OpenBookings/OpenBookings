@@ -28,7 +28,7 @@ import { describeOutcome, evalProfile, gradeCase, gradeRoom, runCase, scoreRun, 
 import { HOST_BEHAVIOUR_SET } from "../src/evals/behaviour-set";
 import { ROY_CALL_LIMITS } from "../src/host/room/answer";
 import { readToolSchemas } from "../src/host/room/reading";
-import { checkToolSchemas } from "../src/host/room/second-reader";
+import { CHECK_THINKING, checkToolSchemas } from "../src/host/room/second-reader";
 import { KEPT_APART } from "../src/evals/kept-apart";
 import { loadKnowledge } from "../src/knowledge/sources";
 
@@ -60,7 +60,7 @@ console.log(`\nHost behaviour eval: ${cases.length} cases × ${repeat}, Roy on $
 // The time limit of a live turn, so the scores and times are the ones hosts get.
 const limits = ROY_CALL_LIMITS;
 const read = modelChat(model.model, { toolSchemas: readToolSchemas }, { mustCall: true, limits });
-const check = modelChat(checker.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits });
+const check = modelChat(checker.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits, thinking: CHECK_THINKING });
 
 type Row = { id: string; category: string; run: number; kind: string; text: string; tools: string[]; score: Score; failures: string[]; room: string[]; rejectedBy: string[]; ms: number; tokens: number };
 const rows: Row[] = [];

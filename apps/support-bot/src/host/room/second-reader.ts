@@ -22,6 +22,8 @@ export const verdictSchema = z.object({
 export type Verdict = z.infer<typeof verdictSchema>;
 
 const CHECK_TOOL = "give_verdict";
+/** The reader compares every sentence with the room, so it thinks longer than Roy. */
+export const CHECK_THINKING = "high";
 export const checkToolSchemas = () => buildToolSchemas({ [CHECK_TOOL]: { description: "Give the verdict on the reply.", schema: verdictSchema } });
 
 export const CHECK_PROMPT = `You check replies of a support desk before they are sent. OpenBookings is a booking platform; its assistant Roy answers hotel staff ("hosts"). You get what the host wrote, the room (everything the support system looked up for this message) and the reply. You decide whether the reply may go out, by calling ${CHECK_TOOL} once. You never write or improve a reply.

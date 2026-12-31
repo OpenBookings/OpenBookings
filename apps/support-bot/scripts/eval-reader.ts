@@ -16,7 +16,7 @@ import { modelChat } from "../src/agent/loop";
 import { env } from "../src/env";
 import { READER_SET, readerCase } from "../src/evals/reader-set";
 import { ROY_CALL_LIMITS } from "../src/host/room/answer";
-import { checkToolSchemas, readAgain } from "../src/host/room/second-reader";
+import { CHECK_THINKING, checkToolSchemas, readAgain } from "../src/host/room/second-reader";
 import { loadKnowledge } from "../src/knowledge/sources";
 
 function arg(name: string): string | undefined {
@@ -29,7 +29,7 @@ const repeat = Math.max(1, Number(arg("repeat") ?? 1));
 const ref = arg("model");
 const model = ref ? loadModelList(ref)[0]! : env.royCheckModels[0]!;
 const knowledge = loadKnowledge(env.knowledgeUrls).host;
-const chat = modelChat(model.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits: ROY_CALL_LIMITS });
+const chat = modelChat(model.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits: ROY_CALL_LIMITS, thinking: CHECK_THINKING });
 const cases = only ? READER_SET.filter((c) => only.includes(c.id)) : READER_SET;
 
 console.log(`\nSecond reader: ${cases.length} cases × ${repeat}, model ${model.ref}\n`);

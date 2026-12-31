@@ -149,7 +149,8 @@ AI_MODELS=mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct
 
 Host tickets can have their own lists: `ROY_MODELS` for reading and answering, and
 `ROY_CHECK_MODELS` for the second reader. Each is `AI_MODELS` when unset. The guest
-assistant always uses `AI_MODELS`.
+assistant always uses `AI_MODELS`. The second reader runs with high thinking
+(`CHECK_THINKING`) on Mistral models that have the choice.
 
 **One conversation, one model.** A turn goes to the model the conversation's
 last turn used (`support_bot_turns.model_ref`), or to the first in the list

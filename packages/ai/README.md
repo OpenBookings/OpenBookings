@@ -27,9 +27,11 @@ may contain colons (`openai-compatible:llama3.3:70b`). Without `AI_MODELS`,
 `loadModels()` builds the list and throws on an unreadable entry or a missing
 key; `requiredModelEnv()` lists the variables for a service's startup check.
 
-**Send no temperature or reasoning effort.** Models differ in what they accept
-(Mistral 5 answers a temperature with a 400), so each runs on its own defaults;
-the support bot's behaviour set scored the same without a temperature. Reasoning
+**Send no temperature.** Models differ in what they accept (Mistral 5 answers a
+temperature with a 400), so each runs on its own defaults; the support bot's
+behaviour set scored the same without one. Leave the reasoning effort out too,
+unless a call needs more: the `mistral` provider option `reasoningEffort` is
+dropped for a model the SDK knows has no such choice. Reasoning
 counts toward `maxOutputTokens`: leave thousands of tokens for it, and limit the
 answer's length on the text.
 

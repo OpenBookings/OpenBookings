@@ -50,7 +50,7 @@ import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
 import { stepReporter } from "./host/step-reporter";
 import { answerHost, ROY_CALL_LIMITS, type HostOutcome, type RoyModel } from "./host/room/answer";
 import { readToolSchemas } from "./host/room/reading";
-import { checkToolSchemas } from "./host/room/second-reader";
+import { CHECK_THINKING, checkToolSchemas } from "./host/room/second-reader";
 import { getKnowledge } from "./knowledge";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
@@ -421,7 +421,7 @@ export async function processConversation(
       ? [{ ref: "injected", chat: deps.chat }]
       : env.royCheckModels.map((m) => ({
           ref: m.ref,
-          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, limits: ROY_CALL_LIMITS }),
+          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, limits: ROY_CALL_LIMITS, thinking: CHECK_THINKING }),
         }));
   let outcome: AgentOutcome;
   try {

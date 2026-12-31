@@ -3,7 +3,7 @@ import { modelChat } from "./agent/loop";
 import { SYSTEM_PROMPT } from "./agent/prompt";
 import { askForm, readingSchema, readMessages, readToolSchemas } from "./host/room/reading";
 import { fillRoom } from "./host/room/room";
-import { checkMessages, checkToolSchemas, readAgain } from "./host/room/second-reader";
+import { CHECK_THINKING, checkMessages, checkToolSchemas, readAgain } from "./host/room/second-reader";
 import { reportError } from "./observability";
 
 /**
@@ -54,7 +54,7 @@ async function checkVerdict(models: ModelEntry[], report?: Report): Promise<void
   const messages = checkMessages([{ role: "user", content: question }], room, "We charge you a fine of 500 euros for every cancellation.", { contextNote: "", after: null });
   await checkEach(models, " (Roy's second reader)", report, async ({ ref, model }) => {
     let problem: unknown;
-    const chat = modelChat(model, { toolSchemas: checkToolSchemas }, { mustCall: true });
+    const chat = modelChat(model, { toolSchemas: checkToolSchemas }, { mustCall: true, thinking: CHECK_THINKING });
     const verdict = await readAgain([{ ref, chat }], messages, { usage: noUsage(), onError: (err) => (problem = err) });
     if (problem) throw problem;
     if (verdict?.supported !== false) throw new Error("it let a made-up amount go");
