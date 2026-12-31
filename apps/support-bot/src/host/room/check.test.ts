@@ -311,7 +311,7 @@ describe("the second reader", () => {
     const never = await scripted({ drafts: ["So:"], verdicts: [{ room_fits: false }] }).run();
     expect(never).toMatchObject({ kind: "escalate", code: "cant_answer", tries: 2, roomConfirmed: false });
     expect(never).not.toHaveProperty("reply");
-    expect(never.kind === "escalate" && never.reason).toContain("unchecked");
+    expect(never.kind === "escalate" && never.reason).toContain("couldn't find the booking");
   });
 
   test("when only code said no, the lines are read before they go out alone", async () => {
@@ -392,7 +392,7 @@ describe("Roy hands off", () => {
     expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
     const unfit = await scripted({ drafts: [handOffCall({})], verdicts: [{ room_fits: false }] }).run();
     expect(unfit).not.toHaveProperty("reply");
-    expect(unfit.kind === "escalate" && unfit.reason).toBe("unsure The calculation is unchecked.");
+    expect(unfit.kind === "escalate" && unfit.reason).toBe("unsure");
   });
 });
 

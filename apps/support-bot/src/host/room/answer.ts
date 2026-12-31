@@ -20,7 +20,7 @@ export type HostRecord = {
   /** Which checks sent one back, in order: codes only. */
   rejectedBy: ReplyCheck[];
   /** The last reply that didn't go out, and why. For the note only. */
-  rejected?: { reply: string; why: string };
+  rejected?: { reply: string; why: string; findings: Finding[] };
   room?: Room;
   /** The second reader found that this room fits the question. */
   roomConfirmed: boolean;
@@ -188,9 +188,9 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
       if (!v) return unread(room);
       if (colleague && !v.agrees_with_colleague) return againstColleague(room, placed.text, v);
       if (!v.room_fits) {
-        reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks." }], placed.text);
+        reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks.", why: v.why }], placed.text);
         // The same wrong reading twice: no answer from this room can be right.
-        if (reread) return plan.handOff("The lookups for this answer don't fit what the host asks. The calculation is unchecked.", "cant_answer");
+        if (reread) return plan.handOff("The assistant couldn't find the booking, dates or event the host means.", "cant_answer");
         reread = true;
         room = await enter(v.why);
         continue;
@@ -234,15 +234,15 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   function reject(findings: Finding[], reply: string) {
     s.rejectedBy.push(...findings.map((f) => f.check));
     rejectedIn = room;
-    s.rejected = { reply, why: findings.map((f) => `- ${f.say}`).join("\n") };
+    s.rejected = { reply, why: findings.map((f) => `- ${f.say}`).join("\n"), findings };
   }
 
   function unread(room: Room): Decision {
-    return planOf(room).handOff("Nobody could check the assistant's answer: the second reader didn't respond. The calculation is unchecked.", "unavailable");
+    return planOf(room).handOff("The assistant's answer couldn't be checked, so it wasn't sent.", "unavailable");
   }
 
   function againstColleague(room: Room, reply: string, v: Verdict): Decision {
-    reject([{ check: "colleague", say: v.why ?? "It goes against what a colleague told the host." }], reply);
+    reject([{ check: "colleague", say: v.why ?? "It goes against what a colleague told the host.", why: v.why }], reply);
     return planOf(room).handOff("A colleague told the host something else than the calculation or the rules say.", "check_amount");
   }
 
@@ -268,9 +268,8 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   /** A hand-off, after the calculated lines when those may go out. */
   function linesFirst(room: Room, why: { reason: string; code: HandoffCode }, text: string | null): Decision {
     const plan = planOf(room);
-    const unchecked = !text && room.facts.length > 0 && !s.roomConfirmed ? " The calculation is unchecked." : "";
     const reply = join(plan.fixed, text ?? "");
-    return { kind: "escalate", reason: `${why.reason}${unchecked}`, code: why.code, ...(reply && { reply }) };
+    return { kind: "escalate", ...why, ...(reply && { reply }) };
   }
 
   /** Out of tries or time. */

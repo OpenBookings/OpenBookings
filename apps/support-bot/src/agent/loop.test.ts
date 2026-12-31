@@ -187,7 +187,7 @@ describe("runAgentLoop", () => {
 
     expect(outcome).toMatchObject({
       kind: "escalate",
-      reason: "Unable to resolve after max tool calls.",
+      reason: "The assistant couldn't find the answer.",
     });
     expect(calls).toHaveLength(4); // 3 tool iterations + the capped attempt
   });
@@ -210,7 +210,7 @@ describe("runAgentLoop", () => {
 
     expect(outcome).toMatchObject({
       kind: "escalate",
-      reason: "Unable to resolve after max tool calls.",
+      reason: "The assistant couldn't find the answer.",
     });
     // MAX_TOOL_ITERATIONS tool rounds, then one final capped attempt.
     expect(calls).toHaveLength(MAX_TOOL_ITERATIONS + 1);

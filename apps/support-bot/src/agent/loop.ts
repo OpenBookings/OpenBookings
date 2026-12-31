@@ -249,7 +249,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       trace("loop", "empty response from model → escalate");
       return {
         kind: "escalate",
-        reason: "Model returned an empty response.",
+        reason: "The assistant gave no answer.",
         code: handoffCode("cant_answer", toolLog),
         toolLog,
         usage,
@@ -260,7 +260,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       trace("loop", "max iterations reached → escalate");
       return {
         kind: "escalate",
-        reason: "Unable to resolve after max tool calls.",
+        reason: "The assistant couldn't find the answer.",
         code: handoffCode("cant_answer", toolLog),
         toolLog,
         usage,
@@ -314,7 +314,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
   // Unreachable: the cap check above returns first. Kept for type totality.
   return {
     kind: "escalate",
-    reason: "Unable to resolve after max tool calls.",
+    reason: "The assistant couldn't find the answer.",
     code: handoffCode("cant_answer", toolLog),
     toolLog,
     usage,

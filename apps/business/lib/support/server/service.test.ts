@@ -288,7 +288,7 @@ describe("what a ticket is about, for the support team", () => {
     ticketLinked = linked;
     await requestPerson(scope, "ticket-1", "asked");
     expect(notes).toEqual([
-      "**Hand-off from the support panel**\n\n**About:** OB\\-1 · Hotel One · [Open in admin](https://admin.test/bookings/b-1)\n\nThe host pressed “Talk to a person”.",
+      "**About:** OB\\-1 · Hotel One · [Open in admin](https://admin.test/bookings/b-1)\n\n**Why you have this:** The host pressed “Talk to a person”.",
     ]);
   });
 
@@ -302,6 +302,6 @@ describe("what a ticket is about, for the support team", () => {
 
   test("a ticket without a linked item says nothing about one", async () => {
     await requestPerson(scope, "ticket-1", "not_answered");
-    expect(notes).toEqual(["**Hand-off from the support panel**\n\nThe host said the assistant's answer didn't help."]);
+    expect(notes).toEqual(["**Why you have this:** The host said the assistant's answer didn't help."]);
   });
 });

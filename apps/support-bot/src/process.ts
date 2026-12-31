@@ -275,9 +275,10 @@ export async function processConversation(
     toolLog: ToolCallLogEntry[],
     guestTexts: string[],
     heldBack?: string,
+    sent?: string,
   ) => {
     trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack, record, ticketAbout(payload.ticket)), isHost ? code : undefined);
+    await handOffToHuman(conversationId, escalationNote({ reason, toolLog, about: ticketAbout(payload.ticket), sent, heldBack, host: record }), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);
@@ -542,7 +543,7 @@ export async function processConversation(
   }
 
   if (outcome.kind === "escalate") {
-    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts, heldBack);
+    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts, heldBack, outcome.reply);
     await setConversationCache(conversationId, [
       ...turns,
       ...posted,

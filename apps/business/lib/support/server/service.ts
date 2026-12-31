@@ -439,10 +439,8 @@ export async function requestPerson(scope: SupportScope, ticketId: string, reaso
   // Never costs the host their hand-off: without the hotel's name, the label says which item it is.
   const found = linked && (await resolveLinked(scope, linked.type, linked.id).catch(() => null));
   const note = [
-    "**Hand-off from the support panel**",
-    "",
     ...aboutLines(linked && aboutOf(linked.type, linked.id, found?.about ?? linked.label)),
-    reason === "asked" ? "The host pressed “Talk to a person”." : "The host said the assistant's answer didn't help.",
+    `**Why you have this:** ${reason === "asked" ? "The host pressed “Talk to a person”." : "The host said the assistant's answer didn't help."}`,
   ].join("\n");
   await handOffToHuman(access.conversationId, note, reason === "asked" ? "asked_for_person" : "not_answered");
   await applySupportTicketStatus(access.conversationId, "open");

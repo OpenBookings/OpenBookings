@@ -65,8 +65,8 @@ export function readAgain(
 export function findingsOf(v: Verdict, complete: boolean): Finding[] {
   const why = v.why ? ` ${v.why}` : "";
   return [
-    ...(v.supported ? [] : [{ check: "unsupported" as const, say: `The reply says something the room doesn't support.${why}` }]),
+    ...(v.supported ? [] : [{ check: "unsupported" as const, say: `The reply says something the room doesn't support.${why}`, why: v.why }]),
     // Before a hand-off, the rest is for the person.
-    ...(v.all_answered || !complete ? [] : [{ check: "skipped" as const, say: `The reply skips something the host asked.${why}` }]),
+    ...(v.all_answered || !complete ? [] : [{ check: "skipped" as const, say: `The reply skips something the host asked.${why}`, why: v.why }]),
   ];
 }
