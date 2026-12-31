@@ -10,8 +10,8 @@
  *   bun run eval:live --model scaleway:llama-3.3-70b-instruct        Roy on this model
  *   bun run eval:live --check-model scaleway:llama-3.3-70b-instruct  the second reader on this model
  *
- * Roy runs on the first model in ROY_MODELS and the second reader on the first
- * in ROY_CHECK_MODELS (both fall back to AI_MODELS), unless an argument names
+ * Roy runs on the first model in AI_HOST_MODELS and the second reader on the first
+ * in AI_HOST_CHECK_MODELS (both fall back to AI_MODELS), unless an argument names
  * one; run every model before it goes into a list. Needs that provider's key. The booking and payment lookups
  * are fakes; docs search is the real one over this checkout. Nothing touches
  * the database, Stripe or Chatwoot. Each run is scored right, needless hand-off
@@ -52,8 +52,8 @@ const named = (name: string) => {
   const ref = arg(name);
   return ref ? loadModelList(ref)[0]! : undefined;
 };
-const model = named("model") ?? env.royModels[0]!;
-const checker = named("check-model") ?? env.royCheckModels[0]!;
+const model = named("model") ?? env.hostModels[0]!;
+const checker = named("check-model") ?? env.hostCheckModels[0]!;
 
 console.log(`\nHost behaviour eval: ${cases.length} cases × ${repeat}, Roy on ${model.ref}, second reader on ${checker.ref}\n`);
 

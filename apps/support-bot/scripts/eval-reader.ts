@@ -7,7 +7,7 @@
  *   bun run eval:reader --only room-left-on-16,reply-half
  *   bun run eval:reader --model scaleway:llama-3.3-70b-instruct
  *
- * Runs the first model in ROY_CHECK_MODELS (or AI_MODELS) unless --model names
+ * Runs the first model in AI_HOST_CHECK_MODELS (or AI_MODELS) unless --model names
  * one. Nothing touches the database, Stripe or Chatwoot. Exits 1 on a wrong
  * verdict.
  */
@@ -27,7 +27,7 @@ function arg(name: string): string | undefined {
 const only = arg("only")?.split(",");
 const repeat = Math.max(1, Number(arg("repeat") ?? 1));
 const ref = arg("model");
-const model = ref ? loadModelList(ref)[0]! : env.royCheckModels[0]!;
+const model = ref ? loadModelList(ref)[0]! : env.hostCheckModels[0]!;
 const knowledge = loadKnowledge(env.knowledgeUrls).host;
 const chat = modelChat(model.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits: ROY_CALL_LIMITS, thinking: CHECK_THINKING });
 const cases = only ? READER_SET.filter((c) => only.includes(c.id)) : READER_SET;

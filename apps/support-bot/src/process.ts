@@ -411,7 +411,7 @@ export async function processConversation(
   const hostModels = (): RoyModel[] =>
     deps.chat
       ? [{ ref: "injected", read: deps.chat, write: deps.chat }]
-      : env.royModels.map((m) => ({
+      : env.hostModels.map((m) => ({
           ref: m.ref,
           read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true, limits: ROY_CALL_LIMITS }),
           write: modelChat(m.model, HOST_AGENT, { cacheKey, limits: ROY_CALL_LIMITS }),
@@ -419,7 +419,7 @@ export async function processConversation(
   const checkers = () =>
     deps.chat
       ? [{ ref: "injected", chat: deps.chat }]
-      : env.royCheckModels.map((m) => ({
+      : env.hostCheckModels.map((m) => ({
           ref: m.ref,
           chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, limits: ROY_CALL_LIMITS, thinking: CHECK_THINKING }),
         }));

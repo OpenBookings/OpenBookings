@@ -147,8 +147,8 @@ builds them from `AI_MODELS`, an ordered list of `<provider>:<model>`:
 AI_MODELS=mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct
 ```
 
-Host tickets can have their own lists: `ROY_MODELS` for reading and answering, and
-`ROY_CHECK_MODELS` for the second reader. Each is `AI_MODELS` when unset. The guest
+Host tickets can have their own lists: `AI_HOST_MODELS` for reading and answering, and
+`AI_HOST_CHECK_MODELS` for the second reader. Each is `AI_MODELS` when unset. The guest
 assistant always uses `AI_MODELS`. The second reader runs with high thinking
 (`CHECK_THINKING`) on Mistral models that have the choice.
 
@@ -295,7 +295,7 @@ Two, both in `src/evals/`:
   end of a piece of work, and don't write prompts against them.
 - **Second reader** (`bun run eval:reader`, not in CI): over 60 wrong replies that code
   lets through, half of them from a room about something else, which it must stop, and
-  some 30 good ones it must let go. Run it before a model goes into `ROY_CHECK_MODELS`.
+  some 30 good ones it must let go. Run it before a model goes into `AI_HOST_CHECK_MODELS`.
 
 Both sets were written by hand from the docs. Add real host questions,
 anonymised, as they come in.

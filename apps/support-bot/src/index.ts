@@ -44,7 +44,7 @@ if (import.meta.main) {
   // Not awaited: the bot serves meanwhile. Not in dev, where every reload would call the models.
   if (process.env.NODE_ENV === 'production') {
     void checkModels(env.models)
-    if (env.supportChatEnabled) void checkRoyModels(env.royModels, env.royCheckModels)
+    if (env.supportChatEnabled) void checkRoyModels(env.hostModels, env.hostCheckModels)
   }
 }
 
