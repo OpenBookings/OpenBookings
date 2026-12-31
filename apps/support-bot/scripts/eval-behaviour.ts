@@ -38,7 +38,12 @@ const repeat = Math.max(1, Number(arg("repeat") ?? (only ? 1 : 5)));
 const out = arg("out");
 const set = process.argv.includes("--kept-apart") ? KEPT_APART : HOST_BEHAVIOUR_SET;
 const cases = only ? set.filter((c) => only.includes(c.id)) : set;
-const knowledge = loadKnowledge(env.knowledgeUrls).host;
+// The live sites' links, whatever .env.local says: a model may "correct" http://…localhost, which then fails as a made-up link.
+const knowledge = loadKnowledge({
+  docs: "https://docs.openbookings.co",
+  web: "https://openbookings.co",
+  business: "https://business.openbookings.co",
+}).host;
 const modelArg = arg("model");
 const model = modelArg ? loadModelList(modelArg)[0]! : env.models[0]!;
 

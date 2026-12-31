@@ -60,7 +60,8 @@ type Words = {
   youGet: (x: string) => string;
   already: (x: string) => string;
   stillTo: (x: string) => string;
-  alreadyReturned: (x: string) => string;
+  /** Worked out, not read from Stripe: never say it has been returned. */
+  backSoFar: (x: string) => string;
   thisRefund: (room: string, tax: string) => string;
   capped: string;
   after: (room: string, tax: string) => string;
@@ -93,7 +94,7 @@ const WORDS: Record<HandoffLanguage, Words> = {
     youGet: (x) => `you get back ${x}.`,
     already: (x) => `Already refunded: ${x}.`,
     stillTo: (x) => `Still to refund: ${x}.`,
-    alreadyReturned: (x) => `Already returned to you: ${x}.`,
+    backSoFar: (x) => `For the refunds so far, you get back ${x}.`,
     thisRefund: (r, t) => `This refund: room price ${r}, tourist tax ${t}.`,
     capped: "More than that isn't left to refund.",
     after: (r, t) => `After this you can still refund: room price ${r}, tourist tax ${t}.`,
@@ -124,7 +125,7 @@ const WORDS: Record<HandoffLanguage, Words> = {
     youGet: (x) => `je krijgt ${x} terug.`,
     already: (x) => `Al terugbetaald: ${x}.`,
     stillTo: (x) => `Nog terug te betalen: ${x}.`,
-    alreadyReturned: (x) => `Al aan je teruggegeven: ${x}.`,
+    backSoFar: (x) => `Voor de terugbetalingen tot nu toe krijg je ${x} terug.`,
     thisRefund: (r, t) => `Deze terugbetaling: kamerprijs ${r}, toeristenbelasting ${t}.`,
     capped: "Meer dan dat is er niet over om terug te betalen.",
     after: (r, t) => `Hierna kun je nog terugbetalen: kamerprijs ${r}, toeristenbelasting ${t}.`,
@@ -155,7 +156,7 @@ const WORDS: Record<HandoffLanguage, Words> = {
     youGet: (x) => `Sie bekommen ${x} zurück.`,
     already: (x) => `Bereits erstattet: ${x}.`,
     stillTo: (x) => `Noch zu erstatten: ${x}.`,
-    alreadyReturned: (x) => `Bereits an Sie zurückgegeben: ${x}.`,
+    backSoFar: (x) => `Für die bisherigen Erstattungen bekommen Sie ${x} zurück.`,
     thisRefund: (r, t) => `Diese Erstattung: Zimmerpreis ${r}, Kurtaxe ${t}.`,
     capped: "Mehr als das kann nicht mehr erstattet werden.",
     after: (r, t) => `Danach können Sie noch erstatten: Zimmerpreis ${r}, Kurtaxe ${t}.`,
@@ -186,7 +187,7 @@ const WORDS: Record<HandoffLanguage, Words> = {
     youGet: (x) => `vous récupérez ${x}.`,
     already: (x) => `Déjà remboursé : ${x}.`,
     stillTo: (x) => `Reste à rembourser : ${x}.`,
-    alreadyReturned: (x) => `Déjà rendu à vous : ${x}.`,
+    backSoFar: (x) => `Pour les remboursements effectués jusqu'ici, vous récupérez ${x}.`,
     thisRefund: (r, t) => `Ce remboursement : prix de la chambre ${r}, taxe de séjour ${t}.`,
     capped: "Il ne reste pas plus à rembourser.",
     after: (r, t) => `Ensuite, vous pouvez encore rembourser : prix de la chambre ${r}, taxe de séjour ${t}.`,
@@ -233,7 +234,7 @@ export function factLines(c: Calculation, language: HandoffLanguage): FactLine[]
     const returned = commission.least.alreadyCents;
     return [
       line("room_price", w.perNight(priceGroups(c.nights).map((g) => `${dateSpan(g.dates, language)} ${eur(g.priceCents)}`).join(", "))),
-      line("commission", w.commissionOn(eur(c.commissionCents), exact ? percent : null), returned > 0 && w.alreadyReturned(eur(returned))),
+      line("commission", w.commissionOn(eur(c.commissionCents), exact ? percent : null), returned > 0 && w.backSoFar(eur(returned))),
       line("refunded", w.refundedSoFar(eur(c.refunded.roomPriceCents), eur(c.refunded.touristTaxCents))),
       ...notes,
     ];
@@ -253,7 +254,7 @@ export function factLines(c: Calculation, language: HandoffLanguage): FactLine[]
   const progress = (s: Settlement, part: keyof RefundParts) =>
     s.already[part] > 0 && [w.already(eur(s.already[part])), s.owed[part] > 0 && w.stillTo(eur(s.toDo[part]))].filter(Boolean).join(" ");
   // Before the fact, what came back earlier belongs to other refunds: only what this brings is said.
-  const returned = settled.recorded && commission.least.alreadyCents > 0 && w.alreadyReturned(eur(commission.least.alreadyCents));
+  const returned = settled.recorded && commission.least.alreadyCents > 0 && w.backSoFar(eur(commission.least.alreadyCents));
   const brings = (k: Commission) => (settled.recorded ? k.totalCents : k.toDoCents);
   // A refund for something else isn't in the lines above, and the host has to know it was made.
   const other =

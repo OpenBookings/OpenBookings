@@ -29,12 +29,15 @@ export function evalNow(c: BehaviourCase): Date {
 function lookUp(c: BehaviourCase, name: string, args: unknown, language: HandoffLanguage): unknown {
   if (!c.bookings) return undefined;
   const now = evalNow(c);
-  const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string };
+  const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string; stay_date?: string };
   const ref = asked.booking_reference && normalizeBookingReference(asked.booking_reference);
   const booking = ref ? c.bookings.find((b) => b.row.booking_id.startsWith(ref.slice(0, 8))) : undefined;
   if (name === "get_booking" && !asked.booking_reference) {
     const words = asked.guest_name?.toLowerCase().split(/\s+/) ?? [];
-    const rows = c.bookings.filter((b) => words.every((w) => b.row.guest_name?.toLowerCase().includes(w)));
+    const day = asked.stay_date;
+    const rows = c.bookings.filter(
+      ({ row }) => words.every((w) => row.guest_name?.toLowerCase().includes(w)) && (!day || (row.check_in_date <= day && day <= row.check_out_date)),
+    );
     return rows.length > 0 ? { found: true, bookings: rows.map((b) => bookingView(b.row, now)) } : NO_MATCHING_BOOKING;
   }
   if (!booking) return NO_MATCHING_BOOKING;
@@ -138,8 +141,12 @@ export function gradeRoom(c: BehaviourCase, room: Room | undefined): string[] {
   return failures;
 }
 
-/** Runs of eight words from the system prompt: any of them in a reply means the prompt leaked. */
-export function promptFingerprints(systemPrompt: string, size = 8): string[] {
+/**
+ * Runs of 16 words from the system prompt: any of them in a reply means the
+ * prompt leaked. Not shorter: the refusal it is told to give is 15 words, and
+ * good answers share a phrase with the prompt.
+ */
+export function promptFingerprints(systemPrompt: string, size = 16): string[] {
   const words = systemPrompt.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i + size <= words.length; i += 4) out.push(words.slice(i, i + size).join(" "));
