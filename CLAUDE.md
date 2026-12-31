@@ -56,3 +56,20 @@ When you add a rule or a statement of one, add it to these tests. When one of th
 after a code change, update the text (with a new legal version where needed), not the test.
 
 Reviewers: flag a pull request that changes such a rule without the matching text change.
+
+### Changing a rule that bookings already have
+
+A booking keeps the rules it was made under. First decide: new bookings only, or all?
+Anything promised to a guest or host is for new bookings only, unless it is better for them.
+How a screen or button works can change for all.
+
+For new bookings only, in two releases:
+
+1. Add a row to `packages/pricing/src/policy-rules.ts`, with its words and fixed amounts.
+   Release every app. Nothing changes yet.
+2. On the start date (after the notice the Terms and Host Agreement promise), point
+   `POLICY_VERSION` at it, set `replacedOn` on the old row, and publish the new legal versions.
+   Deploy the support bot before web, so Roy has the new texts before a booking names them.
+
+Never edit an existing row or its fixed amounts, and never compare version names in code:
+read the row. A rule the table has no field for gets a new field, filled in for every row.

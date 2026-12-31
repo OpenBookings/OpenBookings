@@ -63,6 +63,11 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const pending = sum(refunds.filter((r) => r.status !== "succeeded"));
   // What Retry refunds sends again (retryRefunds: OpenBookings' own, pending or failed).
   const retryable = refunds.filter((r) => !isOutside(r) && (r.status === "pending" || r.status === "failed"));
+  // The legal texts the booking was made under (0087); not stored on older bookings.
+  const texts = [
+    booking.terms_version && `Terms ${booking.terms_version}`,
+    booking.host_agreement_version && `Host Agreement ${booking.host_agreement_version}`,
+  ].filter(Boolean);
   const failedCharges = sum(transactions.filter((t) => t.type === "charge" && t.status !== "succeeded"));
 
   return (
@@ -92,6 +97,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       </header>
 
       <Section title="Rooms">
+        {texts.length > 0 ? <p className="text-sm text-muted-foreground">{texts.join(" · ")}</p> : null}
         <Table>
           <TableHeader>
             <TableRow>
@@ -119,7 +125,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
                 </TableCell>
                 <TableCell>{String(r.total_nights)}</TableCell>
                 <TableCell className="text-right">{eur(Number(r.price_per_night_cents))}</TableCell>
-                <TableCell>{String(r.cancellation_tier ?? "-")}</TableCell>
+                <TableCell>
+                  {String(r.cancellation_tier ?? "-")}
+                  {r.policy_version ? (
+                    <div className="font-mono text-xs text-muted-foreground">{String(r.policy_version)}</div>
+                  ) : null}
+                </TableCell>
                 <TableCell>
                   {r.full_refund_until ? fmt(r.full_refund_until as Date, tz) : "none (non-refundable)"}
                 </TableCell>
