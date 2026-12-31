@@ -161,7 +161,8 @@ export async function fillRoom(
   };
 
   const linked = o.linkedBooking ? parseBookingReference(o.linkedBooking) : null;
-  const said = o.conversation.join(" ").toLowerCase().replace(/[\s#–—-]/g, "");
+  // Misread letters corrected as parseBookingReference does, so both sides compare.
+  const said = o.conversation.join(" ").toLowerCase().replace(/[\s#–—-]/g, "").replace(/o/g, "0").replace(/[il]/g, "1");
   /** A reference the conversation or the ticket has; null for one the model made up. */
   const known = (raw: string | undefined) => {
     const ref = raw ? parseBookingReference(raw) : null;

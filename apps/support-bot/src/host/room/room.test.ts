@@ -58,6 +58,11 @@ describe("bookings", () => {
     expect(named.toolLog[0]!.args).toEqual({ guest_name: "Sam" });
   });
 
+  test("a reference typed with a letter O for a zero is the one the host gave", async () => {
+    const out = await turn({ turns: ["What do I owe for OB-B7BO-2A1C?"], bookings: [evalBooking("OB-B7B0-2A1C")] }, [{ ...early, booking_reference: "OB-B7BO-2A1C" }]);
+    expect(out.room!.bookings.map((b) => b.booking_reference)).toEqual(["OB-B7B0-2A1C"]);
+  });
+
   test("the ticket's booking is meant when none is named, but not for a general question", async () => {
     const linked = { turns: ["They left on the 16th. How do reviews work?"], bookings: nineB, linkedBooking: true };
     const out = await turn(linked, [{ ...early, booking_reference: undefined }, { kind: "how_to", search: "how reviews work" }]);
