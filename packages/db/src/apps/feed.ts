@@ -51,7 +51,7 @@ import { roundHalfUp } from "@openbookings/pricing/money";
 import { bookingReference } from "../booking-reference";
 import type { BookingEventKind } from "../booking-events";
 import type { Queryable } from "../reservation-policy";
-import { upcomingBookings, type Installation } from "./installations";
+import { STAY_FOR_APP_SQL, upcomingBookings, type Installation } from "./installations";
 import { appName } from "./names";
 
 /**
@@ -130,7 +130,10 @@ export async function loadBookingChangesBefore(
     SELECT e.booking_id, e.txid, e.seq
       FROM booking_events e
       JOIN bookings b ON b.id = e.booking_id
+      JOIN properties p ON p.id = b.hotel_id
+      JOIN app_installations ai ON ai.id = $6::uuid
      WHERE b.hotel_id = $1::uuid
+       AND ${STAY_FOR_APP_SQL}
        AND e.kind = ANY ($2::text[])
        AND (e.txid, e.seq) > ($3::xid8, $4::bigint)
        AND e.txid < $5::xid8

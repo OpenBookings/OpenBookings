@@ -39,13 +39,15 @@ import { recordBookingEvent, type BookingEventActor, type BookingEventKind, type
 // this module back (apps use "@openbookings/db/booking-lifecycle").
 import type { Queryable } from "../reservation-policy";
 import {
+  minusParts,
   planCancellation,
   planEarlyDeparture,
   planGoodwill,
   planNoShow,
-  roomPaidCents,
+  roomPaidParts,
   type PlanError,
   type PlannedRefund,
+  type RefundParts,
   type RefundReason,
   type RoomState,
 } from "./plan";
@@ -174,7 +176,8 @@ type ReservationRow = {
   policy_version: string | null;
   nights: NightValue[];
   cancelled_at: Date | null;
-  refunded_cents: number;
+  refunded_room_price_cents: number;
+  refunded_tourist_tax_cents: number;
 };
 
 export type BookingState = {
@@ -183,13 +186,17 @@ export type BookingState = {
   /** What may happen now. Empty for a booking without a policy snapshot (still pending). */
   actions: BookingAction[];
   /**
-   * Refund rows on the whole booking so far, cents — failed and pending ones
+   * Refund rows on the whole booking so far, per part — failed and pending ones
    * included, until they are reconciled, so a cap never assumes money that
    * may already have left. Money the host refunded outside OpenBookings, or
    * lost in a dispute, is in here too (0053): Stripe would refuse to refund it
-   * again.
+   * again. Such a refund counts as room price until the host explains it.
    */
-  refundedCents: number;
+  refunded: RefundParts;
+  /** The tourist tax in `refunded` that belongs to no room: a goodwill or an outside refund. */
+  taxRefundedOnBookingCents: number;
+  /** The room price in `refunded` that belongs to no room. */
+  roomPriceRefundedOnBookingCents: number;
 };
 
 /**
@@ -231,7 +238,8 @@ export async function loadBookingState(
     `SELECT res.id, res.cancellation_tier, res.check_in_at, res.full_refund_until,
             res.policy_version, res.nights, res.cancelled_at,
             -- float8, not int8 (which pg returns as a string); sums of cents stay exact in it.
-            COALESCE((SELECT SUM(rf.amount_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_cents
+            COALESCE((SELECT SUM(rf.accommodation_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_room_price_cents,
+            COALESCE((SELECT SUM(rf.tourist_tax_cents) FROM refunds rf WHERE rf.reservation_id = res.id), 0)::float8 AS refunded_tourist_tax_cents
      FROM reservations res WHERE res.booking_id = $1
      ORDER BY res.created_at, res.id`,
     [bookingId],
@@ -239,9 +247,14 @@ export async function loadBookingState(
   const reservations = rows as ReservationRow[];
 
   const { rows: totals } = await db.query(
-    `SELECT COALESCE(SUM(amount_cents), 0)::float8 AS refunded_cents FROM refunds WHERE booking_id = $1`,
+    `SELECT COALESCE(SUM(accommodation_cents), 0)::float8 AS room_price_cents,
+            COALESCE(SUM(tourist_tax_cents), 0)::float8 AS tourist_tax_cents,
+            COALESCE(SUM(tourist_tax_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_tax_cents,
+            COALESCE(SUM(accommodation_cents) FILTER (WHERE reservation_id IS NULL), 0)::float8 AS booking_room_price_cents
+       FROM refunds WHERE booking_id = $1`,
     [bookingId],
   );
+  const total = totals[0] as { room_price_cents: number; tourist_tax_cents: number; booking_tax_cents: number; booking_room_price_cents: number };
 
   const snapshotted = reservations.length > 0 && reservations.every((r) => r.cancellation_tier && r.check_in_at);
   const rooms: RoomState[] = snapshotted
@@ -256,7 +269,10 @@ export async function loadBookingState(
         },
         nights: r.nights,
         cancelledAt: r.cancelled_at,
-        refundedCents: Number(r.refunded_cents),
+        refunded: {
+          roomPriceCents: Number(r.refunded_room_price_cents),
+          touristTaxCents: Number(r.refunded_tourist_tax_cents),
+        },
       }))
     : [];
 
@@ -283,7 +299,14 @@ export async function loadBookingState(
     : []
   ).filter((a) => !(a === "record_early_departure" && booking.departed_early_on));
 
-  return { booking, rooms, actions, refundedCents: Number((totals[0] as { refunded_cents: number }).refunded_cents) };
+  return {
+    booking,
+    rooms,
+    actions,
+    refunded: { roomPriceCents: Number(total.room_price_cents), touristTaxCents: Number(total.tourist_tax_cents) },
+    taxRefundedOnBookingCents: Number(total.booking_tax_cents),
+    roomPriceRefundedOnBookingCents: Number(total.booking_room_price_cents),
+  };
 }
 
 // ── Writing ───────────────────────────────────────────────────────────────────
@@ -486,13 +509,10 @@ async function sendRefunds(
   return results;
 }
 
-/** What the guest paid for every room on the booking, cents. */
-function bookingPaidCents(state: BookingState): number {
-  return state.rooms.reduce((sum, r) => sum + roomPaidCents(r), 0);
+/** What is left unrefunded on the whole booking: paid less refunded, per part. */
+function bookingLeft(state: BookingState): RefundParts {
+  return minusParts(roomPaidParts({ nights: state.rooms.flatMap((r) => r.nights) }), state.refunded);
 }
-
-/** What is left unrefunded on the whole booking, cents. */
-const bookingLeftCents = (state: BookingState) => bookingPaidCents(state) - state.refundedCents;
 
 /** The room price on the whole booking, tourist tax left out, cents: the commission's base. */
 export function roomsTotalCents(rooms: Pick<RoomState, "nights">[]): number {
@@ -526,11 +546,11 @@ export async function previewRefund(
   // Previewing what a guest can't do would promise a refund the cancel then refuses.
   if (actor === "guest" && !state.actions.includes("cancel")) return null;
 
-  const left = bookingLeftCents(state);
+  const left = bookingLeft(state);
   const perRoom = (rooms: PlannedRefund[]) =>
     rooms.map((r) => ({ reservationId: r.reservationId, result: r.result, refund: r.refund }));
   if (event.kind === "no_show") {
-    const plan = planNoShow({ rooms: state.rooms, bookingLeftCents: left });
+    const plan = planNoShow({ rooms: state.rooms, bookingLeft: left, taxAlreadyBackCents: state.taxRefundedOnBookingCents });
     return { perRoom: perRoom(plan.rooms), totalCents: plan.totalCents };
   }
   if (event.kind === "early_departure") {
@@ -538,7 +558,9 @@ export async function previewRefund(
       rooms: state.rooms,
       lastNightStayed: event.lastNightStayed,
       roomRefundCents: event.roomRefundCents,
-      bookingLeftCents: left,
+      bookingLeft: left,
+      roomPriceAlreadyBackCents: state.roomPriceRefundedOnBookingCents,
+      taxAlreadyBackCents: state.taxRefundedOnBookingCents,
     });
     if (!plan.ok) return null;
     return { perRoom: perRoom(plan.rooms), totalCents: plan.totalCents, range: plan.range };
@@ -548,7 +570,7 @@ export async function previewRefund(
     reservationIds: i.reservationIds,
     actor,
     now: event.kind === "guest_cancellation" ? event.at : now,
-    bookingLeftCents: left,
+    bookingLeft: left,
   });
   if (!plan.ok) return null;
   return { perRoom: perRoom(plan.rooms), totalCents: plan.totalCents };
@@ -570,7 +592,7 @@ export async function cancelRooms(
       reservationIds: i.reservationIds,
       actor: i.actor.kind,
       now,
-      bookingLeftCents: bookingLeftCents(state),
+      bookingLeft: bookingLeft(state),
     });
     if (!plan.ok) return plan;
 
@@ -651,7 +673,11 @@ export async function markNoShow(deps: LifecycleDeps, i: { bookingId: string; ac
     if (!state) return { ok: false as const, error: "not_found" as const };
     if (!state.actions.includes("mark_no_show")) return { ok: false as const, error: "not_allowed" as const };
 
-    const plan = planNoShow({ rooms: state.rooms, bookingLeftCents: bookingLeftCents(state) });
+    const plan = planNoShow({
+      rooms: state.rooms,
+      bookingLeft: bookingLeft(state),
+      taxAlreadyBackCents: state.taxRefundedOnBookingCents,
+    });
     await tx.query(`UPDATE bookings SET status = 'no_show', no_show_reported_at = $2, updated_at = NOW() WHERE id = $1`, [
       i.bookingId,
       now,
@@ -689,12 +715,16 @@ export async function recordEarlyDeparture(
       rooms: state.rooms,
       lastNightStayed: i.lastNightStayed,
       roomRefundCents: i.roomRefundCents,
-      bookingLeftCents: bookingLeftCents(state),
+      bookingLeft: bookingLeft(state),
+      roomPriceAlreadyBackCents: state.roomPriceRefundedOnBookingCents,
+      taxAlreadyBackCents: state.taxRefundedOnBookingCents,
     });
     if (!plan.ok) return plan;
 
     await tx.query(
-      `UPDATE bookings SET departed_early_on = $2::date, status = 'checked_in', updated_at = NOW() WHERE id = $1`,
+      `UPDATE bookings SET departed_early_on = $2::date,
+              status = CASE WHEN status = 'completed' THEN status ELSE 'checked_in' END, updated_at = NOW()
+       WHERE id = $1`,
       [i.bookingId, i.lastNightStayed],
     );
     const rows = await insertPlanned(tx, i.bookingId, i.actor, plan.rooms);
@@ -714,19 +744,20 @@ export async function recordEarlyDeparture(
 }
 
 /**
- * The host refunds an amount of their choosing, in cents, capped at what is
- * left unrefunded. Hosts only. Callers parse what the host typed with
+ * The host refunds room price of their choosing, in cents and capped at what is
+ * left of it, all tourist tax that is left, or both. Commission goes back on
+ * the room price only. Hosts only. Callers parse what the host typed with
  * `parseEuroInput` (@openbookings/pricing/money).
  */
 export async function issueGoodwillRefund(
   deps: LifecycleDeps,
-  i: { bookingId: string; actor: Actor; amountCents: number },
+  i: { bookingId: string; actor: Actor; roomPriceCents: number; touristTax: boolean },
 ): Promise<LifecycleResult> {
   if (i.actor.kind !== "host") return { ok: false, error: "not_allowed" };
   // Before any query: NaN, Infinity, a fraction of a cent or a non-number here
   // is a caller bug or a tampered request, never something to plan around.
-  if (typeof i.amountCents !== "number" || !Number.isSafeInteger(i.amountCents)) {
-    throw new RangeError("Goodwill refund amount must be a whole number of cents");
+  if (!Number.isSafeInteger(i.roomPriceCents) || typeof i.touristTax !== "boolean") {
+    throw new RangeError("A goodwill refund takes a whole number of cents, and tourist tax or not");
   }
   const { db, now } = context(deps);
   const done = await db.transaction(async (tx) => {
@@ -734,8 +765,11 @@ export async function issueGoodwillRefund(
     if (!state) return { ok: false as const, error: "not_found" as const };
     if (!state.actions.includes("goodwill_refund")) return { ok: false as const, error: "not_allowed" as const };
 
-    const plan = planGoodwill({ paidCents: bookingPaidCents(state), refundedCents: state.refundedCents, amountCents: i.amountCents });
+    const plan = planGoodwill({ left: bookingLeft(state), roomPriceCents: i.roomPriceCents, touristTax: i.touristTax });
     if (!plan.ok) return plan;
+    const { roomPriceCents, touristTaxCents } = plan.refund;
+    const amountCents = roomPriceCents + touristTaxCents;
+    const requestedCents = i.roomPriceCents + touristTaxCents;
 
     const { rows: count } = await tx.query(
       `SELECT COUNT(*)::int AS n FROM refunds WHERE booking_id = $1 AND reason = 'goodwill'`,
@@ -744,16 +778,16 @@ export async function issueGoodwillRefund(
     const row = await insertRefund(tx, i.bookingId, i.actor, {
       reservationId: null,
       reason: "goodwill",
-      accommodationCents: plan.amountCents,
-      touristTaxCents: 0,
+      accommodationCents: roomPriceCents,
+      touristTaxCents,
       key: `refund:${i.bookingId}:goodwill:${(count[0] as { n: number }).n}`,
-      breakdown: { requestedCents: i.amountCents, cappedCents: plan.amountCents },
+      breakdown: { requestedCents, cappedCents: amountCents },
     });
     await recordBookingEvent(tx, {
       bookingId: i.bookingId,
       kind: "goodwill_refund",
       actor: eventActor(i.actor),
-      data: eventData(i.actor, { requestedCents: i.amountCents, amountCents: plan.amountCents }),
+      data: eventData(i.actor, { requestedCents, amountCents, touristTaxCents }),
     });
     return { ok: true as const, booking: state.booking, roomsTotalCents: roomsTotalCents(state.rooms), rows: [row] };
   });

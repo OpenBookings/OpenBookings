@@ -17,6 +17,7 @@ import {
 import { Ban, HandCoins, LogIn, LogOut, RotateCw, UserX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -30,6 +31,7 @@ import {
   hostRecordEarlyDeparture,
   hostRetryRefunds,
 } from "@/lib/reservations/actions";
+import { cancelRefundCents } from "@/lib/reservations/refund-left";
 import type { HostReservation } from "@/lib/reservations/shape";
 import { runAction } from "@/lib/run-action";
 
@@ -80,7 +82,7 @@ export function HostBookingActions({ reservation }: { reservation: HostReservati
   }
 
   const canRetry = reservation.refundIssue && reservation.canRetryRefunds;
-  const canGoodwill = can("goodwill_refund") && reservation.totalCents > reservation.refundedCents;
+  const canGoodwill = can("goodwill_refund") && reservation.refundLeft.roomPriceCents + reservation.refundLeft.touristTaxCents > 0;
   // The one thing due now leads: checking the guest in, else a refund that
   // didn't go through. The rest are outline icons; Cancel sits apart.
   const primary = can("mark_checked_in") ? "check_in" : canRetry ? "retry" : null;
@@ -321,11 +323,14 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
             onChange={(e) => setAmount(e.target.value)}
           />
         )}
+        {reservation.refundedCents > 0 && (
+          <p className="text-xs text-muted-foreground">Already refunded: {refundText(reservation.refundedCents)}</p>
+        )}
         {canChoose && range && (
           <p className="text-xs text-muted-foreground">
             {range.minCents > 0
               ? `Booked under the old rules: at least ${refundText(range.minCents)}, up to ${refundText(range.maxCents)}.`
-              : `Up to ${refundText(range.maxCents)}, the room price of the nights not stayed.`}
+              : `Up to ${refundText(range.maxCents)} of the room price of the nights not stayed.`}
           </p>
         )}
       </div>
@@ -341,9 +346,8 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
 function CancelRooms({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
   const active = reservation.rooms.filter((r) => !r.cancelledAt);
   const [chosen, setChosen] = React.useState<string[]>(() => active.map((r) => r.reservationId));
-  const leftCents = Math.max(0, reservation.totalCents - reservation.refundedCents);
   const picked = active.filter((r) => chosen.includes(r.reservationId));
-  const refundCents = Math.min(leftCents, picked.reduce((sum, r) => sum + r.paidCents, 0));
+  const refundCents = cancelRefundCents(reservation.refundLeft, picked);
   const everything = picked.length === active.length;
   const several = active.length > 1;
 
@@ -414,29 +418,58 @@ function CancelRooms({ reservation, busy, perform }: { reservation: HostReservat
   );
 }
 
+/** Room price of the hotel's choosing; tourist tax all or nothing: its amount follows the town's rules, not the hotel. */
 function Goodwill({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
-  const leftCents = Math.max(0, reservation.totalCents - reservation.refundedCents);
-  const [amount, setAmount] = React.useState("");
-  const typed = parseEuroInput(amount);
-  const cents = typed.ok ? typed.cents : null;
-  const valid = cents !== null && cents > 0 && cents <= leftCents;
+  const left = reservation.refundLeft;
+  const id = React.useId();
+  const [roomPrice, setRoomPrice] = React.useState("");
+  const [touristTax, setTouristTax] = React.useState(false);
+  const typed = parseEuroInput(roomPrice);
+  const tooMuch = typed.ok && typed.cents > left.roomPriceCents;
+  const readable = roomPrice.trim() === "" || (typed.ok && !tooMuch);
+  const cents = readable ? (typed.ok ? typed.cents : 0) + (touristTax ? left.touristTaxCents : 0) : 0;
   return (
     <Confirm
       title="Refund booking"
-      body={`Refund the guest an amount of your choosing, from your Stripe balance. Up to ${refundText(leftCents)} is left to refund.`}
-      action={valid ? `Refund ${refundText(cents)}` : "Refund"}
+      body="From your Stripe balance. Commission comes back on the room price only."
+      action={cents > 0 ? `Refund ${refundText(cents)}` : "Refund"}
       busy={busy}
-      disabled={!valid}
+      disabled={cents === 0}
       // The server reads the typed text into cents again: the browser is trusted for nothing.
-      onConfirm={() => perform(() => hostGoodwillRefund(reservation.id, amount), "Refund sent")}
+      onConfirm={() => perform(() => hostGoodwillRefund(reservation.id, { roomPrice, touristTax }), "Refund sent")}
     >
-      <Input
-        inputMode="decimal"
-        placeholder="Amount in €"
-        aria-label="Refund amount in euros"
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-      />
+      <div className="flex flex-col gap-4">
+        {left.roomPriceCents > 0 && (
+          <Field data-invalid={tooMuch || undefined}>
+            <FieldLabel htmlFor={`${id}-room`}>Room price</FieldLabel>
+            <Input
+              id={`${id}-room`}
+              inputMode="decimal"
+              placeholder={`Up to ${refundText(left.roomPriceCents)}`}
+              aria-invalid={tooMuch || undefined}
+              aria-describedby={tooMuch ? `${id}-error` : undefined}
+              value={roomPrice}
+              onChange={(e) => setRoomPrice(e.target.value)}
+            />
+            {tooMuch && <FieldError id={`${id}-error`}>At most {refundText(left.roomPriceCents)}</FieldError>}
+          </Field>
+        )}
+        {left.touristTaxCents > 0 && (
+          <label
+            htmlFor={`${id}-tax`}
+            className="flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm has-[[data-state=checked]]:border-input"
+          >
+            <Checkbox
+              id={`${id}-tax`}
+              checked={touristTax}
+              disabled={busy}
+              onCheckedChange={(value) => setTouristTax(value === true)}
+            />
+            <span className="flex-1 font-medium">Tourist tax</span>
+            <span className="tabular-nums">{refundText(left.touristTaxCents)}</span>
+          </label>
+        )}
+      </div>
     </Confirm>
   );
 }

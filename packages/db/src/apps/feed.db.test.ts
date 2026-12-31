@@ -275,6 +275,19 @@ describeWithDb("booking change feed", () => {
     expect(got.touristTaxCents).toBe(300);
   });
 
+  test("an early departure recorded for a stay that ended before connecting isn't sent, unless the app has the booking", async () => {
+    const { ids, installation } = await setup();
+    const { bookingId } = await confirmed(ids, "2031-02-10", { nights: 3, status: "completed" });
+    const cursor = await hereCursor();
+    await event(bookingId, "early_departure");
+    expect((await changes(installation, cursor)).bookings).toEqual([]);
+    await db.query(`INSERT INTO app_booking_delivery (installation_id, booking_id, status) VALUES ($1, $2, 'delivered')`, [
+      installation.id,
+      bookingId,
+    ]);
+    expect((await changes(installation, cursor)).bookings.map((b) => b.bookingId)).toEqual([bookingId]);
+  });
+
   test("after one of two rooms is cancelled, totals and commission are the remaining room's", async () => {
     const { ids, installation } = await setup();
     const a = await confirmed(ids, "2031-06-10", { rooms: 2 }); // rooms_total_cents 40000, commission 1678
@@ -285,6 +298,12 @@ describeWithDb("booking change feed", () => {
       `INSERT INTO refunds (booking_id, reservation_id, reason, accommodation_cents, tourist_tax_cents, amount_cents, status, idempotency_key)
        VALUES ($1, $2, 'guest_cancellation', 20000, 600, 20600, 'pending', $3)`,
       [a.bookingId, a.reservationIds[0], `test-${crypto.randomUUID()}`],
+    );
+    // Tourist tax refunded on its own gives no commission back.
+    await db.query(
+      `INSERT INTO refunds (booking_id, reason, accommodation_cents, tourist_tax_cents, amount_cents, status, idempotency_key)
+       VALUES ($1, 'goodwill', 0, 600, 600, 'succeeded', $2)`,
+      [a.bookingId, `test-${crypto.randomUUID()}`],
     );
     const got = (await changes(installation, cursor)).bookings[0]!;
     const cancelledById = new Map(got.rooms.map((r) => [r.reservationId, r.cancelled]));

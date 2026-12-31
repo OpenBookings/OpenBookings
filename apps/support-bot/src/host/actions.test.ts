@@ -23,9 +23,9 @@ const booking = (over: Partial<HostBooking> = {}) =>
 const names = (b: HostBooking, now: Date) => hostButtons(b, now).map((x) => x.button);
 
 describe("hostButtons", () => {
-  it("offers recording an early departure during the stay, not once it is over", () => {
+  it("offers recording an early departure during the stay and after it", () => {
     expect(names(booking(), new Date("2026-12-16T12:00:00Z"))).toContain("Guest left early");
-    expect(names(booking(), new Date("2026-12-27T12:00:00Z"))).toEqual(["Refund booking"]);
+    expect(names(booking(), new Date("2026-12-27T12:00:00Z"))).toEqual(["Guest left early", "Refund booking"]);
   });
 
   it("doesn't offer it twice, nor a refund when nothing is left to refund", () => {
@@ -36,7 +36,7 @@ describe("hostButtons", () => {
 
   it("offers to retry a refund that didn't go through", () => {
     const after = new Date("2026-12-27T12:00:00Z");
-    expect(names(booking({ unsettled_refunds: 1 }), after)).toEqual(["Refund booking", "Retry refund"]);
+    expect(names(booking({ unsettled_refunds: 1 }), after)).toEqual(["Guest left early", "Refund booking", "Retry refund"]);
   });
 
   it("has nothing for a booking that is still pending", () => {

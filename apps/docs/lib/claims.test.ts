@@ -54,7 +54,7 @@ import {
   DEFAULT_COMMISSION_RATE,
 } from "@openbookings/stripe/commission-rate";
 import { STRIPE_STANDARD_EEA_LABEL, stripeStandardFeeCents } from "@openbookings/stripe/stripe-pricing";
-import { applicationFeeCents } from "@openbookings/stripe/fees";
+import { applicationFeeCents, commissionRefundDue } from "@openbookings/stripe/fees";
 import { MIN_HOTEL_ROOMS, MIN_LISTING_PHOTOS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 
 const ROOT = join(import.meta.dir, "../content/docs");
@@ -275,6 +275,11 @@ describe("early departure and no-shows (calculateRefund, earlyDepartureRange)", 
     );
   });
 
+  // allowedActions: record_early_departure needs a night after the first, and has no end.
+  test("the reservations page says an early departure can be recorded after check-out", () => {
+    expect(cancellations()).toContain("After check-in time, also once the stay is over, for a stay of more than one night. You can record it once.");
+  });
+
   test("the reservations page says a no-show gets the tourist tax back, unless the town taxes nights not stayed", () => {
     expect(cancellations()).toContain("You keep the room price. The guest gets the tourist tax back, unless your town also taxes nights");
     expect(cancellations()).toContain("after a no-show, you keep the room price and the tourist tax on the nights this rule covers;");
@@ -309,6 +314,18 @@ describe("early departure and no-shows (calculateRefund, earlyDepartureRange)", 
 
   test("no page says a no-show loses the tourist tax, other than for its exceptions", () => {
     expect(outsideExceptions(/no-show[^.\n]*?(?:nothing back|keeps the full amount)[^.\n]*?tax/gi)).toEqual([]);
+  });
+});
+
+describe("Refund booking (issueGoodwillRefund, commissionRefundDue)", () => {
+  test("the reservations page says what the hotel chooses, and commission comes back on the room price only", () => {
+    const cancellations = page("business/reservations/cancellations-and-no-shows.mdx");
+    expect(cancellations).toContain("Fill in how much of the room price to refund, up to what is left, and tick the tourist tax to refund all that is left of it.");
+    expect(cancellations).toContain("Commission comes back on the room price only.");
+    // €600 room price and €18 tourist tax, €27 commission: €6 of the tax refunded.
+    const charge = { chargeAmount: 61_800, feeAmount: 2_700, feeRefunded: 0, chargeRefunded: 600 };
+    expect(commissionRefundDue({ ...charge, roomPrice: { roomTotal: 60_000, roomRefunded: 0, refunded: 600 } })).toBe(0);
+    expect(commissionRefundDue({ ...charge, roomPrice: { roomTotal: 60_000, roomRefunded: 600, refunded: 600 } })).toBe(27);
   });
 });
 

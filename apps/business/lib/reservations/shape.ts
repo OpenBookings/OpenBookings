@@ -13,7 +13,7 @@ import {
   type CancellationTier,
   type NightValue,
 } from "@openbookings/pricing";
-import { roomPaidCents } from "@openbookings/db/booking-lifecycle";
+import { refundLeft, roomPaidParts, type RefundParts } from "@openbookings/db/booking-lifecycle";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { buildHostTimeline, type HostTimeline } from "./timeline";
 import type { ReservationStatus, ReservationSummary } from "@/components/dashboard/reservation-types";
@@ -86,6 +86,12 @@ export type HostReservationRow = {
   confirmed_at: string | null;
   /** Refunded so far on the booking (rows that did not fail), cents. */
   refunded_cents: number;
+  /**
+   * Every refund row per part, failed ones included until they are retried:
+   * the server caps a new refund by these, so what is left has to as well.
+   */
+  taken_room_price_cents: number;
+  taken_tourist_tax_cents: number;
   /** Refund rows still pending or failed: money the guest is owed but hasn't had. */
   unsettled_refunds: number;
   /**
@@ -125,6 +131,8 @@ type HostReservationRoom = {
   cancelledAt: string | null;
   /** What the guest paid for this room in cents, tourist tax included. */
   paidCents: number;
+  /** The tourist tax in `paidCents`. */
+  touristTaxCents: number;
   /** Nights of the stay, for picking the last night stayed. */
   nights: string[];
 };
@@ -152,8 +160,10 @@ export type HostReservation = ReservationSummary & {
   checkOutTime: string | null;
   /** What applies right now, then the milestones (booked, deadlines, check-in, check-out). */
   timeline: HostTimeline;
-  /** Everything refunded so far in cents, outside refunds included: what is left to refund is paid less this. */
+  /** Everything refunded so far in cents, outside refunds included. */
   refundedCents: number;
+  /** What the hotel can still refund. */
+  refundLeft: RefundParts;
   /** The part of `refundedCents` that left outside OpenBookings, one line each. */
   outsideRefunds: OutsideRefund[];
   refundIssue: boolean;
@@ -204,6 +214,7 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
   const rooms = row.rooms.map((r): HostReservationRoom => {
     const tier = r.cancellation_tier ?? "standard";
     const checkInAt = date(r.check_in_at);
+    const paid = roomPaidParts(r);
     return {
       reservationId: r.reservation_id,
       roomName: r.room_name,
@@ -223,7 +234,8 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
           )
         : [],
       cancelledAt: r.cancelled_at,
-      paidCents: roomPaidCents(r),
+      paidCents: paid.roomPriceCents + paid.touristTaxCents,
+      touristTaxCents: paid.touristTaxCents,
       nights: r.nights.map((n) => n.date),
     };
   });
@@ -268,6 +280,10 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     checkOutTime: row.check_out_time,
     timeline: buildHostTimeline(row, now),
     refundedCents: Number(row.refunded_cents),
+    refundLeft: refundLeft(roomPaidParts({ nights: row.rooms.flatMap((r) => r.nights) }), {
+      roomPriceCents: Number(row.taken_room_price_cents),
+      touristTaxCents: Number(row.taken_tourist_tax_cents),
+    }),
     outsideRefunds: (row.outside_refunds ?? []).map((r) => ({
       kind: r.source === "dispute" ? "dispute" : "refund",
       amountCents: Number(r.amount_cents),

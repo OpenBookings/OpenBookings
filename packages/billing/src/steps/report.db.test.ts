@@ -135,6 +135,8 @@ describeWithDb("quarterly reports", () => {
     // Ours in November: €100 room price and €3 tourist tax back; a failed one moved nothing.
     await ownRefund({ key: `t:${crypto.randomUUID()}`, room: 10_000, tax: 300, status: "succeeded", at: "2100-11-02T10:00:00Z" });
     await ownRefund({ key: `t:${crypto.randomUUID()}`, room: 8_000, tax: 0, status: "failed", at: "2100-11-03T10:00:00Z" });
+    // Tourist tax refunded on its own is not consideration.
+    await ownRefund({ key: `t:${crypto.randomUUID()}`, room: 0, tax: 600, status: "succeeded", at: "2100-11-04T10:00:00Z" });
     // The host refunded €50 in their own Dashboard in December, not explained: all of it room price.
     await recordOutsideRefund(db, {
       source: "stripe_dashboard",

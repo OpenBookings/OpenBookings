@@ -65,6 +65,9 @@ const hostBookingsSql = (testing: boolean, counted = false) => `
     b.confirmed_at,
     COALESCE((SELECT SUM(rf.amount_cents) FROM refunds rf
               WHERE rf.booking_id = b.id AND rf.status <> 'failed'), 0)::float8 AS refunded_cents,
+    -- For what is left to refund: every row, failed ones too, as loadBookingState counts them.
+    COALESCE((SELECT SUM(rf.accommodation_cents) FROM refunds rf WHERE rf.booking_id = b.id), 0)::float8 AS taken_room_price_cents,
+    COALESCE((SELECT SUM(rf.tourist_tax_cents) FROM refunds rf WHERE rf.booking_id = b.id), 0)::float8 AS taken_tourist_tax_cents,
     (SELECT COUNT(*) FROM refunds rf
      WHERE rf.booking_id = b.id AND rf.status IN ('pending', 'failed'))::int AS unsettled_refunds,
     -- Money the host refunded in their own Stripe, or lost in a dispute (0053).

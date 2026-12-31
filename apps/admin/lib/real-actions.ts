@@ -9,7 +9,9 @@ import {
   markNoShow,
   previewRefund,
   recordEarlyDeparture,
+  refundLeft,
   retryRefunds,
+  roomPaidParts,
   type Actor,
   type LifecycleDeps,
   type LifecycleResult,
@@ -22,6 +24,7 @@ import { actorFor, type ActAs } from "./actor";
 import { dangerousAction } from "./dangerous";
 import type { Confirmation, DangerousAction, DangerousResult } from "./dangerous-actions";
 import { readLifecycleDb, readPool, writeLifecycleDb, writePool } from "./db";
+import { goodwillRefund } from "./goodwill-refund";
 import { UUID_RE } from "./search";
 import { stripeKeyAllowed } from "./super-admin";
 import { requireStaff } from "./staff";
@@ -104,12 +107,17 @@ async function runConfirmed(
 export async function allowedFor(
   bookingId: string,
   as: ActAs,
-): Promise<{ actor: boolean; actions: BookingAction[] }> {
+): Promise<{ actor: boolean; actions: BookingAction[]; touristTaxLeftCents: number }> {
   await requireStaff();
   const actor = await actorFor(readPool(), bookingId, as);
-  if (!actor) return { actor: false, actions: [] };
+  if (!actor) return { actor: false, actions: [], touristTaxLeftCents: 0 };
   const state = await loadBookingState(readPool(), bookingId, new Date(), false, as);
-  return { actor: true, actions: state?.actions ?? [] };
+  const paid = roomPaidParts({ nights: state?.rooms.flatMap((r) => r.nights) ?? [] });
+  return {
+    actor: true,
+    actions: state?.actions ?? [],
+    touristTaxLeftCents: state ? refundLeft(paid, state.refunded).touristTaxCents : 0,
+  };
 }
 
 /**
@@ -221,18 +229,25 @@ export async function adminRecordEarlyDeparture(
   );
 }
 
-/** Always as host. `amount` is the euros staff typed ("12,50"), read into cents here. */
-export async function adminGoodwillRefund(bookingId: string, amount: string, confirm: Confirmation) {
+/** Always as host. `refund.roomPrice` is what staff typed ("12,50"), read into cents here. */
+export async function adminGoodwillRefund(
+  bookingId: string,
+  refund: { roomPrice: string; touristTax: boolean },
+  confirm: Confirmation,
+) {
   await requireStaff();
   if (badIds(bookingId, null)) return { ok: true, value: invalid } as const;
-  const typed = typeof amount === "string" ? parseEuroInput(amount) : null;
-  if (!typed?.ok || typed.cents <= 0) {
+  const goodwill = goodwillRefund(refund);
+  if (!goodwill) {
     return { ok: true, value: { ok: false, error: "invalid_amount" } satisfies LifecycleResult } as const;
   }
-  const amountCents = typed.cents;
-  return runConfirmed("booking.goodwill_refund", bookingId, confirm, { amount_cents: amountCents }, () =>
+  const detail = {
+    room_price_cents: goodwill.roomPriceCents,
+    tourist_tax_cents: goodwill.touristTax ? (await allowedFor(bookingId, "host")).touristTaxLeftCents : 0,
+  };
+  return runConfirmed("booking.goodwill_refund", bookingId, confirm, detail, () =>
     run(bookingId, "host", async (actor) => {
-      const result = await issueGoodwillRefund(deps(), { bookingId, actor, amountCents });
+      const result = await issueGoodwillRefund(deps(), { bookingId, actor, ...goodwill });
       if (result.ok) await sendRefundIssued(bookingId, { reason: "goodwill", refunds: result.refunds }, undefined, mailDeps());
       return result;
     }),

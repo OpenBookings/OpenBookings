@@ -10,9 +10,9 @@ import type { HostBooking } from "./queries";
 export const HOST_BUTTONS: Record<BookingAction | "retry_refund", { button: string; does: string }> = {
   mark_checked_in: { button: "Check in", does: "Marks the guest as arrived." },
   mark_no_show: { button: "Mark as no-show", does: "Records that the guest never came, and refunds what the no_show line says." },
-  record_early_departure: { button: "Guest left early", does: "Records an early departure, and refunds what the leaving_early and tourist_tax lines say." },
+  record_early_departure: { button: "Guest left early", does: "Records an early departure, during the stay or after it, once. The host picks the last night stayed and how much of the room price to refund; the tourist tax for the nights not stayed is worked out, as the leaving_early and tourist_tax lines say." },
   cancel: { button: "Cancel booking", does: "Cancels the booking for the hotel. The guest gets a full refund, whatever the cancellation rules say." },
-  goodwill_refund: { button: "Refund booking", does: "Refunds the amount the host fills in there, for any reason and whatever the cancellation rules say." },
+  goodwill_refund: { button: "Refund booking", does: "Refunds the room price the host fills in there, and all tourist tax that is left if they tick it, for any reason and whatever the cancellation rules say. For a guest who left early, Guest left early works out the right tourist tax. Commission comes back on the room price only." },
   retry_refund: { button: "Retry refund", does: "Sends a refund that didn't go through again." },
 };
 

@@ -37,6 +37,8 @@ const row = (extra: Partial<HostReservationRow> = {}): HostReservationRow => ({
   departed_early_on: null,
   confirmed_at: "2031-10-01T10:00:00+00:00",
   refunded_cents: 0,
+  taken_room_price_cents: 0,
+  taken_tourist_tax_cents: 0,
   unsettled_refunds: 0,
   rooms: [room("r1"), room("r2", { room_name: "Suite" })],
   ...extra,
@@ -85,6 +87,15 @@ describe("toHostReservation", () => {
     expect(plain.partyLabel).toBe("2 adults");
     expect(plain.extrasLabel).toBeNull();
     expect(plain.atHotelCents).toBe(0);
+  });
+
+  test("what is left to refund, per part", () => {
+    const taken = (roomPrice: number, tax: number) =>
+      toHostReservation(row({ taken_room_price_cents: roomPrice, taken_tourist_tax_cents: tax }), NOW).refundLeft;
+    expect(taken(0, 0)).toEqual({ roomPriceCents: 40_000, touristTaxCents: 1_300 });
+    expect(taken(0, 650)).toEqual({ roomPriceCents: 40_000, touristTaxCents: 650 });
+    expect(taken(40_500, 0)).toEqual({ roomPriceCents: 0, touristTaxCents: 800 });
+    expect(toHostReservation(row(), NOW).rooms[0].touristTaxCents).toBe(650);
   });
 
   test("completed shows as checked out", () => {

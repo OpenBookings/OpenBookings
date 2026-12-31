@@ -446,11 +446,22 @@ describe("allowedActions", () => {
     ]);
   });
 
-  test("after check-out a confirmed booking can only get goodwill", () => {
-    expect(allowedActions({ ...base, status: "confirmed", now: at("2026-11-16T08:00:00Z") })).toEqual([
+  test("after check-out an early departure can still be recorded, whatever the status", () => {
+    const after = at("2026-11-16T08:00:00Z");
+    expect(allowedActions({ ...base, status: "confirmed", now: after })).toEqual([
       "mark_no_show",
+      "record_early_departure",
       "goodwill_refund",
     ]);
+    for (const status of ["checked_in", "completed"] as const) {
+      expect(allowedActions({ ...base, status, now: after })).toEqual(["record_early_departure", "goodwill_refund"]);
+    }
+  });
+
+  test("a stay of one night has no early departure, during or after it", () => {
+    const night = { ...base, checkOutDate: "2026-11-11" };
+    expect(allowedActions({ ...night, status: "checked_in", now: at("2026-11-10T20:00:00Z") })).toEqual(["goodwill_refund"]);
+    expect(allowedActions({ ...night, status: "checked_in", now: at("2026-11-12T08:00:00Z") })).toEqual(["goodwill_refund"]);
   });
 
   test("a host can mark a no-show until the review opens, not after", () => {
@@ -459,13 +470,9 @@ describe("allowedActions", () => {
     expect(allowedActions({ ...base, noShowUntil, status: "confirmed", now: at("2026-11-16T09:59:00Z") })).toContain(
       "mark_no_show",
     );
-    expect(allowedActions({ ...base, noShowUntil, status: "confirmed", now: at("2026-11-16T10:00:00Z") })).toEqual([
-      "goodwill_refund",
-    ]);
-  });
-
-  test("completed: goodwill only", () => {
-    expect(allowedActions({ ...base, status: "completed", now: at("2026-11-16T08:00:00Z") })).toEqual(["goodwill_refund"]);
+    expect(allowedActions({ ...base, noShowUntil, status: "confirmed", now: at("2026-11-16T10:00:00Z") })).not.toContain(
+      "mark_no_show",
+    );
   });
 
   for (const status of ["pending"] as const) {
