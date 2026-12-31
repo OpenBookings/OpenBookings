@@ -71,9 +71,9 @@ function addToRoom(room: Room, name: string, args: unknown, result: unknown, byR
   }
 }
 
-/** The first eight characters of every booking reference in a text. One too many only makes a line name its booking. */
+/** The first eight characters of every booking reference in a text, misread letters included. One too many only makes a line name its booking. */
 const referencesIn = (text: string) =>
-  [...text.matchAll(/(?<![0-9a-z])(?:OB[\s#–—-]*)?([0-9a-f]{4})[–—-]?([0-9a-f]{4})/gi)].map((m) => `${m[1]}${m[2]}`.toLowerCase());
+  [...text.matchAll(/(?<![0-9a-z])(?:OB[\s#–—-]*)?([0-9a-foil]{4})[–—-]?([0-9a-foil]{4})/gi)].map((m) => parseBookingReference(`${m[1]}${m[2]}`)!);
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 type Execute = (name: string, args: unknown) => Promise<ToolExecutionResult>;

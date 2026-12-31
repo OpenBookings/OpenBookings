@@ -61,6 +61,10 @@ describe("bookings", () => {
   test("a reference typed with a letter O for a zero is the one the host gave", async () => {
     const out = await turn({ turns: ["What do I owe for OB-B7BO-2A1C?"], bookings: [evalBooking("OB-B7B0-2A1C")] }, [{ ...early, booking_reference: "OB-B7BO-2A1C" }]);
     expect(out.room!.bookings.map((b) => b.booking_reference)).toEqual(["OB-B7B0-2A1C"]);
+    expect(out.room!.onlyBooking).toBe("OB-B7B0-2A1C");
+    // It counts as a second booking too, so the lines about the first keep its name.
+    const two = await turn({ turns: [`${NINE_B}, not OB-B7BO-2A1C`], bookings: nineB }, [early]);
+    expect(two.room!.onlyBooking).toBeNull();
   });
 
   test("the ticket's booking is meant when none is named, but not for a general question", async () => {
