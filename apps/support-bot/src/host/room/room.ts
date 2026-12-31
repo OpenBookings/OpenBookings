@@ -125,6 +125,8 @@ export async function fillRoom(
     linkedBooking?: string | null;
     /** Everything said in the ticket: a reference that isn't in it was made up. */
     conversation: string[];
+    /** Gets the room while it is still empty, to follow along. */
+    onRoom?: (room: Room) => void;
   },
 ): Promise<Room> {
   const language = lineLanguage(reading.language);
@@ -142,6 +144,7 @@ export async function fillRoom(
     handOff: null,
     log: [],
   };
+  o.onRoom?.(room);
   const say = (line: string) => {
     if (!room.fixed.includes(line)) room.fixed.push(line);
   };

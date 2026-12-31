@@ -273,11 +273,23 @@ describe("the second reader", () => {
   });
 
   test("after three tries a fully calculated answer goes out as code wrote it", async () => {
-    const t = scripted({ drafts: ["You must refund half."], verdicts: [{ supported: false }] });
+    const t = scripted({ drafts: ["You must refund half."], verdicts: [{ supported: false }, { supported: false }, { supported: false }, {}] });
     const out = await t.run();
+    // They are the whole answer, so the reader isn't told that a person takes the rest.
+    expect(t.seen.check[3]).not.toContain("After this reply");
     expect(out).toMatchObject({ kind: "reply", tries: 3 });
     expect(out.kind === "reply" && out.text).toStartWith(`For booking ${NINE_B}:\n\n- Room price: you don't have to refund it.`);
     expect(out.kind === "reply" && out.text).not.toContain("half");
+  });
+
+  test("a question the first reading missed: the lines go, and a person takes the rest", async () => {
+    const out = await scripted({ drafts: ["You refund €99.00."], verdicts: [{ all_answered: false }] }).run();
+    expect(out).toMatchObject({ kind: "escalate" });
+    expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
+    // An earlier draft that answered everything says nothing about the lines alone.
+    const no = { supported: false };
+    const later = await scripted({ drafts: ["You must refund half."], verdicts: [no, no, no, { all_answered: false }] }).run();
+    expect(later).toMatchObject({ kind: "escalate" });
   });
 
   test("with another question open, the lines go first and a person takes the rest", async () => {
@@ -397,12 +409,13 @@ test("what Roy looks up himself joins the room, and he gets it with placeholders
 });
 
 describe("time", () => {
-  const turn = (chat: ChatFn, times: { lastTryMs: number; turnMs: number }) =>
+  const evals = evalProfile(knowledge, { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] });
+  const turn = (chat: ChatFn, times: { lastTryMs: number; turnMs: number }, profile = evals) =>
     answerHost({
       turns: [{ role: "user", content: `They left ${NINE_B} early` }],
       models: [{ ref: "m", read: chat, write: chat }],
       checkers: [{ ref: "m", chat }],
-      profile: evalProfile(knowledge, { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] }),
+      profile,
       toolContext: (language) => language,
       contents: knowledge,
       contextNote: TODAY,
@@ -410,7 +423,7 @@ describe("time", () => {
     });
 
   test("no new try once it is late", async () => {
-    const t = scripted({ drafts: ["Half."], verdicts: [{ supported: false }] });
+    const t = scripted({ drafts: ["Half."], verdicts: [{ supported: false }, {}] });
     expect(await turn(t.chat, { lastTryMs: -1, turnMs: 1000 })).toMatchObject({ kind: "reply", tries: 1 });
   });
 
@@ -420,6 +433,14 @@ describe("time", () => {
     const out = await turn(slow, { lastTryMs: 10, turnMs: 30 });
     expect(out).toMatchObject({ kind: "escalate", code: "unavailable", tries: 1, usage: { modelCalls: 2 } });
     expect(out.toolLog.length).toBeGreaterThan(0);
+  });
+
+  test("a lookup that hangs: the ones before it still reach the person who takes over", async () => {
+    const executeTool: typeof evals.executeTool = (name, args, ctx) => (name === "calculate" ? new Promise(() => {}) : evals.executeTool(name, args, ctx));
+    const out = await turn(scripted({ drafts: ["So:"] }).chat, { lastTryMs: 10, turnMs: 30 }, { ...evals, executeTool });
+    expect(out).toMatchObject({ kind: "escalate", code: "unavailable", tries: 0 });
+    expect(out.toolLog.map((l) => l.name)).toEqual(["get_booking", "get_payment_status"]);
+    expect(out.room?.bookings).toHaveLength(1);
   });
 
   test("every call that came back is counted, and none starts after the hand-off", async () => {

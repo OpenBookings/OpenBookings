@@ -136,9 +136,12 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
       onToolResult: o.onToolResult,
       linkedBooking: o.linkedBooking,
       conversation: o.turns.map((t) => t.content),
+      // From the start: what was looked up before time ran out is for the person who takes over.
+      onRoom: (r) => {
+        s.rooms.push(r);
+        s.room = r;
+      },
     });
-    s.rooms.push(room);
-    s.room = room;
     return room;
   };
 
@@ -148,7 +151,6 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   let room = await enter();
   let reread = false;
   let rejectedIn: Room | null = null;
-  let verdict: Verdict | undefined;
   for (;;) {
     if (!room) return { kind: "escalate", reason: "The assistant couldn't work out what the host asks.", code: "cant_answer" };
     const plan = planOf(room);
@@ -184,14 +186,12 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
       const after = written.kind === "escalate" ? HANDED_OFF : written.kind === "card" ? CARD : plan.after;
       const v = await read(room, join(plan.fixed, placed.text), after);
       if (!v) return unread(room);
-      verdict = v;
       if (colleague && !v.agrees_with_colleague) return againstColleague(room, placed.text, v);
       if (!v.room_fits) {
         reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks." }], placed.text);
         // The same wrong reading twice: no answer from this room can be right.
         if (reread) return plan.handOff("The lookups for this answer don't fit what the host asks. The calculation is unchecked.", "cant_answer");
         reread = true;
-        verdict = undefined;
         room = await enter(v.why);
         continue;
       }
@@ -246,17 +246,22 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     return planOf(room).handOff("A colleague told the host something else than the calculation or the rules say.", "check_amount");
   }
 
-  /** The calculated lines on their own, once the room is known to fit. Null when they can't go out. */
-  async function readLines(room: Room): Promise<string | null> {
+  /**
+   * The calculated lines on their own, once the room is known to fit. Null when they can't go out.
+   * `whole`: they would be the whole answer, so they are read as one, without a person taking the rest.
+   */
+  async function readLines(room: Room, whole: { answersAll?: boolean } | null = null): Promise<string | null> {
     const lines = requiredFacts(room, [], said);
     if (lines.length === 0) return null;
     const bookings = [...new Set(lines.map((l) => l.of.booking))].join(", ");
     const text = `${fixedLines(room.language).opening(bookings)}\n\n${lines.map((l) => `- ${l.text}`).join("\n")}`;
-    if (s.roomConfirmed) return text;
-    const v = await read(room, text, HANDED_OFF);
+    if (s.roomConfirmed && !whole) return text;
+    const v = await read(room, text, whole ? null : HANDED_OFF);
+    // The room was found to fit before: without a new verdict the lines can still go before a hand-off.
+    if (!v && s.roomConfirmed) return text;
     if (!v?.room_fits || !v.supported || (colleague && !v.agrees_with_colleague)) return null;
-    verdict = v;
     s.roomConfirmed = true;
+    if (whole) whole.answersAll = v.all_answered;
     return text;
   }
 
@@ -271,10 +276,11 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   /** Out of tries or time. */
   async function giveUp(room: Room): Promise<Decision> {
     const plan = planOf(room);
-    const text = await readLines(room);
     const [only] = plan.open;
-    const covered = plan.open.length === 1 && only!.kind === "booking_money" && (only!.situation ?? "none") !== "none" && verdict?.all_answered;
-    if (text && covered && !plan.after) return plan.send(text);
+    const alone = plan.open.length === 1 && only!.kind === "booking_money" && (only!.situation ?? "none") !== "none" && !plan.after;
+    const whole: { answersAll?: boolean } | null = alone ? {} : null;
+    const text = await readLines(room, whole);
+    if (text && whole?.answersAll) return plan.send(text);
     const figure = s.rejectedBy.some((c) => c === "number" || c === "own_sum");
     return linesFirst(room, { reason: "The assistant's answers didn't pass the checks.", code: figure ? "check_amount" : "cant_answer" }, text);
   }
