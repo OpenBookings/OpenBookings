@@ -9,11 +9,11 @@ import {
   type PolicySnapshot,
 } from "./cancellation";
 import {
+  knowsPolicyVersion,
   LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   POLICY_VERSION,
   policyRules,
   policyVersionOf,
-  UnknownPolicyVersionError,
   type PolicyVersion,
 } from "./policy-rules";
 
@@ -29,8 +29,12 @@ export const TIER_LABELS: Record<CancellationTier, string> = {
   non_refundable: "Non-refundable",
 };
 
+/** Said instead of a rule when a booking has a version this release doesn't have. */
+export const UNKNOWN_RULES_LINE = "We can't show this booking's cancellation rules right now.";
+
 /** A tier in one line, in the words of a booking's rules. */
 export function tierSummary(tier: CancellationTier, version: string | null): string {
+  if (!knowsPolicyVersion(version)) return UNKNOWN_RULES_LINE;
   if (tier === "non_refundable") return "The room price isn't refunded if you cancel.";
   const hours = policyRules(version).freeCancellationHours[tier];
   return `Free cancellation until ${formatCancellationWindow(hours)} before check-in. After that, the room price isn't refunded.`;
@@ -92,6 +96,14 @@ export function keepsUnstayedTax(nights: Pick<NightValue, "date" | "unstayedTaxC
   return nights.some((n) => (n.unstayedTaxCents ?? 0) > 0);
 }
 
+const UNKNOWN_LINES: RuleLines = {
+  earlyDeparture: UNKNOWN_RULES_LINE,
+  earlyDepartureHost: UNKNOWN_RULES_LINE,
+  touristTax: UNKNOWN_RULES_LINE,
+  noShow: UNKNOWN_RULES_LINE,
+  noShowHost: UNKNOWN_RULES_LINE,
+};
+
 /** Each version's rules in words, next to its row in policy-rules.ts. */
 const RULE_LINES: Readonly<Record<PolicyVersion, (townTaxes: boolean) => RuleLines>> = {
   "annex-b-2026-10-30-rev2": () => REV3_LINES,
@@ -111,7 +123,7 @@ const RULE_LINES: Readonly<Record<PolicyVersion, (townTaxes: boolean) => RuleLin
  */
 export function policyRuleLines(version: string | null, o: UnstayedNightsTax = {}): RuleLines {
   const known = policyVersionOf(version);
-  if (!known) throw new UnknownPolicyVersionError(version ?? "");
+  if (!known) return UNKNOWN_LINES;
   return RULE_LINES[known](o.taxesUnstayedNights === true);
 }
 
@@ -157,6 +169,7 @@ export function formatDeadline(d: Date, timeZone: string): string {
  * already passed at `now` are left out.
  */
 export function describePolicy(s: PolicySnapshot, timeZone: string, now: Date, o: UnstayedNightsTax = {}): string[] {
+  if (!knowsPolicyVersion(s.policyVersion)) return [UNKNOWN_RULES_LINE];
   const lines: string[] = [];
   if (s.tier === "non_refundable") {
     lines.push("This rate is non-refundable.");
@@ -214,6 +227,7 @@ function staySteps(s: PolicySnapshot, o: UnstayedNightsTax): PolicyStep[] {
  * dates only, no amounts. A passed free-cancellation deadline drops that step.
  */
 export function describePolicySteps(s: PolicySnapshot, timeZone: string, now: Date, o: UnstayedNightsTax = {}): PolicyStep[] {
+  if (!knowsPolicyVersion(s.policyVersion)) return [{ kind: "after", title: "Cancellation", detail: UNKNOWN_RULES_LINE }];
   if (s.tier === "non_refundable") {
     return [
       {

@@ -231,7 +231,8 @@ export async function sendBookingConfirmed(bookingId: string, deps: SendDeps = {
   const rules = policyRuleLines(b.rooms[0]?.policy_version ?? null, {
     taxesUnstayedNights: b.rooms.some((r) => keepsUnstayedTax(r.nights)),
   });
-  const stayRules = [rules.earlyDeparture, ...(b.tourist_tax_cents > 0 ? [rules.touristTax] : []), rules.noShow];
+  // A Set: rules this release doesn't know are one and the same line.
+  const stayRules = [...new Set([rules.earlyDeparture, ...(b.tourist_tax_cents > 0 ? [rules.touristTax] : []), rules.noShow])];
   await deliverAll([
     async () =>
       deliver(

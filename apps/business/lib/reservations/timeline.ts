@@ -1,9 +1,11 @@
 import { formatCents } from "@openbookings/pricing/money";
 import {
   EARLY_DEPARTURE_HOST_LINE,
+  knowsPolicyVersion,
   localTimeToUtc,
   POLICY_VERSION,
   policyRules,
+  UNKNOWN_RULES_LINE,
   type CancellationTier,
 } from "@openbookings/pricing";
 import type { HostReservationRow } from "./shape";
@@ -68,10 +70,15 @@ function timeLeft(ms: number): string {
   return "under an hour";
 }
 
+/** Whether this release has the rules every room was booked under. */
+export const rulesKnown = (row: HostReservationRow) =>
+  row.rooms.every((r) => r.policy_version === undefined || knowsPolicyVersion(r.policy_version));
+
 /**
  * Annex B B.5.2 as it applies to this booking, by the rules it was made under.
  */
 function earlyDepartureDetail(row: HostReservationRow, nights: number): string {
+  if (!rulesKnown(row)) return UNKNOWN_RULES_LINE;
   const version = row.rooms.find((r) => r.check_in_at)?.policy_version;
   const { earlyDeparture } = policyRules(version === undefined ? POLICY_VERSION : version);
   if (earlyDeparture.kind === "hotel_decides") return EARLY_DEPARTURE_HOST_LINE;
@@ -102,7 +109,8 @@ export function buildHostTimeline(row: HostReservationRow, now: Date): HostTimel
 
   // Rooms that share a policy share a deadline.
   const groups = new Map<string, { tier: CancellationTier; deadline: number | null; rooms: string[] }>();
-  for (const r of active) {
+  const known = rulesKnown(row);
+  for (const r of known ? active : []) {
     const tier = r.cancellation_tier ?? "standard";
     const raw = tier === "non_refundable" || !r.full_refund_until ? null : Date.parse(r.full_refund_until);
     // A deadline already gone at booking never gave the guest a free window.
@@ -219,7 +227,7 @@ export function buildHostTimeline(row: HostReservationRow, now: Date): HostTimel
     return {
       tone: "fee",
       eyebrow: `Check-in in ${timeLeft(checkIn - t)}`,
-      sentence: `Check-in from ${when(checkIn, tz)}. If the guest cancels now, the room price isn't refunded.`,
+      sentence: `Check-in from ${when(checkIn, tz)}.${known ? " If the guest cancels now, the room price isn't refunded." : ""}`,
     };
   }
 }

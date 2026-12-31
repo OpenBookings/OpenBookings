@@ -1,4 +1,4 @@
-import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE, POLICY_VERSION, policyRuleLines } from "@openbookings/pricing";
+import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE, POLICY_VERSION, policyRuleLines, UNKNOWN_RULES_LINE } from "@openbookings/pricing";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { bookingReference } from "@openbookings/db/booking-reference";
@@ -97,6 +97,13 @@ describeWithDb("booking emails against Postgres", () => {
     const guestMail = sent.find((m) => m.to === guestEmail)!.html;
     expect(guestMail).toContain(policyRuleLines(null).noShow);
     expect(guestMail).not.toContain(NO_SHOW_LINE);
+  });
+
+  test("a confirmation under rules this release doesn't know says that once", async () => {
+    await db.query(`UPDATE reservations SET policy_version = 'annex-b-2099-rev9' WHERE booking_id = $1`, [bookingId]);
+    await sendBookingConfirmed(bookingId, deps());
+    const guestMail = sent.find((m) => m.to === guestEmail)!.html;
+    expect(guestMail.split(UNKNOWN_RULES_LINE)).toHaveLength(2);
   });
 
   test("the confirmation itemises the stay from what the booking stored", async () => {

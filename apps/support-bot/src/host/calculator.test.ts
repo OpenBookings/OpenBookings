@@ -143,6 +143,7 @@ test("what it doesn't calculate", () => {
   expect(run(fakeBooking({ actions: ["record_early_departure", "goodwill_refund"] }), { situation: "hotel_cancels" })).toEqual({ ok: false, error: "not_allowed" });
   expect(run(NINE_B(), { ...LEFT, whole_booking: false })).toEqual({ ok: false, error: "part_of_booking" });
   expect(run({ ...NINE_B(), rooms: [] }, LEFT)).toEqual({ ok: false, error: "no_terms" });
+  expect(run({ ...NINE_B(), rulesKnown: false }, LEFT)).toEqual({ ok: false, error: "no_terms" });
   expect(run(fakeBooking({ disputeLost: true }), LEFT)).toEqual({ ok: false, error: "dispute" });
   expect(run(fakeBooking({ status: "checked_in" }), { situation: "no_show" })).toEqual({ ok: false, error: "not_allowed" });
 });

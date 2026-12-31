@@ -1,5 +1,6 @@
 import {
   describePolicy,
+  knowsPolicyVersion,
   POLICY_VERSION,
   policyRuleLines,
   policyRules,
@@ -42,6 +43,14 @@ export function policyView(room: RoomPolicyFields, timeZone: string, confirmedAt
   const checkInAt = date(room.check_in_at);
   // A snapshot always has its version; without a snapshot the booking gets today's rules.
   const policyVersion = !checkInAt || room.policy_version === undefined ? POLICY_VERSION : room.policy_version;
+  const tier = TIER_LABELS[room.cancellation_tier];
+  if (!knowsPolicyVersion(policyVersion)) {
+    return {
+      tier,
+      unknown_rules: "The rules this booking was made under can't be read right now. Give no rule, deadline or amount for it, and call escalate_to_human.",
+      cancelled_at: room.cancelled_at,
+    };
+  }
   const olderRules = olderRulesNote(policyVersion);
   const o = { taxesUnstayedNights: room.keeps_unstayed_tax === true };
   const rules = policyRuleLines(policyVersion, o);
@@ -60,7 +69,7 @@ export function policyView(room: RoomPolicyFields, timeZone: string, confirmedAt
       )
     : null;
   return {
-    tier: TIER_LABELS[room.cancellation_tier],
+    tier,
     terms: tierSummary(room.cancellation_tier, policyVersion),
     deadlines,
     no_show: rules.noShow,

@@ -77,6 +77,7 @@ export function fakeBooking(
   return {
     booking: { status: i.status ?? "confirmed", departed_early_on: i.departed ?? null },
     rooms,
+    rulesKnown: true,
     actions: i.actions ?? ((i.status ?? "confirmed") === "confirmed" ? ["cancel", "mark_no_show", "goodwill_refund"] : ["goodwill_refund"]),
     // A refund made in Stripe counts as room price until staff split it.
     refunded: { ...refunded, roomPriceCents: refunded.roomPriceCents + inStripe },

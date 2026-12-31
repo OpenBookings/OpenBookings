@@ -12,6 +12,8 @@ import {
   TIER_LABELS,
   TIER_SUMMARIES,
   type PolicyStep,
+  tierSummary,
+  UNKNOWN_RULES_LINE,
 } from "./cancellation-copy";
 
 const TZ = "Europe/Amsterdam";
@@ -180,6 +182,17 @@ describe("describePolicySteps", () => {
       earlyStep,
       noShowStep,
     ]);
+  });
+});
+
+describe("rules this release doesn't know", () => {
+  test("every text says so, and none states a rule", () => {
+    const unknown = { ...snapshot("flex"), policyVersion: "annex-b-2099-rev9" };
+    expect(describePolicy(unknown, TZ, EARLY)).toEqual([UNKNOWN_RULES_LINE]);
+    expect(describePolicySteps(unknown, TZ, EARLY).map((s) => s.detail)).toEqual([UNKNOWN_RULES_LINE]);
+    expect(new Set(Object.values(policyRuleLines(unknown.policyVersion)))).toEqual(new Set([UNKNOWN_RULES_LINE]));
+    expect(tierSummary("flex", unknown.policyVersion)).toBe(UNKNOWN_RULES_LINE);
+    expect(tierSummary("non_refundable", unknown.policyVersion)).toBe(UNKNOWN_RULES_LINE);
   });
 });
 

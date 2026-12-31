@@ -43,6 +43,11 @@ describe("hostButtons", () => {
     expect(names(booking({ status: "pending", rooms: [{ check_in_at: null }] as never }), new Date())).toEqual([]);
   });
 
+  it("has nothing for a booking whose rules this release doesn't know", () => {
+    const rooms = [{ check_in_at: "2026-12-14T14:00:00Z", policy_version: "annex-b-2099-rev9" }] as never;
+    expect(names(booking({ rooms }), new Date("2026-12-16T12:00:00Z"))).toEqual([]);
+  });
+
   it("uses the names on the buttons", () => {
     const page = readFileSync(`${import.meta.dir}/../../../business/components/dashboard/host-booking-actions.tsx`, "utf8");
     for (const { button } of Object.values(HOST_BUTTONS)) expect(page).toContain(`"${button}"`);
