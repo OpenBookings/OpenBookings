@@ -100,11 +100,10 @@ function withTags(room: Room, result: unknown): unknown {
   if (r.bookings) r.bookings = (r.bookings as BookingView[]).map(tagged);
   if (r.buttons_for_host) r.buttons_for_host = tagged(r as BookingView).buttons_for_host;
   if (r.lines) {
-    const facts = factsOf(room);
-    r.lines = (r.lines as FactLine[]).map((l) => {
-      const f = facts.find((x) => x.of.booking === r.booking_reference && x.of.lines.some((y) => y.text === l.text) && x.text.endsWith(l.text));
-      return { put: f && factTag(f.n), says: l.text };
-    });
+    // By calculation, not by line: two refunds can have a line in common.
+    const of = room.facts.find((f) => f.booking === r.booking_reference && JSON.stringify(f.lines) === JSON.stringify(r.lines));
+    const facts = factsOf(room).filter((f) => f.of === of);
+    r.lines = (r.lines as FactLine[]).map((l, i) => ({ put: facts[i] && factTag(facts[i].n), says: l.text }));
   }
   if (r.passages) {
     r.passages = (r.passages as RoomText[]).map(({ url: _url, ...p }) => ({

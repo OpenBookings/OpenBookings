@@ -11,7 +11,7 @@ import { checkReply } from "./checks";
 import { numbersIn } from "./numbers";
 import { place } from "./place";
 import { READ_PROMPT, type Question, type Reading } from "./reading";
-import { fillRoom, type Room } from "./room";
+import { fillRoom, lookUpInto, type Room } from "./room";
 import { CHECK_PROMPT, type Verdict } from "./second-reader";
 
 const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" }).host;
@@ -406,6 +406,22 @@ test("what Roy looks up himself joins the room, and he gets it with placeholders
   expect(t.seen.write[1]).toContain('"put":"[[fact:5]]"');
   expect(out.kind === "reply" && out.text).toContain("refund €35.40 for the night not stayed");
   expect(out.toolLog.map((l) => l.name)).toEqual(["get_booking", "get_payment_status", "calculate", "calculate"]);
+});
+
+test("two refunds with a line in common each keep their own placeholders", async () => {
+  const room = await roomFor([early]);
+  const c: BehaviourCase = { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] };
+  const execute = lookUpInto(room, (n, a) => evalProfile(knowledge, c).executeTool(n, a, "en"));
+  const refund = async (refund_tourist_tax: boolean) => {
+    const e = await execute("calculate", { booking_reference: NINE_B, situation: "refund_amount", room_price: "100", refund_tourist_tax, whole_booking: true });
+    return (e as unknown as { result: { lines: { put: string; says: string }[] } }).result.lines;
+  };
+  const [without, withTax] = [await refund(false), await refund(true)];
+  const shared = withTax.find((l) => without.some((w) => w.says === l.says))!;
+  expect(shared).toBeDefined();
+  const { text } = place(`With the tax:\n${shared.put}`, room, "");
+  for (const l of withTax) expect(text).toContain(l.says);
+  expect(without.map((l) => l.put)).not.toContain(shared.put);
 });
 
 describe("time", () => {
