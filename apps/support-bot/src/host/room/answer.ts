@@ -3,8 +3,8 @@ import { AgentLoopError, runTurn, type AgentOutcome, type AgentProfile, type Cha
 import type { HandoffLanguage } from "../../handoff-message";
 import { helpContentsNote, SUPPORT_TEAM_MARKER } from "../prompt";
 import { checkReply, type Finding, type ReplyCheck } from "./checks";
-import { fixedLines, lineLanguage } from "./fixed-lines";
-import { place, requiredFacts } from "./place";
+import { lineLanguage } from "./fixed-lines";
+import { place } from "./place";
 import { askForm, countUsage, readingSchema, readMessages, royCooldowns, type HostModel, type QuestionKind } from "./reading";
 import { fillRoom, lookUpInto, renderRoom, type Room } from "./room";
 import { checkMessages, findingsOf, readAgain, type Verdict } from "./second-reader";
@@ -163,18 +163,14 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     try {
       written = await write(room);
     } catch (err) {
-      // No model can write now. What was read before still counts, and so do the lines.
       if (!(err instanceof AgentLoopError)) throw err;
       onError(err.cause);
       Object.assign(s.usage, { model: err.usage.model, modelRef: err.usage.modelRef });
-      return linesFirst(room, { reason: "The assistant could not answer (the language model failed or timed out).", code: "unavailable" }, await readLines(room));
+      return plan.handOff("The assistant could not answer (the language model failed or timed out).", "unavailable");
     }
-    if (written.kind === "escalate" && (written.code === "dispute" || written.code === "lookup_failed")) {
-      return { kind: "escalate", reason: written.reason, code: written.code, ...(plan.fixed && { reply: plan.fixed }) };
-    }
-    if (written.kind === "escalate" && !written.reply) {
-      // He hands off: what code calculated is still worth having, once it is read.
-      return linesFirst(room, { reason: written.reason, code: written.code }, await readLines(room));
+    // Without a text by Roy the calculated lines go in the note, not to the host.
+    if (written.kind === "escalate" && (written.code === "dispute" || written.code === "lookup_failed" || !written.reply?.trim())) {
+      return plan.handOff(written.reason, written.code);
     }
     const draft = (written.kind === "reply" ? written.text : written.reply) ?? "";
 
@@ -246,42 +242,10 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     return planOf(room).handOff("A colleague told the host something else than the calculation or the rules say.", "check_amount");
   }
 
-  /**
-   * The calculated lines on their own, once the room is known to fit. Null when they can't go out.
-   * `whole`: they would be the whole answer, so they are read as one, without a person taking the rest.
-   */
-  async function readLines(room: Room, whole: { answersAll?: boolean } | null = null): Promise<string | null> {
-    const lines = requiredFacts(room, [], said);
-    if (lines.length === 0) return null;
-    const bookings = [...new Set(lines.map((l) => l.of.booking))].join(", ");
-    const text = `${fixedLines(room.language).opening(bookings)}\n\n${lines.map((l) => `- ${l.text}`).join("\n")}`;
-    if (s.roomConfirmed && !whole) return text;
-    const v = await read(room, text, whole ? null : HANDED_OFF);
-    // The room was found to fit before: without a new verdict the lines can still go before a hand-off.
-    if (!v && s.roomConfirmed) return text;
-    if (!v?.room_fits || !v.supported || (colleague && !v.agrees_with_colleague)) return null;
-    s.roomConfirmed = true;
-    if (whole) whole.answersAll = v.all_answered;
-    return text;
-  }
-
-  /** A hand-off, after the calculated lines when those may go out. */
-  function linesFirst(room: Room, why: { reason: string; code: HandoffCode }, text: string | null): Decision {
-    const plan = planOf(room);
-    const reply = join(plan.fixed, text ?? "");
-    return { kind: "escalate", ...why, ...(reply && { reply }) };
-  }
-
   /** Out of tries or time. */
-  async function giveUp(room: Room): Promise<Decision> {
-    const plan = planOf(room);
-    const [only] = plan.open;
-    const alone = plan.open.length === 1 && only!.kind === "booking_money" && (only!.situation ?? "none") !== "none" && !plan.after;
-    const whole: { answersAll?: boolean } | null = alone ? {} : null;
-    const text = await readLines(room, whole);
-    if (text && whole?.answersAll) return plan.send(text);
+  function giveUp(room: Room): Decision {
     const figure = s.rejectedBy.some((c) => c === "number" || c === "own_sum");
-    return linesFirst(room, { reason: "The assistant's answers didn't pass the checks.", code: figure ? "check_amount" : "cant_answer" }, text);
+    return planOf(room).handOff("The assistant's answers didn't pass the checks.", figure ? "check_amount" : "cant_answer");
   }
 }
 

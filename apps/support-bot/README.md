@@ -62,10 +62,9 @@ source, and an offer to do something for the host. What is left goes to a second
 (`second-reader.ts`): does the room fit the question, does the room support every
 sentence, is every question answered, does it go against a colleague? A rejected reply
 goes back to Roy with the reason, at most twice; a room about something else is read
-again once. After that the calculated lines go out as code wrote them if the reader
-confirmed the room, and otherwise nothing does: a person gets the ticket, with the
-question, the calculation, the texts and the rejected answer in the note. Without a
-verdict nothing goes out either. A model call may take 12 seconds, no try starts after
+again once. After that nothing goes out: a person gets the ticket, with the question,
+the booking, the calculation and the rejected answer in the note. The same goes when no
+model can write, or when there is no verdict. A model call may take 12 seconds, no try starts after
 25, and at 45 a person takes over. `support_bot_turns` keeps the kinds of question, the
 number of tries and the checks that rejected one, as codes.
 
