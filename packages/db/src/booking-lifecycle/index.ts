@@ -290,7 +290,7 @@ export async function loadBookingState(
           confirmedAt: booking.confirmed_at ?? (r.check_in_at as Date),
           checkInAt: r.check_in_at as Date,
           fullRefundUntil: r.full_refund_until,
-          policyVersion: r.policy_version ?? "",
+          policyVersion: r.policy_version,
         },
         nights: r.nights,
         cancelledAt: r.cancelled_at,

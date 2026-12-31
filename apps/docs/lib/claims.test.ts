@@ -291,7 +291,7 @@ describe("early departure and no-shows (calculateRefund, earlyDepartureRange)", 
     expect(details).toContain("It is off unless you turn it on.");
   });
 
-  test("bookings made under the old rules keep the old number of nights (isLegacyPolicy)", () => {
+  test("bookings made under the old rules keep the old number of nights (policyRules)", () => {
     expect(cancellations()).toContain(
       `For bookings made before 18 December 2026, a guest who leaves early pays for the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} unused nights`,
     );

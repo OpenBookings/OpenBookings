@@ -121,7 +121,7 @@ export type HostReservationRow = {
 
 /** The version a room was booked under: a snapshot without one predates versions. */
 const policyVersionOf = (r: HostReservationRow["rooms"][number]) =>
-  r.policy_version === undefined ? POLICY_VERSION : (r.policy_version ?? "");
+  r.policy_version === undefined ? POLICY_VERSION : r.policy_version;
 
 type HostReservationRoom = {
   reservationId: string;

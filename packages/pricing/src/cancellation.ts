@@ -11,9 +11,8 @@
  * taxes nights paid for but not stayed (`unstayedTaxCents`): then it is kept
  * for a night whose room price is kept.
  *
- * Bookings made under rev. 3 (and before) keep the rules they were made under
- * (`isLegacyPolicy`): a no-show gets nothing back, tourist tax included, and
- * leaving early keeps the next 7 unused nights.
+ * A booking keeps the rules it was made under: each version's are a row in
+ * policy-rules.ts, and nothing here compares versions.
  *
  * This is the only place a refund amount is worked out. It reads a policy
  * snapshot taken when the room was booked, never the property's current tier,
@@ -24,21 +23,8 @@
  * the guest's favour.
  */
 
+import { POLICY_VERSION, policyRules } from "./policy-rules";
 import { touristTaxByNight, unstayedTouristTaxByNight, type TouristTaxRule } from "./tourist-tax";
-
-export const POLICY_VERSION = "annex-b-2026-12-18-rev4";
-
-/** Versions before rev. 4 (Host Agreement 1.10). "" = a snapshot without a version. */
-const LEGACY_POLICY_VERSIONS: ReadonlySet<string> = new Set(["", "annex-b-2026-10-30-rev2", "annex-b-2026-10-30-rev3"]);
-
-/**
- * Whether a booking was made under Annex B rev. 3 or before, and keeps those
- * rules: a no-show keeps the tourist tax, and leaving early keeps the next
- * `LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS` unused nights.
- */
-export function isLegacyPolicy(policyVersion: string): boolean {
-  return LEGACY_POLICY_VERSIONS.has(policyVersion);
-}
 
 /** What a property picks. Non-refundable is a type of rate, not a property setting. */
 export type PropertyCancellationTier = "flex" | "standard";
@@ -64,7 +50,8 @@ export interface PolicySnapshot {
   checkInAt: Date;
   /** The cancellation deadline: free cancellation up to and including this instant. Null = Non-refundable. */
   fullRefundUntil: Date | null;
-  policyVersion: string;
+  /** As stored: null = made under rev. 2, before versions were kept. */
+  policyVersion: string | null;
 }
 
 export type RefundEvent =
@@ -74,7 +61,7 @@ export type RefundEvent =
       lastNightStayed: string;
       /**
        * How much of the unused nights' room price the hotel refunds, in cents.
-       * Left out = the least the booking's rules allow (nothing under rev. 4).
+       * Left out = the least the booking's rules allow (nothing where the hotel decides).
        * Kept within `earlyDepartureRange`.
        */
       roomRefundCents?: number;
@@ -107,14 +94,8 @@ export interface RefundResult {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/**
- * Annex B B.2: how long before check-in a refundable booking can still be
- * cancelled for free, per tier. Copy, docs and legal tests read it from here.
- */
-export const FREE_CANCELLATION_HOURS: Readonly<Record<PropertyCancellationTier, number>> = {
-  flex: 24,
-  standard: 7 * 24,
-};
+/** Annex B B.2 as it is now. Copy, docs and legal tests read it from here; a booking's own is in its `policyRules`. */
+export const FREE_CANCELLATION_HOURS = policyRules(POLICY_VERSION).freeCancellationHours;
 
 /**
  * Host Agreement 5.1: how long the host has to fix a problem, or offer an equal
@@ -206,20 +187,24 @@ export function buildPolicySnapshot(i: {
   checkInTime: string | null;
   arrivalDate: string;
   confirmedAt: Date;
+  /** The rules the guest was shown. Left out = the current ones. Throws on one this release doesn't have. */
+  policyVersion?: string;
 }): PolicySnapshot {
+  const policyVersion = i.policyVersion ?? POLICY_VERSION;
+  const { freeCancellationHours } = policyRules(policyVersion);
   const checkInAt = localTimeToUtc(i.arrivalDate, i.checkInTime || DEFAULT_CHECK_IN_TIME, i.timeZone);
   const checkIn = checkInAt.getTime();
   const before = (ms: number) => new Date(checkIn - ms);
 
   const fullRefundUntil =
-    i.tier === "non_refundable" ? null : before(FREE_CANCELLATION_HOURS[i.tier] * HOUR);
+    i.tier === "non_refundable" ? null : before(freeCancellationHours[i.tier] * HOUR);
 
   return {
     tier: i.tier,
     confirmedAt: i.confirmedAt,
     checkInAt,
     fullRefundUntil,
-    policyVersion: POLICY_VERSION,
+    policyVersion,
   };
 }
 
@@ -228,21 +213,14 @@ export function buildPolicySnapshot(i: {
 /** Round a refund up to the cent; the epsilon keeps float noise from adding one. */
 const ceilCents = (cents: number) => Math.max(0, Math.ceil(cents - 1e-6));
 
-/**
- * Annex B rev. 3 B.5.2, for bookings made under it: whatever the tier, the
- * next 7 unused nights were kept, any after that refunded. Rev. 4 lets the
- * hotel decide.
- */
-export const LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS = 7;
-
 /** The nights after `lastNightStayed`. */
 const unusedNights = (nights: NightValue[], lastNightStayed: string) => nights.filter((n) => n.date > lastNightStayed);
 
 /**
  * How much of the unused nights' room price a hotel may refund when the guest
  * leaves after `lastNightStayed`, in cents: from what the booking's rules
- * require (nothing under rev. 4; the nights after the next 7 under rev. 3) up
- * to the room price of every unused night.
+ * require (nothing where the hotel decides, else the nights after the ones it
+ * keeps) up to the room price of every unused night.
  */
 export function earlyDepartureRange(
   s: Pick<PolicySnapshot, "policyVersion">,
@@ -251,9 +229,11 @@ export function earlyDepartureRange(
 ): { minCents: number; maxCents: number } {
   const unused = unusedNights(nights, lastNightStayed);
   const maxCents = unused.reduce((sum, n) => sum + n.priceCents, 0);
-  const minCents = isLegacyPolicy(s.policyVersion)
-    ? unused.slice(LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS).reduce((sum, n) => sum + n.priceCents, 0)
-    : 0;
+  const { earlyDeparture } = policyRules(s.policyVersion);
+  const minCents =
+    earlyDeparture.kind === "nights_kept"
+      ? unused.slice(earlyDeparture.nights).reduce((sum, n) => sum + n.priceCents, 0)
+      : 0;
   return { minCents, maxCents };
 }
 
@@ -282,7 +262,7 @@ function amounts(accommodationCents: number, touristTaxCents: number): Amounts {
 export function calculateRefund(s: PolicySnapshot, nights: NightValue[], e: RefundEvent): RefundResult {
   const paidAccommodation = nights.reduce((sum, n) => sum + n.priceCents, 0);
   const paidTax = nights.reduce((sum, n) => sum + n.touristTaxCents, 0);
-  const legacy = isLegacyPolicy(s.policyVersion);
+  const rules = policyRules(s.policyVersion);
 
   let rule: RefundRule;
   let covered: NightValue[];
@@ -303,7 +283,7 @@ export function calculateRefund(s: PolicySnapshot, nights: NightValue[], e: Refu
       rule = "no_show";
       covered = nights;
       shares = nights.map(() => 0);
-      taxFollowsRoom = true;
+      taxFollowsRoom = rules.townTaxKept;
       break;
     case "guest_cancellation": {
       const free = s.fullRefundUntil !== null && e.at.getTime() <= s.fullRefundUntil.getTime();
@@ -320,8 +300,7 @@ export function calculateRefund(s: PolicySnapshot, nights: NightValue[], e: Refu
       const { minCents, maxCents } = earlyDepartureRange(s, nights, e.lastNightStayed);
       const chosen = Number.isFinite(e.roomRefundCents) ? Math.round(e.roomRefundCents as number) : minCents;
       shares = sharesFromTheEnd(covered, Math.min(Math.max(chosen, minCents), maxCents));
-      // Rev. 3 refunded every unused night's tax.
-      taxFollowsRoom = !legacy;
+      taxFollowsRoom = rules.townTaxKept;
       break;
     }
   }
@@ -330,8 +309,7 @@ export function calculateRefund(s: PolicySnapshot, nights: NightValue[], e: Refu
   const accommodationCents = Math.min(ceilCents(exactAccommodation), paidAccommodation);
 
   let taxCents: number;
-  if (e.kind === "no_show" && legacy) {
-    // Rev. 3: a no-show got nothing back, tourist tax included.
+  if (e.kind === "no_show" && rules.noShowTax === "kept") {
     taxCents = 0;
   } else {
     // A night's tax goes back, except the part the town charges on a night not

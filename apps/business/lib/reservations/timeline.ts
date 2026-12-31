@@ -1,9 +1,9 @@
 import { formatCents } from "@openbookings/pricing/money";
 import {
   EARLY_DEPARTURE_HOST_LINE,
-  isLegacyPolicy,
-  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   localTimeToUtc,
+  POLICY_VERSION,
+  policyRules,
   type CancellationTier,
 } from "@openbookings/pricing";
 import type { HostReservationRow } from "./shape";
@@ -69,15 +69,14 @@ function timeLeft(ms: number): string {
 }
 
 /**
- * Annex B B.5.2 as it applies to this booking. Since rev. 4 the hotel decides;
- * a booking made under rev. 3 keeps the next 7 unused nights.
+ * Annex B B.5.2 as it applies to this booking, by the rules it was made under.
  */
 function earlyDepartureDetail(row: HostReservationRow, nights: number): string {
   const version = row.rooms.find((r) => r.check_in_at)?.policy_version;
-  const legacy = version !== undefined && isLegacyPolicy(version ?? "");
-  if (!legacy) return EARLY_DEPARTURE_HOST_LINE;
-  return nights > LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS
-    ? `If the guest leaves early, the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`
+  const { earlyDeparture } = policyRules(version === undefined ? POLICY_VERSION : version);
+  if (earlyDeparture.kind === "hotel_decides") return EARLY_DEPARTURE_HOST_LINE;
+  return nights > earlyDeparture.nights
+    ? `If the guest leaves early, the next ${earlyDeparture.nights} nights are still charged.`
     : "If the guest leaves early, the remaining nights are still charged.";
 }
 

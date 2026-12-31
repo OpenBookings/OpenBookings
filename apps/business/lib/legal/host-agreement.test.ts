@@ -180,7 +180,7 @@ describe("Host Agreement 1.12 states what the code does", () => {
     expect(body).toContain("The Host warrants that each of its rules says this only where the municipality's rules require it");
   });
 
-  test("B.5.3A: bookings made under the old rules keep them (isLegacyPolicy)", () => {
+  test("B.5.3A: bookings made under the old rules keep them (policyRules)", () => {
     expect(body).toContain("**B.5.3A Bookings made before 18 December 2026.**");
     expect(body).toContain(`the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} Unused Nights are not refunded and any further Unused Nights are refunded in full`);
     expect(body).toContain("after a no-show, no amount is refunded, including Tourist Tax.");

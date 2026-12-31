@@ -1,4 +1,4 @@
-import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE } from "@openbookings/pricing";
+import { EARLY_DEPARTURE_LINE, NO_SHOW_LINE, POLICY_VERSION, policyRuleLines } from "@openbookings/pricing";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
 import { bookingReference } from "@openbookings/db/booking-reference";
@@ -60,6 +60,8 @@ describeWithDb("booking emails against Postgres", () => {
       bookingId,
       JSON.stringify([{ label: "€1.50 per person per night", amountCents: 600, effectiveFrom: "2026-01-01" }]),
     ]);
+    // As convertIntentToBooking stores it, in the transaction that makes the booking.
+    await db.query(`UPDATE reservations SET policy_version = $2 WHERE booking_id = $1`, [bookingId, POLICY_VERSION]);
     await db.query(
       `UPDATE bookings SET rooms_total_cents = 40000, tourist_tax_cents = 1200, total_cents = 41200, commission_cents = 1800 WHERE id = $1`,
       [bookingId],
@@ -87,6 +89,14 @@ describeWithDb("booking emails against Postgres", () => {
     // What leaving early and a no-show cost, kept with the confirmation (CRD art. 8(7)).
     expect(guestMail.html).toContain(EARLY_DEPARTURE_LINE);
     expect(guestMail.html).toContain(NO_SHOW_LINE);
+  });
+
+  test("the confirmation states the rules the booking was made under; without a version, rev. 2", async () => {
+    await db.query(`UPDATE reservations SET policy_version = NULL WHERE booking_id = $1`, [bookingId]);
+    await sendBookingConfirmed(bookingId, deps());
+    const guestMail = sent.find((m) => m.to === guestEmail)!.html;
+    expect(guestMail).toContain(policyRuleLines(null).noShow);
+    expect(guestMail).not.toContain(NO_SHOW_LINE);
   });
 
   test("the confirmation itemises the stay from what the booking stored", async () => {

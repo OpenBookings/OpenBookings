@@ -3,14 +3,19 @@
  * calculator so the sentences and the maths can't drift apart.
  */
 import {
-  FREE_CANCELLATION_HOURS,
-  isLegacyPolicy,
-  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   NON_REFUNDABLE_RECOMMENDED_DISCOUNT_PERCENT,
   type CancellationTier,
   type NightValue,
   type PolicySnapshot,
 } from "./cancellation";
+import {
+  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
+  POLICY_VERSION,
+  policyRules,
+  policyVersionOf,
+  UnknownPolicyVersionError,
+  type PolicyVersion,
+} from "./policy-rules";
 
 /** A free-cancellation window in words: 24 → "24 hours", 168 → "7 days". */
 export function formatCancellationWindow(hours: number): string {
@@ -24,10 +29,18 @@ export const TIER_LABELS: Record<CancellationTier, string> = {
   non_refundable: "Non-refundable",
 };
 
+/** A tier in one line, in the words of a booking's rules. */
+export function tierSummary(tier: CancellationTier, version: string | null): string {
+  if (tier === "non_refundable") return "The room price isn't refunded if you cancel.";
+  const hours = policyRules(version).freeCancellationHours[tier];
+  return `Free cancellation until ${formatCancellationWindow(hours)} before check-in. After that, the room price isn't refunded.`;
+}
+
+/** The tiers as they are now; for a booking, `tierSummary`. */
 export const TIER_SUMMARIES: Record<CancellationTier, string> = {
-  flex: `Free cancellation until ${formatCancellationWindow(FREE_CANCELLATION_HOURS.flex)} before check-in. After that, the room price isn't refunded.`,
-  standard: `Free cancellation until ${formatCancellationWindow(FREE_CANCELLATION_HOURS.standard)} before check-in. After that, the room price isn't refunded.`,
-  non_refundable: "The room price isn't refunded if you cancel.",
+  flex: tierSummary("flex", POLICY_VERSION),
+  standard: tierSummary("standard", POLICY_VERSION),
+  non_refundable: tierSummary("non_refundable", POLICY_VERSION),
 };
 
 /** Annex B B.5.2: the hotel decides what to refund of the nights not stayed. */
@@ -60,8 +73,10 @@ export const NO_SHOW_KEPT_LINE = "If you don't show up, the room price isn't ref
 export const NO_SHOW_HOST_KEPT_LINE =
   "The room price isn't refunded, and neither is tourist tax your town charges on nights paid for but not stayed.";
 
+type RuleLines = Record<"earlyDeparture" | "earlyDepartureHost" | "touristTax" | "noShow" | "noShowHost", string>;
+
 /** The rules' words for a booking made under Annex B rev. 3 (before 18 Dec 2026). */
-const REV3_LINES = {
+const REV3_LINES: RuleLines = {
   earlyDeparture: `If you leave early, the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are charged and any nights after that are refunded.`,
   earlyDepartureHost: `If the guest leaves early, the next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`,
   touristTax: "Tourist tax is refunded for nights you don't stay, unless you don't show up.",
@@ -77,24 +92,29 @@ export function keepsUnstayedTax(nights: Pick<NightValue, "date" | "unstayedTaxC
   return nights.some((n) => (n.unstayedTaxCents ?? 0) > 0);
 }
 
+/** Each version's rules in words, next to its row in policy-rules.ts. */
+const RULE_LINES: Readonly<Record<PolicyVersion, (townTaxes: boolean) => RuleLines>> = {
+  "annex-b-2026-10-30-rev2": () => REV3_LINES,
+  "annex-b-2026-10-30-rev3": () => REV3_LINES,
+  "annex-b-2026-12-18-rev4": (townTaxes) => ({
+    earlyDeparture: EARLY_DEPARTURE_LINE,
+    earlyDepartureHost: EARLY_DEPARTURE_HOST_LINE,
+    touristTax: townTaxes ? TOURIST_TAX_KEPT_LINE : TOURIST_TAX_LINE,
+    noShow: townTaxes ? NO_SHOW_KEPT_LINE : NO_SHOW_LINE,
+    noShowHost: townTaxes ? NO_SHOW_HOST_KEPT_LINE : NO_SHOW_HOST_LINE,
+  }),
+};
+
 /**
  * What happens if the guest leaves early or doesn't show up, and to the
  * tourist tax, in the words of the rules the booking was made under.
  */
-export function policyRuleLines(
-  policyVersion: string,
-  o: UnstayedNightsTax = {},
-): { earlyDeparture: string; earlyDepartureHost: string; touristTax: string; noShow: string; noShowHost: string } {
-  if (isLegacyPolicy(policyVersion)) return REV3_LINES;
-  const kept = o.taxesUnstayedNights === true;
-  return {
-    earlyDeparture: EARLY_DEPARTURE_LINE,
-    earlyDepartureHost: EARLY_DEPARTURE_HOST_LINE,
-    touristTax: kept ? TOURIST_TAX_KEPT_LINE : TOURIST_TAX_LINE,
-    noShow: kept ? NO_SHOW_KEPT_LINE : NO_SHOW_LINE,
-    noShowHost: kept ? NO_SHOW_HOST_KEPT_LINE : NO_SHOW_HOST_LINE,
-  };
+export function policyRuleLines(version: string | null, o: UnstayedNightsTax = {}): RuleLines {
+  const known = policyVersionOf(version);
+  if (!known) throw new UnknownPolicyVersionError(version ?? "");
+  return RULE_LINES[known](o.taxesUnstayedNights === true);
 }
+
 export const REFUND_TIMING_LINE =
   "Refunds usually show on your statement within 5 to 10 business days, depending on your bank.";
 
@@ -165,14 +185,14 @@ export type PolicyStep = {
 
 /** Leaving early and not showing up, as the last two steps (Annex B B.5.1–B.5.3). */
 function staySteps(s: PolicySnapshot, o: UnstayedNightsTax): PolicyStep[] {
-  const legacy = isLegacyPolicy(s.policyVersion);
-  const kept = !legacy && o.taxesUnstayedNights === true;
+  const { earlyDeparture, noShowTax, townTaxKept } = policyRules(s.policyVersion);
+  const kept = townTaxKept && o.taxesUnstayedNights === true;
   return [
     {
       kind: "early_departure",
       title: "If you leave early",
-      detail: legacy
-        ? `The next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are charged and any nights after that are refunded.`
+      detail: earlyDeparture.kind === "nights_kept"
+        ? `The next ${earlyDeparture.nights} nights are charged and any nights after that are refunded.`
         : kept
           ? "The hotel decides whether to refund the nights you don't stay. Tourist tax the town charges on nights not stayed is refunded only for nights it refunds."
           : "The hotel decides whether to refund the nights you don't stay. Tourist tax for them is refunded.",
@@ -180,7 +200,7 @@ function staySteps(s: PolicySnapshot, o: UnstayedNightsTax): PolicyStep[] {
     {
       kind: "no_show",
       title: "If you don't show up",
-      detail: legacy
+      detail: noShowTax === "kept"
         ? "The hotel keeps the full amount."
         : kept
           ? "The hotel keeps the room price, and tourist tax the town charges on nights not stayed."
