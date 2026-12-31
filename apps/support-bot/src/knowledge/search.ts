@@ -124,6 +124,14 @@ export class KnowledgeIndex {
     return this.contentsText;
   }
 
+  /** The passages of sections named as in contents(): "Page › Section", or a page for all of it. Sections named in full come first. */
+  sections(titles: string[]): KnowledgeChunk[] {
+    const plain = (s: string) => tokenize(s).join(" ");
+    const wanted = new Set(titles.map(plain).filter(Boolean));
+    const named = this.chunks.filter((c) => wanted.has(plain(c.title)));
+    return [...new Set([...named, ...this.chunks.filter((c) => wanted.has(plain(c.title.split(" › ")[0]!)))])];
+  }
+
   /**
    * The best passages for `query`. A passage must contain at least two of the
    * query's distinct words (one, for a one-word query): a single shared word

@@ -29,10 +29,14 @@ export type SearchHelpResult =
     }
   | { found: false; note: string };
 
-/** What the search_help tool hands the model. */
-export function searchHelp(index: KnowledgeIndex, query: string): SearchHelpResult {
-  const hits = index.search(query);
-  if (hits.length === 0) {
+/** A page named whole must not fill the prompt. */
+const MAX_SECTION_PASSAGES = 4;
+
+/** What the search_help tool hands the model. `sections`: the ones to give whatever the search finds. */
+export function searchHelp(index: KnowledgeIndex, query: string, sections: string[] = []): SearchHelpResult {
+  const found = index.search(query).map((h) => h.chunk);
+  const chunks = [...new Set([...index.sections(sections).slice(0, MAX_SECTION_PASSAGES), ...found])];
+  if (chunks.length === 0) {
     return {
       found: false,
       note: "Nothing matched this query. If you haven't yet, search once or twice more with other words (fewer words, or the terms the docs use) before deciding the docs don't cover it. Do not answer from general knowledge. If nothing matches after that and it is about OpenBookings, say you don't have that information and offer to bring in a person; if it is not about OpenBookings, say it is outside what you can help with here.",
@@ -40,7 +44,7 @@ export function searchHelp(index: KnowledgeIndex, query: string): SearchHelpResu
   }
   return {
     found: true,
-    passages: hits.map(({ chunk }) => ({
+    passages: chunks.map((chunk) => ({
       source: chunk.source,
       title: chunk.title,
       url: chunk.url,

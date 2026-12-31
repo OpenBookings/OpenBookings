@@ -16,7 +16,9 @@ export type SupportBotOutcome =
   | "rate_limited"
   | "over_budget"
   | "disabled"
-  | "taken_over";
+  | "taken_over"
+  /** The host wrote again before it was sent: that message's turn answers both (0083). */
+  | "superseded";
 
 /** Record that the bot took a message on. A repeated event id is a no-op. */
 export async function recordSupportBotTurn(t: {

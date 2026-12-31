@@ -113,7 +113,7 @@ export function calculationView(b: HostBooking, state: CalculatorState, args: Ca
   return {
     found: true,
     booking_reference: bookingReference(b.booking_id),
-    ...(result.ok ? { lines: result.lines.map((l) => l.text) } : { note: NO_CALCULATION[result.error] }),
+    ...(result.ok ? { lines: result.lines } : { why: result.error, note: NO_CALCULATION[result.error] }),
     buttons_for_host: hostButtons(b, now),
   };
 }
@@ -129,6 +129,10 @@ const getBookingArgs = z.object({
     .refine((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toJSON()?.slice(0, 10) === d, "Must be a real date, YYYY-MM-DD")
     .optional()
     .describe("A date of the stay (arrival, departure or in between) as YYYY-MM-DD, when the host gives no reference."),
+});
+
+const hostSearchArgs = searchHelpArgs.extend({
+  sections: z.array(z.string().max(200)).max(3).optional().describe('Up to three sections of the contents list to read, written as "Page › Section".'),
 });
 
 const bookingRefArgs = z.object({
@@ -205,8 +209,8 @@ export const HOST_TOOLS = {
   search_help: {
     description:
       "Search the OpenBookings Business help docs, the Host Agreement and the Privacy notice for hosts: how to use the app (rates, availability, rooms, bookings, reviews, users), getting paid and commission, disputes, limits, the host's contractual rights and duties, and what OpenBookings keeps about the people using the console. Call it for any question about how the app or OpenBookings works, before answering. Not for a specific booking: use the booking tools for that. Write the query in English.",
-    schema: searchHelpArgs,
-    execute: async (args: z.infer<typeof searchHelpArgs>) => searchHelp(getKnowledge().host, args.query),
+    schema: hostSearchArgs,
+    execute: async (args: z.infer<typeof hostSearchArgs>) => searchHelp(getKnowledge().host, args.query, args.sections),
   },
   point_to_stripe: {
     description:

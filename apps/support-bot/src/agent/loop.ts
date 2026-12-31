@@ -419,8 +419,9 @@ function sdkTools(schemas: ReturnType<typeof guestToolSchemas>): ToolSet {
  */
 export function modelChat<Ctx>(
   model: LanguageModel,
-  profile: AgentProfile<Ctx> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
-  opts: { cacheKey?: string } = {},
+  profile: Pick<AgentProfile<Ctx>, "toolSchemas"> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
+  /** `mustCall`: the answer is a tool call (a form to fill in), never text. */
+  opts: { cacheKey?: string; mustCall?: boolean } = {},
 ): ChatFn {
   const tools = sdkTools(profile.toolSchemas());
   return async (loopMessages) => {
@@ -430,7 +431,7 @@ export function modelChat<Ctx>(
       instructions: instructions.map((content) => ({ role: "system" as const, content })),
       messages,
       tools,
-      toolChoice: "auto",
+      toolChoice: opts.mustCall ? "required" : "auto",
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MODEL_RETRIES,
       abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
