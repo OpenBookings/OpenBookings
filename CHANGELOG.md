@@ -26,6 +26,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 - Addresses our email provider no longer delivers to (after a bounce or a spam complaint) are known to
   the apps through `/api/lettermint/webhook`, stored as hashes in `email_suppressions`. Both sign-in
   forms say so instead of "check your inbox", and the team page marks an invitation "Not delivered".
+- Support tickets show the team which booking or listing a host linked: in the hand-off note and in two new
+  Chatwoot attributes, `about` and `about_url` (with `ADMIN_APP_URL` set in the host dashboard and the support bot).
 - `self-host/`: a Docker Compose project that runs every app, with an optional Cloudflare Tunnel and the
   scheduled jobs. Images are built for ARM.
 - Self-hosting documentation, organised as tutorials, how-to guides, reference and explanation.
@@ -49,11 +51,14 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   before it is saved, and a price history shows who changed which price, with undo per save. Price
   changes are deleted after 2 years by the `host-retention` job (Privacy notice for hosts
   2026-12-20). Needs migration `0080`.
+- Support assistant: a slow model gets more time and a silent one less, as its answer is now streamed to
+  the bot; half an answer is never sent. The support panel shows what Roy is doing, such as "Checking the
+  payment…". When he can't answer, his calculated amounts go to the team and no longer to the host.
 - Support assistant: every answer Roy writes to a host is checked before it is sent. Code puts in the
   calculated lines, buttons and links and stops any other amount, date or link; a second model checks
   that the answer fits the question. A rejected answer is rewritten at most twice, then a person takes
-  over. New optional settings `ROY_MODELS` and `ROY_CHECK_MODELS`, both `AI_MODELS` when unset. Needs
-  migration 0084.
+  over. New optional settings `AI_HOST_MODELS` and `AI_HOST_CHECK_MODELS` (until 2026.53.14 `ROY_MODELS`
+  and `ROY_CHECK_MODELS`, which are no longer read), both `AI_MODELS` when unset. Needs migration 0084.
 - Support assistant: each host message is first read into a fixed form, and code looks up the bookings,
   calculations and help texts before Roy writes. Two messages in a row get one answer. Needs migration
   0083.

@@ -1,3 +1,5 @@
+import type { RoyStep } from "@openbookings/support/roy-step";
+
 /**
  * Every line that tells the host they're talking to an AI, in one place
  * (EU AI Act Article 50 transparency). Get the wording checked once and keep
@@ -31,12 +33,23 @@ export const AI_COPY = {
 /** Under the new ticket's message box when the assistant is switched off. */
 export const TEAM_ONLY_DISCLOSURE = "Our support team will reply here.";
 
+/** The status line under Roy's name for each step of a message. */
+export const ROY_STEP_STATUS: Record<RoyStep, string> = {
+  read: "Reading your message…",
+  booking: "Looking up the booking…",
+  payment: "Checking the payment…",
+  amounts: "Working out the amounts…",
+  help: "Searching the help docs…",
+  write: "Writing a reply…",
+  check: "Checking the answer…",
+};
+
 /** The status line under Roy's name: what he is doing right now. */
 export const ROY_STATUS = {
   ready: "Here to help",
   waiting: "Waiting for your message",
   searching: "Looking into it…",
-  composing: "Writing a reply…",
+  composing: ROY_STEP_STATUS.write,
   stalled: "Still working on it…",
   answered: "Answered",
   /** Under a person's name in the pill when nothing is waiting on them: what they are. */

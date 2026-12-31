@@ -26,6 +26,7 @@ import {
   setConversationStatus,
   supportFlags,
 } from "@openbookings/support";
+import { aboutLines, type TicketAbout } from "@openbookings/support/about";
 import { findCategory, SUPPORT_MESSAGE_MAX, type LinkedKind } from "../categories";
 import { assigneeName, mapChatwootMessage, type ChatMessage } from "../chat";
 import { attributePatch, safeReplayUrl, safeRoute } from "../safe-attributes";
@@ -103,12 +104,18 @@ export type CreateTicketInput = TicketDraftInput & { message: string };
 
 type TicketContext = {
   category: NonNullable<ReturnType<typeof findCategory>>;
-  linked: { type: LinkedKind; id: string; label: string; propertyId: string } | null;
+  linked: { type: LinkedKind; id: string; label: string; propertyId: string; about: string } | null;
   followUpOf: string | null;
   propertyId: string | null;
   /** Triage context for Chatwoot and the assistant, never asked of the host. No guest personal data. */
   attributes: SupportDraftAttributes;
 };
+
+/** A linked item as the support team sees it. The admin console has a page per booking, none per listing. */
+function aboutOf(type: LinkedKind, id: string, text: string): TicketAbout {
+  const admin = process.env.ADMIN_APP_URL?.trim().replace(/\/$/, "");
+  return { text, url: admin && type === "booking" ? `${admin}/bookings/${id}` : null };
+}
 
 /** Check what the ticket is about against the org, and build its Chatwoot attributes. */
 async function ticketContext(scope: SupportScope, input: TicketDraftInput): Promise<TicketContext> {
@@ -132,6 +139,10 @@ async function ticketContext(scope: SupportScope, input: TicketDraftInput): Prom
   if (linked) {
     attributes.linked_type = linked.type;
     attributes.linked_id = linked.id;
+    // The same for people: Chatwoot shows these under Conversation Information.
+    const about = aboutOf(linked.type, linked.id, linked.about);
+    attributes.about = about.text;
+    if (about.url) attributes.about_url = about.url;
   }
   if (followUpOf) attributes.follow_up_of = followUpOf;
   const route = safeRoute(input.route);
@@ -424,10 +435,13 @@ export async function resolveTicket(scope: SupportScope, ticketId: string): Prom
 export async function requestPerson(scope: SupportScope, ticketId: string, reason: "asked" | "not_answered"): Promise<void> {
   const access = await writableTicket(scope, ticketId);
   if (access.ticket.status !== "pending") return;
-  const note =
-    reason === "asked"
-      ? "**Hand-off from the support panel**\n\nThe host pressed “Talk to a person”."
-      : "**Hand-off from the support panel**\n\nThe host said the assistant's answer didn't help.";
+  const { linked } = access.ticket;
+  // Never costs the host their hand-off: without the hotel's name, the label says which item it is.
+  const found = linked && (await resolveLinked(scope, linked.type, linked.id).catch(() => null));
+  const note = [
+    ...aboutLines(linked && aboutOf(linked.type, linked.id, found?.about ?? linked.label)),
+    `**Why you have this:** ${reason === "asked" ? "The host pressed “Talk to a person”." : "The host said the assistant's answer didn't help."}`,
+  ].join("\n");
   await handOffToHuman(access.conversationId, note, reason === "asked" ? "asked_for_person" : "not_answered");
   await applySupportTicketStatus(access.conversationId, "open");
 }

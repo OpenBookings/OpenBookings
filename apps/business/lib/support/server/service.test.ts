@@ -7,6 +7,10 @@ import { mockModules } from "@/lib/mock-modules";
  * are fakes; every call is recorded.
  */
 
+let notes: string[] = [];
+let ticketLinked: { type: string; id: string; label: string } | null = null;
+let lookupFails = false;
+
 type Draft = {
   organization_id: string;
   conversation_id: number;
@@ -103,7 +107,9 @@ await mockModules(
         calls.push(`cw:status ${id} ${status}`);
       },
       getConversationMeta: async () => null,
-      handOffToHuman: async () => {},
+      handOffToHuman: async (_id: number, note: string) => {
+        notes.push(note);
+      },
       supportFlags: {
         get assistantEnabled() {
           return assistant;
@@ -113,16 +119,18 @@ await mockModules(
     }),
     "./tickets": () => ({
       defaultPropertyId: async () => "prop-1",
-      resolveLinked: async (_scope: unknown, type: string, id: string) =>
-        id === "b-1" ? { label: "Booking #b-1", propertyId: "prop-1" } : null,
+      resolveLinked: async (_scope: unknown, type: string, id: string) => {
+        if (lookupFails) throw new Error("database down");
+        return id === "b-1" ? { label: "Booking #b-1", propertyId: "prop-1", about: "OB-1 · Hotel One" } : null;
+      },
       resolveFollowUp: async () => null,
-      getTicketAccess: async () => ({ ticket: { id: "ticket-1" }, conversationId: 0, openerSourceId: "src-1", canWrite: true }),
+      getTicketAccess: async () => ({ ticket: { id: "ticket-1", status: "pending", linked: ticketLinked }, conversationId: 0, openerSourceId: "src-1", canWrite: true }),
     }),
   },
   [],
 );
 
-const { createTicket, draftTicket } = await import("./service");
+const { createTicket, draftTicket, requestPerson } = await import("./service");
 
 const scope = { userId: "u1", userName: "Host", userEmail: "h@example.test", orgId: "org-1" } as never;
 const input = (over: Record<string, unknown> = {}) => ({
@@ -137,6 +145,10 @@ const input = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  process.env.ADMIN_APP_URL = "https://admin.test/";
+  notes = [];
+  ticketLinked = null;
+  lookupFails = false;
   calls = [];
   drafts = new Map();
   assistant = true;
@@ -162,7 +174,7 @@ describe("draft, then send", () => {
   test("a tag picked while typing updates the same conversation, so Send still only posts", async () => {
     await draftTicket(scope, input());
     await draftTicket(scope, input({ linkedType: "booking", linkedId: "b-1" }));
-    expect(calls).toEqual(["cw:create 70 bookings (draft)", 'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1"}']);
+    expect(calls).toEqual(["cw:create 70 bookings (draft)", 'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1","about":"OB-1 · Hotel One","about_url":"https://admin.test/bookings/b-1"}']);
 
     calls = [];
     await createTicket(scope, { ...input({ linkedType: "booking", linkedId: "b-1" }), message: "" });
@@ -233,8 +245,8 @@ describe("draft, then send", () => {
     calls = [];
     expect(await draftTicket(scope, input())).toEqual({ drafted: true });
     expect(calls).toEqual([
-      'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1"}',
-      'cw:attrs 70 {"linked_type":null,"linked_id":null}',
+      'cw:attrs 70 {"linked_type":"booking","linked_id":"b-1","about":"OB-1 · Hotel One","about_url":"https://admin.test/bookings/b-1"}',
+      'cw:attrs 70 {"linked_type":null,"linked_id":null,"about":null,"about_url":null}',
     ]);
   });
 
@@ -266,5 +278,30 @@ describe("draft, then send", () => {
   test("messages go out as text: no files", async () => {
     await createTicket(scope, { ...input(), message: "hi" });
     expect(calls.some((c) => c.includes("FILES"))).toBe(false);
+  });
+});
+
+describe("what a ticket is about, for the support team", () => {
+  const linked = { type: "booking", id: "b-1", label: "Booking OB-1" };
+
+  test("the hand-off note names the linked booking and links to it", async () => {
+    ticketLinked = linked;
+    await requestPerson(scope, "ticket-1", "asked");
+    expect(notes).toEqual([
+      "**About:** OB\\-1 · Hotel One · [Open in admin](https://admin.test/bookings/b-1)\n\n**Why you have this:** The host pressed “Talk to a person”.",
+    ]);
+  });
+
+  test("a failed lookup doesn't cost the host their hand-off; no admin address, no link", async () => {
+    ticketLinked = linked;
+    lookupFails = true;
+    delete process.env.ADMIN_APP_URL;
+    await requestPerson(scope, "ticket-1", "asked");
+    expect(notes[0]).toContain("**About:** Booking OB\\-1\n");
+  });
+
+  test("a ticket without a linked item says nothing about one", async () => {
+    await requestPerson(scope, "ticket-1", "not_answered");
+    expect(notes).toEqual(["**Why you have this:** The host said the assistant's answer didn't help."]);
   });
 });

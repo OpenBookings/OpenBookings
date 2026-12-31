@@ -1,10 +1,11 @@
 import type { CachedTurn } from "@openbookings/db";
-import { AgentLoopError, runTurn, type AgentOutcome, type AgentProfile, type ChatFn, type LoopUsage } from "../../agent/loop";
+import type { RoyStep } from "@openbookings/support/roy-step";
+import { AgentLoopError, runTurn, type AgentOutcome, type AgentProfile, type CallLimits, type ChatFn, type LoopUsage } from "../../agent/loop";
 import type { HandoffLanguage } from "../../handoff-message";
 import { helpContentsNote, SUPPORT_TEAM_MARKER } from "../prompt";
 import { checkReply, type Finding, type ReplyCheck } from "./checks";
-import { fixedLines, lineLanguage } from "./fixed-lines";
-import { place, requiredFacts } from "./place";
+import { lineLanguage } from "./fixed-lines";
+import { place } from "./place";
 import { askForm, countUsage, readingSchema, readMessages, royCooldowns, type HostModel, type QuestionKind } from "./reading";
 import { fillRoom, lookUpInto, renderRoom, type Room } from "./room";
 import { checkMessages, findingsOf, readAgain, type Verdict } from "./second-reader";
@@ -20,7 +21,7 @@ export type HostRecord = {
   /** Which checks sent one back, in order: codes only. */
   rejectedBy: ReplyCheck[];
   /** The last reply that didn't go out, and why. For the note only. */
-  rejected?: { reply: string; why: string };
+  rejected?: { reply: string; why: string; findings: Finding[] };
   room?: Room;
   /** The second reader found that this room fits the question. */
   roomConfirmed: boolean;
@@ -31,10 +32,10 @@ export type HostOutcome = AgentOutcome & HostRecord;
 export const MAX_TRIES = 3;
 /** Lookups per try. The room holds most of it already. */
 const TOOL_ROUNDS = 2;
-/** One model call on a host ticket, retries included. After it the next model takes over. */
-export const ROY_CALL_TIMEOUT_MS = 12_000;
+/** One model call on a host ticket, retries included. Past one of these the next model takes over. */
+export const ROY_CALL_LIMITS: CallLimits = { firstChunkMs: 10_000, chunkMs: 5_000, totalMs: 30_000 };
 /** No new try after this, and a hand-off at the last: a host is waiting. */
-export const TURN_TIMES = { lastTryMs: 25_000, turnMs: 45_000 };
+export const TURN_TIMES = { lastTryMs: 40_000, turnMs: 90_000 };
 
 export type HostTurn<Ctx> = {
   turns: CachedTurn[];
@@ -51,8 +52,13 @@ export type HostTurn<Ctx> = {
   linkedBooking?: string | null;
   onToolResult?: (name: string, result: unknown) => string | null;
   onError?: (err: unknown) => void;
+  /** What Roy starts on, for the status the host sees. */
+  onStep?: (step: RoyStep) => void;
   times?: typeof TURN_TIMES;
 };
+
+/** What the host sees while a tool runs. */
+const LOOKUP_STEPS: Record<string, RoyStep> = { get_booking: "booking", get_payment_status: "payment", calculate: "amounts", search_help: "help" };
 
 /** Code decides these; Roy writes nothing for them. */
 const NOT_ROYS: ReadonlySet<QuestionKind> = new Set(["person", "payout"]);
@@ -96,6 +102,13 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   const onError = (err: unknown) => {
     if (!over.aborted) o.onError?.(err);
   };
+  const step = (at: RoyStep | undefined) => {
+    if (at && !over.aborted) o.onStep?.(at);
+  };
+  const execute = (name: string, args: unknown, ctx: Ctx) => {
+    step(LOOKUP_STEPS[name]);
+    return o.profile.executeTool(name, args, ctx);
+  };
   /** One of Roy's models: no call once the turn is over. */
   const until = (chat: ChatFn): ChatFn => async (messages) => {
     if (over.aborted) throw new Error("The turn is over.");
@@ -107,6 +120,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   const writers = o.models.map((m) => ({
     ref: m.ref,
     chat: async (...[messages]: Parameters<ChatFn>) => {
+      step("write");
       const response = await until(m.write)(messages);
       countUsage(s.usage, response);
       return response;
@@ -119,6 +133,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
 
   /** Steps 1 and 2. `wrong`: why the second reader said the last room was about something else. */
   const enter = async (wrong?: string): Promise<Room | null> => {
+    step("read");
     s.roomConfirmed = false;
     s.room = undefined;
     const note = wrong ? `${o.contextNote}\n\nAn earlier reading of these messages was wrong. What a checker said about it: ${wrong}\nRead them again.` : o.contextNote;
@@ -132,7 +147,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     s.questionKinds = [...new Set([...s.questionKinds, ...reading.questions.map((q) => q.kind)])];
     const ctx = o.toolContext(lineLanguage(reading.language));
     const room = await fillRoom(reading, {
-      execute: (name, args) => o.profile.executeTool(name, args, ctx),
+      execute: (name, args) => execute(name, args, ctx),
       onToolResult: o.onToolResult,
       linkedBooking: o.linkedBooking,
       conversation: o.turns.map((t) => t.content),
@@ -145,8 +160,10 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     return room;
   };
 
-  const read = (room: Room, reply: string, after: string | null) =>
-    readAgain(checkers, checkMessages(o.turns, room, reply, { contextNote: o.contextNote, after }), { usage: s.usage, onError });
+  const read = (room: Room, reply: string, after: string | null) => {
+    step("check");
+    return readAgain(checkers, checkMessages(o.turns, room, reply, { contextNote: o.contextNote, after }), { usage: s.usage, onError });
+  };
 
   let room = await enter();
   let reread = false;
@@ -163,18 +180,14 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     try {
       written = await write(room);
     } catch (err) {
-      // No model can write now. What was read before still counts, and so do the lines.
       if (!(err instanceof AgentLoopError)) throw err;
       onError(err.cause);
       Object.assign(s.usage, { model: err.usage.model, modelRef: err.usage.modelRef });
-      return linesFirst(room, { reason: "The assistant could not answer (the language model failed or timed out).", code: "unavailable" }, await readLines(room));
+      return plan.handOff("The assistant could not answer (the language model failed or timed out).", "unavailable");
     }
-    if (written.kind === "escalate" && (written.code === "dispute" || written.code === "lookup_failed")) {
-      return { kind: "escalate", reason: written.reason, code: written.code, ...(plan.fixed && { reply: plan.fixed }) };
-    }
-    if (written.kind === "escalate" && !written.reply) {
-      // He hands off: what code calculated is still worth having, once it is read.
-      return linesFirst(room, { reason: written.reason, code: written.code }, await readLines(room));
+    // Without a text by Roy the calculated lines go in the note, not to the host.
+    if (written.kind === "escalate" && (written.code === "dispute" || written.code === "lookup_failed" || !written.reply?.trim())) {
+      return plan.handOff(written.reason, written.code);
     }
     const draft = (written.kind === "reply" ? written.text : written.reply) ?? "";
 
@@ -184,13 +197,13 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     let findings: Finding[] = checkReply(placed, room, { today: o.contextNote, complete, card: written.kind === "card", said, colleague });
     if (findings.length === 0) {
       const after = written.kind === "escalate" ? HANDED_OFF : written.kind === "card" ? CARD : plan.after;
-      const v = await read(room, join(plan.fixed, placed.text), after);
+      const v = await read(room, join(plan.fixed, placed.toCheck), after);
       if (!v) return unread(room);
-      if (colleague && !v.agrees_with_colleague) return againstColleague(room, placed.text, v);
+      if (colleague && !v.agrees_with_colleague) return againstColleague(room, placed.toCheck, v);
       if (!v.room_fits) {
-        reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks." }], placed.text);
+        reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks.", why: v.why }], placed.toCheck);
         // The same wrong reading twice: no answer from this room can be right.
-        if (reread) return plan.handOff("The lookups for this answer don't fit what the host asks. The calculation is unchecked.", "cant_answer");
+        if (reread) return plan.handOff("The assistant couldn't find the booking, dates or event the host means.", "cant_answer");
         reread = true;
         room = await enter(v.why);
         continue;
@@ -206,7 +219,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
         return plan.send(placed.text);
       }
     }
-    reject(findings, placed.text);
+    reject(findings, placed.toCheck);
   }
 
   /** One try: Roy's own loop, with the room and what was wrong with the last draft. */
@@ -221,7 +234,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
       models: writers,
       preferred: o.preferred,
       cooldowns: royCooldowns,
-      profile: { ...o.profile, executeTool: (name, args, ctx: Ctx) => lookUpInto(room, (n, a) => o.profile.executeTool(n, a, ctx))(name, args) },
+      profile: { ...o.profile, executeTool: (name, args, ctx: Ctx) => lookUpInto(room, (n, a) => execute(n, a, ctx))(name, args) },
       toolContext: o.toolContext(room.language),
       contextNote: join(o.contextNote, renderRoom(room), again),
       onToolResult: o.onToolResult,
@@ -234,55 +247,22 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   function reject(findings: Finding[], reply: string) {
     s.rejectedBy.push(...findings.map((f) => f.check));
     rejectedIn = room;
-    s.rejected = { reply, why: findings.map((f) => `- ${f.say}`).join("\n") };
+    s.rejected = { reply, why: findings.map((f) => `- ${f.say}`).join("\n"), findings };
   }
 
   function unread(room: Room): Decision {
-    return planOf(room).handOff("Nobody could check the assistant's answer: the second reader didn't respond. The calculation is unchecked.", "unavailable");
+    return planOf(room).handOff("The assistant's answer couldn't be checked, so it wasn't sent.", "unavailable");
   }
 
   function againstColleague(room: Room, reply: string, v: Verdict): Decision {
-    reject([{ check: "colleague", say: v.why ?? "It goes against what a colleague told the host." }], reply);
+    reject([{ check: "colleague", say: v.why ?? "It goes against what a colleague told the host.", why: v.why }], reply);
     return planOf(room).handOff("A colleague told the host something else than the calculation or the rules say.", "check_amount");
   }
 
-  /**
-   * The calculated lines on their own, once the room is known to fit. Null when they can't go out.
-   * `whole`: they would be the whole answer, so they are read as one, without a person taking the rest.
-   */
-  async function readLines(room: Room, whole: { answersAll?: boolean } | null = null): Promise<string | null> {
-    const lines = requiredFacts(room, [], said);
-    if (lines.length === 0) return null;
-    const bookings = [...new Set(lines.map((l) => l.of.booking))].join(", ");
-    const text = `${fixedLines(room.language).opening(bookings)}\n\n${lines.map((l) => `- ${l.text}`).join("\n")}`;
-    if (s.roomConfirmed && !whole) return text;
-    const v = await read(room, text, whole ? null : HANDED_OFF);
-    // The room was found to fit before: without a new verdict the lines can still go before a hand-off.
-    if (!v && s.roomConfirmed) return text;
-    if (!v?.room_fits || !v.supported || (colleague && !v.agrees_with_colleague)) return null;
-    s.roomConfirmed = true;
-    if (whole) whole.answersAll = v.all_answered;
-    return text;
-  }
-
-  /** A hand-off, after the calculated lines when those may go out. */
-  function linesFirst(room: Room, why: { reason: string; code: HandoffCode }, text: string | null): Decision {
-    const plan = planOf(room);
-    const unchecked = !text && room.facts.length > 0 && !s.roomConfirmed ? " The calculation is unchecked." : "";
-    const reply = join(plan.fixed, text ?? "");
-    return { kind: "escalate", reason: `${why.reason}${unchecked}`, code: why.code, ...(reply && { reply }) };
-  }
-
   /** Out of tries or time. */
-  async function giveUp(room: Room): Promise<Decision> {
-    const plan = planOf(room);
-    const [only] = plan.open;
-    const alone = plan.open.length === 1 && only!.kind === "booking_money" && (only!.situation ?? "none") !== "none" && !plan.after;
-    const whole: { answersAll?: boolean } | null = alone ? {} : null;
-    const text = await readLines(room, whole);
-    if (text && whole?.answersAll) return plan.send(text);
+  function giveUp(room: Room): Decision {
     const figure = s.rejectedBy.some((c) => c === "number" || c === "own_sum");
-    return linesFirst(room, { reason: "The assistant's answers didn't pass the checks.", code: figure ? "check_amount" : "cant_answer" }, text);
+    return planOf(room).handOff("The assistant's answers didn't pass the checks.", figure ? "check_amount" : "cant_answer");
   }
 }
 

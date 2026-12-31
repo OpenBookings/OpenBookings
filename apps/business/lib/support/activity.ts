@@ -1,5 +1,6 @@
+import type { RoyStep } from "@openbookings/support/roy-step";
 import type { ChatMessage } from "./chat";
-import { ROY_STATUS } from "./copy";
+import { ROY_STATUS, ROY_STEP_STATUS } from "./copy";
 import type { TicketStatus } from "./status";
 
 /** After this long without assistant activity, offer a person (proposal: 30 s). */
@@ -34,6 +35,8 @@ export function presence(input: {
   status: TicketStatus;
   messages: ChatMessage[];
   botTyping: boolean;
+  /** Roy's step; only counts while he is typing. */
+  botStep: RoyStep | null;
   personTyping: string | null;
   /** Who the ticket is assigned to in Chatwoot. */
   assignee: string | null;
@@ -58,7 +61,11 @@ export function presence(input: {
   }
 
   if (withAssistant) {
-    if (input.botTyping) return roy("write", ROY_STATUS.composing);
+    if (input.botTyping) {
+      const { botStep } = input;
+      if (botStep === null || botStep === "write") return roy("write", ROY_STATUS.composing);
+      return roy("search", ROY_STEP_STATUS[botStep]);
+    }
     if (!last) return roy("rest", ROY_STATUS.ready);
     if (last.kind === "assistant") return roy("answer", ROY_STATUS.answered);
     if (last.kind !== "host") return roy("rest", ROY_STATUS.ready);

@@ -272,31 +272,22 @@ describe("the second reader", () => {
     expect(t.seen.check[1]).not.toContain("You must refund the room.");
   });
 
-  test("after three tries a fully calculated answer goes out as code wrote it", async () => {
-    const t = scripted({ drafts: ["You must refund half."], verdicts: [{ supported: false }, { supported: false }, { supported: false }, {}] });
+  test("doesn't judge the line about roles, which code adds under an answer with a button", async () => {
+    const role = "If you don't see a button, your role may not allow it.";
+    const t = scripted({ drafts: ["Use [[button:Guest left early]]:"], verdicts: [{ supported: false }, {}] });
     const out = await t.run();
-    // They are the whole answer, so the reader isn't told that a person takes the rest.
-    expect(t.seen.check[3]).not.toContain("After this reply");
-    expect(out).toMatchObject({ kind: "reply", tries: 3 });
-    expect(out.kind === "reply" && out.text).toStartWith(`For booking ${NINE_B}:\n\n- Room price: you don't have to refund it.`);
-    expect(out.kind === "reply" && out.text).not.toContain("half");
+    expect(out.kind === "reply" && out.text).toEndWith(role);
+    expect(t.seen.check[0]).toContain("**Guest left early**");
+    for (const seen of [...t.seen.check, ...t.seen.write]) expect(seen).not.toContain(role);
   });
 
-  test("a question the first reading missed: the lines go, and a person takes the rest", async () => {
-    const out = await scripted({ drafts: ["You refund €99.00."], verdicts: [{ all_answered: false }] }).run();
-    expect(out).toMatchObject({ kind: "escalate" });
-    expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
-    // An earlier draft that answered everything says nothing about the lines alone.
-    const no = { supported: false };
-    const later = await scripted({ drafts: ["You must refund half."], verdicts: [no, no, no, { all_answered: false }] }).run();
-    expect(later).toMatchObject({ kind: "escalate" });
-  });
-
-  test("with another question open, the lines go first and a person takes the rest", async () => {
-    const t = scripted({ readings: [[early, howTo]], drafts: ["Half. [[text:1]]"], verdicts: [{ supported: false }] });
+  test("after three tries a person gets it, with the calculated lines in the room and not sent", async () => {
+    const t = scripted({ drafts: ["You must refund half."], verdicts: [{ supported: false }] });
     const out = await t.run();
-    expect(out).toMatchObject({ kind: "escalate", code: "cant_answer" });
-    expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
+    expect(t.seen.check).toHaveLength(3);
+    expect(out).toMatchObject({ kind: "escalate", code: "cant_answer", tries: 3, roomConfirmed: true });
+    expect(out).not.toHaveProperty("reply");
+    expect(JSON.stringify(out.room?.facts)).toContain("Tourist tax: refund €70.80");
   });
 
   test("a wrong room is read again once, with what was wrong; after that nothing goes out", async () => {
@@ -311,15 +302,16 @@ describe("the second reader", () => {
     const never = await scripted({ drafts: ["So:"], verdicts: [{ room_fits: false }] }).run();
     expect(never).toMatchObject({ kind: "escalate", code: "cant_answer", tries: 2, roomConfirmed: false });
     expect(never).not.toHaveProperty("reply");
-    expect(never.kind === "escalate" && never.reason).toContain("unchecked");
+    expect(never.kind === "escalate" && never.reason).toContain("couldn't find the booking");
   });
 
-  test("when only code said no, the lines are read before they go out alone", async () => {
+  test("when only code said no, nothing goes out and nothing is read", async () => {
     const drafts = ["You refund €99.00."];
-    expect(await scripted({ drafts }).run()).toMatchObject({ kind: "reply", rejectedBy: ["number", "number", "number"] });
-    const wrongRoom = await scripted({ drafts, verdicts: [{ room_fits: false }] }).run();
-    expect(wrongRoom).toMatchObject({ kind: "escalate", code: "check_amount" });
-    expect(wrongRoom).not.toHaveProperty("reply");
+    const t = scripted({ drafts });
+    const out = await t.run();
+    expect(out).toMatchObject({ kind: "escalate", code: "check_amount", rejectedBy: ["number", "number", "number"], roomConfirmed: false });
+    expect(out).not.toHaveProperty("reply");
+    expect(t.seen.check).toHaveLength(0);
   });
 
   test("no usable verdict: nothing goes out", async () => {
@@ -364,7 +356,7 @@ describe("a model that fails or rambles", () => {
     expect(out).toMatchObject({ kind: "reply", tries: 2, rejectedBy: ["unsupported"] });
   });
 
-  test("when no model can write, the record stays and the read lines still go out", async () => {
+  test("when no model can write, the record stays and nothing goes out", async () => {
     const t = scripted({ drafts: ["Half."], verdicts: [{ supported: false }, {}] });
     let writes = 0;
     const failing: ChatFn = async (m) => {
@@ -374,7 +366,8 @@ describe("a model that fails or rambles", () => {
     const c: BehaviourCase = { id: "t", category: "money", turns: [`They left ${NINE_B} early`], expect: {}, bookings: [evalBooking(NINE_B)] };
     const out = await runCase(c, { read: failing, write: failing, check: failing }, knowledge);
     expect(out).toMatchObject({ kind: "escalate", code: "unavailable", questionKinds: ["booking_money"], tries: 2, rejectedBy: ["unsupported"], usage: { modelCalls: 3 } });
-    expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
+    expect(out).not.toHaveProperty("reply");
+    expect(out.room?.facts).toHaveLength(1);
   });
 });
 
@@ -387,12 +380,13 @@ describe("Roy hands off", () => {
     expect(t.seen.check[0]).toContain("After this reply: the ticket goes to a person");
   });
 
-  test("without an answer the host still gets the calculated lines, once they are read", async () => {
-    const out = await scripted({ drafts: [handOffCall({})] }).run();
-    expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
-    const unfit = await scripted({ drafts: [handOffCall({})], verdicts: [{ room_fits: false }] }).run();
-    expect(unfit).not.toHaveProperty("reply");
-    expect(unfit.kind === "escalate" && unfit.reason).toBe("unsure The calculation is unchecked.");
+  test("without an answer the host gets no bare lines; they are for the person who takes over", async () => {
+    const t = scripted({ drafts: [handOffCall({})] });
+    const out = await t.run();
+    expect(out).toMatchObject({ kind: "escalate", reason: "unsure" });
+    expect(out).not.toHaveProperty("reply");
+    expect(out.room?.facts).toHaveLength(1);
+    expect(t.seen.check).toHaveLength(0);
   });
 });
 
@@ -424,6 +418,23 @@ test("two refunds with a line in common each keep their own placeholders", async
   expect(without.map((l) => l.put)).not.toContain(shared.put);
 });
 
+test("says what Roy is on, step by step", async () => {
+  const steps: string[] = [];
+  const c: BehaviourCase = { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] };
+  const { chat } = scripted({ drafts: ["Half.", "So:"], verdicts: [{ supported: false }, {}] });
+  await answerHost({
+    turns: [{ role: "user", content: `They left ${NINE_B} early` }],
+    models: [{ ref: "m", read: chat, write: chat }],
+    checkers: [{ ref: "m", chat }],
+    profile: evalProfile(knowledge, c),
+    toolContext: (language) => language,
+    contents: knowledge,
+    contextNote: TODAY,
+    onStep: (step) => steps.push(step),
+  });
+  expect(steps).toEqual(["read", "booking", "payment", "amounts", "write", "check", "write", "check"]);
+});
+
 describe("time", () => {
   const evals = evalProfile(knowledge, { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] });
   const turn = (chat: ChatFn, times: { lastTryMs: number; turnMs: number }, profile = evals) =>
@@ -438,9 +449,9 @@ describe("time", () => {
       times,
     });
 
-  test("no new try once it is late", async () => {
+  test("no new try once it is late: a person takes it", async () => {
     const t = scripted({ drafts: ["Half."], verdicts: [{ supported: false }, {}] });
-    expect(await turn(t.chat, { lastTryMs: -1, turnMs: 1000 })).toMatchObject({ kind: "reply", tries: 1 });
+    expect(await turn(t.chat, { lastTryMs: -1, turnMs: 1000 })).toMatchObject({ kind: "escalate", code: "cant_answer", tries: 1 });
   });
 
   test("a hand-off when it takes too long, with what was looked up", async () => {

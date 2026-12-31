@@ -7,8 +7,6 @@ type Lines = {
   notFound: string;
   whichOf: (bookings: string) => string;
   partOfBooking: string;
-  /** Above the calculated lines when they go out without a text by Roy. */
-  opening: (booking: string) => string;
   buttonRole: string;
 };
 
@@ -18,7 +16,6 @@ const LINES: Record<HandoffLanguage, Lines> = {
     notFound: "I can't find that booking. Can you check the reference shown on it? It looks like OB-B7B0-2A1C.",
     whichOf: (b) => `More than one booking matches: ${b}. Which one do you mean?`,
     partOfBooking: "The app records this for the whole booking, so I can't give an amount for only some of the rooms or guests.",
-    opening: (b) => `For booking ${b}:`,
     buttonRole: "If you don't see a button, your role may not allow it.",
   },
   nl: {
@@ -26,7 +23,6 @@ const LINES: Record<HandoffLanguage, Lines> = {
     notFound: "Ik kan die boeking niet vinden. Kun je het boekingsnummer nakijken? Het ziet eruit als OB-B7B0-2A1C.",
     whichOf: (b) => `Er past meer dan één boeking: ${b}. Welke bedoel je?`,
     partOfBooking: "De app legt dit vast voor de hele boeking, dus ik kan geen bedrag geven voor maar een deel van de kamers of gasten.",
-    opening: (b) => `Voor boeking ${b}:`,
     buttonRole: "Zie je een knop niet? Dan staat jouw rol die misschien niet toe.",
   },
   de: {
@@ -34,7 +30,6 @@ const LINES: Record<HandoffLanguage, Lines> = {
     notFound: "Ich kann diese Buchung nicht finden. Können Sie die Buchungsnummer prüfen? Sie sieht aus wie OB-B7B0-2A1C.",
     whichOf: (b) => `Mehrere Buchungen passen: ${b}. Welche meinen Sie?`,
     partOfBooking: "Die App erfasst das für die ganze Buchung. Einen Betrag für nur einen Teil der Zimmer oder Gäste kann ich deshalb nicht nennen.",
-    opening: (b) => `Für die Buchung ${b}:`,
     buttonRole: "Wenn Sie eine Schaltfläche nicht sehen, lässt Ihre Rolle sie vielleicht nicht zu.",
   },
   fr: {
@@ -42,7 +37,6 @@ const LINES: Record<HandoffLanguage, Lines> = {
     notFound: "Je ne trouve pas cette réservation. Pouvez-vous vérifier la référence qui y figure ? Elle ressemble à OB-B7B0-2A1C.",
     whichOf: (b) => `Plusieurs réservations correspondent : ${b}. De laquelle parlez-vous ?`,
     partOfBooking: "L'application enregistre cela pour toute la réservation. Je ne peux donc pas donner de montant pour une partie seulement des chambres ou des clients.",
-    opening: (b) => `Pour la réservation ${b} :`,
     buttonRole: "Si vous ne voyez pas un bouton, votre rôle ne le permet peut-être pas.",
   },
 };

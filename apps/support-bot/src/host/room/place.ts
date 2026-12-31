@@ -42,6 +42,8 @@ const NOTHING_ELSE = /^\s*(?:\d+[.)])?[\s\-*•.:;,()]*$/;
 export type Placed = {
   /** The reply as the host reads it. */
   text: string;
+  /** The same without the line about roles, which code adds: nothing in the room supports it, and Roy can't change it. */
+  toCheck: string;
   /** Only what Roy wrote himself: what the number checks read. */
   own: string;
   facts: number[];
@@ -160,6 +162,6 @@ export function place(draft: string, room: Room, said: string): Placed {
       return t ? link(t) : whole;
     });
   const role = fixedLines(room.language).buttonRole;
-  if (hasButton && !said.includes(role)) text += `\n\n${role}`;
-  return { text: text.replace(/\n{3,}/g, "\n\n").trim(), own, facts: placed, texts, unknown, inSentence, otherBookings: buttonsOfOthers(draft, room) };
+  const toCheck = text.replace(/\n{3,}/g, "\n\n").trim();
+  return { text: hasButton && !said.includes(role) ? `${toCheck}\n\n${role}` : toCheck, toCheck, own, facts: placed, texts, unknown, inSentence, otherBookings: buttonsOfOthers(draft, room) };
 }

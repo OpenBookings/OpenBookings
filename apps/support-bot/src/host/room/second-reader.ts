@@ -22,6 +22,8 @@ export const verdictSchema = z.object({
 export type Verdict = z.infer<typeof verdictSchema>;
 
 const CHECK_TOOL = "give_verdict";
+/** The reader compares every sentence with the room, so it thinks longer than Roy. */
+export const CHECK_THINKING = "high";
 export const checkToolSchemas = () => buildToolSchemas({ [CHECK_TOOL]: { description: "Give the verdict on the reply.", schema: verdictSchema } });
 
 export const CHECK_PROMPT = `You check replies of a support desk before they are sent. OpenBookings is a booking platform; its assistant Roy answers hotel staff ("hosts"). You get what the host wrote, the room (everything the support system looked up for this message) and the reply. You decide whether the reply may go out, by calling ${CHECK_TOOL} once. You never write or improve a reply.
@@ -65,8 +67,8 @@ export function readAgain(
 export function findingsOf(v: Verdict, complete: boolean): Finding[] {
   const why = v.why ? ` ${v.why}` : "";
   return [
-    ...(v.supported ? [] : [{ check: "unsupported" as const, say: `The reply says something the room doesn't support.${why}` }]),
+    ...(v.supported ? [] : [{ check: "unsupported" as const, say: `The reply says something the room doesn't support.${why}`, why: v.why }]),
     // Before a hand-off, the rest is for the person.
-    ...(v.all_answered || !complete ? [] : [{ check: "skipped" as const, say: `The reply skips something the host asked.${why}` }]),
+    ...(v.all_answered || !complete ? [] : [{ check: "skipped" as const, say: `The reply skips something the host asked.${why}`, why: v.why }]),
   ];
 }

@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { Client } from "pg";
 import { applyPendingMigrations, connectionString, describeWithDb, seedBooking, seedGuest, seedProperty } from "@openbookings/db/testing";
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { searchLinkables, USEFUL_BOOKINGS, type SupportScope } from "./tickets";
+import { resolveLinked, searchLinkables, USEFUL_BOOKINGS, type SupportScope } from "./tickets";
 
 let db: Client;
 
@@ -98,5 +98,12 @@ describeWithDb("Tag a booking", () => {
     expect(await shown(longAgo.toUpperCase())).toEqual([longAgo]);
     const name = (await db.query(`SELECT name FROM "user" WHERE id = $1`, [guest])).rows[0].name as string;
     expect(await shown(name.slice(0, 4))).toContain(longAgo);
+  });
+
+  test("the support team reads a linked item with its reference and hotel, never the guest", async () => {
+    await db.query(`UPDATE properties SET name = 'Hotel One' WHERE id = $1`, [ids.propertyId]);
+    const id = await booking(5);
+    expect((await resolveLinked(scope, "booking", id))?.about).toBe(`${bookingReference(id)} · Hotel One`);
+    expect((await resolveLinked(scope, "listing", ids.propertyId))?.about).toBe("Hotel One");
   });
 });
