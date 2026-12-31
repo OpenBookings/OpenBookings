@@ -222,7 +222,7 @@ app.post('/webhooks/chatwoot', async (c) => {
             // accepts it with our server's HMAC, so the chat can't forge it.
             hostUserId:
               payload.sender?.identifier?.trim() || payload.conversation?.meta?.sender?.identifier?.trim() || null,
-            ticket: { category: attr('category'), linkedType: attr('linked_type'), linkedId: attr('linked_id') },
+            ticket: { category: attr('category'), linkedType: attr('linked_type'), linkedId: attr('linked_id'), about: attr('about'), aboutUrl: attr('about_url') },
           }
         : {}),
     })

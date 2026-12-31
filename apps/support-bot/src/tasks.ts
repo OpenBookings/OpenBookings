@@ -40,7 +40,14 @@ export type ProcessConversationPayload = {
    */
   hostUserId?: string | null;
   /** Host tickets only: what the intake recorded on the conversation. */
-  ticket?: { category: string | null; linkedType: string | null; linkedId: string | null };
+  ticket?: {
+    category: string | null;
+    linkedType: string | null;
+    linkedId: string | null;
+    /** The linked item as people read it, and its admin page: for the hand-off note. Tickets from before have neither. */
+    about?: string | null;
+    aboutUrl?: string | null;
+  };
   /** Epoch ms the webhook queued the task: the turn's span reports how long it waited (retries included). */
   queuedAt?: number;
 };

@@ -42,7 +42,7 @@ import { turnBlockedBy } from "./limits";
 import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
-import { escalationNote } from "./escalation-note";
+import { escalationNote, ticketAbout } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
@@ -277,7 +277,7 @@ export async function processConversation(
     heldBack?: string,
   ) => {
     trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack, record), isHost ? code : undefined);
+    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack, record, ticketAbout(payload.ticket)), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);

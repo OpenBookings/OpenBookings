@@ -459,7 +459,7 @@ from the agent's menu.
 
 Each ticket carries some context for your team: the topic the host picked, which hotel and
 booking it's about, and the page they were on. Chatwoot shows these in the conversation's
-sidebar once you've defined them.
+sidebar, under **Conversation Information**, once you've defined them.
 
 Go to **Settings → Custom Attributes**, choose the **Conversation** tab, and click **Add custom
 attribute** once per row. **Applies to:** Conversation. The **Key** must match exactly; the
@@ -467,6 +467,8 @@ display name and description are up to you.
 
 | Display name (suggestion) | Key | Type | Values (List type only) |
 | --- | --- | --- | --- |
+| About | `about` | Text | |
+| Open in admin | `about_url` | Link | |
 | Category | `category` | List | `bookings`, `payments`, `availability`, `listing`, `account`, `broken`, `other` |
 | Organization | `org_id` | Text | |
 | Property | `property_id` | Text | |
@@ -476,6 +478,10 @@ display name and description are up to you.
 | Page | `route` | Text | |
 | App version | `app_version` | Text | |
 | Session replay | `replay_url` | Link | |
+
+**About** is the booking or listing the host linked, such as `OB-9BF6-209D · Hotel Name`; the note
+your team gets at a hand-off starts with it too. **Open in admin** is filled in for bookings when
+`ADMIN_APP_URL` is set in the host dashboard.
 
 The IDs are OpenBookings IDs, never a guest's name or email: no guest personal data goes into
 these attributes.

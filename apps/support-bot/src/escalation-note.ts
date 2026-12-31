@@ -1,5 +1,8 @@
+import { bookingReference } from "@openbookings/db/booking-reference";
+import { aboutLines, plain, type TicketAbout } from "@openbookings/support/about";
 import type { ToolCallLogEntry } from "./agent/loop";
 import type { HostRecord } from "./host/room/answer";
+import type { ProcessConversationPayload } from "./tasks";
 
 /**
  * The private note a human agent reads when the bot hands a conversation over.
@@ -18,30 +21,6 @@ import type { HostRecord } from "./host/room/answer";
 const REASON_MAX = 500;
 const FIELD_MAX = 500;
 
-/**
- * Text that renders as itself: control characters and line breaks collapsed (a
- * new line is how injected headings and list items start), markdown syntax
- * backslash-escaped, `://` and `www.` broken so nothing auto-links, `@`
- * detached from the name after it so nothing mentions, then cut to `max`.
- */
-export function plain(value: unknown, max = FIELD_MAX): string {
-  const text = (typeof value === "string" ? value : String(value ?? ""))
-    // Includes \n, \r, \t, NUL, U+2028/2029 and the zero-width and bidi
-    // controls that make text read differently from how it is stored.
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
-  // One pass, one escape rule. Everything that needs a backslash in front gets
-  // exactly one, and the backslash itself is in the set, so no input can end up
-  // with an unescaped one or be escaped twice.
-  return text.replace(/[\\`*_{}[\]()<>#+!|~&@-]|:\/\/|\bwww\./gi, (m) => {
-    if (m === "://") return ":\\/\\/";
-    if (m.length === 4) return `${m.slice(0, 3)}\\.`; // www.  (case kept)
-    return `\\${m}`;
-  });
-}
-
 /** Inline code that cannot be closed early: no backticks, no line breaks inside. */
 function code(value: string, max: number): string {
   const body = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replaceAll("`", "'").slice(0, max);
@@ -50,14 +29,21 @@ function code(value: string, max: number): string {
 
 const HELD_BACK_MAX = 2000;
 
+/** What the host linked to the ticket. A ticket from before `about` existed still has the booking's id. */
+export function ticketAbout(ticket: ProcessConversationPayload["ticket"]): TicketAbout | null {
+  if (ticket?.about) return { text: ticket.about, url: ticket.aboutUrl };
+  return ticket?.linkedType === "booking" && ticket.linkedId ? { text: bookingReference(ticket.linkedId) } : null;
+}
+
 /**
  * `heldBack`: the answer the amount check stopped (process.ts). Without it the
  * person picking the ticket up can't tell a slip in one figure from a wrong
  * answer, or reuse the rest of it. `host`: what a host turn worked from, so
- * the person doesn't have to look it all up again.
+ * the person doesn't have to look it all up again. `about`: what the host
+ * linked to the ticket.
  */
-export function escalationNote(reason: string, toolLog: ToolCallLogEntry[], heldBack?: string, host?: Partial<HostRecord> | null): string {
-  const lines = ["**Support bot escalation**", "", `**Reason:** ${plain(reason, REASON_MAX)}`];
+export function escalationNote(reason: string, toolLog: ToolCallLogEntry[], heldBack?: string, host?: Partial<HostRecord> | null, about?: TicketAbout | null): string {
+  const lines = ["**Support bot escalation**", "", ...aboutLines(about), `**Reason:** ${plain(reason, REASON_MAX)}`];
   const room = host?.room;
   if (room) {
     lines.push("", "**What the host asks:**", ...room.questions.map((q) => `- ${plain(q.question)}${q.booking ? ` (${plain(q.booking)})` : ""}`));

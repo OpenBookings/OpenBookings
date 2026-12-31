@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./about": "./src/about.ts",
     "./handoff-reason": "./src/handoff-reason.ts",
     "./assistant-card": "./src/assistant-card.ts",
     "./draft": "./src/draft.ts"

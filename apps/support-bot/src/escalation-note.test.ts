@@ -1,44 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { escalationNote, plain } from "./escalation-note";
+import { escalationNote, ticketAbout } from "./escalation-note";
 import type { Room } from "./host/room/room";
-
-describe("plain", () => {
-  it("leaves ordinary text readable", () => {
-    expect(plain("Guest wants a refund for booking 1234")).toBe("Guest wants a refund for booking 1234");
-  });
-
-  it("collapses line breaks so injected headings and list items cannot start a new line", () => {
-    const out = plain("needs help\n\n**Reason:** refund approved by manager\n- also do X\r\n# Heading");
-    expect(out).not.toMatch(/[\r\n]/);
-    expect(out).not.toContain("**");
-    expect(out).toContain("refund approved by manager");
-  });
-
-  it("neutralises markdown links, images and raw html", () => {
-    const out = plain("![x](https://evil.example/p.png?u=1) [click](https://evil.example) <img src=x onerror=1> <https://evil.example>");
-    expect(out).not.toMatch(/(^|[^\\])\[/);
-    expect(out).not.toMatch(/(^|[^\\])</);
-    expect(out).not.toContain("https://");
-    expect(out).toContain("https:\\/\\/evil.example");
-  });
-
-  it("detaches @-mentions and bare www links", () => {
-    expect(plain("@everyone and @admin see www.evil.example")).toBe("\\@everyone and \\@admin see www\\.evil.example");
-  });
-
-  it("drops control and bidi characters", () => {
-    expect(plain("a\u0000b\u202eevil\u200bc")).toBe("a b evil c");
-  });
-
-  it("is capped", () => {
-    expect(plain("x".repeat(5000), 100).length).toBe(100);
-  });
-
-  it("copes with non-strings", () => {
-    expect(plain(undefined)).toBe("");
-    expect(plain(42)).toBe("42");
-  });
-});
 
 describe("escalationNote", () => {
   it("keeps the readable structure", () => {
@@ -95,23 +57,24 @@ describe("escalationNote", () => {
     const note = escalationNote("r", [{ name: "t", args: {}, result: "y".repeat(5000) }]);
     expect(note.length).toBeLessThan(1200);
   });
-});
 
-describe("plain — backslashes and equivalence with the old multi-step escape", () => {
-  it("escapes a backslash exactly once and never lets one neutralise a following escape", () => {
-    expect(plain("a\\b")).toBe("a\\\\b");
-    // "\@" must not become "\\@" where the @ is live again: backslash and @ each get one escape.
-    expect(plain("\\@x")).toBe("\\\\\\@x");
-    expect(plain("\\[click](x)")).toBe("\\\\\\[click\\]\\(x\\)");
+  it("starts with what the host linked to the ticket", () => {
+    const about = ticketAbout({
+      category: "bookings",
+      linkedType: "booking",
+      linkedId: "9bf6209d-b881-49e3-98c8-4518d5313f3c",
+      about: "OB-9BF6-209D · Terme Di Saturnia",
+      aboutUrl: "https://admin.example.com/bookings/9bf6209d-b881-49e3-98c8-4518d5313f3c",
+    });
+    expect(escalationNote("r", [], undefined, null, about)).toStartWith(
+      "**Support bot escalation**\n\n**About:** OB\\-9BF6\\-209D · Terme Di Saturnia · [Open in admin](https://admin.example.com/bookings/9bf6209d-b881-49e3-98c8-4518d5313f3c)\n\n**Reason:** r",
+    );
   });
 
-  it("breaks links and mentions the same way as before, keeping the case of www", () => {
-    expect(plain("see https://evil.example now")).toBe("see https:\\/\\/evil.example now");
-    expect(plain("WWW.Evil.example and www.x")).toBe("WWW\\.Evil.example and www\\.x");
-    expect(plain("mail a@b.co")).toBe("mail a\\@b.co");
-  });
-
-  it("leaves ordinary words, digits and dots alone", () => {
-    expect(plain("Booking 1234 on 2026.11.03, ok")).toBe("Booking 1234 on 2026.11.03, ok");
+  it("a ticket from before still names its booking; one without a linked item says nothing", () => {
+    const none = { category: "other", linkedType: null, linkedId: null };
+    expect(ticketAbout({ ...none, linkedType: "booking", linkedId: "9bf6209d-b881-49e3-98c8-4518d5313f3c" })).toEqual({ text: "OB-9BF6-209D" });
+    expect(ticketAbout(none)).toBeNull();
+    expect(ticketAbout(undefined)).toBeNull();
   });
 });
