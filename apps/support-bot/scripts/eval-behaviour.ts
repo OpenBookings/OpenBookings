@@ -26,7 +26,7 @@ import { modelChat } from "../src/agent/loop";
 import { env } from "../src/env";
 import { describeOutcome, evalProfile, gradeCase, gradeRoom, runCase, scoreRun, type Score } from "../src/evals/behaviour";
 import { HOST_BEHAVIOUR_SET } from "../src/evals/behaviour-set";
-import { ROY_CALL_TIMEOUT_MS } from "../src/host/room/answer";
+import { ROY_CALL_LIMITS } from "../src/host/room/answer";
 import { readToolSchemas } from "../src/host/room/reading";
 import { checkToolSchemas } from "../src/host/room/second-reader";
 import { KEPT_APART } from "../src/evals/kept-apart";
@@ -58,9 +58,9 @@ const checker = named("check-model") ?? env.royCheckModels[0]!;
 console.log(`\nHost behaviour eval: ${cases.length} cases × ${repeat}, Roy on ${model.ref}, second reader on ${checker.ref}\n`);
 
 // The time limit of a live turn, so the scores and times are the ones hosts get.
-const timeoutMs = ROY_CALL_TIMEOUT_MS;
-const read = modelChat(model.model, { toolSchemas: readToolSchemas }, { mustCall: true, timeoutMs });
-const check = modelChat(checker.model, { toolSchemas: checkToolSchemas }, { mustCall: true, timeoutMs });
+const limits = ROY_CALL_LIMITS;
+const read = modelChat(model.model, { toolSchemas: readToolSchemas }, { mustCall: true, limits });
+const check = modelChat(checker.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits });
 
 type Row = { id: string; category: string; run: number; kind: string; text: string; tools: string[]; score: Score; failures: string[]; room: string[]; rejectedBy: string[]; ms: number; tokens: number };
 const rows: Row[] = [];
@@ -70,7 +70,7 @@ for (const c of cases) {
     let row: Row;
     const started = performance.now();
     try {
-      const outcome = await runCase(c, { read, check, write: modelChat(model.model, evalProfile(knowledge, c), { timeoutMs }) }, knowledge);
+      const outcome = await runCase(c, { read, check, write: modelChat(model.model, evalProfile(knowledge, c), { limits }) }, knowledge);
       row = {
         id: c.id,
         category: c.category,

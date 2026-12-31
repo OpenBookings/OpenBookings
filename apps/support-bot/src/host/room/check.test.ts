@@ -409,6 +409,23 @@ test("two refunds with a line in common each keep their own placeholders", async
   expect(without.map((l) => l.put)).not.toContain(shared.put);
 });
 
+test("says what Roy is on, step by step", async () => {
+  const steps: string[] = [];
+  const c: BehaviourCase = { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] };
+  const { chat } = scripted({ drafts: ["Half.", "So:"], verdicts: [{ supported: false }, {}] });
+  await answerHost({
+    turns: [{ role: "user", content: `They left ${NINE_B} early` }],
+    models: [{ ref: "m", read: chat, write: chat }],
+    checkers: [{ ref: "m", chat }],
+    profile: evalProfile(knowledge, c),
+    toolContext: (language) => language,
+    contents: knowledge,
+    contextNote: TODAY,
+    onStep: (step) => steps.push(step),
+  });
+  expect(steps).toEqual(["read", "booking", "payment", "amounts", "write", "check", "write", "check"]);
+});
+
 describe("time", () => {
   const evals = evalProfile(knowledge, { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B)] });
   const turn = (chat: ChatFn, times: { lastTryMs: number; turnMs: number }, profile = evals) =>

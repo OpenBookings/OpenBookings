@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  attributeCalls,
   botTurns,
   chatwootCalls,
   contextCache,
@@ -345,6 +346,17 @@ describe("a small hotel's enquiry from onboarding", () => {
     expect(chatwootCalls).toEqual([]);
     expect(typingCalls).toEqual([]);
     expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("taken_over");
+  });
+});
+
+describe("what the host sees meanwhile", () => {
+  it("is Roy's step, on host tickets only", async () => {
+    await processConversation(payload(), { chat: scriptedChat([{ content: "From 15:00." }]) });
+    expect(attributeCalls).toEqual([]);
+    resetMocks();
+    await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1" }), { chat: hostChat([{ content: "Payouts run weekly." }]) });
+    expect(attributeCalls[0]).toEqual({ roy_step: "read" });
+    expect(attributeCalls.at(-1)).toEqual({ roy_step: "check" });
   });
 });
 

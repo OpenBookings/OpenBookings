@@ -3,7 +3,7 @@
  * from "ai" or "@ai-sdk/*" directly (no-gateway.test.ts enforces it), so every
  * model comes from the configured list and nothing reaches the Vercel gateway.
  */
-export { generateText, jsonSchema, tool, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+export { generateText, jsonSchema, NoOutputGeneratedError, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 export { PROVIDERS, modelListFromEnv, parseModelList, type ModelRef, type ProviderName } from "./config";
 export {
   Cooldowns,

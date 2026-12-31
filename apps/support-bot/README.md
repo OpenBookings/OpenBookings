@@ -64,8 +64,11 @@ sentence, is every question answered, does it go against a colleague? A rejected
 goes back to Roy with the reason, at most twice; a room about something else is read
 again once. After that nothing goes out: a person gets the ticket, with the question,
 the booking, the calculation and the rejected answer in the note. The same goes when no
-model can write, or when there is no verdict. A model call may take 12 seconds, no try starts after
-25, and at 45 a person takes over. `support_bot_turns` keeps the kinds of question, the
+model can write, or when there is no verdict. Model calls are streamed, only to see whether the
+model is still at work: one that sends nothing for 10 seconds, goes quiet for 5 or takes
+over 30 counts as failed, and what it wrote so far is dropped. No try starts after 40
+seconds, and at 90 a person takes over. Meanwhile the panel shows Roy's step (`roy_step`
+on the conversation, `src/host/step-reporter.ts`). `support_bot_turns` keeps the kinds of question, the
 number of tries and the checks that rejected one, as codes.
 
 **Calculator** (`src/host/calculator.ts`). `calculate` takes a booking and a

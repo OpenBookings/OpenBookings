@@ -51,6 +51,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   before it is saved, and a price history shows who changed which price, with undo per save. Price
   changes are deleted after 2 years by the `host-retention` job (Privacy notice for hosts
   2026-12-20). Needs migration `0080`.
+- Support assistant: a slow model gets more time and a silent one less, as its answer is now streamed to
+  the bot; half an answer is never sent. The support panel shows what Roy is doing, such as "Checking the
+  payment…". When he can't answer, his calculated amounts go to the team and no longer to the host.
 - Support assistant: every answer Roy writes to a host is checked before it is sent. Code puts in the
   calculated lines, buttons and links and stops any other amount, date or link; a second model checks
   that the answer fits the question. A rejected answer is rewritten at most twice, then a person takes

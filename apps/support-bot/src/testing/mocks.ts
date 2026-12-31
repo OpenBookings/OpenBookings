@@ -113,6 +113,8 @@ export const chatwootCalls: ChatwootCall[] = [];
 export const conversationStatuses = new Map<number, "pending" | "open" | "snoozed" | "resolved" | Error>();
 /** Typing indicator toggles, kept apart so call-order assertions above stay readable. */
 export const typingCalls: Array<{ conversationId: number; on: boolean }> = [];
+/** Attributes the bot put on a conversation. */
+export const attributeCalls: Array<Record<string, unknown>> = [];
 
 /** Raw SQL the code under test ran through `query`, with a scripted result per call. */
 export const sqlCalls: Array<{ text: string; values: unknown[] }> = [];
@@ -153,6 +155,7 @@ export function resetMocks(): void {
   guestUsers.clear();
   chatwootCalls.length = 0;
   typingCalls.length = 0;
+  attributeCalls.length = 0;
   conversationStatuses.clear();
   botTurns.length = 0;
   pruneCalls.length = 0;
@@ -438,5 +441,8 @@ mock.module("../chatwoot/client", () => ({
   },
   setTypingStatus: async (conversationId: number, on: boolean) => {
     typingCalls.push({ conversationId, on });
+  },
+  setConversationCustomAttributes: async (_conversationId: number, attributes: Record<string, unknown>) => {
+    attributeCalls.push(attributes);
   },
 }));

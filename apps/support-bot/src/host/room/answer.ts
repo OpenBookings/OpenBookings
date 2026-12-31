@@ -1,5 +1,6 @@
 import type { CachedTurn } from "@openbookings/db";
-import { AgentLoopError, runTurn, type AgentOutcome, type AgentProfile, type ChatFn, type LoopUsage } from "../../agent/loop";
+import type { RoyStep } from "@openbookings/support/roy-step";
+import { AgentLoopError, runTurn, type AgentOutcome, type AgentProfile, type CallLimits, type ChatFn, type LoopUsage } from "../../agent/loop";
 import type { HandoffLanguage } from "../../handoff-message";
 import { helpContentsNote, SUPPORT_TEAM_MARKER } from "../prompt";
 import { checkReply, type Finding, type ReplyCheck } from "./checks";
@@ -31,10 +32,10 @@ export type HostOutcome = AgentOutcome & HostRecord;
 export const MAX_TRIES = 3;
 /** Lookups per try. The room holds most of it already. */
 const TOOL_ROUNDS = 2;
-/** One model call on a host ticket, retries included. After it the next model takes over. */
-export const ROY_CALL_TIMEOUT_MS = 12_000;
+/** One model call on a host ticket, retries included. Past one of these the next model takes over. */
+export const ROY_CALL_LIMITS: CallLimits = { firstChunkMs: 10_000, chunkMs: 5_000, totalMs: 30_000 };
 /** No new try after this, and a hand-off at the last: a host is waiting. */
-export const TURN_TIMES = { lastTryMs: 25_000, turnMs: 45_000 };
+export const TURN_TIMES = { lastTryMs: 40_000, turnMs: 90_000 };
 
 export type HostTurn<Ctx> = {
   turns: CachedTurn[];
@@ -51,8 +52,13 @@ export type HostTurn<Ctx> = {
   linkedBooking?: string | null;
   onToolResult?: (name: string, result: unknown) => string | null;
   onError?: (err: unknown) => void;
+  /** What Roy starts on, for the status the host sees. */
+  onStep?: (step: RoyStep) => void;
   times?: typeof TURN_TIMES;
 };
+
+/** What the host sees while a tool runs. */
+const LOOKUP_STEPS: Record<string, RoyStep> = { get_booking: "booking", get_payment_status: "payment", calculate: "amounts", search_help: "help" };
 
 /** Code decides these; Roy writes nothing for them. */
 const NOT_ROYS: ReadonlySet<QuestionKind> = new Set(["person", "payout"]);
@@ -96,6 +102,13 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   const onError = (err: unknown) => {
     if (!over.aborted) o.onError?.(err);
   };
+  const step = (at: RoyStep | undefined) => {
+    if (at && !over.aborted) o.onStep?.(at);
+  };
+  const execute = (name: string, args: unknown, ctx: Ctx) => {
+    step(LOOKUP_STEPS[name]);
+    return o.profile.executeTool(name, args, ctx);
+  };
   /** One of Roy's models: no call once the turn is over. */
   const until = (chat: ChatFn): ChatFn => async (messages) => {
     if (over.aborted) throw new Error("The turn is over.");
@@ -107,6 +120,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
   const writers = o.models.map((m) => ({
     ref: m.ref,
     chat: async (...[messages]: Parameters<ChatFn>) => {
+      step("write");
       const response = await until(m.write)(messages);
       countUsage(s.usage, response);
       return response;
@@ -119,6 +133,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
 
   /** Steps 1 and 2. `wrong`: why the second reader said the last room was about something else. */
   const enter = async (wrong?: string): Promise<Room | null> => {
+    step("read");
     s.roomConfirmed = false;
     s.room = undefined;
     const note = wrong ? `${o.contextNote}\n\nAn earlier reading of these messages was wrong. What a checker said about it: ${wrong}\nRead them again.` : o.contextNote;
@@ -132,7 +147,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     s.questionKinds = [...new Set([...s.questionKinds, ...reading.questions.map((q) => q.kind)])];
     const ctx = o.toolContext(lineLanguage(reading.language));
     const room = await fillRoom(reading, {
-      execute: (name, args) => o.profile.executeTool(name, args, ctx),
+      execute: (name, args) => execute(name, args, ctx),
       onToolResult: o.onToolResult,
       linkedBooking: o.linkedBooking,
       conversation: o.turns.map((t) => t.content),
@@ -145,8 +160,10 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     return room;
   };
 
-  const read = (room: Room, reply: string, after: string | null) =>
-    readAgain(checkers, checkMessages(o.turns, room, reply, { contextNote: o.contextNote, after }), { usage: s.usage, onError });
+  const read = (room: Room, reply: string, after: string | null) => {
+    step("check");
+    return readAgain(checkers, checkMessages(o.turns, room, reply, { contextNote: o.contextNote, after }), { usage: s.usage, onError });
+  };
 
   let room = await enter();
   let reread = false;
@@ -217,7 +234,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
       models: writers,
       preferred: o.preferred,
       cooldowns: royCooldowns,
-      profile: { ...o.profile, executeTool: (name, args, ctx: Ctx) => lookUpInto(room, (n, a) => o.profile.executeTool(n, a, ctx))(name, args) },
+      profile: { ...o.profile, executeTool: (name, args, ctx: Ctx) => lookUpInto(room, (n, a) => execute(n, a, ctx))(name, args) },
       toolContext: o.toolContext(room.language),
       contextNote: join(o.contextNote, renderRoom(room), again),
       onToolResult: o.onToolResult,

@@ -7,7 +7,8 @@
     "./about": "./src/about.ts",
     "./handoff-reason": "./src/handoff-reason.ts",
     "./assistant-card": "./src/assistant-card.ts",
-    "./draft": "./src/draft.ts"
+    "./draft": "./src/draft.ts",
+    "./roy-step": "./src/roy-step.ts"
   },
   "scripts": {
     "test": "bun test",

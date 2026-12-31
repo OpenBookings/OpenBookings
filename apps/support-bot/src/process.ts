@@ -47,7 +47,8 @@ import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
 import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
-import { answerHost, ROY_CALL_TIMEOUT_MS, type HostOutcome, type RoyModel } from "./host/room/answer";
+import { stepReporter } from "./host/step-reporter";
+import { answerHost, ROY_CALL_LIMITS, type HostOutcome, type RoyModel } from "./host/room/answer";
 import { readToolSchemas } from "./host/room/reading";
 import { checkToolSchemas } from "./host/room/second-reader";
 import { getKnowledge } from "./knowledge";
@@ -387,8 +388,10 @@ export async function processConversation(
     naming = nameTicket(conversationId, turns.map((t) => t.content).join("\n\n"), { model: title });
   }
 
-  // The contact sees "Writing a reply…" while the model works. Best effort:
-  // a failed indicator must never cost the reply.
+  // The contact sees what Roy is doing (host), or that he types (guest), while
+  // the model works. Best effort: a failed indicator must never cost the reply.
+  const showStep = stepReporter(conversationId);
+  if (isHost) await showStep("read");
   await setTypingStatus(conversationId, true).catch((err) =>
     trace("process", "typing on failed", { err: String(err) }),
   );
@@ -410,15 +413,15 @@ export async function processConversation(
       ? [{ ref: "injected", read: deps.chat, write: deps.chat }]
       : env.royModels.map((m) => ({
           ref: m.ref,
-          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS }),
-          write: modelChat(m.model, HOST_AGENT, { cacheKey, timeoutMs: ROY_CALL_TIMEOUT_MS }),
+          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true, limits: ROY_CALL_LIMITS }),
+          write: modelChat(m.model, HOST_AGENT, { cacheKey, limits: ROY_CALL_LIMITS }),
         }));
   const checkers = () =>
     deps.chat
       ? [{ ref: "injected", chat: deps.chat }]
       : env.royCheckModels.map((m) => ({
           ref: m.ref,
-          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS }),
+          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, limits: ROY_CALL_LIMITS }),
         }));
   let outcome: AgentOutcome;
   try {
@@ -437,6 +440,7 @@ export async function processConversation(
             onError: (err) => reportError(err, { area: "host-reading", conversationId, eventId }),
             contextNote: [todayNote(new Date()), payload.ticket && hostTicketNote(payload.ticket)].filter(Boolean).join("\n\n"),
             onToolResult,
+            onStep: (step) => void showStep(step),
           }))
         : await runTurn({
             turns,
