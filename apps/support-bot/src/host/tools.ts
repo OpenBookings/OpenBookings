@@ -51,11 +51,13 @@ export const NO_MATCHING_BOOKING = {
 
 const AMBIGUOUS_BOOKING = {
   found: false,
+  why: "ambiguous",
   note: "More than one booking starts with that reference. Ask the host for a few more characters.",
 } as const;
 
 const NO_VERIFIED_HOST = {
   found: false,
+  why: "no_account",
   note: "This conversation has no verified host account attached, so booking data cannot be looked up. Call escalate_to_human.",
 } as const;
 

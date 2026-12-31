@@ -50,7 +50,9 @@ help passages. What needs no model, code answers: a booking it can't find, a req
 for a person, a payout question, only some of the rooms. Roy writes from the room and
 can still call tools. The room is built again for every message and never stored. When
 the host writes again before the answer is sent, that turn stops (`superseded`) and
-the newest message's turn answers everything.
+the newest message's turn answers everything, unless that message got no turn (over the host's
+limit, or its task never started). Roy keeps his own list of models that just failed: his
+calls get less time than a guest's.
 
 **The check** (`src/host/room/`). Roy writes placeholders for calculated lines,
 buttons and links; `place.ts` puts the real ones in and adds the lines of a

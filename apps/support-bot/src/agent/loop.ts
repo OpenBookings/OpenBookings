@@ -5,6 +5,7 @@ import {
   promptCacheOptions,
   tool,
   withFailover,
+  type Cooldowns,
   type LanguageModel,
   type ModelMessage,
   type ToolSet,
@@ -73,8 +74,8 @@ export type ChatResponse = {
   truncated?: boolean;
 };
 
-/** One model call. Injectable so the loop is unit-testable. */
-export type ChatFn = (messages: LoopMessage[]) => Promise<ChatResponse>;
+/** One model call. Injectable so the loop is unit-testable. `signal`: nobody waits for it any more. */
+export type ChatFn = (messages: LoopMessage[], signal?: AbortSignal) => Promise<ChatResponse>;
 
 /** `failed`: the tool itself broke, so a lookup the answer needed is missing. */
 export type ToolCallLogEntry = { name: string; args: unknown; result: unknown; failed?: true };
@@ -424,7 +425,7 @@ export function modelChat<Ctx>(
   opts: { cacheKey?: string; mustCall?: boolean; timeoutMs?: number } = {},
 ): ChatFn {
   const tools = sdkTools(profile.toolSchemas());
-  return async (loopMessages) => {
+  return async (loopMessages, signal) => {
     const { instructions, messages } = toModelMessages(loopMessages);
     const result = await generateText({
       model,
@@ -434,7 +435,7 @@ export function modelChat<Ctx>(
       toolChoice: opts.mustCall ? "required" : "auto",
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MODEL_RETRIES,
-      abortSignal: AbortSignal.timeout(opts.timeoutMs ?? MODEL_TIMEOUT_MS),
+      abortSignal: AbortSignal.any([AbortSignal.timeout(opts.timeoutMs ?? MODEL_TIMEOUT_MS), ...(signal ? [signal] : [])]),
       providerOptions: promptCacheOptions(opts.cacheKey),
     });
     return {
@@ -481,9 +482,11 @@ export async function runTurn<Ctx>(
     models: Array<{ ref: string; chat: ChatFn }>;
     /** The model this conversation is on (its last turn's model_ref). */
     preferred?: string | null;
+    /** Which models just failed; the process-wide list when left out. */
+    cooldowns?: Cooldowns;
   },
 ): Promise<AgentOutcome> {
-  const { models, preferred, ...loopOpts } = opts;
+  const { models, preferred, cooldowns, ...loopOpts } = opts;
   const spent = NO_USAGE();
   const abandoned: ToolCallLogEntry[] = [];
   let lastTried: string | null = null;
@@ -504,6 +507,7 @@ export async function runTurn<Ctx>(
       },
       {
         preferred,
+        cooldowns,
         shouldFailOver: (err) => err instanceof AgentLoopError && isFailoverError(err.cause),
         causeOf: (err) => (err instanceof AgentLoopError ? err.cause : err),
       },

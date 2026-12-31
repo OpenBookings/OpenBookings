@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { LoopMessage, LoopUsage } from "../../agent/loop";
 import { buildToolSchemas } from "../../agent/tools";
 import type { Finding } from "./checks";
-import { askForm, conversationBlocks, block, type HostModel } from "./reading";
+import { askForm, block, clipped, conversationBlocks, type HostModel } from "./reading";
 import { contents, type Room } from "./room";
 
 /**
@@ -17,7 +17,7 @@ export const verdictSchema = z.object({
   agrees_with_colleague: z.boolean().describe("Neither the room's amounts nor the reply go against what a support colleague told the host. true when no colleague wrote."),
   supported: z.boolean().describe("The room supports everything the reply says, also amounts and rules in words, such as half, nothing, all or must."),
   all_answered: z.boolean().describe("Every question in the new messages gets an answer."),
-  why: z.string().max(600).optional().describe("For each false: what exactly is wrong, in one or two English sentences. Quote the words."),
+  why: clipped(600).optional().describe("For each false: what exactly is wrong, in one or two English sentences. Quote the words."),
 });
 export type Verdict = z.infer<typeof verdictSchema>;
 
@@ -45,7 +45,7 @@ export function checkMessages(turns: CachedTurn[], room: Room, reply: string, o:
       content: [
         ...conversationBlocks(turns),
         block("room", contents(room, false).join("\n\n") || "Nothing was looked up."),
-        block("reply", reply),
+        block("reply", reply || "Nothing but what follows below."),
         ...(o.after ? [`After this reply: ${o.after}`] : []),
       ].join("\n\n"),
     },
@@ -66,7 +66,7 @@ export function findingsOf(v: Verdict, complete: boolean): Finding[] {
   const why = v.why ? ` ${v.why}` : "";
   return [
     ...(v.supported ? [] : [{ check: "unsupported" as const, say: `The reply says something the room doesn't support.${why}` }]),
-    // Before a hand-off or a card, the rest is for the person or the card.
+    // Before a hand-off, the rest is for the person.
     ...(v.all_answered || !complete ? [] : [{ check: "skipped" as const, say: `The reply skips something the host asked.${why}` }]),
   ];
 }

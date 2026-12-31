@@ -4,7 +4,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
-import { FINISH_TURN_SQL, LAST_MODEL_REF_SQL } from "./support-bot-turns";
+import { FINISH_TURN_SQL, LAST_MODEL_REF_SQL, TURN_ANSWERS_SQL } from "./support-bot-turns";
 import { applyPendingMigrations, connectionString, describeWithDb } from "./testing/db-harness";
 
 describeWithDb("support bot turns: the conversation's model", () => {
@@ -54,6 +54,16 @@ describeWithDb("support bot turns: the conversation's model", () => {
     await turn("t:10", 990005, 1, null);
     await db.query(FINISH_TURN_SQL, ["t:10", "superseded", 0, 0, 0, 0, 10, 0, null, null, 0, 0, null, [], [], 0, []]);
     expect((await db.query("SELECT outcome FROM support_bot_turns WHERE event_id = 't:10'")).rows).toEqual([{ outcome: "superseded" }]);
+  });
+
+  test("a turn answers while it runs and once it replied, not when it was refused or got stuck", async () => {
+    const answers = async (...ids: string[]) => (await db.query(TURN_ANSWERS_SQL, [ids])).rows.length > 0;
+    const close = (id: string, outcome: string) => db.query(FINISH_TURN_SQL, [id, outcome, 0, 0, 0, 0, 10, 0, null, null, 0, 0, null, [], [], 0, []]);
+    for (const [id, minutesAgo] of [["t:11", 1], ["t:12", 1], ["t:13", 1], ["t:14", 11]] as const) await turn(id, 990006, minutesAgo, null);
+    await close("t:12", "reply");
+    await close("t:13", "rate_limited");
+    expect([await answers("t:11"), await answers("t:12"), await answers("t:13"), await answers("t:14"), await answers("t:none")]).toEqual([true, true, false, false, false]);
+    expect(await answers("t:13", "t:12")).toBe(true);
   });
 
   test("a new conversation has none", async () => {

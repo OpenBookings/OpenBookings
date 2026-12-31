@@ -45,6 +45,19 @@ describe("bookings", () => {
     expect(written).toEqual([]);
   });
 
+  test("a lookup that never ran doesn't say the booking isn't there", async () => {
+    const asked = { turns: [`About ${NINE_B}`], bookings: nineB };
+    const noAccount = await turn({ ...asked, toolResults: { get_booking: { found: false, why: "no_account", note: "No verified host." } } }, [early]);
+    expect(noAccount).toMatchObject({ kind: "escalate", code: "cant_answer" });
+    expect(noAccount).not.toHaveProperty("reply");
+    const ambiguous = await turn({ ...asked, toolResults: { get_booking: { found: false, why: "ambiguous", note: "More than one." } } }, [early]);
+    expect(ambiguous).toMatchObject({ kind: "reply", text: expect.stringContaining("Send me the reference") });
+    // A date the model wrote badly doesn't stand in the way of the name.
+    const named = await turn({ turns: ["Sam left early"], bookings: [evalBooking(NINE_B, {}, "Sam Example")] }, [{ ...early, booking_reference: undefined, guest_name: "Sam", stay_date: "Dec 16" }]);
+    expect(named.room!.bookings).toHaveLength(1);
+    expect(named.toolLog[0]!.args).toEqual({ guest_name: "Sam" });
+  });
+
   test("the ticket's booking is meant when none is named, but not for a general question", async () => {
     const linked = { turns: ["They left on the 16th. How do reviews work?"], bookings: nineB, linkedBooking: true };
     const out = await turn(linked, [{ ...early, booking_reference: undefined }, { kind: "how_to", search: "how reviews work" }]);

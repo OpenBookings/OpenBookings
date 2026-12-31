@@ -5,7 +5,7 @@ import { helpContentsNote, SUPPORT_TEAM_MARKER } from "../prompt";
 import { checkReply, type Finding, type ReplyCheck } from "./checks";
 import { fixedLines, lineLanguage } from "./fixed-lines";
 import { place, requiredFacts } from "./place";
-import { askForm, readingSchema, readMessages, type HostModel, type QuestionKind } from "./reading";
+import { askForm, countUsage, readingSchema, readMessages, royCooldowns, type HostModel, type QuestionKind } from "./reading";
 import { fillRoom, lookUpInto, renderRoom, type Room } from "./room";
 import { checkMessages, findingsOf, readAgain, type Verdict } from "./second-reader";
 
@@ -74,8 +74,9 @@ export async function answerHost<Ctx>(o: HostTurn<Ctx>): Promise<HostOutcome> {
   };
   const late = Symbol();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = run(o, state, Date.now() + times.lastTryMs);
-  // Left alone once time is up: it only reads, and what it comes to is dropped.
+  const over = new AbortController();
+  const work = run(o, state, Date.now() + times.lastTryMs, over.signal);
+  // What it comes to once time is up is dropped.
   work.catch(() => {});
   try {
     const outcome = await Promise.race([work, new Promise<typeof late>((r) => (timer = setTimeout(() => r(late), times.turnMs)))]);
@@ -83,18 +84,34 @@ export async function answerHost<Ctx>(o: HostTurn<Ctx>): Promise<HostOutcome> {
       outcome === late ? { kind: "escalate", reason: "The assistant ran out of time.", code: "unavailable" } : outcome;
     const { rooms, usage, ...record } = state;
     return { ...result, toolLog: rooms.flatMap((r) => r.log), usage: { ...usage }, ...record };
-  } catch (err) {
-    if (!(err instanceof AgentLoopError)) throw err;
-    throw new AgentLoopError(err.cause, addUsage(state.usage, err.usage), state.rooms.flatMap((r) => r.log));
   } finally {
     clearTimeout(timer);
+    over.abort();
   }
 }
 
 type Decision = AgentOutcome extends infer T ? (T extends unknown ? Omit<T, "toolLog" | "usage" | "earlierAttempts"> : never) : never;
 
-async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number): Promise<Decision> {
-  const onError = o.onError ?? (() => {});
+async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: AbortSignal): Promise<Decision> {
+  const onError = (err: unknown) => {
+    if (!over.aborted) o.onError?.(err);
+  };
+  /** One of Roy's models: no call once the turn is over. */
+  const until = (chat: ChatFn): ChatFn => async (messages) => {
+    if (over.aborted) throw new Error("The turn is over.");
+    return chat(messages, over);
+  };
+  const readers = o.models.map((m) => ({ ref: m.ref, chat: until(m.read) }));
+  const checkers = o.checkers.map((m) => ({ ref: m.ref, chat: until(m.chat) }));
+  // Counted as each call comes back, so a turn that runs out of time has them all.
+  const writers = o.models.map((m) => ({
+    ref: m.ref,
+    chat: async (...[messages]: Parameters<ChatFn>) => {
+      const response = await until(m.write)(messages);
+      countUsage(s.usage, response);
+      return response;
+    },
+  }));
   /** What the host already got in this ticket. */
   const said = o.turns.filter((t) => t.role === "assistant").map((t) => t.content).join("\n\n");
 
@@ -106,7 +123,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number): Promise<
     s.room = undefined;
     const note = wrong ? `${o.contextNote}\n\nAn earlier reading of these messages was wrong. What a checker said about it: ${wrong}\nRead them again.` : o.contextNote;
     const reading = await askForm(
-      o.models.map((m) => ({ ref: m.ref, chat: m.read })),
+      readers,
       readMessages(o.turns, helpContentsNote(o.contents), note),
       readingSchema,
       { usage: s.usage, preferred: o.preferred, onError },
@@ -126,7 +143,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number): Promise<
   };
 
   const read = (room: Room, reply: string, after: string | null) =>
-    readAgain(o.checkers, checkMessages(o.turns, room, reply, { contextNote: o.contextNote, after }), { usage: s.usage, onError });
+    readAgain(checkers, checkMessages(o.turns, room, reply, { contextNote: o.contextNote, after }), { usage: s.usage, onError });
 
   let room = await enter();
   let reread = false;
@@ -140,21 +157,29 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number): Promise<
     if (s.tries > 0 && (s.tries >= MAX_TRIES || Date.now() > lastTryAt)) return giveUp(room);
 
     s.tries++;
-    const written: AgentOutcome = await write(room);
+    let written: AgentOutcome;
+    try {
+      written = await write(room);
+    } catch (err) {
+      // No model can write now. What was read before still counts, and so do the lines.
+      if (!(err instanceof AgentLoopError)) throw err;
+      onError(err.cause);
+      Object.assign(s.usage, { model: err.usage.model, modelRef: err.usage.modelRef });
+      return linesFirst(room, { reason: "The assistant could not answer (the language model failed or timed out).", code: "unavailable" }, await readLines(room));
+    }
     if (written.kind === "escalate" && (written.code === "dispute" || written.code === "lookup_failed")) {
       return { kind: "escalate", reason: written.reason, code: written.code, ...(plan.fixed && { reply: plan.fixed }) };
     }
-    const draft = written.kind === "reply" ? written.text : written.reply;
-    if (!draft) {
-      if (written.kind === "card") return plan.after ? plan.send("") : { kind: "card", card: written.card, ...(plan.fixed && { reply: plan.fixed }) };
+    if (written.kind === "escalate" && !written.reply) {
       // He hands off: what code calculated is still worth having, once it is read.
-      const { reason, code } = written as Extract<AgentOutcome, { kind: "escalate" }>;
-      return linesFirst(room, { reason, code }, await readLines(room));
+      return linesFirst(room, { reason: written.reason, code: written.code }, await readLines(room));
     }
+    const draft = (written.kind === "reply" ? written.text : written.reply) ?? "";
 
-    const complete = written.kind === "reply" && !plan.after;
+    // Before a hand-off a person takes the rest; the payout card answers only what is about payouts.
+    const complete = written.kind !== "escalate" && plan.after !== HANDED_OFF;
     const placed = place(draft, room, said);
-    let findings: Finding[] = checkReply(placed, room, { today: o.contextNote, complete, said, colleague });
+    let findings: Finding[] = checkReply(placed, room, { today: o.contextNote, complete, card: written.kind === "card", said, colleague });
     if (findings.length === 0) {
       const after = written.kind === "escalate" ? HANDED_OFF : written.kind === "card" ? CARD : plan.after;
       const v = await read(room, join(plan.fixed, placed.text), after);
@@ -174,7 +199,10 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number): Promise<
       findings = findingsOf(v, complete);
       if (findings.length === 0) {
         if (written.kind === "escalate") return { kind: "escalate", reason: written.reason, code: written.code, reply: join(plan.fixed, placed.text) };
-        if (written.kind === "card" && !plan.after) return { kind: "card", card: written.card, reply: join(plan.fixed, placed.text) };
+        if (written.kind === "card" && !plan.after) {
+          const reply = join(plan.fixed, placed.text);
+          return { kind: "card", card: written.card, ...(reply && { reply }) };
+        }
         return plan.send(placed.text);
       }
     }
@@ -190,15 +218,16 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number): Promise<
         : "";
     const outcome = await runTurn({
       turns: o.turns,
-      models: o.models.map((m) => ({ ref: m.ref, chat: m.write })),
+      models: writers,
       preferred: o.preferred,
+      cooldowns: royCooldowns,
       profile: { ...o.profile, executeTool: (name, args, ctx: Ctx) => lookUpInto(room, (n, a) => o.profile.executeTool(n, a, ctx))(name, args) },
       toolContext: o.toolContext(room.language),
       contextNote: join(o.contextNote, renderRoom(room), again),
       onToolResult: o.onToolResult,
       maxIterations: TOOL_ROUNDS,
     });
-    s.usage = addUsage(s.usage, outcome.usage);
+    Object.assign(s.usage, { model: outcome.usage.model, modelRef: outcome.usage.modelRef });
     return outcome;
   }
 
@@ -274,16 +303,5 @@ function planOf(room: Room) {
     },
     /** Nothing of the answer goes out, only what code wrote itself. */
     handOff: (reason: string, code: HandoffCode): Decision => ({ kind: "escalate", reason, code, ...(fixed && { reply: fixed }) }),
-  };
-}
-
-/** `b` on top of `a`; the model is the one of `b`, which answered last. */
-function addUsage(a: LoopUsage, b: LoopUsage): LoopUsage {
-  return {
-    ...b,
-    modelCalls: a.modelCalls + b.modelCalls,
-    promptTokens: a.promptTokens + b.promptTokens,
-    completionTokens: a.completionTokens + b.completionTokens,
-    cachedTokens: (a.cachedTokens ?? 0) + (b.cachedTokens ?? 0),
   };
 }

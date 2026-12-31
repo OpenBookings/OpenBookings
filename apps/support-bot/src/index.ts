@@ -5,12 +5,14 @@ import {
   finishSupportBotTurn,
   findGuestEmailByUserId,
   forgetProcessedEvent,
+  forgetSupportBotTurn,
   pruneSupportBotData,
   recordProcessedEvent,
   recordSupportBotTurn,
 } from '@openbookings/db'
 import { bearerAuthorized } from '@openbookings/messaging/cron-auth'
 import { chatwootRetention } from './chatwoot/client'
+import { messageEventId } from './event-id'
 import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { buildInfo } from './build-info'
@@ -174,7 +176,7 @@ app.post('/webhooks/chatwoot', async (c) => {
         findGuestEmailByUserId,
       })
 
-  const eventId = `message_created:${payload.id}`
+  const eventId = messageEventId(payload.id)
   trace('webhook', 'received', { eventId, conversationId, identified: guestEmail !== null, verified: guestEmailVerified })
   const firstDelivery = await recordProcessedEvent(eventId)
   if (!firstDelivery) {
@@ -225,7 +227,7 @@ app.post('/webhooks/chatwoot', async (c) => {
         : {}),
     })
   } catch (err) {
-    await forgetProcessedEvent(eventId).catch((e) => {
+    await Promise.all([forgetProcessedEvent(eventId), forgetSupportBotTurn(eventId)]).catch((e) => {
       console.error('Releasing event %s failed', eventId, e)
       reportError(e, { area: 'release-event', conversationId, eventId })
     })

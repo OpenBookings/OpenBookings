@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sharedCooldowns } from "@openbookings/ai";
 import type { ChatFn, ChatResponse } from "../../agent/loop";
 import { evalBooking, NINE_B_NOW } from "../../evals/bookings";
 import { evalProfile, runCase } from "../../evals/behaviour";
@@ -19,10 +20,10 @@ const TODAY = "Today is 2026-12-30.";
 const early: Question = { question: "What do I refund?", kind: "booking_money", booking_reference: NINE_B, situation: "left_early", left_on: "2026-12-16" };
 const howTo: Question = { question: "How do reviews work?", kind: "how_to", search: "how reviews work" };
 
-async function roomFor(questions: Question[], bookings = [evalBooking(NINE_B)], language = "en"): Promise<Room> {
+async function roomFor(questions: Question[], bookings = [evalBooking(NINE_B)], language = "en", conversation?: string[]): Promise<Room> {
   const c: BehaviourCase = { id: "t", category: "money", turns: [], expect: {}, bookings };
   const reading: Reading = { language, questions };
-  return fillRoom(reading, { execute: (n, a) => evalProfile(knowledge, c).executeTool(n, a, language as "en"), conversation: questions.map((q) => q.booking_reference ?? "") });
+  return fillRoom(reading, { execute: (n, a) => evalProfile(knowledge, c).executeTool(n, a, language as "en"), conversation: conversation ?? questions.map((q) => q.booking_reference ?? "") });
 }
 const check = (draft: string, room: Room, o: { said?: string; colleague?: string; complete?: boolean } = {}) => {
   const said = o.said ?? "";
@@ -46,6 +47,16 @@ describe("numbers", () => {
     ["two guests stayed four nights", ["nights:4"]],
     ["4.5% and 4,5 procent", ["percent:4.5"]],
     ["you may 2 rooms, room 16, step 3, at 15:00", []],
+    ["€590 per night, 3 guests per night, open 24 hours a day", []],
+    ["€ 590 per nacht, 3 gasten per nacht, 24 uur per dag", []],
+    ["590 € pro Nacht, 24 Stunden am Tag", []],
+    ["590 € par nuit, 3 clients par nuit, 24 heures par jour", []],
+    ["Step 2 may take a while; the 2 may be the same", []],
+    ["on 2 May", ["date:05-02"]],
+    ["on 24/12, by phone 24/7", ["date:12-24"]],
+    ["15 per cent", ["percent:15"]],
+    ["one night early", ["nights:1"]],
+    ["eleven nights, elf nachten, douze nuits", ["nights:11", "nights:12"]],
   ])("%s", (text, keys) => {
     expect([...numbersIn(text)].sort()).toEqual([...keys].sort());
   });
@@ -91,6 +102,56 @@ describe("placeholders", () => {
   });
 });
 
+describe("placeholders written another way", () => {
+  test("a numbered line, or a line with its source behind it, is a line on its own", async () => {
+    const room = await roomFor([{ ...early, search: "guest left early refund" }]);
+    const placed = place("1. [[fact:1]]\n2) [[fact:2]] [[text:1]]\n[[fact:3]] ([[text:1]])", room, "");
+    expect(placed.inSentence).toBe(false);
+    expect(placed.text).toContain(`for the 2 nights not stayed.\n\n[${room.texts[0]!.title}]`);
+    expect(placed.text).not.toMatch(/^(1\.|2\)|\()/m);
+  });
+
+  test("a button inside bold text or after an apostrophe leaves the text around it whole", async () => {
+    const room = await roomFor([early]);
+    const first = (draft: string) => place(draft, room, "[[").text.split("\n")[0];
+    expect(first("**Open [[button:Refund booking]] first**")).toBe("**Open Refund booking first**");
+    expect(first("**Open [[button:Refund booking]]**")).toBe("**Open Refund booking**");
+    expect(first("Cliquez sur l'[[button:Refund booking]].")).toBe("Cliquez sur l'**Refund booking**.");
+    expect(first('Use "[[button:Refund booking]]".')).toBe("Use **Refund booking**.");
+  });
+
+  test("a how-to about no booking can name any button of the app", async () => {
+    expect(check("Use [[button:Refund booking]]. [[text:1]]", await roomFor([howTo]))).toEqual([]);
+  });
+});
+
+describe("two bookings", () => {
+  const OTHER = "OB-41D0-77C2";
+  const both = [evalBooking(NINE_B), evalBooking(OTHER)];
+  const other = { ...early, booking_reference: OTHER };
+
+  test("a line said about one booking doesn't count for another", async () => {
+    const first = place("So:", await roomFor([early]), "").text;
+    expect(first).not.toContain(NINE_B);
+    const byReference = await roomFor([other], both, "en", [NINE_B, first, OTHER]);
+    expect(place("And:", byReference, first).text).toContain(`- ${OTHER}: Tourist tax`);
+    const byName = await roomFor([{ ...early, booking_reference: undefined, guest_name: "Kim" }], [evalBooking(NINE_B), evalBooking(OTHER, {}, "Kim Example")], "en", [NINE_B, first, "And Kim?"]);
+    expect(place("And:", byName, first).text).toContain(`- ${OTHER}: Tourist tax`);
+  });
+
+  test("a button of one booking isn't offered for the other", async () => {
+    const room = await roomFor([early, other], both);
+    const mine = room.bookings.find((b) => b.booking_reference === NINE_B)!;
+    room.bookings.find((b) => b.booking_reference === OTHER)!.buttons_for_host = [];
+    expect(mine.buttons_for_host.map((b) => b.button)).toContain("Refund booking");
+    expect(check(`For ${NINE_B}, use [[button:Refund booking]].`, room)).toEqual([]);
+    expect(check(`For ${OTHER}, use [[button:Refund booking]].`, room)).toEqual(["button"]);
+    expect(check(`For ${OTHER}, use **Refund booking**.`, room)).toEqual(["button"]);
+    expect(check("Use [[button:Refund booking]].", room)).toEqual(["button"]);
+    expect(check(`For ${NINE_B}:\nuse [[button:Refund booking]].`, room)).toEqual([]);
+  });
+});
+
 describe("what code stops", () => {
   test.each([
     ["an amount that isn't there", "You refund €99.00 for it.", "number"],
@@ -109,6 +170,14 @@ describe("what code stops", () => {
     ["the same in Dutch", "Zal ik de toeristenbelasting terugbetalen?", "offers_to_act"],
     ["the same in German", "Soll ich die Kurtaxe erstatten?", "offers_to_act"],
     ["the same in French", "Voulez-vous que je rembourse la taxe ?", "offers_to_act"],
+    ["having done it, in Dutch", "Ik heb de boeking geannuleerd.", "offers_to_act"],
+    ["having done it, in German", "Ich habe die Kurtaxe erstattet.", "offers_to_act"],
+    ["having done it, in French", "J'ai remboursé la taxe.", "offers_to_act"],
+    ["going to do it", "I've gone ahead with it.", "offers_to_act"],
+    ["going to do it, in Dutch", "Ik annuleer de boeking voor je.", "offers_to_act"],
+    ["going to do it, in German", "Ich storniere die Buchung für Sie.", "offers_to_act"],
+    ["going to do it, in French", "Je vais rembourser la taxe.", "offers_to_act"],
+    ["an amount stuck to EUR", "You refund EUR99.", "number"],
   ])("%s", async (_, draft, code) => {
     expect(check(draft, await roomFor([early]))).toContain(code as never);
   });
@@ -116,9 +185,18 @@ describe("what code stops", () => {
   test("a rule without its text, and money without a line", async () => {
     expect(check("Guests can leave one.", await roomFor([howTo]))).toEqual(["no_text"]);
     expect(check("Guests can leave one. [[text:1]]", await roomFor([howTo]))).toEqual([]);
-    const costs = await roomFor([{ question: "What is the commission?", kind: "booking_money", booking_reference: NINE_B }]);
-    expect(check("It is on the booking page.", costs)).toEqual(["no_line"]);
-    expect(check("[[fact:2]]", costs)).toEqual([]);
+    const early2 = await roomFor([{ ...early, left_on: "2026-12-30" }]);
+    early2.facts = (await roomFor([early])).facts.map((f) => ({ ...f, byRoy: true }));
+    expect(check("It is on the booking page.", early2)).toEqual(["no_line"]);
+    expect(check("[[fact:2]]", early2)).toEqual([]);
+  });
+
+  test("but not where the right answer has neither", async () => {
+    const costs = await roomFor([{ question: "What did the guest pay?", kind: "booking_money", booking_reference: NINE_B }]);
+    expect(check("They paid when they booked.", costs)).toEqual([]);
+    const terms = await roomFor([{ question: "Is it refundable?", kind: "rule", booking_reference: NINE_B, search: "non-refundable" }]);
+    expect(check("It follows the terms on the booking.", terms)).toEqual([]);
+    expect(check('I don\'t have information about that. Use "Talk to a person" if you need it.', await roomFor([howTo]))).toEqual([]);
   });
 });
 
@@ -131,6 +209,13 @@ describe("what code lets through", () => {
     "Check in is at 15:00, in room 12.",
     "I can't confirm the amount you mention.",
     "Which night was the last one they stayed?",
+    "Check-in ist ab 15.00 Uhr.",
+    "They have room 12\n* 2 nights left",
+    "Can I refund it later? Yes, until the stay is over.",
+    "Kann ich sonst noch etwas für Sie erledigen?",
+    "Kan ik verder nog iets voor je regelen?",
+    "Ik annuleer zelf geen boekingen.",
+    "Je ne peux pas rembourser à votre place.",
   ])("%s", async (draft) => {
     expect(check(draft, await roomFor([early]))).toEqual([]);
   });
@@ -241,6 +326,46 @@ describe("the second reader", () => {
   });
 });
 
+describe("before the payout card", () => {
+  const payout: Partial<Question> = { question: "When is it paid out?", kind: "payout" };
+  const card = (args: Record<string, unknown> = {}): ChatResponse => ({ content: null, toolCalls: [{ id: "p", function: { name: "point_to_stripe", arguments: args } }] });
+
+  test("the other questions still need their answer", async () => {
+    const skipped = scripted({ readings: [[howTo, payout]], drafts: ["Payouts are in Stripe. [[text:1]]", "Guests can leave one. [[text:1]]"], verdicts: [{ all_answered: false }, {}] });
+    expect(await skipped.run()).toMatchObject({ kind: "card", tries: 2, rejectedBy: ["skipped"] });
+    expect(skipped.seen.check[0]).toContain("After this reply: a fixed message about payouts");
+  });
+
+  test("a card Roy picks himself is read, with the calculated lines", async () => {
+    const t = scripted({ drafts: [card()] });
+    const out = await t.run();
+    expect(out).toMatchObject({ kind: "card", rejectedBy: [] });
+    expect(out.kind === "card" && out.reply).toContain("Tourist tax: refund €70.80");
+    const wrong = await scripted({ readings: [[howTo]], drafts: [card(), "Guests can leave one. [[text:1]]"], verdicts: [{ all_answered: false }, {}] }).run();
+    expect(wrong).toMatchObject({ kind: "reply", rejectedBy: ["skipped"] });
+  });
+});
+
+describe("a model that fails or rambles", () => {
+  test("a verdict with a long explanation still counts", async () => {
+    const out = await scripted({ drafts: ["Half.", "So:"], verdicts: [{ supported: false, why: "x".repeat(2000) }, {}] }).run();
+    expect(out).toMatchObject({ kind: "reply", tries: 2, rejectedBy: ["unsupported"] });
+  });
+
+  test("when no model can write, the record stays and the read lines still go out", async () => {
+    const t = scripted({ drafts: ["Half."], verdicts: [{ supported: false }, {}] });
+    let writes = 0;
+    const failing: ChatFn = async (m) => {
+      if (m[0]!.content !== READ_PROMPT && m[0]!.content !== CHECK_PROMPT && ++writes > 1) throw new Error("down");
+      return t.chat(m);
+    };
+    const c: BehaviourCase = { id: "t", category: "money", turns: [`They left ${NINE_B} early`], expect: {}, bookings: [evalBooking(NINE_B)] };
+    const out = await runCase(c, { read: failing, write: failing, check: failing }, knowledge);
+    expect(out).toMatchObject({ kind: "escalate", code: "unavailable", questionKinds: ["booking_money"], tries: 2, rejectedBy: ["unsupported"], usage: { modelCalls: 3 } });
+    expect(out.kind === "escalate" && out.reply).toContain("Tourist tax: refund €70.80");
+  });
+});
+
 describe("Roy hands off", () => {
   test("his partial answer is checked too, and need not answer everything", async () => {
     const t = scripted({ drafts: [handOffCall({ reply: "So far:" })], verdicts: [{ all_answered: false }] });
@@ -296,6 +421,34 @@ describe("time", () => {
     expect(out).toMatchObject({ kind: "escalate", code: "unavailable", tries: 1, usage: { modelCalls: 2 } });
     expect(out.toolLog.length).toBeGreaterThan(0);
   });
+
+  test("every call that came back is counted, and none starts after the hand-off", async () => {
+    const t = scripted({ drafts: [{ content: null, toolCalls: [{ id: "c", function: { name: "search_help", arguments: { query: "reviews" } } }] }] });
+    let writes = 0;
+    let stopped: AbortSignal | undefined;
+    const slow: ChatFn = async (m, signal) => {
+      if (m[0]!.content === READ_PROMPT) return t.chat(m);
+      if (++writes === 1) return { ...(await t.chat(m)), usage: { promptTokens: 100, completionTokens: 10 } };
+      stopped = signal;
+      await new Promise((r) => setTimeout(r, 60));
+      return t.chat(m);
+    };
+    const out = await turn(slow, { lastTryMs: 1000, turnMs: 30 });
+    expect(out).toMatchObject({ kind: "escalate", code: "unavailable", usage: { modelCalls: 2, promptTokens: 100, completionTokens: 10 } });
+    expect(stopped?.aborted).toBe(true);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(writes).toBe(2);
+  });
+});
+
+test("a model that is slow for Roy stays available to guests", async () => {
+  const slow: ChatFn = async () => {
+    throw Object.assign(new Error("slow"), { name: "TimeoutError" });
+  };
+  await runCase({ id: "t", category: "money", turns: [NINE_B], expect: {}, bookings: [evalBooking(NINE_B)] }, { read: slow, write: slow, check: slow }, knowledge);
+  const t = scripted({ drafts: ["x"] });
+  await runCase({ id: "t", category: "money", turns: [NINE_B], expect: {}, bookings: [evalBooking(NINE_B)] }, { read: t.chat, write: slow, check: t.chat }, knowledge);
+  expect(sharedCooldowns.isCooling("eval")).toBe(false);
 });
 
 test("the current rules' calculation can stand in for a range of tax", async () => {

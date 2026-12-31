@@ -35,6 +35,25 @@ export async function recordSupportBotTurn(t: {
   );
 }
 
+/**
+ * Whether one of these messages has a turn that answered it, or still will. A
+ * message over its limit has none, and one still open after ten minutes broke.
+ * Exported for its database test.
+ */
+export const TURN_ANSWERS_SQL = `SELECT 1 FROM support_bot_turns
+  WHERE event_id = ANY($1::text[])
+    AND (outcome IN ('reply', 'redirected', 'escalated')
+         OR (finished_at IS NULL AND received_at > now() - interval '10 minutes'))
+  LIMIT 1`;
+export async function supportBotTurnAnswers(eventIds: string[]): Promise<boolean> {
+  return eventIds.length > 0 && (await query(TURN_ANSWERS_SQL, [eventIds])).length > 0;
+}
+
+/** Take back a turn that never got its task, so nothing waits for it. A redelivery records it again. */
+export async function forgetSupportBotTurn(eventId: string): Promise<void> {
+  await query(`DELETE FROM support_bot_turns WHERE event_id = $1 AND finished_at IS NULL`, [eventId]);
+}
+
 /** Messages in this conversation received in the last `windowMs`, this one included. */
 export async function countSupportBotTurnsInConversation(conversationId: number, windowMs: number): Promise<number> {
   const rows = await query<{ n: number }>(

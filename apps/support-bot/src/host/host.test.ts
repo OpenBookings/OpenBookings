@@ -300,6 +300,7 @@ describe("host pipeline", () => {
     const { recordSupportBotTurn } = await import("@openbookings/db");
     const turn = (eventId: string) => recordSupportBotTurn({ eventId, conversationId: 88, contactId: null, audience: "host" });
     await turn("message_created:34");
+    await turn("message_created:8");
     hostMessages.set(88, [said(7, 0, "How do I close a room?"), said(8, 0, "For next weekend")]);
     const early = chat([]);
     await processConversation({ ...payload, eventId: "message_created:34", content: "How do I close a room?" }, { chat: early });
@@ -315,12 +316,24 @@ describe("host pipeline", () => {
     };
     await processConversation({ ...payload, eventId: "message_created:35", content: "How do I close a room?" }, { chat: writing });
     expect(chatwootCalls).toEqual([]);
-    expect(botTurns.map((t) => t.outcome)).toEqual(["superseded", "superseded"]);
+    expect(botTurns.map((t) => t.outcome)).toEqual(["superseded", null, "superseded"]);
 
     const newest = chat([{ content: "In Availability, for those dates." }]);
     await processConversation({ ...payload, eventId: "message_created:36", messageId: 8, content: "For next weekend" }, { chat: newest });
     expect(turnsSeen(newest).map(([, content]) => content)).toEqual(["How do I close a room?", "For next weekend"]);
     expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "In Availability, for those dates." }]);
+  });
+
+  it("answers after all when the newer message gets no turn of its own", async () => {
+    const { recordSupportBotTurn, finishSupportBotTurn } = await import("@openbookings/db");
+    hostMessages.set(88, [said(7, 0, "How do I close a room?"), said(8, 0, "For next weekend")]);
+    const ask = (eventId: string) => processConversation({ ...payload, eventId, content: "How do I close a room?" }, { chat: chat([{ content: "In Availability." }]) });
+    // It never reached the bot, and then: it was over the host's message limit.
+    await ask("message_created:38");
+    await recordSupportBotTurn({ eventId: "message_created:8", conversationId: 88, contactId: null, audience: "host" });
+    await finishSupportBotTurn("message_created:8", { outcome: "rate_limited", modelCalls: 0, promptTokens: 0, completionTokens: 0, toolCalls: 0, latencyMs: 0 });
+    await ask("message_created:39");
+    expect(chatwootCalls.map((c) => c.kind)).toEqual(["reply", "reply"]);
   });
 
   it("still hands off a dispute in an older message", async () => {

@@ -303,6 +303,12 @@ mock.module("@openbookings/db", () => ({
     if (botTurns.some((r) => r.eventId === t.eventId)) return;
     botTurns.push({ ...t, receivedAt: Date.now(), outcome: null, promptTokens: 0, completionTokens: 0, modelCalls: 0, toolCalls: 0 });
   },
+  supportBotTurnAnswers: async (eventIds: string[]) =>
+    botTurns.some((r) => eventIds.includes(r.eventId) && (r.outcome === null || ["reply", "redirected", "escalated"].includes(r.outcome))),
+  forgetSupportBotTurn: async (eventId: string) => {
+    const at = botTurns.findIndex((r) => r.eventId === eventId && r.outcome === null);
+    if (at !== -1) botTurns.splice(at, 1);
+  },
   countSupportBotTurnsInConversation: async (conversationId: number, windowMs: number) =>
     botTurns.filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs).length,
   countSupportBotTurnsByContact: async (contactId: number, windowMs: number) =>

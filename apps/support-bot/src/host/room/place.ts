@@ -1,5 +1,6 @@
-import type { Room, RoomFacts, RoomText } from "./room";
+import { HOST_BUTTONS } from "../actions";
 import { fixedLines } from "./fixed-lines";
+import type { Room, RoomFacts, RoomText } from "./room";
 
 /**
  * Facts, buttons and links reach the host only as code wrote them. Roy writes
@@ -9,9 +10,9 @@ import { fixedLines } from "./fixed-lines";
 
 export type PlacedFact = { n: number; text: string; of: RoomFacts };
 
-/** Every line in the room by its number, naming the booking when there is more than one. */
+/** Every line in the room by its number, naming the booking unless the whole conversation is about that one. */
 export function factsOf(room: Room): PlacedFact[] {
-  const several = new Set([...room.facts.map((f) => f.booking), ...room.bookings.map((b) => b.booking_reference)]).size > 1;
+  const several = [...room.facts.map((f) => f.booking), ...room.bookings.map((b) => b.booking_reference)].some((b) => b !== room.onlyBooking);
   let n = 0;
   return room.facts.flatMap((of) => of.lines.map((l) => ({ n: ++n, text: several ? `${of.booking}: ${l.text}` : l.text, of })));
 }
@@ -20,15 +21,23 @@ export const factTag = (n: number) => `[[fact:${n}]]`;
 export const textTag = (n: number) => `[[text:${n}]]`;
 export const buttonTag = (name: string) => `[[button:${name}]]`;
 
-export const buttonsOf = (room: Room) => [...new Set(room.bookings.flatMap((b) => b.buttons_for_host.map((x) => x.button)))];
+/** A how-to about no booking may name any button of the app. */
+export const buttonsOf = (room: Room): string[] =>
+  room.bookings.length === 0
+    ? Object.values(HOST_BUTTONS).map((b) => b.button)
+    : [...new Set(room.bookings.flatMap((b) => b.buttons_for_host.map((x) => x.button)))];
 
 const link = (t: RoomText) => `[${t.title.replace(/[[\]]/g, "")}](${t.url})`;
 
 const FACT = /\[\[\s*fact\s*:\s*(\d+)\s*\]\]/gi;
-const BUTTON = /(?:\*\*|["“„«»”'])?\[\[\s*button\s*:\s*([^\]]+?)\s*\]\](?:\*\*|["”“«»'])?/gi;
+const BUTTON = /\[\[\s*button\s*:\s*([^\]]+?)\s*\]\]/gi;
+/** Bold or quotes he put around one: the button brings its own. */
+const WRAPPED_BUTTON = /(?:\*\*|["“„«»”'])\s*(\[\[\s*button\s*:[^\]]+\]\])\s*(?:\*\*|["”“«»'])/gi;
+/** A button's name typed as one. */
+export const NAMED = new RegExp(String.raw`(?:\*\*|["“„«'\x60])\s*(${Object.values(HOST_BUTTONS).map((b) => b.button).join("|")})\s*(?:\*\*|["”“»'\x60])`, "g");
 const TEXT = /\[\[\s*text\s*:\s*(\d+)\s*\]\]/gi;
-/** What may stand next to a line on its own: a bullet before it, a full stop after it. */
-const NOTHING_ELSE = /^[\s\-*•.:;,]*$/;
+/** What may stand next to a line on its own: a bullet or a number before it, a full stop after it. */
+const NOTHING_ELSE = /^\s*(?:\d+[.)])?[\s\-*•.:;,()]*$/;
 
 export type Placed = {
   /** The reply as the host reads it. */
@@ -41,7 +50,32 @@ export type Placed = {
   unknown: string[];
   /** A line was put in the middle of a sentence. */
   inSentence: boolean;
+  /** Buttons named for a booking that doesn't have them, or for none while the bookings differ. */
+  otherBookings: string[];
 };
+
+/**
+ * With more than one booking in the room: the buttons in the draft that the
+ * booking they are about doesn't have. That is the one named last, in the same
+ * line or above it.
+ */
+function buttonsOfOthers(draft: string, room: Room): string[] {
+  if (room.bookings.length < 2) return [];
+  const facts = factsOf(room);
+  const out = new Set<string>();
+  let about = room.bookings;
+  for (const line of draft.split("\n")) {
+    const lines = [...line.matchAll(FACT)].map((m) => facts.find((f) => f.n === Number(m[1]))?.of.booking);
+    const named = room.bookings.filter((b) => line.includes(b.booking_reference) || lines.includes(b.booking_reference));
+    if (named.length > 0) about = named;
+    for (const m of [...line.matchAll(BUTTON), ...line.matchAll(NAMED)]) {
+      const has = (b: Room["bookings"][number]) => b.buttons_for_host.some((x) => x.button.toLowerCase() === m[1]!.toLowerCase());
+      // One that no booking has is another check's.
+      if (room.bookings.some(has) && !about.every(has)) out.add(m[1]!);
+    }
+  }
+  return [...out];
+}
 
 /**
  * The lines that have to be in the answer: all of a calculation belong
@@ -66,14 +100,15 @@ export function place(draft: string, room: Room, said: string): Placed {
 
   type Block = { fact: number } | { line: string };
   const blocks: Block[] = [];
-  for (const line of draft.trim().split("\n")) {
+  for (const line of draft.trim().replace(WRAPPED_BUTTON, "$1").split("\n")) {
     const here = [...line.matchAll(FACT)].map((m) => Number(m[1]));
     if (here.length === 0) {
       blocks.push({ line });
       continue;
     }
     const rest = line.replace(FACT, "");
-    if (!NOTHING_ELSE.test(rest)) {
+    const sources = NOTHING_ELSE.test(rest.replace(TEXT, "")) ? (rest.match(TEXT) ?? []) : [];
+    if (sources.length === 0 && !NOTHING_ELSE.test(rest)) {
       inSentence = true;
       blocks.push({ line: rest });
     }
@@ -84,6 +119,7 @@ export function place(draft: string, room: Room, said: string): Placed {
         blocks.push({ fact: n });
       }
     }
+    if (sources.length > 0) blocks.push({ line: sources.join(" ") });
   }
 
   const own = blocks
@@ -108,11 +144,14 @@ export function place(draft: string, room: Room, said: string): Placed {
     text += isFact ? `- ${facts.get(b.fact)!.text}` : b.line;
   }
   text = text
-    .replace(BUTTON, (whole, name: string) => {
+    .replace(BUTTON, (whole, name: string, at: number, all: string) => {
       const button = buttons.get(name.toLowerCase());
       if (!button) unknown.push(buttonTag(name));
       else hasButton = true;
-      return button ? `**${button}**` : whole;
+      if (!button) return whole;
+      // Inside bold text of his own, more asterisks would end it.
+      const inBold = (all.slice(all.lastIndexOf("\n", at) + 1, at).match(/\*\*/g) ?? []).length % 2 === 1;
+      return inBold ? button : `**${button}**`;
     })
     .replace(TEXT, (whole, n: string) => {
       const t = room.texts[Number(n) - 1];
@@ -122,5 +161,5 @@ export function place(draft: string, room: Room, said: string): Placed {
     });
   const role = fixedLines(room.language).buttonRole;
   if (hasButton && !said.includes(role)) text += `\n\n${role}`;
-  return { text: text.replace(/\n{3,}/g, "\n\n").trim(), own, facts: placed, texts, unknown, inSentence };
+  return { text: text.replace(/\n{3,}/g, "\n\n").trim(), own, facts: placed, texts, unknown, inSentence, otherBookings: buttonsOfOthers(draft, room) };
 }

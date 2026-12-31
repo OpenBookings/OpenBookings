@@ -38,7 +38,7 @@ const NUMBER = String.raw`\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+(?:[.,]\d{1,2})?|\d+
  */
 const NOT_AFTER_NUMBER = String.raw`(?<![\d.,]|\d[ \u00a0\u202f])`;
 const EURO_AMOUNT = new RegExp(
-  String.raw`(?:€|\bEUR\b)\s?(${NUMBER})(?![.,]?\d)(?:,-)?|${NOT_AFTER_NUMBER}(${NUMBER})\s?(?:€|\bEUR\b|\beuros?\b)`,
+  String.raw`(?:€|\bEUR)\s?(${NUMBER})(?![.,]?\d)(?:,-)?|${NOT_AFTER_NUMBER}(${NUMBER})\s?(?:€|\bEUR\b|\beuros?\b)`,
   "gi",
 );
 
@@ -66,7 +66,7 @@ export function toCents(raw: string): number | null {
  */
 const BARE_AMOUNT = new RegExp(
   String.raw`${NOT_AFTER_NUMBER}(\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![.,]?\d)` +
-    String.raw`(?!\s*(?:%|\/|uur\b|u\b|h\b|hrs?\b|hours?\b|am\b|pm\b|stars?\b))`,
+    String.raw`(?!\s*(?:%|\/|uur\b|uhr\b|u\b|h\b|hrs?\b|hours?\b|am\b|pm\b|stars?\b))`,
   "gi",
 );
 

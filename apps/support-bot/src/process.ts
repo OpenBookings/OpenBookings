@@ -8,6 +8,7 @@ import {
   lastSupportBotModelRef,
   markEventReplied,
   setConversationCache,
+  supportBotTurnAnswers,
   SUPPORT_CONTEXT_RETENTION_HOURS,
   type CachedTurn,
 } from "@openbookings/db";
@@ -36,6 +37,7 @@ import {
   type LoopUsage,
   type ToolCallLogEntry,
 } from "./agent/loop";
+import { messageEventId } from "./event-id";
 import { turnBlockedBy } from "./limits";
 import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
@@ -137,9 +139,12 @@ async function ticketMessages(payload: ProcessConversationPayload) {
 }
 type TicketMessages = Awaited<ReturnType<typeof ticketMessages>>;
 
-/** The host wrote again after `messageId`: that message's turn answers everything, this one stops. */
+/**
+ * The host wrote again after `messageId`, and that message's turn answers everything: this one stops. A message
+ * that got no turn (over the host's limit, or its task never started) answers nothing.
+ */
 const wroteAgain = (messages: TicketMessages, messageId: number) =>
-  messages?.some((m) => m.message_type === 0 && m.id > messageId) ?? false;
+  supportBotTurnAnswers((messages ?? []).filter((m) => m.message_type === 0 && m.id > messageId).map((m) => messageEventId(m.id)));
 
 /**
  * A host ticket's conversation up to the message being answered (left out
@@ -312,7 +317,7 @@ export async function processConversation(
   // knows what a colleague told the host. Guests' conversations can't be (see
   // fetchTurnsFromChatwoot), so those run on the cache.
   const messages = isHost ? await ticketMessages(payload) : null;
-  if (wroteAgain(messages, payload.messageId)) {
+  if (await wroteAgain(messages, payload.messageId)) {
     trace("process", "the host wrote again, leaving it to that message's turn", { conversationId });
     await markEventReplied(eventId);
     await finish("superseded");
@@ -518,7 +523,7 @@ export async function processConversation(
   }
 
   // The host wrote again while this answer was made: one answer, to everything.
-  if (isHost && wroteAgain(await ticketMessages(payload), payload.messageId)) {
+  if (isHost && (await wroteAgain(await ticketMessages(payload), payload.messageId))) {
     trace("process", "the host wrote again while the model worked, leaving it to that message's turn", { conversationId });
     await markEventReplied(eventId);
     await finish("superseded", outcome.usage, allLookups(outcome.toolLog));

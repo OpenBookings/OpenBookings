@@ -19,10 +19,12 @@ for (const locale of LOCALES) {
 }
 const MONTH = [...MONTHS.keys()].sort((a, b) => b.length - a.length).join("|");
 
-const WORDS: Record<string, number> = {};
+// Not "een", "ein" and "un": those mostly mean "a".
+const WORDS: Record<string, number> = { one: 1, één: 1 };
 for (const [i, words] of [
   "two twee zwei deux", "three drie drei trois", "four vier quatre", "five vijf fünf cinq", "six zes sechs",
-  "seven zeven sieben sept", "eight acht huit", "nine negen neun neuf", "ten tien zehn dix",
+  "seven zeven sieben sept", "eight acht huit", "nine negen neun neuf", "ten tien zehn dix", "eleven elf onze",
+  "twelve twaalf zwölf douze", "thirteen dertien dreizehn treize", "fourteen veertien vierzehn quatorze",
 ].entries()) {
   for (const w of words.split(" ")) WORDS[w] = i + 2;
 }
@@ -34,10 +36,14 @@ const DAY_MONTH = new RegExp(String.raw`(?<![\d.,])(?:${DAY}\s*${JOIN}\s*)?${DAY
 const MONTH_DAY = new RegExp(String.raw`(?<!\p{L})(${MONTH})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?![\d.,]*\d|\p{L})`, "giu");
 const ISO = /(?<!\d)\d{4}-(\d{2})-(\d{2})(?!\d)/g;
 const NUMERIC = /(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-]\d{2,4}(?!\d)/g;
-const PERCENT = /(\d+(?:[.,]\d+)?)\s?(?:%|percent\b|procent\b|prozent\b|pour cent\b)/gi;
+const PERCENT = /(\d+(?:[.,]\d+)?)\s?(?:%|per ?cent\b|procent\b|prozent\b|pour cent\b)/gi;
+// "24/12", but not "24/7". Below 13 it could be a fraction or a score.
+const DAY_SLASH = /(?<![\d/.,-])(1[3-9]|2\d|3[01])\/(0?[1-9]|1[0-2])(?![\d/]|[.,-]\d)/g;
+/** After one of these the number counts something else: "€590 per night", "24 hours a day". */
+const EACH = "per|a|an|each|every|for|pro|am|für|jede[rn]?|voor|elke|iedere|par|pour|chaque";
 // Up to two words between, as in "2 nicht genutzten Nächte", but no other number.
 const COUNT = new RegExp(
-  String.raw`(?<![\d.,:\p{L}])(\d{1,3}|${WORD})[\s-]+(?:(?!(?:${WORD}|${MONTH})(?!\p{L}))[\p{L}'’]+\s+){0,2}?(?:(nights?|nachten|nacht|nächten?|nuits?)|(days?|dagen|dag|tagen?|tag|jours?))(?!\p{L})`,
+  String.raw`(?<![\d.,:\p{L}]|€\s?)(\d{1,3}|${WORD})[\s-]+(?:(?!(?:${WORD}|${MONTH}|${EACH})(?!\p{L}))[\p{L}'’]+\s+){0,2}?(?:(nights?|nachten|nacht|nächten?|nuits?)|(days?|dagen|dag|tagen?|tag|jours?))(?!\p{L})`,
   "giu",
 );
 
@@ -49,13 +55,15 @@ export function numbersIn(text: string): Set<string> {
   for (const m of text.matchAll(PERCENT)) keys.add(`percent:${Number(m[1]!.replace(",", "."))}`);
   for (const m of text.matchAll(ISO)) keys.add(dateKey(m[1]!, m[2]!));
   for (const m of text.matchAll(NUMERIC)) if (Number(m[2]) <= 12) keys.add(dateKey(m[2]!, m[1]!));
+  for (const m of text.matchAll(DAY_SLASH)) if (m[0] !== "24/7") keys.add(dateKey(m[2]!, m[1]!));
   for (const m of text.matchAll(DAY_MONTH)) {
+    // "Step 2 may take a while": the verb, not the month.
+    if (m[3] === "may") continue;
     const month = MONTHS.get(plain(m[3]!))!;
     if (m[1]) keys.add(dateKey(month, m[1]));
     keys.add(dateKey(month, m[2]!));
   }
   for (const m of text.matchAll(MONTH_DAY)) {
-    // "you may 2 nights before": the verb, not the month.
     if (m[1] !== "may") keys.add(dateKey(MONTHS.get(plain(m[1]!))!, m[2]!));
   }
   for (const m of text.matchAll(COUNT)) {

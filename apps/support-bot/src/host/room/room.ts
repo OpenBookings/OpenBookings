@@ -31,6 +31,8 @@ export type RoomQuestion = Question & { booking?: string; settled?: true };
 export type Room = {
   language: ReturnType<typeof lineLanguage>;
   questions: RoomQuestion[];
+  /** The one booking the whole conversation is about: lines about it needn't name it. */
+  onlyBooking: string | null;
   bookings: BookingView[];
   payments: { booking: string; payment: unknown }[];
   facts: RoomFacts[];
@@ -62,6 +64,11 @@ function addToRoom(room: Room, name: string, args: unknown, result: unknown, byR
     if (!room.facts.some(same)) room.facts.push({ ...facts, ...(byRoy && { byRoy: true as const }) });
   }
 }
+
+/** The first eight characters of every booking reference in a text. One too many only makes a line name its booking. */
+const referencesIn = (text: string) =>
+  [...text.matchAll(/(?<![0-9a-z])(?:OB[\s#–—-]*)?([0-9a-f]{4})[–—-]?([0-9a-f]{4})/gi)].map((m) => `${m[1]}${m[2]}`.toLowerCase());
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 type Execute = (name: string, args: unknown) => Promise<ToolExecutionResult>;
 
@@ -119,6 +126,7 @@ export async function fillRoom(
   const room: Room = {
     language,
     questions: reading.questions.map((q) => ({ ...q })),
+    onlyBooking: null,
     bookings: [],
     payments: [],
     facts: [],
@@ -154,12 +162,14 @@ export async function fillRoom(
     if (!ref) return null;
     return said.includes(ref.slice(0, 8)) || linked?.startsWith(ref.slice(0, 8)) ? ref : null;
   };
+  const mentioned = new Set([...(linked ? [linked.slice(0, 8)] : []), ...o.conversation.flatMap(referencesIn)]);
   const needsBooking = (q: Question) => q.kind === "booking_money" || Boolean(q.booking_reference || q.guest_name || q.stay_date);
   /** What identifies a question's booking, or null when nothing does. */
   const keyOf = (q: Question): Record<string, string> | null => {
     const ref = known(q.booking_reference);
     if (ref) return { booking_reference: bookingReference(ref) };
-    if (q.guest_name || q.stay_date) return { ...(q.guest_name && { guest_name: q.guest_name }), ...(q.stay_date && { stay_date: q.stay_date }) };
+    const stay_date = q.stay_date && isDate(q.stay_date) ? q.stay_date : undefined;
+    if (q.guest_name || stay_date) return { ...(q.guest_name && { guest_name: q.guest_name }), ...(stay_date && { stay_date }) };
     // A reference nobody gave says nothing; without one, the ticket's booking is the one meant.
     return linked && !q.booking_reference ? { booking_reference: bookingReference(linked) } : null;
   };
@@ -170,7 +180,7 @@ export async function fillRoom(
     return room;
   }
 
-  const looked = new Map<string, BookingView[]>();
+  const looked = new Map<string, { found: BookingView[]; why?: string }>();
   for (const q of about) {
     const key = keyOf(q);
     if (!key) {
@@ -185,17 +195,23 @@ export async function fillRoom(
       const found = (r.booking ? [r.booking] : (r.bookings ?? [])) as BookingView[];
       // Several matches are a question back, not bookings to answer about.
       if (found.length > 1) room.bookings.length = before;
-      looked.set(id, found);
+      looked.set(id, { found, why: r.found === false ? (r.why as string | undefined) : "not_looked_up" });
     }
-    const found = looked.get(id)!;
+    const { found, why } = looked.get(id)!;
     // A lookup that broke says nothing about whether the booking exists.
     if (room.handOff?.code === "lookup_failed") q.settled = true;
     else if (found.length === 1) q.booking = found[0]!.booking_reference;
-    else {
-      say(found.length > 1 ? lines.whichOf(bookingList(found, language)) : lines.notFound);
+    else if (why === "no_account") {
+      room.handOff ??= { reason: "The ticket has no verified host account, so bookings can't be looked up.", code: "cant_answer" };
+      q.settled = true;
+    } else {
+      say(found.length > 1 ? lines.whichOf(bookingList(found, language)) : why ? lines.needReference : lines.notFound);
       q.settled = true;
     }
   }
+
+  const [only] = room.bookings;
+  if (only && mentioned.size === 1 && parseBookingReference(only.booking_reference)?.startsWith([...mentioned][0]!)) room.onlyBooking = only.booking_reference;
 
   const done = new Set<string>();
   for (const q of room.questions) {
