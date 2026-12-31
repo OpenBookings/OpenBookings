@@ -1,6 +1,8 @@
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { bookingReference } from "@openbookings/db/booking-reference";
 import { env } from "../env";
-import type { KnowledgeIndex } from "./search";
-import { loadKnowledge, type Knowledge } from "./sources";
+import { KnowledgeIndex } from "./search";
+import { currentLegalVersion, guestChunks, hostChunks, loadKnowledge, publishedVersions, REPO_ROOT, versionOn, type Knowledge } from "./sources";
 
 export { type KnowledgeChunk, KnowledgeIndex } from "./search";
 
@@ -21,19 +23,91 @@ export function setKnowledgeForTests(k: Knowledge | undefined): void {
   knowledge = k;
 }
 
+export type LegalVersions = { terms: string | null; hostAgreement: string | null };
+/** What tells which texts a booking was made under. */
+export type BookingTexts = {
+  terms_version: string | null;
+  host_agreement_version: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+};
+
+/** Stored versions; where null (a booking from before 0087), by the Amsterdam date of confirmed_at ?? created_at. */
+export function legalVersionsOf(b: BookingTexts): LegalVersions {
+  const { registries } = getKnowledge();
+  // sv-SE writes a date as YYYY-MM-DD.
+  const date = new Date(b.confirmed_at ?? b.created_at).toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  return {
+    terms: b.terms_version ?? versionOn(registries.terms, date, "terms"),
+    hostAgreement: b.host_agreement_version ?? versionOn(registries.hostAgreement, date),
+  };
+}
+
+type Audience = "guest" | "host";
+
+/** The version that counts for this audience, null when there is no text of it; and whether it is the current one. */
+function textFor(audience: Audience, v: LegalVersions): { version: string | null; current: boolean } {
+  const { registries } = getKnowledge();
+  const [wanted, published, now] =
+    audience === "guest"
+      ? [v.terms, publishedVersions(registries.terms, "terms"), currentLegalVersion(registries.terms, "terms")]
+      : [v.hostAgreement, publishedVersions(registries.hostAgreement), HOST_AGREEMENT_VERSION];
+  if (wanted !== null && !published.some((p) => p.version === wanted)) {
+    console.error("unknown legal version", { audience, version: wanted });
+    return { version: null, current: false };
+  }
+  return { version: wanted, current: wanted === now };
+}
+
+const byVersion = new Map<string, KnowledgeIndex>();
+
+/**
+ * The guest index with those Terms; the host index with that version's Annex B. Built once per version.
+ * A version the registry doesn't list is logged and treated as null: never the current text.
+ */
+export function knowledgeFor(audience: Audience, v: LegalVersions): KnowledgeIndex {
+  const { version, current } = textFor(audience, v);
+  if (current) return getKnowledge()[audience];
+  const key = `${audience} ${version}`;
+  let index = byVersion.get(key);
+  if (!index) {
+    index = new KnowledgeIndex((audience === "guest" ? guestChunks : hostChunks)(REPO_ROOT, env.knowledgeUrls, version));
+    byVersion.set(key, index);
+  }
+  return index;
+}
+
+/** `in_force_for`: the bookings this passage is the text of. `note`: what to know when that isn't today's text. */
 export type SearchHelpResult =
   | {
       found: true;
-      passages: { source: string; title: string; url: string; version: string | null; text: string }[];
+      passages: { source: string; title: string; url: string; version: string | null; in_force_for?: string[]; text: string }[];
       how_to_use: string;
+      note?: string;
     }
   | { found: false; note: string };
 
 /** A page named whole must not fill the prompt. */
 const MAX_SECTION_PASSAGES = 4;
 
-/** What the search_help tool hands the model. `sections`: the ones to give whatever the search finds. */
-export function searchHelp(index: KnowledgeIndex, query: string, sections: string[] = []): SearchHelpResult {
+/** search_help about one booking: the texts in force when it was made, marked with its reference. */
+export function searchHelpForBooking(audience: Audience, b: BookingTexts & { booking_id: string }, query: string, sections?: string[]): SearchHelpResult {
+  const versions = legalVersionsOf(b);
+  const reference = bookingReference(b.booking_id);
+  const result = searchHelp(knowledgeFor(audience, versions), query, sections, reference);
+  const { version, current } = textFor(audience, versions);
+  if (current) return result;
+  const note = version
+    ? `${reference} was made under an older text. The other passages describe today's rules: for this booking, its own lines and the passages with its reference in in_force_for win.`
+    : `There is no text here of the ${audience === "guest" ? "Terms" : "cancellation rules"} ${reference} was made under, and today's may not hold for it. Answer from the booking's own lines; for what they don't answer, call escalate_to_human.`;
+  return { ...result, note: result.found ? note : `${note} ${result.note}` };
+}
+
+/**
+ * What the search_help tool hands the model. `sections`: the ones to give whatever the search finds.
+ * `booking`: the reference of the booking whose texts the index holds.
+ */
+export function searchHelp(index: KnowledgeIndex, query: string, sections: string[] = [], booking?: string): SearchHelpResult {
   const found = index.search(query).map((h) => h.chunk);
   const chunks = [...new Set([...index.sections(sections).slice(0, MAX_SECTION_PASSAGES), ...found])];
   if (chunks.length === 0) {
@@ -49,6 +123,7 @@ export function searchHelp(index: KnowledgeIndex, query: string, sections: strin
       title: chunk.title,
       url: chunk.url,
       version: chunk.version,
+      ...(booking && chunk.perBooking && { in_force_for: [booking] }),
       text: chunk.text,
     })),
     how_to_use:

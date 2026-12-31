@@ -15,6 +15,9 @@ import { KnowledgeIndex, type KnowledgeChunk } from "./search";
  *    other locales are unreviewed drafts). There are no guest help docs yet
  *    (apps/docs/content/docs/guest says so); add them here when there are.
  *
+ * For a question about one booking, the Terms or Annex B are the ones it was
+ * made under (knowledgeFor in ./index).
+ *
  * The self-hosting docs are for people running their own install and are not
  * support material for either.
  *
@@ -38,6 +41,7 @@ export const KNOWLEDGE_PATHS = {
   legalRegistry: "apps/web/lib/legal/documents.ts",
   guestLegal: "apps/web/content/legal",
   hostAgreement: "apps/business/content/legal/host-agreement",
+  hostAgreementRegistry: "apps/business/lib/legal/host-agreement.ts",
   hostPrivacy: "apps/business/content/legal/host-privacy",
 } as const;
 
@@ -63,9 +67,10 @@ function chunksOf(
   fallbackTitle: string,
   link: (anchor: string | null) => string,
   version: string | null,
+  keep: (anchor: string | null) => boolean = () => true,
 ): KnowledgeChunk[] {
   const page = parseMdx(text, fallbackTitle);
-  return page.sections.flatMap((s) => {
+  return page.sections.filter((s) => keep(s.anchor)).flatMap((s) => {
     const title = s.heading === page.title ? page.title : `${page.title} › ${s.heading}`;
     return splitLong(s.text, MAX_PASSAGE_CHARS).map((piece) => ({
       source,
@@ -89,7 +94,24 @@ export function currentLegalVersion(registrySource: string, slug: "terms" | "pri
   return m[1]!;
 }
 
-export function hostChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] {
+/** Every published version with its date, in the registry's order: newest first (its tests check that). */
+export function publishedVersions(registrySource: string, slug?: "terms" | "privacy"): { version: string; effectiveFrom: string }[] {
+  // One document of the guest registry: from its slug to the next one's.
+  const source = slug ? (registrySource.split(/(?=\bslug:\s*")/).find((part) => part.startsWith(`slug: "${slug}"`)) ?? "") : registrySource;
+  const versions = [...source.matchAll(/\bversion:\s*"([^"]+)",\s*effectiveFrom:\s*"([^"]+)"/g)].map((m) => ({ version: m[1]!, effectiveFrom: m[2]! }));
+  if (versions.length === 0) throw new Error(`No published versions found for ${slug ?? "the Host Agreement"}`);
+  return versions;
+}
+
+/** The version in force on `date` (YYYY-MM-DD): the first entry, newest first, with effectiveFrom <= date. Null when none is. */
+export function versionOn(registrySource: string, date: string, slug?: "terms" | "privacy"): string | null {
+  return publishedVersions(registrySource, slug).find((v) => v.effectiveFrom <= date)?.version ?? null;
+}
+
+const ANNEX_B = "annex-b";
+
+/** `annexB`: the version whose cancellation rules to give; null for none. The rest of the agreement is always the current one. */
+export function hostChunks(root: string, urls: KnowledgeUrls, annexB: string | null = HOST_AGREEMENT_VERSION): KnowledgeChunk[] {
   const docsDir = join(root, KNOWLEDGE_PATHS.businessDocs);
   const docs = mdxFiles(docsDir).flatMap((file) => {
     // business/getting-paid/index.mdx → /business/getting-paid
@@ -105,17 +127,22 @@ export function hostChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] 
       ? chunks.map((chunk) => ({ ...chunk, topicWords: CHANNEL_MANAGER_WORDS }))
       : chunks;
   });
-  const agreementFile = join(root, KNOWLEDGE_PATHS.hostAgreement, HOST_AGREEMENT_VERSION, "en.mdx");
-  const agreement = chunksOf(
-    "Host Agreement",
-    readFileSync(agreementFile, "utf8"),
-    "Host Agreement",
-    // The agreement's headings carry their section numbers; the page has no
-    // stable anchors, so the link is the version's page and the title names
-    // the section.
-    () => `${urls.business}/legal/host-agreement/v/${HOST_AGREEMENT_VERSION}`,
-    HOST_AGREEMENT_VERSION,
-  );
+  const agreementOf = (version: string, keep: (anchor: string | null) => boolean) =>
+    chunksOf(
+      "Host Agreement",
+      readFileSync(join(root, KNOWLEDGE_PATHS.hostAgreement, version, "en.mdx"), "utf8"),
+      "Host Agreement",
+      // The agreement's headings carry their section numbers; the page has no
+      // stable anchors, so the link is the version's page and the title names
+      // the section.
+      () => `${urls.business}/legal/host-agreement/v/${version}`,
+      version,
+      keep,
+    );
+  const agreement = [
+    ...agreementOf(HOST_AGREEMENT_VERSION, (anchor) => anchor !== ANNEX_B),
+    ...(annexB ? agreementOf(annexB, (anchor) => anchor === ANNEX_B) : []).map((chunk) => ({ ...chunk, perBooking: true as const })),
+  ];
   const privacyFile = join(root, KNOWLEDGE_PATHS.hostPrivacy, HOST_PRIVACY_VERSION, "en.mdx");
   // Versioned, like the guest texts: the text the bot read is the text the link shows.
   const privacyPage = `${urls.business}/legal/host-privacy/v/${HOST_PRIVACY_VERSION}`;
@@ -129,7 +156,8 @@ export function hostChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] 
   return [...docs, ...agreement, ...privacy];
 }
 
-export function guestChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[] {
+/** `terms`: the version of the Terms to give, null for none; the current one when left out. */
+export function guestChunks(root: string, urls: KnowledgeUrls, terms?: string | null): KnowledgeChunk[] {
   const registry = readFileSync(join(root, KNOWLEDGE_PATHS.legalRegistry), "utf8");
   return (
     [
@@ -137,16 +165,23 @@ export function guestChunks(root: string, urls: KnowledgeUrls): KnowledgeChunk[]
       ["privacy", "Privacy Policy"],
     ] as const
   ).flatMap(([slug, name]) => {
-    const version = currentLegalVersion(registry, slug);
+    const version = slug === "terms" && terms !== undefined ? terms : currentLegalVersion(registry, slug);
+    if (version === null) return [];
     const file = join(root, KNOWLEDGE_PATHS.guestLegal, slug, version, "en.mdx");
     // The versioned URL: the text the bot read is the text the link shows,
     // even after a newer version is published.
     const page = `${urls.web}/legal/en/${slug}/v/${version}`;
-    return chunksOf(name, readFileSync(file, "utf8"), name, (anchor) => (anchor ? `${page}#${anchor}` : page), version);
+    const chunks = chunksOf(name, readFileSync(file, "utf8"), name, (anchor) => (anchor ? `${page}#${anchor}` : page), version);
+    return slug === "terms" ? chunks.map((chunk) => ({ ...chunk, perBooking: true as const })) : chunks;
   });
 }
 
-export type Knowledge = { guest: KnowledgeIndex; host: KnowledgeIndex };
+export type Knowledge = {
+  guest: KnowledgeIndex;
+  host: KnowledgeIndex;
+  /** The source of the two version registries, for the text an older booking was made under. */
+  registries: { terms: string; hostAgreement: string };
+};
 
 /** Read and index every source. Throws if a source is missing or empty. */
 export function loadKnowledge(urls: KnowledgeUrls, root: string = REPO_ROOT): Knowledge {
@@ -155,5 +190,12 @@ export function loadKnowledge(urls: KnowledgeUrls, root: string = REPO_ROOT): Kn
   if (guest.length === 0 || host.length === 0) {
     throw new Error(`Support knowledge is empty (guest ${guest.length}, host ${host.length} passages)`);
   }
-  return { guest: new KnowledgeIndex(guest), host: new KnowledgeIndex(host) };
+  const registries = {
+    terms: readFileSync(join(root, KNOWLEDGE_PATHS.legalRegistry), "utf8"),
+    hostAgreement: readFileSync(join(root, KNOWLEDGE_PATHS.hostAgreementRegistry), "utf8"),
+  };
+  // Unreadable registries must fail the boot, not a host's question about an old booking.
+  publishedVersions(registries.terms, "terms");
+  publishedVersions(registries.hostAgreement);
+  return { guest: new KnowledgeIndex(guest), host: new KnowledgeIndex(host), registries };
 }

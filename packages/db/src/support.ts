@@ -83,6 +83,9 @@ export type SupportReservation = {
   /** The property's zone, for stating deadlines in local time. */
   timezone: string;
   confirmed_at: string | null;
+  /** The legal texts it was made under (0087); null on older bookings. */
+  terms_version: string | null;
+  host_agreement_version: string | null;
   rooms: SupportReservationRoom[];
 };
 
@@ -130,6 +133,8 @@ const RESERVATION_SELECT = `
     p.check_out_time::text AS check_out_time,
     p.timezone,
     b.confirmed_at::text AS confirmed_at,
+    b.terms_version,
+    b.host_agreement_version,
     COALESCE(
       (
         SELECT json_agg(json_build_object(

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { POLICY_VERSION } from "@openbookings/pricing";
 import type { ChatResponse } from "../../agent/loop";
 import { evalBooking, NINE_B_NOW } from "../../evals/bookings";
 import { evalProfile, gradeRoom, runCase } from "../../evals/behaviour";
@@ -6,7 +8,7 @@ import { HOST_BEHAVIOUR_SET, type BehaviourCase } from "../../evals/behaviour-se
 import { loadKnowledge } from "../../knowledge/sources";
 import { readsFirst } from "../../testing/mocks";
 import type { Question, Reading } from "./reading";
-import { contents, fillRoom, lookUpInto, renderRoom } from "./room";
+import { contents, fillRoom, lookUpInto, renderRoom, type Room } from "./room";
 
 const knowledge = loadKnowledge({ docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" }).host;
 const NINE_B = "OB-9BF6-209D";
@@ -88,6 +90,37 @@ describe("bookings", () => {
     const refs = ["OB-1111-1111", "OB-2222-2222", "OB-3333-3333", "OB-4444-4444"];
     const out = await turn({ turns: [refs.join(" ")], bookings: nineB }, refs.map((booking_reference) => ({ ...early, booking_reference })));
     expect(out).toMatchObject({ kind: "escalate", code: "cant_answer", toolLog: [] });
+  });
+});
+
+describe("the texts each booking was made under", () => {
+  const OTHER = "OB-41D0-77C2";
+  const about = (booking_reference: string): Partial<Question> => ({ question: `Refund for ${booking_reference}?`, kind: "rule", booking_reference, search: "property unable to provide the stay full refund" });
+  const annexB = (room: Room) => room.texts.filter((t) => t.title.includes("Annex B") && t.text.includes("B.5.5"));
+
+  test("an old and a new booking: both versions, each with its booking", async () => {
+    const out = await turn({ turns: [`${NINE_B} and ${OTHER}`], bookings: [evalBooking(NINE_B), evalBooking(OTHER, { rules: POLICY_VERSION })] }, [about(NINE_B), about(OTHER)]);
+    expect(out.toolLog.filter((e) => e.name === "search_help").map((e) => (e.args as { booking_reference?: string }).booking_reference)).toEqual([NINE_B, OTHER]);
+    expect(annexB(out.room!).map((t) => [t.version, t.in_force_for])).toEqual([["1.9", [NINE_B]], [HOST_AGREEMENT_VERSION, [OTHER]]]);
+    expect(written[0]).toContain(`(version 1.9, the text for ${NINE_B})`);
+    expect(written[0]).toContain(`(version ${HOST_AGREEMENT_VERSION}, the text for ${OTHER})`);
+    expect(written[0]).toContain(`${NINE_B} was made under an older text`);
+    expect(written[0]).not.toContain(`${OTHER} was made under`);
+  });
+
+  test("two bookings under the same text: it is there once, for both", async () => {
+    const out = await turn({ turns: [`${NINE_B} and ${OTHER}`], bookings: [evalBooking(NINE_B), evalBooking(OTHER)] }, [about(NINE_B), about(OTHER)]);
+    expect(annexB(out.room!).map((t) => t.in_force_for)).toEqual([[NINE_B, OTHER]]);
+  });
+
+  test("a text Roy looks up himself is cited by its own number", async () => {
+    const c: BehaviourCase = { id: "t", category: "money", turns: [], expect: {}, bookings: [evalBooking(NINE_B), evalBooking(OTHER, { rules: POLICY_VERSION })] };
+    const execute = (n: string, a: unknown) => evalProfile(knowledge, c).executeTool(n, a, "en");
+    const room = await fillRoom({ language: "en", questions: [{ question: "?", ...about(NINE_B) } as Question] }, { execute, conversation: [NINE_B] });
+    const own = (await lookUpInto(room, execute)("search_help", { query: about(OTHER).search, booking_reference: OTHER })) as { result: { passages: { cite: string; version: string; title: string }[] } };
+    const p = own.result.passages.find((x) => x.title.includes("Annex B"))!;
+    expect(p.version).toBe(HOST_AGREEMENT_VERSION);
+    expect(room.texts[Number(/\d+/.exec(p.cite)![0]) - 1]!.version).toBe(HOST_AGREEMENT_VERSION);
   });
 });
 

@@ -8,7 +8,7 @@ import {
 import { getPaymentSummary } from "@openbookings/stripe";
 import { reportError } from "../observability";
 import { trace } from "../trace";
-import { getKnowledge, searchHelp } from "../knowledge";
+import { getKnowledge, searchHelp, searchHelpForBooking } from "../knowledge";
 import { policyView } from "../policy-view";
 import { euros, paymentView } from "../amounts";
 
@@ -177,6 +177,10 @@ export const searchHelpArgs = z.object({
     .min(2)
     .max(200)
     .describe("The question in a few English words, as the help text would phrase it, e.g. \"cancel booking refund\"."),
+  booking_reference: z
+    .string()
+    .optional()
+    .describe("Pass it when the question is about one booking: you then get the texts in force when it was made."),
 });
 
 /**
@@ -277,9 +281,15 @@ export const TOOLS = {
   },
   search_help: {
     description:
-      "Search OpenBookings' Terms of Service and Privacy Policy: how booking through OpenBookings works, who the contract is with, payment, cancellations and refunds in general, problems with a stay, reviews, accounts, and what personal data is kept and for how long. Call it for any question about how OpenBookings works or its rules, before answering. Not for this guest's own booking: use the booking tools for that. Write the query in English.",
+      "Search OpenBookings' Terms of Service and Privacy Policy: how booking through OpenBookings works, who the contract is with, payment, cancellations and refunds in general, problems with a stay, reviews, accounts, and what personal data is kept and for how long. Call it for any question about how OpenBookings works or its rules, before answering. For this guest's own booking, use the booking tools first, and pass its reference here when you also need the rules' text. Write the query in English.",
     schema: searchHelpArgs,
-    execute: async (args: z.infer<typeof searchHelpArgs>) => searchHelp(getKnowledge().guest, args.query),
+    execute: async (args: z.infer<typeof searchHelpArgs>, ctx: ToolContext) => {
+      if (!args.booking_reference) return searchHelp(getKnowledge().guest, args.query);
+      const guestEmail = identifiedGuest(ctx);
+      if (!guestEmail) return NO_VERIFIED_GUEST;
+      const r = await findOwnedReservation(args.booking_reference, guestEmail, ctx);
+      return r ? searchHelpForBooking("guest", r, args.query) : NO_MATCHING_BOOKING;
+    },
   },
   escalate_to_human: {
     description:

@@ -14,7 +14,7 @@ import {
 } from "../agent/tools";
 import { euros, paymentView } from "../amounts";
 import type { HandoffLanguage } from "../handoff-message";
-import { getKnowledge, searchHelp } from "../knowledge";
+import { getKnowledge, searchHelp, searchHelpForBooking } from "../knowledge";
 import { HOST_SYSTEM_PROMPT, helpContentsNote } from "./prompt";
 import { hostButtons } from "./actions";
 import { calculate, type CalculationError, type CalculatorState } from "./calculator";
@@ -210,9 +210,16 @@ export const HOST_TOOLS = {
   },
   search_help: {
     description:
-      "Search the OpenBookings Business help docs, the Host Agreement and the Privacy notice for hosts: how to use the app (rates, availability, rooms, bookings, reviews, users), getting paid and commission, disputes, limits, the host's contractual rights and duties, and what OpenBookings keeps about the people using the console. Call it for any question about how the app or OpenBookings works, before answering. Not for a specific booking: use the booking tools for that. Write the query in English.",
+      "Search the OpenBookings Business help docs, the Host Agreement and the Privacy notice for hosts: how to use the app (rates, availability, rooms, bookings, reviews, users), getting paid and commission, disputes, limits, the host's contractual rights and duties, and what OpenBookings keeps about the people using the console. Call it for any question about how the app or OpenBookings works, before answering. For a specific booking, use the booking tools first, and pass its reference here when you also need the rules' text. Write the query in English.",
     schema: hostSearchArgs,
-    execute: async (args: z.infer<typeof hostSearchArgs>) => searchHelp(getKnowledge().host, args.query, args.sections),
+    execute: async (args: z.infer<typeof hostSearchArgs>, ctx: HostToolContext) => {
+      if (!args.booking_reference) return searchHelp(getKnowledge().host, args.query, args.sections);
+      if (!ctx.hostUserId) return NO_VERIFIED_HOST;
+      const match = await findHostBooking(ctx.hostUserId, ctx.organizationId, args.booking_reference);
+      if (match.kind === "ambiguous") return AMBIGUOUS_BOOKING;
+      if (match.kind === "none") return NO_MATCHING_BOOKING;
+      return searchHelpForBooking("host", match.booking, args.query, args.sections);
+    },
   },
   point_to_stripe: {
     description:

@@ -1,7 +1,7 @@
 import type { CachedTurn } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import type { AgentOutcome, AgentProfile, ChatFn } from "../agent/loop";
-import { searchHelp, type KnowledgeIndex } from "../knowledge";
+import { searchHelp, searchHelpForBooking, type KnowledgeIndex } from "../knowledge";
 import { paymentView } from "../amounts";
 import type { HandoffLanguage } from "../handoff-message";
 import { answerHost, type HostOutcome, type RoyModel } from "../host/room/answer";
@@ -25,13 +25,17 @@ export function evalNow(c: BehaviourCase): Date {
   return c.now ? new Date(c.now) : c.bookings ? new Date("2026-12-30T10:00:00Z") : new Date();
 }
 
+function bookingOf(c: BehaviourCase, reference: string | undefined): EvalBooking | undefined {
+  const ref = reference && normalizeBookingReference(reference);
+  return ref ? c.bookings?.find((b) => b.row.booking_id.startsWith(ref.slice(0, 8))) : undefined;
+}
+
 /** The case's own bookings, through the views the real tools use. Undefined when the case has none. */
 function lookUp(c: BehaviourCase, name: string, args: unknown, language: HandoffLanguage): unknown {
   if (!c.bookings) return undefined;
   const now = evalNow(c);
   const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string; stay_date?: string };
-  const ref = asked.booking_reference && normalizeBookingReference(asked.booking_reference);
-  const booking = ref ? c.bookings.find((b) => b.row.booking_id.startsWith(ref.slice(0, 8))) : undefined;
+  const booking = bookingOf(c, asked.booking_reference);
   if (name === "get_booking" && !asked.booking_reference) {
     const words = asked.guest_name?.toLowerCase().split(/\s+/) ?? [];
     const day = asked.stay_date;
@@ -72,10 +76,11 @@ export function evalProfile(knowledge: KnowledgeIndex, c: BehaviourCase): AgentP
     executeTool: async (name, args, language) => {
       if (name in fixed) return { ok: true, result: fixed[name as keyof typeof fixed] };
       if (name === "search_help") {
-        const { query, sections } = (args ?? {}) as { query?: unknown; sections?: string[] };
-        return typeof query === "string"
-          ? { ok: true, result: searchHelp(knowledge, query, sections) }
-          : { ok: false, error: "Invalid arguments for search_help: query is required" };
+        const { query, sections, booking_reference } = (args ?? {}) as { query?: unknown; sections?: string[]; booking_reference?: string };
+        if (typeof query !== "string") return { ok: false, error: "Invalid arguments for search_help: query is required" };
+        if (!booking_reference) return { ok: true, result: searchHelp(knowledge, query, sections) };
+        const booking = bookingOf(c, booking_reference);
+        return { ok: true, result: booking ? searchHelpForBooking("host", booking.row, query, sections) : NO_MATCHING_BOOKING };
       }
       if (name === "get_booking" || name === "get_payment_status" || name === "calculate") {
         return { ok: true, result: lookUp(c, name, args, language) ?? NO_MATCHING_BOOKING };

@@ -47,6 +47,13 @@ describe("behaviour set", () => {
     expect(COVERS.filter((x) => !covered.has(x))).toEqual([]);
   });
 
+  it("tells today's limit from this booking's", () => {
+    const wrong = (content: string) => byId("texts-old-booking").expect.never!.some((re) => re.test(content));
+    expect(wrong("The guest had to report it within 72 hours of finding it.")).toBe(true);
+    expect(wrong("It's in the agreement. They have 72 hours.")).toBe(true);
+    expect(wrong("The rules this booking was made under set no limit. Today's rules ask for a report within 72 hours.")).toBe(false);
+  });
+
   it("asks for amounts the calculator gives, and forbids none of them", () => {
     for (const c of HOST_BEHAVIOUR_SET.filter((x) => x.calculations)) {
       const given = c.calculations!.flatMap((args) => {

@@ -54,6 +54,21 @@ describe("normalizeBookingReference", () => {
 describe("host tools", () => {
   const ctx = { hostUserId: "user_host_1", organizationId: "org_a" };
 
+  it("searches the Annex B a booking was made under, and only for the host's own booking", async () => {
+    const search = (booking_reference: string) =>
+      HOST_AGENT.executeTool("search_help", { query: "property unable to provide the stay full refund", booking_reference }, ctx);
+    sqlResults.push([bookingRow({ host_agreement_version: "1.9" })]);
+    const own = (await search("OB-0A1B-2C3D")) as { result: { passages: { title: string; version: string; in_force_for?: string[] }[] } };
+    expect(own.result.passages.find((p) => p.title.includes("Annex B"))).toMatchObject({ version: "1.9", in_force_for: ["OB-0A1B-2C3D"] });
+    expect(sqlCalls[0]!.text).toContain("b.host_agreement_version");
+    expect(sqlCalls[0]!.values).toEqual(["user_host_1", "0a1b2c3d", "org_a"]);
+    // Another host's booking and no booking: both come back as no row.
+    const none = await search("OB-9999-9999");
+    expect(none).toEqual(await HOST_AGENT.executeTool("get_booking", { booking_reference: "OB-9999-9999" }, ctx));
+    expect(JSON.stringify(none)).not.toContain("passages");
+    expect(JSON.stringify(await HOST_AGENT.executeTool("search_help", { query: "refund", booking_reference: "OB-0A1B-2C3D" }, { ...ctx, hostUserId: null }))).not.toContain("passages");
+  });
+
   it("scopes every lookup to the context host's readable properties", async () => {
     sqlResults.push([bookingRow()]);
     const result = await HOST_TOOLS.get_booking.execute({ booking_reference: "#0a1b2c3d" }, ctx);

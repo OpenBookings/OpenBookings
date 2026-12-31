@@ -1,3 +1,4 @@
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import type { RefundParts, RoomState } from "@openbookings/db/booking-lifecycle";
 import { buildPolicySnapshot, POLICY_VERSION, type CancellationTier, type NightValue } from "@openbookings/pricing";
 import { DEFAULT_COMMISSION_RATE } from "@openbookings/stripe/commission-rate";
@@ -126,6 +127,9 @@ export function evalBooking(
     property_name: "Hotel Eval",
     timezone: "Europe/Amsterdam",
     confirmed_at: snapshot.confirmedAt.toISOString(),
+    // The texts that go with its rules: 1.9 is the last agreement before those of 18 December 2026.
+    terms_version: null,
+    host_agreement_version: snapshot.policyVersion === POLICY_VERSION ? HOST_AGREEMENT_VERSION : "1.9",
     departed_early_on: state.booking.departed_early_on,
     check_in_time: "15:00",
     check_out_time: "11:00",
