@@ -272,6 +272,15 @@ describe("the second reader", () => {
     expect(t.seen.check[1]).not.toContain("You must refund the room.");
   });
 
+  test("doesn't judge the line about roles, which code adds under an answer with a button", async () => {
+    const role = "If you don't see a button, your role may not allow it.";
+    const t = scripted({ drafts: ["Use [[button:Guest left early]]:"], verdicts: [{ supported: false }, {}] });
+    const out = await t.run();
+    expect(out.kind === "reply" && out.text).toEndWith(role);
+    expect(t.seen.check[0]).toContain("**Guest left early**");
+    for (const seen of [...t.seen.check, ...t.seen.write]) expect(seen).not.toContain(role);
+  });
+
   test("after three tries a person gets it, with the calculated lines in the room and not sent", async () => {
     const t = scripted({ drafts: ["You must refund half."], verdicts: [{ supported: false }] });
     const out = await t.run();

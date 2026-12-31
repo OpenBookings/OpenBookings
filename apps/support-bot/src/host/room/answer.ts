@@ -197,11 +197,11 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
     let findings: Finding[] = checkReply(placed, room, { today: o.contextNote, complete, card: written.kind === "card", said, colleague });
     if (findings.length === 0) {
       const after = written.kind === "escalate" ? HANDED_OFF : written.kind === "card" ? CARD : plan.after;
-      const v = await read(room, join(plan.fixed, placed.text), after);
+      const v = await read(room, join(plan.fixed, placed.toCheck), after);
       if (!v) return unread(room);
-      if (colleague && !v.agrees_with_colleague) return againstColleague(room, placed.text, v);
+      if (colleague && !v.agrees_with_colleague) return againstColleague(room, placed.toCheck, v);
       if (!v.room_fits) {
-        reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks.", why: v.why }], placed.text);
+        reject([{ check: "wrong_room", say: v.why ?? "The room is about something else than the host asks.", why: v.why }], placed.toCheck);
         // The same wrong reading twice: no answer from this room can be right.
         if (reread) return plan.handOff("The assistant couldn't find the booking, dates or event the host means.", "cant_answer");
         reread = true;
@@ -219,7 +219,7 @@ async function run<Ctx>(o: HostTurn<Ctx>, s: State, lastTryAt: number, over: Abo
         return plan.send(placed.text);
       }
     }
-    reject(findings, placed.text);
+    reject(findings, placed.toCheck);
   }
 
   /** One try: Roy's own loop, with the room and what was wrong with the last draft. */
