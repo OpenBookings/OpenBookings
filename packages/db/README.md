@@ -1,25 +1,29 @@
 # @openbookings/db
 
-Postgres access for every app in the monorepo: the shared pool, the Drizzle
+Postgres access for every app in the monorepo: the shared pools, the Drizzle
 client, the schema, and the support-bot's read helpers.
 
 ## Connections
 
-Two pools exist per process, against the same database:
+A process has one pool per database URL it uses, plus Better Auth's own:
 
-| Pool | Owner | Default max | Env override |
-| --- | --- | --- | --- |
-| Application | `src/index.ts` | 10 | `PGPOOL_MAX` |
-| Better Auth | `packages/auth/src/server.ts` | 5 | `AUTH_PGPOOL_MAX` |
+| Pool | From | Used for | Default max | Env override |
+| --- | --- | --- | --- | --- |
+| App | `getPool` (`DATABASE_URL`) | requests of a user or visitor | 10 | `PGPOOL_MAX` |
+| Sign-in | `getAuthPool` (`AUTH_DATABASE_URL`) | account lookup before sign-in, the passkey gate | 10 | `PGPOOL_MAX` |
+| System | `getSystemPool` (`SYSTEM_DATABASE_URL`) | webhooks, crons, mail, work across users | 10 | `PGPOOL_MAX` |
+| Better Auth | `packages/auth/src/shared.ts` (`AUTH_DATABASE_URL`) | sign-in and sessions | 5 | `AUTH_PGPOOL_MAX` |
 
-So a deployment holds roughly `instances × 15` connections, before drizzle-kit
-or a seed script adds its own. Check that against the compute's connection
-limit before raising instance count — Neon's ceiling depends on compute size,
-and exhausting it fails requests rather than queueing them. If instance count
-has to grow past what the ceiling allows, the answer is a pooler (Neon's
-`-pooler` host) rather than a smaller `max`.
+`AUTH_DATABASE_URL` and `SYSTEM_DATABASE_URL` fall back to `DATABASE_URL`, and
+connections with the same URL share one pool. So a deployment holds at most
+`instances × 15` connections with one URL and `instances × 35` with three,
+before drizzle-kit or a seed script adds its own. Check that against the
+compute's connection limit before raising instance count — Neon's ceiling
+depends on compute size, and exhausting it fails requests rather than queueing
+them. If instance count has to grow past what the ceiling allows, the answer is
+a pooler (Neon's `-pooler` host) rather than a smaller `max`.
 
-The application pool keeps idle connections for 4 minutes (`PGPOOL_IDLE_TIMEOUT_MS`),
+These pools keep idle connections for 4 minutes (`PGPOOL_IDLE_TIMEOUT_MS`),
 not pg's default 10s: a fresh connection to Neon costs 100–900ms, and a 10s
 reap meant a quiet site paid that on almost every request. Four minutes is
 below Neon's 5-minute scale-to-zero, so idle connections are closed before the
@@ -27,9 +31,9 @@ compute suspends. On the `-pooler` endpoint idle clients are cheap; against a
 direct (non-pooled) URL each one holds a real Postgres backend for that long,
 so lower it there if connection count is tight.
 
-Both pools set `statement_timeout` and `idle_in_transaction_session_timeout`
+All pools set `statement_timeout` and `idle_in_transaction_session_timeout`
 (`PG_STATEMENT_TIMEOUT_MS` / `PG_IDLE_TX_TIMEOUT_MS`, 15s each), so one slow or
-stuck query cannot hold a connection indefinitely, and both attach an `error`
+stuck query cannot hold a connection indefinitely, and attach an `error`
 listener — a pool without one turns a dropped idle connection into an uncaught
 exception and takes the process down.
 
@@ -72,9 +76,9 @@ roles stay NOLOGIN: separate login users act as them (setup in
 cannot read password hashes, session tokens or 2FA secrets, and only read the
 invoicing tables.
 
-Switching an app over needs each request wrapped in a transaction that starts
-with `SELECT set_config('app.user_id', $1, true)` (plus
-`set_config('app.testing', 'on', true)` in testing mode). Transaction-local
+Switching an app over needs each request to go through `withUser(userId, fn)`
+or `userDb(userId)`: a transaction that starts by setting `app.user_id` (and
+`app.testing`). Transaction-local
 matters: the Neon pooler shares server connections between clients. Without
 it, policies match nothing and queries return no rows. Availability must read
 other guests' rooms through `app.room_units_taken(...)` (counts only) rather

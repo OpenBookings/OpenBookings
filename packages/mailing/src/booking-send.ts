@@ -1,4 +1,4 @@
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { DELIVERY_FAILURE_KIND_SQL, type DeliveryFailureKind } from "@openbookings/db/apps";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { guestEmailSql, guestNameSql } from "@openbookings/db/deleted-users";
@@ -53,7 +53,7 @@ export type SendDeps = {
 };
 
 const resolve = (d: SendDeps) => ({
-  db: d.db ?? getPool(),
+  db: d.db ?? getSystemPool(),
   transport: d.transport ?? ((m) => getEmailClient().from(sender("bookings")).to(m.to).subject(m.subject).html(m.html).send().then(() => undefined)),
   testing: d.testing ?? isTestingMode(),
   urls: d.urls ?? bookingMailUrls(),

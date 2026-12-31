@@ -43,9 +43,9 @@ await mockModules(import.meta.dir, {
   "next/server": () => ({ ...realNextServer, after: (fn: () => Promise<unknown>) => { afterWork.push(Promise.resolve().then(fn)); } }),
   "@openbookings/db": () => ({
     ...realDb,
-    getPool: () => pool,
+    getSystemPool: () => pool,
     // A savepoint stands in for BEGIN/COMMIT so the test's own transaction survives.
-    withTransaction: async (fn: (tx: typeof pool) => Promise<unknown>) => {
+    withSystemTransaction: async (fn: (tx: typeof pool) => Promise<unknown>) => {
       await run("SAVEPOINT route_tx");
       try {
         const out = await fn(pool);

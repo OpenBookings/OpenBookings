@@ -1,5 +1,5 @@
 import { APIError } from "better-auth";
-import { withTransaction } from "@openbookings/db";
+import { withSystemTransaction } from "@openbookings/db";
 import { tombstoneEmail } from "@openbookings/db/deleted-users";
 import { forgetSuppressedEmail } from "@openbookings/db/email-suppressions";
 import { anonymizeGuestReviews } from "@openbookings/db/reviews";
@@ -134,7 +134,7 @@ export async function deleteGuestAccount(userId: string, run: Run, today: string
  * stay booked after the request still blocks it.
  */
 export async function beforeDeleteGuest(userId: string): Promise<void> {
-  await withTransaction((client) =>
+  await withSystemTransaction((client) =>
     deleteGuestAccount(userId, async (sql, values) => (await client.query(sql, values)).rows, todayInEurope()),
   );
 }

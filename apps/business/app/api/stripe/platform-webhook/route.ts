@@ -1,5 +1,5 @@
 import { handleWebhookRequest, stripe, type StripeEventDeps } from "@openbookings/stripe";
-import { getPool, isStripeEventProcessed, markStripeEventProcessed, withTransaction } from "@openbookings/db";
+import { getSystemPool, isStripeEventProcessed, markStripeEventProcessed, withSystemTransaction } from "@openbookings/db";
 import { recordApplicationFee, recordApplicationFeeRefund, PaymentNotSettledError } from "@openbookings/billing/ledger";
 import { buildStripeLedgerDeps, stripeFeeReader } from "@openbookings/billing/ledger/stripe-deps";
 import * as Sentry from "@sentry/nextjs";
@@ -47,7 +47,7 @@ const deps: StripeEventDeps = {
   audit: recordStripeAudit,
 
   onApplicationFee: ({ eventId: _eventId, ...fee }) =>
-    reporting(async () => void (await recordApplicationFee(fee, ledger(getPool())))),
+    reporting(async () => void (await recordApplicationFee(fee, ledger(getSystemPool())))),
 
   onApplicationFeeRefunded: ({ fee, refunds, hasMoreRefunds }) =>
     reporting(async () => {
@@ -56,7 +56,7 @@ const deps: StripeEventDeps = {
       for (const refund of all) {
         // One transaction per refund: the ledger locks the original fee row, so
         // two partial refunds arriving together cannot overrun the fee.
-        await withTransaction((client) => recordApplicationFeeRefund(refund, ledger(client), fees.fetchFee));
+        await withSystemTransaction((client) => recordApplicationFeeRefund(refund, ledger(client), fees.fetchFee));
       }
     }),
 };

@@ -5,10 +5,11 @@ type Call = { text: string; values: unknown[] };
 const calls: Call[] = [];
 
 mock.module("@openbookings/db", () => ({
-  query: async (text: string, values: unknown[]) => {
+  systemQuery: async (text: string, values: unknown[]) => {
     calls.push({ text, values });
     return [{ id: "m1" }, { id: "m2" }];
   },
+  query: async () => [],
   queryOne: async () => null,
 }));
 

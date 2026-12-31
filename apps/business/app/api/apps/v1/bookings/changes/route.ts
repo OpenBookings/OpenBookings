@@ -1,4 +1,4 @@
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { InvalidFeedCursorError, loadBookingChanges } from "@openbookings/db/apps";
 import { appsJson, authenticateApp, unauthorized } from "@/lib/apps/api-auth";
 
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    return appsJson(await loadBookingChanges(getPool(), installation, { cursor, limit }));
+    return appsJson(await loadBookingChanges(getSystemPool(), installation, { cursor, limit }));
   } catch (error) {
     if (error instanceof InvalidFeedCursorError) return appsJson({ error: "invalid cursor" }, 400);
     throw error;

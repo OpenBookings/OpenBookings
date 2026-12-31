@@ -1,4 +1,4 @@
-import { query } from "./index";
+import { systemQuery } from "./index";
 
 /**
  * How long we keep what the business console stores about the people who use
@@ -75,7 +75,7 @@ type Query = <T>(text: string, values?: unknown[]) => Promise<T[]>;
 export async function purgeHostAccountData(
   deps: { query?: Query } = {},
 ): Promise<{ sessions: number; invitations: number; securityLog: number; enquiryNotes: number; priceChanges: number }> {
-  const run: Query = deps.query ?? query;
+  const run: Query = deps.query ?? systemQuery;
   const sessions = await run<{ id: string }>(
     `DELETE FROM "session" WHERE "expiresAt" < now() RETURNING id`,
   );

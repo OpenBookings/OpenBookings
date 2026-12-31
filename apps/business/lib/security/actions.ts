@@ -1,6 +1,6 @@
 "use server";
 
-import { getPool, withTransaction } from "@openbookings/db";
+import { getSystemPool, withSystemTransaction } from "@openbookings/db";
 import { activeOrgId } from "@/lib/active-org";
 import { getServerSession, getSessionForGate } from "@/lib/auth";
 import {
@@ -68,7 +68,7 @@ export type SecurityStatus = {
 export async function securityStatus(): Promise<SecurityStatus | Failure> {
   const session = await getServerSession();
   if (!session) return SIGNED_OUT;
-  const db = getPool();
+  const db = getSystemPool();
   const orgId = await activeOrgId(session);
   const actor = { userId: session.user.id, sessionId: session.session.id };
   const [backupCodes, team] = await Promise.all([
@@ -81,7 +81,7 @@ export async function securityStatus(): Promise<SecurityStatus | Failure> {
 export async function issueFirstBackupCodes() {
   const actor = await gateActor();
   if (!actor) return SIGNED_OUT;
-  return withTransaction((db) => issueFirstBackupCodesFor(db, actor));
+  return withSystemTransaction((db) => issueFirstBackupCodesFor(db, actor));
 }
 
 /** "I've saved these codes" was ticked; `shownCode` is one of the codes shown, naming the set. */
@@ -91,7 +91,7 @@ export async function confirmBackupCodesSaved(shownCode: string) {
   if (typeof shownCode !== "string" || shownCode.length === 0 || shownCode.length > 64) {
     return { code: STALE_CODES_CODE, error: "These codes were replaced. Get new codes." } satisfies Failure;
   }
-  return confirmBackupCodesSavedFor(getPool(), actor, shownCode);
+  return confirmBackupCodesSavedFor(getSystemPool(), actor, shownCode);
 }
 
 export async function regenerateBackupCodes() {
@@ -103,7 +103,7 @@ export async function regenerateBackupCodes() {
     sessionId: session.session.id,
     impersonating: typeof by === "string" && by !== "",
   };
-  return withTransaction((db) => regenerateBackupCodesFor(db, actor));
+  return withSystemTransaction((db) => regenerateBackupCodesFor(db, actor));
 }
 
 export async function confirmWithBackupCode(code: string) {
@@ -114,19 +114,19 @@ export async function confirmWithBackupCode(code: string) {
   }
   // Not one transaction: a wrong try's audit row must survive for the
   // lockout. A right code's consume, stamp and audit row share one.
-  return confirmWithBackupCodeFor(getPool(), actor, code, withTransaction);
+  return confirmWithBackupCodeFor(getSystemPool(), actor, code, withSystemTransaction);
 }
 
 export async function skipPasskeySetup() {
   const actor = await gateActor();
   if (!actor) return SIGNED_OUT;
-  return withTransaction((db) => skipPasskeySetupFor(db, actor));
+  return withSystemTransaction((db) => skipPasskeySetupFor(db, actor));
 }
 
 export async function setTeamPasskeyRequirement(required: boolean) {
   const resolved = await orgActor();
   if (resolved.failure) return resolved.failure;
-  return withTransaction((db) => setTeamPasskeyRequirementFor(db, resolved.actor, required === true));
+  return withSystemTransaction((db) => setTeamPasskeyRequirementFor(db, resolved.actor, required === true));
 }
 
 export async function resetMemberPasskeys(memberId: string) {
@@ -135,5 +135,5 @@ export async function resetMemberPasskeys(memberId: string) {
   if (typeof memberId !== "string" || !memberId) {
     return { code: "NOT_FOUND", error: "We couldn't find that team member." } satisfies Failure;
   }
-  return withTransaction((db) => resetMemberPasskeysFor(db, resolved.actor, memberId));
+  return withSystemTransaction((db) => resetMemberPasskeysFor(db, resolved.actor, memberId));
 }

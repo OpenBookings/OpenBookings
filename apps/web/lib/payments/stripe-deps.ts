@@ -1,13 +1,13 @@
 import * as Sentry from '@sentry/nextjs';
 import {
   expireIntent,
-  getPool,
+  getSystemPool,
   isCurrentPaymentSession,
   isStripeEventProcessed,
   listUnsettledPayments,
   markIntentFailed,
   markStripeEventProcessed,
-  withTransaction,
+  withSystemTransaction,
 } from '@openbookings/db';
 import type { LifecycleDb } from '@openbookings/db/booking-lifecycle';
 import {
@@ -26,13 +26,13 @@ import type { ReconcileDeps } from './reconcile';
  * reconciliation, so the two settle a payment through the same code.
  */
 
-const poolDb: LifecycleDb = {
-  query: (text, values) => getPool().query(text, values),
-  transaction: (fn) => withTransaction((client) => fn(client)),
+const systemDb: LifecycleDb = {
+  query: (text, values) => getSystemPool().query(text, values),
+  transaction: (fn) => withSystemTransaction((client) => fn(client)),
 };
 
 const confirmation: ConfirmationDeps = {
-  db: poolDb,
+  db: systemDb,
   refund: refundPayment,
   findRefund: findRefundByMetadata,
   now: () => new Date(),
@@ -56,13 +56,13 @@ export const bookingWebhookDeps: StripeEventDeps = {
   // An intent whose unusable session was replaced also hears about the old
   // one, and that must not end the hold the new session is paying against.
   onCheckoutFailed: async ({ intentId, sessionId }) => {
-    if (await isCurrentPaymentSession(poolDb, { intentId, sessionId })) await markIntentFailed(poolDb, { intentId });
+    if (await isCurrentPaymentSession(systemDb, { intentId, sessionId })) await markIntentFailed(systemDb, { intentId });
   },
   // Stripe's session outlives the hold, so the hold has normally lapsed by now;
   // `force` ends it either way: an expired session can no longer be paid.
   onCheckoutExpired: async ({ intentId, sessionId }) => {
-    if (await isCurrentPaymentSession(poolDb, { intentId, sessionId })) {
-      await expireIntent(poolDb, { intentId, now: new Date(), force: true });
+    if (await isCurrentPaymentSession(systemDb, { intentId, sessionId })) {
+      await expireIntent(systemDb, { intentId, now: new Date(), force: true });
     }
   },
 };
@@ -76,7 +76,7 @@ const BATCH = 100;
 
 export const reconcileDeps: ReconcileDeps = {
   list: () =>
-    listUnsettledPayments(poolDb, {
+    listUnsettledPayments(systemDb, {
       now: new Date(),
       graceMinutes: GRACE_MINUTES,
       windowMinutes: WINDOW_MINUTES,
@@ -86,7 +86,7 @@ export const reconcileDeps: ReconcileDeps = {
   confirm: (paid) => confirmPaidCheckout(paid, confirmation),
   // Only the intent's current session is ever listed, so no session check here.
   expire: async (intentId) => {
-    await expireIntent(poolDb, { intentId, now: new Date(), force: true });
+    await expireIntent(systemDb, { intentId, now: new Date(), force: true });
   },
   report: (error, payment) =>
     Sentry.captureException(error, { level: 'error', tags: { area: 'payment-reconciliation' }, extra: payment }),

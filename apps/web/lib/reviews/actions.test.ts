@@ -39,6 +39,7 @@ await mockModules(import.meta.dir, {
   "@sentry/nextjs": () => ({ captureException: () => {} }),
   "@openbookings/db": () => ({
     getPool: () => ({}),
+    getSystemPool: () => ({}),
     withTransaction: async (fn: (tx: unknown) => unknown) => {
       events.push("begin");
       const out = await fn(TX);

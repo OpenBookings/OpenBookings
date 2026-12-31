@@ -4,7 +4,7 @@ import {
   refundCommissionForCharge,
   type StripeEventDeps,
 } from "@openbookings/stripe";
-import { isStripeEventProcessed, markStripeEventProcessed, query, recordOutsideRefund, withTransaction } from "@openbookings/db";
+import { isStripeEventProcessed, markStripeEventProcessed, systemQuery, recordOutsideRefund, withSystemTransaction } from "@openbookings/db";
 import * as Sentry from "@sentry/nextjs";
 import { writeStripeAudit } from "@/lib/stripe/audit";
 import { outsideRefundFromFlag } from "@/lib/stripe/outside-refund";
@@ -39,7 +39,7 @@ const deps: StripeEventDeps = {
     // Stripe id, so a retried event writes it once; a payment that paid no
     // booking keeps just the flag.
     const outside = outsideRefundFromFlag(entry);
-    if (outside) await withTransaction((client) => recordOutsideRefund(client, outside));
+    if (outside) await withSystemTransaction((client) => recordOutsideRefund(client, outside));
     const inserted = await writeStripeAudit(entry);
     // A refund made outside OpenBookings, or a lost dispute: staff ask the
     // host to explain it (admin app, Flagged payments). Once per flag.
@@ -61,7 +61,7 @@ const deps: StripeEventDeps = {
  */
 deps.onExternalAccountChanged = async ({ eventId, stripeAccountId, change, last4, country }) => {
   // Tied to the organisation that owns this account, and to its owners only.
-  const rows = await query<{ organization_id: string; name: string; email: string }>(
+  const rows = await systemQuery<{ organization_id: string; name: string; email: string }>(
     `SELECT op.organization_id, o.name, u.email
      FROM org_profile op
      JOIN "organization" o ON o.id = op.organization_id
@@ -76,7 +76,7 @@ deps.onExternalAccountChanged = async ({ eventId, stripeAccountId, change, last4
   // One record per Stripe event. If Stripe retries (a slow mail provider, a
   // failed write further on), the row is already there and no second email
   // goes out. Last four digits and country only: never the account number.
-  const inserted = await query<{ id: string }>(
+  const inserted = await systemQuery<{ id: string }>(
     `INSERT INTO audit_log (action, organization_id, detail)
      SELECT 'payout.external-account-changed', $1, $2::jsonb
      WHERE NOT EXISTS (

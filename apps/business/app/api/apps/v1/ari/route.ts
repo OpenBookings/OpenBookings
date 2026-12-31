@@ -1,5 +1,5 @@
 import { AriBatchSchema } from "@openbookings/apps-contract";
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { applyAriBatch } from "@openbookings/db/apps";
 import { appsJson, authenticateApp, firstIssue, readBodyText, unauthorized } from "@/lib/apps/api-auth";
 
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const now = received < serverNow ? received : serverNow;
 
   try {
-    const result = await applyAriBatch(getPool(), installation, parsed.data, now);
+    const result = await applyAriBatch(getSystemPool(), installation, parsed.data, now);
     return appsJson(result, result.ok ? 200 : 422);
   } catch (error) {
     // Two batches inserting the same new night at once: the app retries.

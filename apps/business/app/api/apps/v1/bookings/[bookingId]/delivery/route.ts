@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { DeliveryReportSchema } from "@openbookings/apps-contract";
-import { getPool, withTransaction } from "@openbookings/db";
+import { getSystemPool, withSystemTransaction } from "@openbookings/db";
 import { recordDelivery } from "@openbookings/db/apps";
 import { alertDeliveryNeedsAttention } from "@/lib/apps/delivery-alert";
 import { appsJson, authenticateApp, firstIssue, readBodyText, unauthorized } from "@/lib/apps/api-auth";
@@ -32,7 +32,7 @@ export async function PUT(request: Request, context: { params: Promise<{ booking
 
   const { bookingId } = await context.params;
   // The booking row is locked FOR SHARE, so this runs in a transaction.
-  const result = await withTransaction((tx) => recordDelivery(tx, installation, bookingId, parsed.data, new Date()));
+  const result = await withSystemTransaction((tx) => recordDelivery(tx, installation, bookingId, parsed.data, new Date()));
   if (result.result === "unknown-booking") return appsJson({ error: "not found" }, 404);
   // The hotel chose not to send this booking (spec §3b): tell the app to stop.
   if (result.previousStatus === "not_sent") return appsJson({ status: "not_sent" }, 409);
@@ -49,7 +49,7 @@ export async function PUT(request: Request, context: { params: Promise<{ booking
       appKey: installation.appKey,
       detail: parsed.data.detail,
     };
-    after(() => alertDeliveryNeedsAttention(getPool(), alert, new Date()));
+    after(() => alertDeliveryNeedsAttention(getSystemPool(), alert, new Date()));
   }
   return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }

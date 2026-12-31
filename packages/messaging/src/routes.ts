@@ -1,4 +1,4 @@
-import { query, queryOne } from "@openbookings/db";
+import { query, queryOne, systemQuery } from "@openbookings/db";
 import { getThreadForParticipant, type SessionLike, type ThreadRow } from "@openbookings/authz";
 import { bearerAuthorized } from "./cron-auth";
 import { detectCircumvention } from "./circumvention";
@@ -280,7 +280,7 @@ export function createMessagingRoutes(config: MessagingRoutesConfig) {
 
     const retentionDays = Number(process.env.MESSAGE_RETENTION_DAYS) || DEFAULT_MESSAGE_RETENTION_DAYS;
 
-    const anonymized = await query<{ id: string }>(
+    const anonymized = await systemQuery<{ id: string }>(
       `UPDATE messages m
        SET sender_id = NULL, body = $2::text
        FROM message_threads t

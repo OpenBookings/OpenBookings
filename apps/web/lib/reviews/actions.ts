@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import * as Sentry from '@sentry/nextjs';
-import { getPool, withTransaction } from '@openbookings/db';
+import { getPool, getSystemPool, withTransaction } from '@openbookings/db';
 import {
   bookingForReviewToken,
   deleteGuestReview,
@@ -119,9 +119,9 @@ export async function submitReviewAsGuest(bookingId: string, input: { score: num
 export async function submitReviewWithToken(token: string, input: { score: number; body: string }): Promise<ReviewActionResult> {
   if (await tokenRateLimited()) return fail('rate_limited');
   const now = new Date();
-  const bookingId = await bookingForReviewToken(getPool(), token, now);
+  const bookingId = await bookingForReviewToken(getSystemPool(), token, now);
   if (!bookingId) return { ok: false, message: 'This link has expired or was already used.' };
-  const context = await getReviewContext(getPool(), bookingId, now);
+  const context = await getReviewContext(getSystemPool(), bookingId, now);
   if (!context) return fail('not_found');
   const session = await getServerSession();
   if (session && session.user.id !== context.guestUserId) return fail('wrong_account');
@@ -205,10 +205,10 @@ export async function answerHostReply(bookingId: string, body: string): Promise<
 export async function stopReviewEmailsWithToken(token: string): Promise<{ ok: boolean; message?: string }> {
   if (await tokenRateLimited()) return { ok: false, message: MESSAGES.rate_limited };
   const now = new Date();
-  const bookingId = await bookingForReviewToken(getPool(), token, now);
-  const context = bookingId ? await getReviewContext(getPool(), bookingId, now) : null;
+  const bookingId = await bookingForReviewToken(getSystemPool(), token, now);
+  const context = bookingId ? await getReviewContext(getSystemPool(), bookingId, now) : null;
   if (!context) return { ok: false, message: 'This link has expired. You can turn review emails off in your account.' };
-  await setReviewEmails(getPool(), context.guestUserId, false, now);
+  await setReviewEmails(getSystemPool(), context.guestUserId, false, now);
   return { ok: true };
 }
 

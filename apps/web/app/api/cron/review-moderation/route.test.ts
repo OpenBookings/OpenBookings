@@ -16,7 +16,7 @@ await mockModules(import.meta.dir, {
       captured.push({ error, hint });
     },
   }),
-  "@openbookings/db": () => ({ getPool: () => ({}) }),
+  "@openbookings/db": () => ({ getSystemPool: () => ({}) }),
   "@openbookings/db/reviews": () => ({
     NeedsAPerson,
     runModerationSweep: async (deps: {

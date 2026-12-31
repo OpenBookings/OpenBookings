@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { getPool, type Queryable } from "@openbookings/db";
+import { getAuthPool, type Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import {
   passkeyGateDecision,
@@ -28,14 +28,14 @@ const impersonating = (session: GateSession) => {
  * readPasskeyGateFacts trusts the ids. A session whose row is gone (or
  * expired, or another user's) reads as "signed-out".
  */
-export async function readGateDecision(session: GateSession, db: Queryable = getPool()): Promise<PasskeyGateDecision> {
+export async function readGateDecision(session: GateSession, db: Queryable = getAuthPool()): Promise<PasskeyGateDecision> {
   return (await readGateState(session, db)).decision;
 }
 
 /** The decision and the facts it was made from: the setup page says why it asks. */
 export async function readGateState(
   session: GateSession,
-  db: Queryable = getPool(),
+  db: Queryable = getAuthPool(),
 ): Promise<{ decision: PasskeyGateDecision; facts: PasskeyGateFacts }> {
   const facts = await readPasskeyGateFacts(
     async <T>(text: string, values: unknown[]) => (await db.query(text, values)).rows as T[],
@@ -54,7 +54,7 @@ const cachedDecision = cache((userId: string, sessionId: string, impersonatedBy:
  * actions). The proxy runs outside React's request scope and calls
  * readGateDecision itself.
  */
-export function gateFor(session: GateSession, db: Queryable = getPool()): Promise<PasskeyGateDecision> {
+export function gateFor(session: GateSession, db: Queryable = getAuthPool()): Promise<PasskeyGateDecision> {
   const by = impersonating(session) ? String(session.session.impersonatedBy) : "";
   return cachedDecision(session.user.id, session.session.id, by, db);
 }
@@ -64,7 +64,7 @@ export function gateFor(session: GateSession, db: Queryable = getPool()): Promis
  * requires passkeys, for the setup page's "… asks everyone for a passkey".
  * Null when there is none.
  */
-export async function orgNameRequiringPasskey(userId: string, db: Queryable = getPool()): Promise<string | null> {
+export async function orgNameRequiringPasskey(userId: string, db: Queryable = getAuthPool()): Promise<string | null> {
   const { rows } = await db.query(
     `SELECT o.name FROM "member" m
        JOIN "organization" o ON o.id = m."organizationId"

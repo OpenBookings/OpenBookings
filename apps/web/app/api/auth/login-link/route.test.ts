@@ -13,7 +13,7 @@ mock.module("@/lib/auth", () => ({
     },
   },
 }));
-mock.module("@openbookings/db", () => ({ query: async () => [], queryOne: async () => null }));
+mock.module("@openbookings/db", () => ({ authQuery: async () => [] }));
 mock.module("@openbookings/db/email-suppressions", () => ({
   suppressedEmails: async (emails: string[]) => {
     if (emails[0]?.startsWith("db-down")) throw new Error("database is down");
