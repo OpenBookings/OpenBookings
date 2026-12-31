@@ -33,8 +33,10 @@ describe("scope rules", () => {
       expect(prompt).toContain("look them up with your tools for each new question");
       // AI Act Art. 50: never pass as a person, and say so when asked.
       expect(prompt).toContain("Never claim or imply that you are a human");
-      expect(prompt).toContain("only write links that a tool gave you");
     }
+    expect(SYSTEM_PROMPT).toContain("only write links that a tool gave you");
+    // A host's links are placeholders that code fills in.
+    expect(HOST_SYSTEM_PROMPT).toContain("Links: never write one.");
   });
 
   it("tell both assistants to search again with other words before giving up", async () => {

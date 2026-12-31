@@ -75,13 +75,16 @@ function flag(name: string): boolean {
   return value === "true" || value === "1";
 }
 
+/** Roy's own model lists. Each falls back to AI_MODELS, which the guest assistant uses. */
+const HOST_MODEL_LISTS = ["ROY_MODELS", "ROY_CHECK_MODELS"];
+
 /**
  * The language models' variables: AI_MODELS (or MISTRAL_MODEL, which it
  * replaces) and each listed provider's key. See packages/ai.
  */
 function modelVariables(): string[] {
   if (!process.env.AI_MODELS?.trim() && !process.env.MISTRAL_MODEL?.trim()) return ["AI_MODELS"];
-  return requiredModelEnv();
+  return requiredModelEnv(process.env, flag("SUPPORT_CHAT_ENABLED") ? HOST_MODEL_LISTS : []);
 }
 
 /** The variables this configuration needs. Exported for the startup check's tests. */
@@ -104,7 +107,7 @@ export function assertRequiredEnv(): void {
 
   // Parse the values whose format matters now, not on the first webhook.
   void env.models;
-  if (flag("SUPPORT_CHAT_ENABLED")) void env.businessInboxId;
+  if (flag("SUPPORT_CHAT_ENABLED")) void [env.businessInboxId, env.royModels, env.royCheckModels];
   void env.verifiedGuestInboxIds;
   void env.dailyTokenBudget;
 
@@ -136,6 +139,14 @@ export const env = {
    */
   get models(): ModelEntry[] {
     return loadModels();
+  },
+  /** The models Roy reads and answers host tickets with: ROY_MODELS, or AI_MODELS. */
+  get royModels(): ModelEntry[] {
+    return loadModels(process.env, "ROY_MODELS");
+  },
+  /** The models that check Roy's replies before they go out: ROY_CHECK_MODELS, or AI_MODELS. */
+  get royCheckModels(): ModelEntry[] {
+    return loadModels(process.env, "ROY_CHECK_MODELS");
   },
   get chatwootBaseUrl() {
     return required("CHATWOOT_BASE_URL").replace(/\/$/, "");

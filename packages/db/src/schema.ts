@@ -1160,6 +1160,10 @@ export const supportBotTurns = pgTable(
     modelRef: text("model_ref"),
     /** The tools a host turn used, in order (0082). Empty for guests. */
     toolsUsed: text("tools_used").array().notNull().default(sql`'{}'::text[]`),
+    /** What a host asked, how many replies were written and which checks sent one back: codes only (0084). */
+    questionKinds: text("question_kinds").array().notNull().default(sql`'{}'::text[]`),
+    replyTries: integer("reply_tries").notNull().default(0),
+    rejectedChecks: text("rejected_checks").array().notNull().default(sql`'{}'::text[]`),
   },
   (t) => [
     index("support_bot_turns_conversation_idx").on(t.conversationId, t.receivedAt),

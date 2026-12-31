@@ -57,7 +57,7 @@ describe("Privacy notice for hosts: registry", () => {
 // Every period the notice states, read from the code that applies it, so the
 // text cannot drift from what the jobs do. Each published version keeps
 // stating them.
-for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27", "2026-12-28", "2026-12-29"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
+for (const version of ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-31"]) describe(`Privacy notice for hosts ${version} states what the code does`, () => {
   const body = text(version);
   const sessionHours = HOST_SESSION_EXPIRES_IN_SECONDS / 3600;
 
@@ -128,7 +128,7 @@ describe("Privacy notice for hosts 2026-12-12 stated only what was built then", 
 // What the redesigned host onboarding added: the tax number for DAC7, the
 // hotel's room count and phone for guests, someone else accepting through a
 // link, the emailed copy, and deleting the answers when setup finishes.
-for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27", "2026-12-28", "2026-12-29"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
+for (const version of ["2026-12-13", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-20", "2026-12-21", "2026-12-23", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-31"]) describe(`Privacy notice for hosts ${version} states what onboarding keeps`, () => {
   const body = text(version);
 
   test("the tax identification number and registered address, for DAC7", () => {
@@ -358,11 +358,6 @@ describe("Privacy notice for hosts 2026-12-28 states that Roy's lookups are reco
 });
 
 describe("Privacy notice for hosts 2026-12-29 leaves open who hosts the apps", () => {
-  test("the newest version is 2026-12-29 and the current one", () => {
-    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-29");
-    expect(HOST_PRIVACY_VERSION).toBe("2026-12-29");
-  });
-
   test("nothing else changed from 2026-12-28", () => {
     const before = text("2026-12-28").split("\n");
     const now = text("2026-12-29").split("\n");
@@ -370,5 +365,22 @@ describe("Privacy notice for hosts 2026-12-29 leaves open who hosts the apps", (
     expect(now.filter((line, i) => line !== before[i])).toEqual([
       "| **[HOSTING]** | Data processed by the console while it runs | Application hosting | [HOSTING LOCATION] |",
     ]);
+  });
+});
+
+// support_bot_turns.question_kinds, reply_tries and rejected_checks (0084): codes, nothing else.
+describe("Privacy notice for hosts 2026-12-31 states what is recorded about Roy's answers", () => {
+  test("the newest version is 2026-12-31 and the current one", () => {
+    expect(HOST_PRIVACY_VERSIONS[0]?.version).toBe("2026-12-31");
+    expect(HOST_PRIVACY_VERSION).toBe("2026-12-31");
+  });
+
+  test("the kind of question and the corrections; nothing else changed from 2026-12-29", () => {
+    const body = text("2026-12-31");
+    const kind = "what kind of question it was (such as a refund or how something works), ";
+    const corrected = ", how often its answer was corrected before sending and by which check, and how much processing it took. That record holds none of the text.";
+    expect(body).toContain(kind);
+    expect(body).toContain(corrected);
+    expect(body.replace(kind, "").replace(corrected, " and how much processing it took. That record holds none of the text.")).toBe(text("2026-12-29"));
   });
 });

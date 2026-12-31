@@ -126,15 +126,20 @@ export function transcript(turns: CachedTurn[]): string {
     .join("\n\n");
 }
 
-export function readMessages(turns: CachedTurn[], reference: string, contextNote: string): LoopMessage[] {
+/** Text between tags, which it can't close itself. */
+export const block = (tag: string, text: string) => `<${tag}>\n${text.replace(/<(?=\s*\/)/g, "‹")}\n</${tag}>`;
+
+/** The new messages, and what was said before them. */
+export function conversationBlocks(turns: CachedTurn[]): string[] {
   const { before, asked } = splitTurns(turns);
+  return [...(before.length > 0 ? [block("conversation_before", transcript(before))] : []), block("new_messages", asked.join("\n\n"))];
+}
+
+export function readMessages(turns: CachedTurn[], reference: string, contextNote: string): LoopMessage[] {
   return [
     { role: "system", content: READ_PROMPT },
     { role: "system", content: reference },
     { role: "system", content: contextNote },
-    {
-      role: "user",
-      content: `${before.length > 0 ? `<conversation_before>\n${transcript(before)}\n</conversation_before>\n\n` : ""}<new_messages>\n${asked.join("\n\n")}\n</new_messages>`,
-    },
+    { role: "user", content: conversationBlocks(turns).join("\n\n") },
   ];
 }

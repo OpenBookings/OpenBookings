@@ -284,7 +284,7 @@ describe("host pipeline", () => {
       said(3, 1, "Done, we refunded it.", "user"),
       said(7, 0, "When does it arrive?"),
     ]);
-    const fn = chat([{ content: "[OpenBookings support team] Within 10 days." }]);
+    const fn = chat([{ content: "[OpenBookings support team] In a few days." }]);
     await processConversation({ ...payload, eventId: "message_created:30", content: "When does it arrive?" }, { chat: fn });
     expect(turnsSeen(fn)).toEqual([
       ["user", "Can you refund this?"],
@@ -293,7 +293,7 @@ describe("host pipeline", () => {
       ["user", "When does it arrive?"],
     ]);
     // Roy never signs as the team.
-    expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "Within 10 days." }]);
+    expect(chatwootCalls).toEqual([{ kind: "reply", conversationId: 88, content: "In a few days." }]);
   });
 
   it("leaves two messages in a row to the newest one's turn", async () => {

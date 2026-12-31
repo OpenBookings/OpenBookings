@@ -123,7 +123,7 @@ describe("guestAssistantEnabled", () => {
 });
 
 describe("language models at startup", () => {
-  const KEYS = ["AI_MODELS", "MISTRAL_MODEL", "MISTRAL_API_KEY", "SCALEWAY_AI_API_KEY"] as const;
+  const KEYS = ["AI_MODELS", "ROY_MODELS", "ROY_CHECK_MODELS", "MISTRAL_MODEL", "MISTRAL_API_KEY", "SCALEWAY_AI_API_KEY", "SUPPORT_CHAT_ENABLED"] as const;
   const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
   const restore = () => KEYS.forEach((k) => (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k])));
   const set = (vars: Partial<Record<(typeof KEYS)[number], string>>) => {
@@ -141,6 +141,20 @@ describe("language models at startup", () => {
     set({ AI_MODELS: "mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct" });
     expect(requiredAtStartup()).toEqual(expect.arrayContaining(["MISTRAL_API_KEY", "SCALEWAY_AI_API_KEY"]));
     expect(requiredAtStartup()).not.toContain("AI_MODELS");
+  });
+
+  it("gives Roy and his second reader their own lists, or AI_MODELS", () => {
+    set({ AI_MODELS: "mistral:a", MISTRAL_API_KEY: "k", SCALEWAY_AI_API_KEY: "k", ROY_CHECK_MODELS: "scaleway:x" });
+    expect(env.royModels.map((m) => m.ref)).toEqual(["mistral:a"]);
+    expect(env.royCheckModels.map((m) => m.ref)).toEqual(["scaleway:x"]);
+    expect(env.models.map((m) => m.ref)).toEqual(["mistral:a"]);
+  });
+
+  it("asks for the key of Roy's providers, only when host chat is on", () => {
+    set({ AI_MODELS: "mistral:a", ROY_CHECK_MODELS: "scaleway:x" });
+    expect(requiredAtStartup()).not.toContain("SCALEWAY_AI_API_KEY");
+    process.env.SUPPORT_CHAT_ENABLED = "true";
+    expect(requiredAtStartup()).toContain("SCALEWAY_AI_API_KEY");
   });
 
   it("keeps an install configured with MISTRAL_MODEL working", () => {

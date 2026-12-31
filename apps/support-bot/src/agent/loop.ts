@@ -421,7 +421,7 @@ export function modelChat<Ctx>(
   model: LanguageModel,
   profile: Pick<AgentProfile<Ctx>, "toolSchemas"> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
   /** `mustCall`: the answer is a tool call (a form to fill in), never text. */
-  opts: { cacheKey?: string; mustCall?: boolean } = {},
+  opts: { cacheKey?: string; mustCall?: boolean; timeoutMs?: number } = {},
 ): ChatFn {
   const tools = sdkTools(profile.toolSchemas());
   return async (loopMessages) => {
@@ -434,7 +434,7 @@ export function modelChat<Ctx>(
       toolChoice: opts.mustCall ? "required" : "auto",
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MODEL_RETRIES,
-      abortSignal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
+      abortSignal: AbortSignal.timeout(opts.timeoutMs ?? MODEL_TIMEOUT_MS),
       providerOptions: promptCacheOptions(opts.cacheKey),
     });
     return {

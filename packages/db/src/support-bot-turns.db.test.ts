@@ -43,16 +43,16 @@ describeWithDb("support bot turns: the conversation's model", () => {
     expect(await modelOf(990001)).toBe("scaleway:llama-3.3-70b-instruct");
   });
 
-  test("closing a turn keeps the tools it used, in order", async () => {
+  test("closing a turn keeps the tools, kinds of question and checks, in order", async () => {
     await turn("t:9", 990004, 1, null);
-    await db.query(FINISH_TURN_SQL, ["t:9", "reply", 3, 100, 10, 2, 900, 0, null, null, 1, 0, null, ["get_booking", "search_help"]]);
-    const { rows } = await db.query("SELECT outcome, tools_used FROM support_bot_turns WHERE event_id = 't:9'");
-    expect(rows[0]).toEqual({ outcome: "reply", tools_used: ["get_booking", "search_help"] });
+    await db.query(FINISH_TURN_SQL, ["t:9", "reply", 3, 100, 10, 2, 900, 0, null, null, 1, 0, null, ["get_booking", "search_help"], ["booking_money"], 2, ["number", "skipped"]]);
+    const { rows } = await db.query("SELECT outcome, tools_used, question_kinds, reply_tries, rejected_checks FROM support_bot_turns WHERE event_id = 't:9'");
+    expect(rows[0]).toEqual({ outcome: "reply", tools_used: ["get_booking", "search_help"], question_kinds: ["booking_money"], reply_tries: 2, rejected_checks: ["number", "skipped"] });
   });
 
   test("a turn can end because a newer message answers it", async () => {
     await turn("t:10", 990005, 1, null);
-    await db.query(FINISH_TURN_SQL, ["t:10", "superseded", 0, 0, 0, 0, 10, 0, null, null, 0, 0, null, []]);
+    await db.query(FINISH_TURN_SQL, ["t:10", "superseded", 0, 0, 0, 0, 10, 0, null, null, 0, 0, null, [], [], 0, []]);
     expect((await db.query("SELECT outcome FROM support_bot_turns WHERE event_id = 't:10'")).rows).toEqual([{ outcome: "superseded" }]);
   });
 

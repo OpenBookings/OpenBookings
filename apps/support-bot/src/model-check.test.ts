@@ -3,7 +3,7 @@ import type { ModelEntry } from "@openbookings/ai";
 import { APICallError, MockLanguageModelV4 } from "@openbookings/ai/testing";
 import "./testing/mocks";
 
-const { checkModels } = await import("./model-check");
+const { checkModels, checkRoyModels } = await import("./model-check");
 
 type Answer = NonNullable<ConstructorParameters<typeof MockLanguageModelV4>[0]>["doGenerate"];
 
@@ -45,4 +45,23 @@ it("reports each model that refuses our call or can't hand off, by name, and nev
     "Model check failed for mistral:chatty: it did not hand off to a person when asked",
     "Model check failed for mistral:refuses: temperature is refused",
   ]);
+});
+
+it("Roy's models are each checked once, on filling in his form", async () => {
+  const reported: string[] = [];
+  let calls = 0;
+  const form = (kind: string): Answer => async () => {
+    calls++;
+    const input = JSON.stringify({ language: "en", questions: [{ question: "A person, please", kind }] });
+    return {
+      content: [{ type: "tool-call", toolCallId: "abcDEF123", toolName: "note_questions", input }],
+      finishReason: { unified: "tool-calls", raw: "tool_calls" },
+      usage,
+      warnings: [],
+    };
+  };
+  const good = entry("good", form("person"));
+  await checkRoyModels([good, good, entry("misreads", form("how_to"))], (err) => reported.push(err.message));
+  expect(calls).toBe(2);
+  expect(reported).toEqual(["Model check failed for mistral:misreads (Roy): it did not read that the host asks for a person"]);
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { escalationNote, plain } from "./escalation-note";
+import type { Room } from "./host/room/room";
 
 describe("plain", () => {
   it("leaves ordinary text readable", () => {
@@ -73,6 +74,21 @@ describe("escalationNote", () => {
 
   it("leaves the held-back line out when nothing was held back", () => {
     expect(escalationNote("r", [])).not.toContain("held back");
+  });
+
+  it("a host's ticket shows the question, the calculation and why the answer was held back", () => {
+    const room = {
+      questions: [{ question: "What do I refund? [x](https://evil.example)", booking: "OB-9BF6-209D" }],
+      facts: [{ booking: "OB-9BF6-209D", lines: [{ text: "Tourist tax: refund €70.80." }] }],
+      texts: [{ source: "Help docs", title: "When a guest leaves early" }],
+    } as unknown as Room;
+    const rejected = { reply: "Refund half.", why: "The room doesn't say half." };
+    const note = escalationNote("r", [], undefined, { room, rejected, roomConfirmed: true });
+    expect(note).toContain("**Calculated:**\n- OB\\-9BF6\\-209D: Tourist tax: refund €70.80.");
+    expect(note).toContain("- Help docs: When a guest leaves early");
+    expect(note).toContain("**The answer it held back:** Refund half.\n**Why:** The room doesn't say half.");
+    expect(note).not.toContain("](");
+    expect(escalationNote("r", [], undefined, { room, roomConfirmed: false })).toContain("nobody checked that it fits the question");
   });
 
   it("truncates a large tool result", () => {

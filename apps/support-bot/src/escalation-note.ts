@@ -1,4 +1,5 @@
 import type { ToolCallLogEntry } from "./agent/loop";
+import type { HostRecord } from "./host/room/answer";
 
 /**
  * The private note a human agent reads when the bot hands a conversation over.
@@ -52,11 +53,23 @@ const HELD_BACK_MAX = 2000;
 /**
  * `heldBack`: the answer the amount check stopped (process.ts). Without it the
  * person picking the ticket up can't tell a slip in one figure from a wrong
- * answer, or reuse the rest of it.
+ * answer, or reuse the rest of it. `host`: what a host turn worked from, so
+ * the person doesn't have to look it all up again.
  */
-export function escalationNote(reason: string, toolLog: ToolCallLogEntry[], heldBack?: string): string {
+export function escalationNote(reason: string, toolLog: ToolCallLogEntry[], heldBack?: string, host?: Partial<HostRecord> | null): string {
   const lines = ["**Support bot escalation**", "", `**Reason:** ${plain(reason, REASON_MAX)}`];
-  if (heldBack) lines.push("", `**The answer it held back:** ${plain(heldBack, HELD_BACK_MAX)}`);
+  const room = host?.room;
+  if (room) {
+    lines.push("", "**What the host asks:**", ...room.questions.map((q) => `- ${plain(q.question)}${q.booking ? ` (${plain(q.booking)})` : ""}`));
+    if (room.facts.length > 0) {
+      lines.push("", host.roomConfirmed ? "**Calculated:**" : "**Calculated, but nobody checked that it fits the question:**");
+      for (const f of room.facts) lines.push(...f.lines.map((l) => `- ${plain(f.booking)}: ${plain(l.text)}`));
+    }
+    if (room.texts.length > 0) lines.push("", "**Texts it had:**", ...room.texts.map((t) => `- ${plain(t.source)}: ${plain(t.title)}`));
+  }
+  const held = heldBack ?? host?.rejected?.reply;
+  if (held) lines.push("", `**The answer it held back:** ${plain(held, HELD_BACK_MAX)}`);
+  if (!heldBack && host?.rejected) lines.push(`**Why:** ${plain(host.rejected.why, REASON_MAX * 2)}`);
   if (toolLog.length > 0) {
     lines.push("", "**What the bot already looked up:**");
     for (const entry of toolLog) {

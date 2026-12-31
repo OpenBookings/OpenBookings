@@ -81,7 +81,7 @@ export const FINISH_TURN_SQL = `UPDATE support_bot_turns
     SET outcome = $2, model_calls = $3, prompt_tokens = $4, completion_tokens = $5,
         tool_calls = $6, latency_ms = $7, cached_prompt_tokens = $8, model = $9,
         handoff_reason = $10, help_searches = $11, help_search_misses = $12, model_ref = $13,
-        tools_used = $14,
+        tools_used = $14, question_kinds = $15, reply_tries = $16, rejected_checks = $17,
         finished_at = now()
   WHERE event_id = $1 AND finished_at IS NULL`;
 
@@ -107,6 +107,10 @@ export async function finishSupportBotTurn(
     toolCalls: number;
     /** The tools used, in order (0082): host turns only, see the migration. */
     toolsUsed?: string[];
+    /** Host turns only (0084): the kinds of question, replies written, and the checks that sent one back. */
+    questionKinds?: string[];
+    replyTries?: number;
+    rejectedChecks?: string[];
     latencyMs: number;
   },
 ): Promise<void> {
@@ -127,6 +131,9 @@ export async function finishSupportBotTurn(
       f.helpSearchMisses ?? 0,
       f.modelRef ?? null,
       f.toolsUsed ?? [],
+      f.questionKinds ?? [],
+      f.replyTries ?? 0,
+      f.rejectedChecks ?? [],
     ],
   );
 }

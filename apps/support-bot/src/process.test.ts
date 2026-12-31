@@ -658,7 +658,8 @@ describe("Stripe payouts card", () => {
 
   it("hands off instead when the answer with the card states an amount nobody gave the bot", async () => {
     await processConversation(host("Where is my payout?"), {
-      chat: hostChat([{ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Your payout of €480.00 is on its way." })] }]),
+      // The same made-up amount in all three tries.
+      chat: hostChat(Array(3).fill({ content: null, toolCalls: [toolCall("point_to_stripe", { reply: "Your payout of €480.00 is on its way." })] })),
     });
     expect(chatwootCalls.map((c) => c.kind)).toEqual(["note", "status", "handoff"]);
     expect(chatwootCalls.find((c) => c.kind === "handoff")?.content).toBe("check_amount");
