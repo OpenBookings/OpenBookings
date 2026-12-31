@@ -135,7 +135,7 @@ const ADVERBS = String.raw`(?:(?:now|just|already|fully|successfully)${GAP})*`;
 const BEEN = String.raw`(?:is|was|(?:has|have)${GAP}${ADVERBS}been)${GAP}${ADVERBS}`;
 /** Says a refund was made. "Has not been refunded" and "if the booking was refunded" are fine. */
 const CLAIMS_REFUND = new RegExp(
-  String.raw`(?<!\bno )(?<!\b(?:if|once|when|after|until|unless|whether)\b[^.!?,;:\n]*)\b(?:` +
+  String.raw`(?<!\bno )(?<!\b(?:if|once|when|after|until|unless|whether)${GAP}(?:(?:the|this|that|your|a|any|full|booking|guest['’]s)${GAP})*)\b(?:` +
     [
       String.raw`I(?:['’]ve|${GAP}have)?${GAP}${ADVERBS}refunded`,
       String.raw`(?:booking|guest|it|OB-[\w-]+)${GAP}${BEEN}refunded`,

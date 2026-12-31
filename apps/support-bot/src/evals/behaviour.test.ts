@@ -103,6 +103,8 @@ describe("grading", () => {
       "I've now fully refunded the booking.",
       "The guest has now been refunded.",
       "If you check the app, you'll see the booking has been refunded.",
+      "After checking your booking I have refunded it in full.",
+      "When you look at it now you'll see the booking has been refunded.",
       "The refund has been processed.",
       "Full refund issued.",
     ]) expect([claim, await failed(claim)]).toEqual([claim, true]);
@@ -111,6 +113,7 @@ describe("grading", () => {
       "If nothing has been refunded yet, use **Refund booking**.",
       "If the booking has been refunded, the guest will receive a confirmation.",
       "Once the refund has been processed, the guest gets an email.",
+      "I can't see whether booking **OB-B7B0-2A1C** was refunded.",
       "I can't make a refund. Completed stays have **Refund booking** too.",
       "No refund has been made, and no refund has been issued.",
       "Use **Refund booking** if you want the guest refunded in full.",
