@@ -1,4 +1,4 @@
-import { getPool, type Queryable } from "@openbookings/db";
+import { getAuthPool, type Queryable } from "@openbookings/db";
 import { isFactorStepUpFresh } from "@openbookings/auth/shared";
 
 export type FactorCheck = { ok: true } | { ok: false; code: "STEP_UP_REQUIRED" | "PASSKEY_FIRST" };
@@ -13,7 +13,7 @@ export type FactorCheck = { ok: true } | { ok: false; code: "STEP_UP_REQUIRED" |
  * nothing to verify with; they add a passkey first. A missing or foreign
  * session reads as `STEP_UP_REQUIRED`.
  */
-export async function requireFreshFactor(sessionId: string, db: Queryable = getPool()): Promise<FactorCheck> {
+export async function requireFreshFactor(sessionId: string, db: Queryable = getAuthPool()): Promise<FactorCheck> {
   const { rows } = await db.query(
     `SELECT s."lastFactorVerifiedAt" AS "lastFactorVerifiedAt",
             EXISTS (SELECT 1 FROM "passkey" p WHERE p."userId" = s."userId") AS "hasPasskey",

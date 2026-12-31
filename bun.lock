@@ -403,6 +403,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@openbookings/apps-contract": "workspace:*",
+        "@openbookings/mode": "workspace:*",
         "@openbookings/pricing": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "pg": "^8.23.1",

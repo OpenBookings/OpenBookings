@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { flagUnconfirmedDeliveries, unmailedAlerts } from "@openbookings/db/apps";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
 import { alertDeliveryNeedsAttention } from "@/lib/apps/delivery-alert";
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getPool();
+  const db = getSystemPool();
   const now = new Date();
   const flagged = await flagUnconfirmedDeliveries(db, now);
   const older = await unmailedAlerts(db, now, MAILS_PER_RUN);

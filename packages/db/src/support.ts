@@ -1,5 +1,5 @@
 import type { CancellationTier } from "@openbookings/pricing";
-import { query } from "./index";
+import { systemQuery } from "./index";
 import { bookingReferenceMatchSql, parseBookingReference } from "./booking-reference";
 
 /**
@@ -168,7 +168,7 @@ export async function findReservationByReference(
 ): Promise<SupportReservation | null> {
   const ref = parseBookingReference(bookingReference);
   if (!ref) return null;
-  const rows = await query<SupportReservation>(
+  const rows = await systemQuery<SupportReservation>(
     `${RESERVATION_SELECT} WHERE ${bookingReferenceMatchSql("b.id", "$1")}`,
     [ref],
   );
@@ -184,7 +184,7 @@ export async function findReservationsByGuestEmail(
   guestEmail: string,
   limit = 5,
 ): Promise<SupportReservation[]> {
-  return query<SupportReservation>(
+  return systemQuery<SupportReservation>(
     `${RESERVATION_SELECT}
      WHERE lower(u.email) = lower($1)
      ORDER BY b.created_at DESC
@@ -204,7 +204,7 @@ export async function findReservationsByGuestEmail(
  * for this. Host (business) accounts and unverified emails are excluded.
  */
 export async function findGuestEmailByUserId(userId: string): Promise<string | null> {
-  const rows = await query<{ email: string }>(
+  const rows = await systemQuery<{ email: string }>(
     `SELECT email FROM "user"
      WHERE id = $1 AND account_type = 'private' AND "emailVerified" = true`,
     [userId],
@@ -219,7 +219,7 @@ export async function findGuestEmailByUserId(userId: string): Promise<string | n
  * delivery), false when the event was already recorded (duplicate delivery).
  */
 export async function recordProcessedEvent(eventId: string): Promise<boolean> {
-  const rows = await query<{ event_id: string }>(
+  const rows = await systemQuery<{ event_id: string }>(
     `INSERT INTO processed_events (event_id)
      VALUES ($1)
      ON CONFLICT (event_id) DO NOTHING
@@ -231,7 +231,7 @@ export async function recordProcessedEvent(eventId: string): Promise<boolean> {
 
 /** True when a guest-facing reply was already posted for this event. */
 export async function hasRepliedToEvent(eventId: string): Promise<boolean> {
-  const rows = await query<{ replied_at: string | null }>(
+  const rows = await systemQuery<{ replied_at: string | null }>(
     `SELECT replied_at FROM processed_events WHERE event_id = $1`,
     [eventId],
   );
@@ -240,7 +240,7 @@ export async function hasRepliedToEvent(eventId: string): Promise<boolean> {
 
 /** Mark that the guest-facing reply (or escalation note) for this event was posted. */
 export async function markEventReplied(eventId: string): Promise<void> {
-  await query(
+  await systemQuery(
     `UPDATE processed_events SET replied_at = now() WHERE event_id = $1`,
     [eventId],
   );
@@ -252,7 +252,7 @@ export async function markEventReplied(eventId: string): Promise<void> {
  * event that was already answered.
  */
 export async function forgetProcessedEvent(eventId: string): Promise<void> {
-  await query(`DELETE FROM processed_events WHERE event_id = $1 AND replied_at IS NULL`, [eventId]);
+  await systemQuery(`DELETE FROM processed_events WHERE event_id = $1 AND replied_at IS NULL`, [eventId]);
 }
 
 /** support_context_cache helpers — recent turns per Chatwoot conversation. */
@@ -263,7 +263,7 @@ export async function getConversationCache(
   conversationId: number,
   maxAgeMs: number,
 ): Promise<CachedTurn[] | null> {
-  const rows = await query<{ turns: CachedTurn[]; updated_at: string }>(
+  const rows = await systemQuery<{ turns: CachedTurn[]; updated_at: string }>(
     `SELECT turns, updated_at::text AS updated_at
      FROM support_context_cache
      WHERE conversation_id = $1`,
@@ -279,7 +279,7 @@ export async function setConversationCache(
   conversationId: number,
   turns: CachedTurn[],
 ): Promise<void> {
-  await query(
+  await systemQuery(
     `INSERT INTO support_context_cache (conversation_id, turns, updated_at)
      VALUES ($1, $2::jsonb, now())
      ON CONFLICT (conversation_id)

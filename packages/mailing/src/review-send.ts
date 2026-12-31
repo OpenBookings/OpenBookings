@@ -1,4 +1,4 @@
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { authorModerationSql, toAuthorModeration, type ModerationItem, type ReviewMail } from "@openbookings/db/reviews";
 import { hostRecipients, isTestingMode } from "@openbookings/demo";
 import { bookingMailUrls, type BookingMailUrls } from "./booking-send";
@@ -32,7 +32,7 @@ type Transport = (m: { from: string; to: string; subject: string; html: string }
 export type ReviewSendDeps = { db?: Db; transport?: Transport; testing?: boolean; urls?: BookingMailUrls; track?: typeof trackMail; now?: () => Date };
 
 const resolve = (d: ReviewSendDeps) => ({
-  db: d.db ?? getPool(),
+  db: d.db ?? getSystemPool(),
   transport:
     d.transport ??
     ((m: { from: string; to: string; subject: string; html: string }) =>

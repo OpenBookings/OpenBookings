@@ -281,7 +281,7 @@ booked AS (
   GROUP BY res.room_id, d.d
 ),
 -- One unit per room of an open, unexpired booking intent, for each night it
--- covers. Mirrors the held CTE in packages/db/src/availability.ts.
+-- covers. Same rule as app.room_units_taken (0049), which guests are counted by.
 held AS (
   SELECT bir.room_id, d.d AS date, COUNT(*)::int AS units
   FROM booking_intent_rooms bir

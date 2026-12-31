@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
-import { query } from '@openbookings/db';
+import { systemQuery } from '@openbookings/db';
 import { addSuppression, removeSuppressions } from '@openbookings/db/email-suppressions';
 import { handleSuppressionWebhook } from '@openbookings/mailing/suppressions';
 
@@ -14,8 +14,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request) {
   return handleSuppressionWebhook(req, {
     secret: process.env.LETTERMINT_WEBHOOK_SECRET,
-    add: (suppression) => addSuppression(suppression, query),
-    remove: (id) => removeSuppressions([id], query),
+    add: (suppression) => addSuppression(suppression, systemQuery),
+    remove: (id) => removeSuppressions([id], systemQuery),
     report: (error) => Sentry.captureException(error, { tags: { area: 'lettermint-webhook' } }),
   });
 }

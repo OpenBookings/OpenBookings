@@ -1,4 +1,4 @@
-import { query } from "./index";
+import { query, systemQuery } from "./index";
 
 /**
  * Consent records (the cookie choices in `consent_log`) are proof of the
@@ -65,7 +65,7 @@ export async function insertConsentEvent(
 export async function latestAnalyticsConsent(
   userId: string,
 ): Promise<{ analytics: boolean; bannerVersion: string } | null> {
-  const rows = await query<{ analytics: boolean; banner_version: string }>(
+  const rows = await systemQuery<{ analytics: boolean; banner_version: string }>(
     `SELECT (categories->>'analytics')::boolean AS analytics, banner_version
        FROM consent_log
       WHERE user_id = $1 AND expires_at > now()
@@ -80,7 +80,7 @@ export async function latestAnalyticsConsent(
 
 /** The user id for an email address, matched case-insensitively. */
 export async function userIdByEmail(email: string): Promise<string | null> {
-  const rows = await query<{ id: string }>(
+  const rows = await systemQuery<{ id: string }>(
     `SELECT id FROM "user" WHERE lower(email) = lower($1) LIMIT 1`,
     [email],
   );

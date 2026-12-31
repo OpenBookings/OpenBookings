@@ -11,7 +11,7 @@ let outcomes: Record<string, "sent" | "failed" | "skipped"> = {};
 const alerts: string[] = [];
 
 await mockModules(import.meta.dir, {
-  "@openbookings/db": () => ({ getPool: () => ({}) }),
+  "@openbookings/db": () => ({ getSystemPool: () => ({}) }),
   "@openbookings/db/apps": () => ({
     flagUnconfirmedDeliveries: async () => flagged,
     unmailedAlerts: async (_db: unknown, _now: Date, limit: number) => unmailed.slice(0, limit),

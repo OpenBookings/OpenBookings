@@ -1,5 +1,7 @@
-import { Pool } from "pg";
+import { isTestingMode } from "@openbookings/mode";
+import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import type { Queryable } from "./reservation-policy";
 import * as schema from "./schema";
 
 export { schema };
@@ -17,24 +19,19 @@ export * from "./rate-open-nights";
 export type { VatTreatment } from "./billing-types";
 export { sql } from "drizzle-orm";
 
-const connectionType = process.env.ENV_TYPE;
-
 const connectionString =
-  connectionType === "dev"
-    ? process.env.DEV_DATABASE_URL
-    : process.env.DATABASE_URL;
+  process.env.ENV_TYPE === "dev" ? process.env.DEV_DATABASE_URL : process.env.DATABASE_URL;
 
 declare global {
   // eslint-disable-next-line no-var
-  var __pgPool: Pool | null | undefined;
+  var __pgPools: Map<string, Pool> | undefined;
 }
 
 /**
- * Per-process connection ceiling. Every Next.js server instance and every
- * support-bot container opens its own pool of this size, *plus* a second pool
- * of Better Auth's own (see packages/auth/src/server.ts), so the number
- * Postgres sees is `instances × (this + betterAuthMax)`. Tunable without a
- * code change so the ceiling can be lowered when instance count goes up.
+ * Connection ceiling of one pool. A process has one pool per database URL it
+ * uses (see `poolFor`), *plus* Better Auth's own (packages/auth/src/shared.ts);
+ * packages/db/README.md adds them up. Tunable without a code change so the
+ * ceiling can be lowered when instance count goes up.
  */
 const POOL_MAX = Number(process.env.PGPOOL_MAX) || 10;
 
@@ -74,9 +71,7 @@ const IDLE_TX_TIMEOUT_MS = Number(process.env.PG_IDLE_TX_TIMEOUT_MS) || 15_000;
  */
 const IDLE_TIMEOUT_MS = Number(process.env.PGPOOL_IDLE_TIMEOUT_MS) || 240_000;
 
-function createPool(): Pool | null {
-  if (!connectionString) return null;
-
+function createPool(connectionString: string): Pool {
   // TLS is the connection string's business (Neon puts `sslmode=require` in
   // the URL it issues), but a production URL without it is a silent downgrade
   // to plaintext across the public internet, so say so loudly at boot.
@@ -86,7 +81,7 @@ function createPool(): Pool | null {
     !/[?&]ssl=true/.test(connectionString)
   ) {
     console.error(
-      "[db] DATABASE_URL specifies no sslmode — the connection may be unencrypted. Append `?sslmode=require`.",
+      "[db] a database URL specifies no sslmode — the connection may be unencrypted. Append `?sslmode=require`.",
     );
   }
 
@@ -117,17 +112,51 @@ function createPool(): Pool | null {
   return pool;
 }
 
-const pool: Pool | null = globalThis.__pgPool ?? createPool();
+const pools = globalThis.__pgPools ?? new Map<string, Pool>();
 if (process.env.NODE_ENV !== "production") {
-  globalThis.__pgPool = pool;
+  globalThis.__pgPools = pools;
 }
 
-/** Get the shared Postgres pool. Throws if DATABASE_URL is not set. */
-export function getPool(): Pool {
-  if (!pool) {
-    throw new Error("Postgres not configured: set DATABASE_URL");
-  }
+/** One pool per URL: connections with the same URL share it. */
+function poolFor(url: string | undefined): Pool {
+  if (!url) throw new Error("Postgres not configured: set DATABASE_URL");
+  let pool = pools.get(url);
+  if (!pool) pools.set(url, (pool = createPool(url)));
   return pool;
+}
+
+const warned = new Set<string>();
+
+/** The URL of a connection of its own, or DATABASE_URL while it has none. */
+function urlOrFallback(name: "AUTH_DATABASE_URL" | "SYSTEM_DATABASE_URL"): string | undefined {
+  // ENV_TYPE=dev puts everything on the development database.
+  if (process.env.ENV_TYPE === "dev") return connectionString;
+  const url = process.env[name];
+  if (url) return url;
+  if (process.env.NODE_ENV === "production" && !warned.has(name)) {
+    warned.add(name);
+    console.warn(`[db] ${name} is not set: using DATABASE_URL.`);
+  }
+  return connectionString;
+}
+
+/** The app's own connection. Throws if DATABASE_URL is not set. */
+export function getPool(): Pool {
+  return poolFor(connectionString);
+}
+
+/** Reads the login tables (ob_auth), for what decides whether someone is signed in. */
+export function getAuthPool(): Pool {
+  return poolFor(urlOrFallback("AUTH_DATABASE_URL"));
+}
+
+/**
+ * Bypasses row-level security (ob_system). For work with no signed-in user
+ * (webhooks, crons, mail), or that must cross users: the check in the code is
+ * then the only guard.
+ */
+export function getSystemPool(): Pool {
+  return poolFor(urlOrFallback("SYSTEM_DATABASE_URL"));
 }
 
 /**
@@ -135,10 +164,9 @@ export function getPool(): Pool {
  * Rolls back on any throw. Neon's pooler runs in transaction mode, so all
  * statements inside see one consistent connection.
  */
-export async function withTransaction<T>(
-  fn: (client: import("pg").PoolClient) => Promise<T>
-): Promise<T> {
-  const client = await getPool().connect();
+async function transactionOn<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
   try {
     await client.query("BEGIN");
     const result = await fn(client);
@@ -147,13 +175,59 @@ export async function withTransaction<T>(
   } catch (err) {
     try {
       await client.query("ROLLBACK");
-    } catch {
-      // surface the original error, not the rollback failure
+    } catch (rollbackError) {
+      // Surface the original error, but never hand on a connection that may
+      // still be inside this transaction, with this user's identity.
+      broken = rollbackError as Error;
     }
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
+}
+
+export function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  return transactionOn(getPool(), fn);
+}
+
+/** As withTransaction, on getSystemPool: bypasses row-level security. */
+export function withSystemTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  return transactionOn(getSystemPool(), fn);
+}
+
+/**
+ * One transaction as this user: row-level security shows it only their rows.
+ * `null` is signed out: public rows only. The id comes from a verified
+ * session, never from request input.
+ *
+ * It is one connection: no Promise.all over `tx`, and no Stripe, mail or
+ * storage call inside (an idle transaction is killed after 15 seconds).
+ */
+export function withUser<T>(userId: string | null, fn: (tx: PoolClient) => Promise<T>): Promise<T> {
+  return transactionOn(getPool(), async (tx) => {
+    // `true`: for this transaction only. The Neon pooler shares connections,
+    // so a session-wide setting would reach another visitor's request.
+    await tx.query(`SELECT set_config('app.user_id', $1, true), set_config('app.testing', $2, true)`, [
+      userId ?? "",
+      isTestingMode() ? "on" : "off",
+    ]);
+    return fn(tx);
+  });
+}
+
+/** Runs each query in its own withUser transaction. Group a page's reads in one withUser where that is easy. */
+export function userDb(userId: string | null): Queryable {
+  return { query: (text, values) => withUser(userId, (tx) => tx.query(text, values)) };
+}
+
+/** Run a query on getAuthPool and return rows. */
+export async function authQuery<T = unknown>(text: string, values?: unknown[]): Promise<T[]> {
+  return (await getAuthPool().query(text, values)).rows as T[];
+}
+
+/** Run a query on getSystemPool and return rows. */
+export async function systemQuery<T = unknown>(text: string, values?: unknown[]): Promise<T[]> {
+  return (await getSystemPool().query(text, values)).rows as T[];
 }
 
 /** Run a parameterized query and return rows. */

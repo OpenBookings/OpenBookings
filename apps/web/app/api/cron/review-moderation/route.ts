@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
-import { getPool } from '@openbookings/db';
+import { getSystemPool } from '@openbookings/db';
 import { NeedsAPerson, runModerationSweep } from '@openbookings/db/reviews';
 import { sendMaskedPublicationNotices } from '@openbookings/mailing/review-send';
 import { bearerAuthorized } from '@openbookings/messaging/cron-auth';
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
 
   try {
     const { propertyIds, ...summary } = await runModerationSweep({
-      db: getPool(),
+      db: getSystemPool(),
       now: new Date(),
       check: (text) => checkText(text),
       notify: (items) =>

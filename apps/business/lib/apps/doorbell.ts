@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { doorbellFromEnv, notifyBookingChanged } from "@openbookings/db/apps";
 
 /**
@@ -11,5 +11,5 @@ import { doorbellFromEnv, notifyBookingChanged } from "@openbookings/db/apps";
 export function ringBookingChanged(bookingId: string): void {
   const ring = doorbellFromEnv(process.env);
   if (!ring) return;
-  after(() => notifyBookingChanged(getPool(), bookingId, { ring }));
+  after(() => notifyBookingChanged(getSystemPool(), bookingId, { ring }));
 }

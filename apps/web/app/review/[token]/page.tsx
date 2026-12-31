@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { getPool } from '@openbookings/db';
+import { getSystemPool } from '@openbookings/db';
 import { bookingForReviewToken, getReviewContext } from '@openbookings/db/reviews';
 import { REVIEW_CLOSED_MESSAGES, REVIEW_WINDOW_LABEL } from '@openbookings/pricing';
 import { getServerSession } from '@/lib/auth';
@@ -33,8 +33,8 @@ export default async function ReviewByLinkPage({ params }: { params: Promise<{ t
     );
   }
 
-  const bookingId = await bookingForReviewToken(getPool(), token, now);
-  const context = bookingId ? await getReviewContext(getPool(), bookingId, now) : null;
+  const bookingId = await bookingForReviewToken(getSystemPool(), token, now);
+  const context = bookingId ? await getReviewContext(getSystemPool(), bookingId, now) : null;
   if (!context) {
     return (
       <ReviewShell title="This link has expired">

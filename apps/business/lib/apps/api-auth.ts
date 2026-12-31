@@ -1,4 +1,4 @@
-import { getPool } from "@openbookings/db";
+import { getSystemPool } from "@openbookings/db";
 import { installationForKey, type Installation } from "@openbookings/db/apps";
 
 const KEY_RE = /^obk_[A-Za-z0-9]{40}$/;
@@ -11,7 +11,7 @@ const KEY_RE = /^obk_[A-Za-z0-9]{40}$/;
 export async function authenticateApp(request: Request): Promise<Installation | null> {
   const match = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "");
   if (!match || !KEY_RE.test(match[1]!)) return null;
-  return installationForKey(getPool(), match[1]!);
+  return installationForKey(getSystemPool(), match[1]!);
 }
 
 /** Every Apps API response: JSON, never cached. */

@@ -93,8 +93,9 @@ type RoomRow = {
  * matters for closed-to-departure — while stock is counted per night,
  * [checkIn, checkOut).
  *
- * `held` is one unit per booking_intent_rooms row of an open, unexpired
- * intent, for each night it covers. `now` is a parameter, never SQL now(), so
+ * `booked` and `held` come from app.room_units_taken (0049). `held` is one unit
+ * per booking_intent_rooms row of an open, unexpired intent, for each night it
+ * covers. `now` is a parameter, never SQL now(), so
  * a caller (or a test) decides what "unexpired" means.
  *
  * A room whose property a connected app manages (spec §3, §4) reads none of
@@ -132,29 +133,11 @@ scope_plans AS (
   WHERE rp.is_active
     AND rp.archived_at IS NULL
 ),
-booked AS (
-  SELECT res.room_id, n.d AS date, COUNT(*)::int AS units
-  FROM reservations res
-  JOIN bookings b ON b.id = res.booking_id
-  JOIN scope_rooms sr ON sr.id = res.room_id
-  -- A guest who left early frees the nights after the last one they stayed.
-  JOIN nights n ON n.d >= b.check_in_date
-               AND n.d < LEAST(b.check_out_date, COALESCE(b.departed_early_on + 1, b.check_out_date))
-  -- A cancelled room holds nothing; pending bookings are unpaid and hold nothing.
-  WHERE b.status::text IN ('confirmed', 'checked_in', 'completed')
-    AND res.cancelled_at IS NULL
-  GROUP BY res.room_id, n.d
-),
-held AS (
-  SELECT bir.room_id, n.d AS date, COUNT(*)::int AS units
-  FROM booking_intent_rooms bir
-  JOIN booking_intents bi ON bi.id = bir.intent_id
-  JOIN scope_rooms sr ON sr.id = bir.room_id
-  JOIN nights n ON n.d >= bi.check_in_date AND n.d < bi.check_out_date
-  WHERE bi.status = 'open'
-    AND bi.hold_expires_at > $4::timestamptz
-    AND bi.id IS DISTINCT FROM $5::uuid
-  GROUP BY bir.room_id, n.d
+-- Counts of every guest's rooms, which row-level security hides from a guest:
+-- joining the tables here would show taken rooms as free.
+taken AS (
+  SELECT taken_room_id AS room_id, night AS date, booked_units, held_units
+  FROM app.room_units_taken((SELECT array_agg(id) FROM scope_rooms), $2::date, $3::date, $4::timestamptz, $5::uuid)
 ),
 settled AS (${SETTLED_BOOKED_SQL}),
 room_nights AS (
@@ -164,8 +147,8 @@ room_nights AS (
     inv.available_override,
     inv.total_rooms,
     COALESCE(inv.blocked_rooms, 0)   AS blocked,
-    COALESCE(bk.units, 0)            AS booked,
-    COALESCE(h.units, 0)             AS held,
+    COALESCE(tk.booked_units, 0)     AS booked,
+    COALESCE(tk.held_units, 0)       AS held,
     NOT sr.managed AND EXISTS (
       SELECT 1 FROM room_closures rc
       WHERE rc.room_id = sr.id
@@ -178,8 +161,7 @@ room_nights AS (
   FROM scope_rooms sr
   CROSS JOIN nights n
   LEFT JOIN room_inventory inv ON inv.room_id = sr.id AND inv.date = n.d
-  LEFT JOIN booked bk          ON bk.room_id  = sr.id AND bk.date = n.d
-  LEFT JOIN held h             ON h.room_id   = sr.id AND h.date  = n.d
+  LEFT JOIN taken tk           ON tk.room_id  = sr.id AND tk.date = n.d
   LEFT JOIN app_inventory ainv ON sr.managed AND ainv.room_id = sr.id AND ainv.date = n.d
   LEFT JOIN settled st         ON st.room_id  = sr.id AND st.date = n.d
 ),

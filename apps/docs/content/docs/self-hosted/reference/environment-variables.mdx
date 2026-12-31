@@ -16,10 +16,12 @@ I = invoice job, R = root scripts. The SiteMinder app has [its own section](#sit
 | Variable | Apps | Required | Description |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | W, B, S, I, R; A in development only | yes (not for the admin console in production, which uses `ADMIN_DATABASE_URL_READ` / `_WRITE`) | Postgres 17 + PostGIS connection string. On Neon, the pooled (`-pooler`) host. |
+| `AUTH_DATABASE_URL` | W, B | no | The same database, logged in as `ob_auth`, for sign-in. Unset: `DATABASE_URL`. |
+| `SYSTEM_DATABASE_URL` | W, B | no | The same database, logged in as `ob_system`, for webhooks, background jobs and email. Unset: `DATABASE_URL`. |
 | `DATABASE_URL_DIRECT` | B, A, R | for migrations and scripts | A direct (non-pooled) connection, for long transactions and drizzle-kit. |
 | `ENV_TYPE` | R | no | `dev` makes `packages/db` use `DEV_DATABASE_URL` instead of `DATABASE_URL`. |
 | `DEV_DATABASE_URL` | R | with `ENV_TYPE=dev` | The development database. |
-| `PGPOOL_MAX` | all | no | Application pool size. Default `10`. |
+| `PGPOOL_MAX` | all | no | Size of the pool for each database URL. Default `10`. |
 | `AUTH_PGPOOL_MAX` | W, B | no | Better Auth's pool size. Default `5`. |
 | `PGPOOL_IDLE_TIMEOUT_MS` | all | no | How long idle connections are kept. Default `240000` (4 minutes). |
 | `PG_STATEMENT_TIMEOUT_MS` | all | no | Per-statement limit. Default `15000`; the invoice job uses `120000`. |

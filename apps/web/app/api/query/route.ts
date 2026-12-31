@@ -3,7 +3,7 @@ import {
   getPool,
   loadRoomsAvailability,
   summariseSearchAvailability,
-  withTransaction,
+  withSystemTransaction,
 } from "@openbookings/db";
 import { ensureDemoHotels, hasDemoHotelsNear, isTestingMode } from "@openbookings/demo";
 import { freeCancellationUntil, isValidTimeZone, perRoomParty, snapshotTier } from "@openbookings/pricing";
@@ -44,7 +44,7 @@ async function ensureDemoArea(
     // Searches are anonymous: without this, one caller walking the map makes
     // eight demo hotels at every stop.
     if (!checkRateLimit(`demo-area:ip:${getClientIP(request)}`, DEMO_AREAS_PER_IP_PER_HOUR, 60 * 60 * 1000).allowed) return;
-    await withTransaction((tx) => ensureDemoHotels(tx, i));
+    await withSystemTransaction((tx) => ensureDemoHotels(tx, i));
   } catch (err) {
     console.error("[search] demo hotels:", err instanceof Error ? err.message : err);
   }

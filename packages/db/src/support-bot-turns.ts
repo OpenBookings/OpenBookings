@@ -1,4 +1,4 @@
-import { query } from "./index";
+import { systemQuery } from "./index";
 
 /**
  * support_bot_turns (0063): one row per message the support bot takes on.
@@ -27,7 +27,7 @@ export async function recordSupportBotTurn(t: {
   contactId: number | null;
   audience: SupportBotAudience;
 }): Promise<void> {
-  await query(
+  await systemQuery(
     `INSERT INTO support_bot_turns (event_id, conversation_id, contact_id, audience)
      VALUES ($1, $2, $3, $4)
      ON CONFLICT (event_id) DO NOTHING`,
@@ -46,17 +46,17 @@ export const TURN_ANSWERS_SQL = `SELECT 1 FROM support_bot_turns
          OR (finished_at IS NULL AND received_at > now() - interval '10 minutes'))
   LIMIT 1`;
 export async function supportBotTurnAnswers(eventIds: string[]): Promise<boolean> {
-  return eventIds.length > 0 && (await query(TURN_ANSWERS_SQL, [eventIds])).length > 0;
+  return eventIds.length > 0 && (await systemQuery(TURN_ANSWERS_SQL, [eventIds])).length > 0;
 }
 
 /** Take back a turn that never got its task, so nothing waits for it. A redelivery records it again. */
 export async function forgetSupportBotTurn(eventId: string): Promise<void> {
-  await query(`DELETE FROM support_bot_turns WHERE event_id = $1 AND finished_at IS NULL`, [eventId]);
+  await systemQuery(`DELETE FROM support_bot_turns WHERE event_id = $1 AND finished_at IS NULL`, [eventId]);
 }
 
 /** Messages in this conversation received in the last `windowMs`, this one included. */
 export async function countSupportBotTurnsInConversation(conversationId: number, windowMs: number): Promise<number> {
-  const rows = await query<{ n: number }>(
+  const rows = await systemQuery<{ n: number }>(
     `SELECT count(*)::int AS n FROM support_bot_turns
       WHERE conversation_id = $1 AND received_at > now() - make_interval(secs => $2)`,
     [conversationId, windowMs / 1000],
@@ -66,7 +66,7 @@ export async function countSupportBotTurnsInConversation(conversationId: number,
 
 /** Messages from this Chatwoot contact, in any conversation, in the last `windowMs`. */
 export async function countSupportBotTurnsByContact(contactId: number, windowMs: number): Promise<number> {
-  const rows = await query<{ n: number }>(
+  const rows = await systemQuery<{ n: number }>(
     `SELECT count(*)::int AS n FROM support_bot_turns
       WHERE contact_id = $1 AND received_at > now() - make_interval(secs => $2)`,
     [contactId, windowMs / 1000],
@@ -76,7 +76,7 @@ export async function countSupportBotTurnsByContact(contactId: number, windowMs:
 
 /** Tokens (prompt + completion) this conversation's turns used in the last `windowMs`. */
 export async function supportBotTokensInConversation(conversationId: number, windowMs: number): Promise<number> {
-  const rows = await query<{ n: string | number | null }>(
+  const rows = await systemQuery<{ n: string | number | null }>(
     `SELECT COALESCE(sum(prompt_tokens + completion_tokens), 0)::bigint AS n
        FROM support_bot_turns
       WHERE conversation_id = $1 AND received_at > now() - make_interval(secs => $2)`,
@@ -87,7 +87,7 @@ export async function supportBotTokensInConversation(conversationId: number, win
 
 /** Tokens (prompt + completion) all turns used since `since`. */
 export async function supportBotTokensSince(since: Date): Promise<number> {
-  const rows = await query<{ n: string | number | null }>(
+  const rows = await systemQuery<{ n: string | number | null }>(
     `SELECT COALESCE(sum(prompt_tokens + completion_tokens), 0)::bigint AS n
        FROM support_bot_turns WHERE received_at >= $1`,
     [since.toISOString()],
@@ -133,7 +133,7 @@ export async function finishSupportBotTurn(
     latencyMs: number;
   },
 ): Promise<void> {
-  await query(
+  await systemQuery(
     FINISH_TURN_SQL,
     [
       eventId,
@@ -168,7 +168,7 @@ export const LAST_MODEL_REF_SQL = `SELECT model_ref FROM support_bot_turns
  * conversation stays on one model until that model fails.
  */
 export async function lastSupportBotModelRef(conversationId: number): Promise<string | null> {
-  const rows = await query<{ model_ref: string }>(LAST_MODEL_REF_SQL, [conversationId]);
+  const rows = await systemQuery<{ model_ref: string }>(LAST_MODEL_REF_SQL, [conversationId]);
   return rows[0]?.model_ref ?? null;
 }
 
@@ -193,19 +193,19 @@ export const SUPPORT_BOT_RECORD_RETENTION_DAYS = 90;
  * shared with the Stripe ledger, so only the bot's event ids are touched there.
  */
 export async function pruneSupportBotData(): Promise<{ contexts: number; turns: number; events: number }> {
-  const contexts = await query<{ conversation_id: string }>(
+  const contexts = await systemQuery<{ conversation_id: string }>(
     `DELETE FROM support_context_cache
       WHERE updated_at < now() - make_interval(hours => $1)
       RETURNING conversation_id`,
     [SUPPORT_CONTEXT_RETENTION_HOURS],
   );
-  const turns = await query<{ event_id: string }>(
+  const turns = await systemQuery<{ event_id: string }>(
     `DELETE FROM support_bot_turns
       WHERE received_at < now() - make_interval(days => $1)
       RETURNING event_id`,
     [SUPPORT_BOT_RECORD_RETENTION_DAYS],
   );
-  const events = await query<{ event_id: string }>(
+  const events = await systemQuery<{ event_id: string }>(
     `DELETE FROM processed_events
       WHERE (event_id LIKE 'message_created:%' OR event_id LIKE 'support_message_created:%')
         AND processed_at < now() - make_interval(days => $1)

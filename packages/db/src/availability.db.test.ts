@@ -5,6 +5,7 @@ import {
   applyPendingMigrations,
   connectionString,
   describeWithDb,
+  restoreDatabaseRoles,
   seedBooking,
   seedGuest,
   seedProperty,
@@ -103,6 +104,27 @@ describeWithDb("availability against Postgres", () => {
     expect((await stay())[0].ratePlans[0].reasons).toEqual([]);
     await db.query(`UPDATE rate_plan_restrictions SET created_at = '2031-09-03T00:00:00Z' WHERE rate_plan_id = $1 AND min_stay = 6`, [ids.ratePlanId]);
     expect((await stay())[0].ratePlans[0].reasons).toEqual(["min_stay"]);
+  });
+
+  // RLS hides other guests' rows without an error: counted straight from the
+  // tables, a taken room would read as free.
+  test("as ob_web, another guest's booking and open hold still take the room", async () => {
+    await db.query(`UPDATE rooms SET total_units = 2 WHERE id = $1`, [ids.roomId]);
+    await confirmedBooking();
+    await intent({ holdExpiresAt: new Date(NOW.getTime() + 10 * MINUTE) });
+    const viewer = await seedGuest(db);
+    await restoreDatabaseRoles(db);
+    for (const userId of [viewer, ""]) {
+      await db.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+      await db.query(`SET LOCAL ROLE ob_web`);
+      try {
+        const [room] = await stay();
+        expect(room.nights[0]).toEqual({ date: CHECK_IN, total: 2, booked: 1, held: 1, bookable: 0 });
+        expect(await search()).toMatchObject({ bookable: false, reason: "sold_out" });
+      } finally {
+        await db.query("RESET ROLE");
+      }
+    }
   });
 
   test("host number is the total", async () => {
