@@ -179,6 +179,7 @@ describeWithDb("checkout summary of a booking intent", () => {
       commissionNetCents: null,
       commissionVatCents: null,
       currency: "EUR",
+      policyVersion: "annex-b-2026-10-30-rev3",
       rooms: [
         {
           roomId: ids.roomId,
@@ -208,6 +209,8 @@ describeWithDb("checkout summary of a booking intent", () => {
     const s = await summary(created.intentId);
     expect(s.rooms[0]!.isRefundable).toBe(true);
     expect(s.rooms[0]!.cancellation.cancellationTier).toBe("standard");
+    // Held under rev. 3, so its rules are the ones read while paying.
+    expect(s.rooms[0]!.cancellation.policyLines).toContain("If you don't show up, nothing is refunded, tourist tax included.");
     expect(s.rooms[0]!.cancellation.requiresNonRefundableConsent).toBe(false);
   });
 

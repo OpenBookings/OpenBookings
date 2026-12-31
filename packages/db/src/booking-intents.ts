@@ -59,6 +59,14 @@ export type IntentSnapshot = {
   commissionNetCents: number | null;
   commissionVatCents: number | null;
   currency: "EUR";
+  /**
+   * What the guest was shown when the rooms were held: the version of the
+   * cancellation rules, of the guest Terms and of the Host Agreement. The
+   * booking keeps them. Absent on intents made before they were kept.
+   */
+  policyVersion?: string;
+  termsVersion?: string;
+  hostAgreementVersion?: string;
   rooms: {
     roomId: string;
     ratePlanId: string;
@@ -627,9 +635,10 @@ export async function convertIntentToBooking(
          (hotel_id, user_id, check_in_date, check_out_date, status, confirmed_at,
           currency, stripe_payment_intent_id,
           rooms_total_cents, tourist_tax_cents, total_cents, commission_cents,
-          commission_rate, commission_vat_treatment, commission_net_cents, commission_vat_cents)
+          commission_rate, commission_vat_treatment, commission_net_cents, commission_vat_cents,
+          terms_version, host_agreement_version)
        VALUES ($1, $2, $3::date, $4::date, 'confirmed', $5, $6, $7, $8::bigint, $9::bigint, $8::bigint + $9::bigint, $10,
-               $11::numeric, $12, $13::bigint, $14::bigint)
+               $11::numeric, $12, $13::bigint, $14::bigint, $15, $16)
        RETURNING id`,
       [
         intent.propertyId,
@@ -647,6 +656,8 @@ export async function convertIntentToBooking(
         intent.snapshot.commissionVatTreatment ?? null,
         intent.snapshot.commissionNetCents ?? null,
         intent.snapshot.commissionVatCents ?? null,
+        intent.snapshot.termsVersion ?? null,
+        intent.snapshot.hostAgreementVersion ?? null,
       ],
     );
     const bookingId = (bookingRows[0] as { id: string }).id;
@@ -700,6 +711,7 @@ export async function convertIntentToBooking(
       nightPrices,
       touristTaxCents,
       policy,
+      policyVersion: intent.snapshot.policyVersion,
       perBookingChargesOn: firstReservationId,
     });
     await recordBookingEvent(tx, {

@@ -83,6 +83,14 @@ describeWithDb("confirmBookingPolicy against Postgres", () => {
     expect(nights.map((n: { unstayedTaxCents: number }) => n.unstayedTaxCents)).toEqual([500, 500, 500]);
   });
 
+  test("stores the rules the guest was shown, with their own deadline", async () => {
+    const ids = await seedProperty(db, { tier: "standard" });
+    const { bookingId } = await seedBooking(db, ids, { checkIn: "2031-11-10", nights: 3 });
+    await confirmBookingPolicy(db, { bookingId, confirmedAt: new Date("2031-10-01T10:00:00Z"), policyVersion: "annex-b-2026-10-30-rev3" });
+    const { rows } = await db.query(`SELECT policy_version, full_refund_until FROM reservations WHERE booking_id = $1`, [bookingId]);
+    expect(rows).toEqual([{ policy_version: "annex-b-2026-10-30-rev3", full_refund_until: new Date("2031-11-03T14:00:00Z") }]);
+  });
+
   test("a later tier change never alters a booking that already has its snapshot", async () => {
     const ids = await seedProperty(db, { tier: "standard" });
     const { bookingId, reservationIds } = await seedBooking(db, ids, { checkIn: "2031-11-10", nights: 3 });

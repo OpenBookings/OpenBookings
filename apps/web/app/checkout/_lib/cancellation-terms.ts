@@ -32,6 +32,8 @@ export function checkoutCancellationTerms(i: {
   checkInTime: string | null;
   arrivalDate: string;
   now: Date;
+  /** The rules kept with the hold. Left out = the current ones. */
+  policyVersion?: string;
   /** The town also taxes nights paid for but not stayed, on a night of this stay (a tourist tax rule says so). */
   taxesUnstayedNights?: boolean;
 }): CheckoutCancellationTerms {
@@ -42,6 +44,7 @@ export function checkoutCancellationTerms(i: {
     checkInTime: i.checkInTime,
     arrivalDate: i.arrivalDate,
     confirmedAt: i.now,
+    policyVersion: i.policyVersion,
   });
   return {
     cancellationTier: tier,

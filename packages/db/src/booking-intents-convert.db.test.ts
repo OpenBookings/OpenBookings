@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Client } from "pg";
-import type { VatSplit } from "@openbookings/pricing";
+import { POLICY_VERSION, UnknownPolicyVersionError, type VatSplit } from "@openbookings/pricing";
 import { loadStayAvailability } from "./availability";
 import type { LifecycleDb } from "./booking-lifecycle";
 import {
@@ -308,6 +308,54 @@ describeWithDb("converting a paid booking intent", () => {
       )
     ).rows[0];
     expect(b).toEqual({ commission_rate: null, commission_vat_treatment: null, commission_net_cents: null, commission_vat_cents: null });
+  });
+
+  describe("the rules and texts the guest was shown", () => {
+    const held = async (versions: Partial<IntentSnapshot>) => {
+      const rooms = [room(ids.roomId, ids.ratePlanId), room(ids.roomId, ids.ratePlanId)];
+      const created = await createBookingIntent(lifecycleDb(), {
+        userId: guest,
+        propertyId: ids.propertyId,
+        checkIn: CHECK_IN,
+        checkOut: CHECK_OUT,
+        rooms,
+        snapshot: { ...snapshot(rooms), ...versions },
+        now: NOW,
+      });
+      if (!created.ok) throw new Error(`expected an intent, got ${created.error}`);
+      return created.intentId;
+    };
+    const stored = async (intentId: string) => {
+      const result = await convert(intentId);
+      if (result.outcome !== "confirmed") throw new Error(`expected confirmed, got ${result.outcome}`);
+      const { rows } = await db.query(
+        `SELECT b.terms_version, b.host_agreement_version, array_agg(res.policy_version) AS policy_versions
+         FROM bookings b JOIN reservations res ON res.booking_id = b.id WHERE b.id = $1 GROUP BY b.id`,
+        [result.bookingId],
+      );
+      return rows[0];
+    };
+
+    test("are kept from the hold, also when they changed while the guest was paying", async () => {
+      const rev3 = "annex-b-2026-10-30-rev3";
+      const intentId = await held({ policyVersion: rev3, termsVersion: "2026-12-12", hostAgreementVersion: "1.9" });
+      expect(await stored(intentId)).toEqual({ terms_version: "2026-12-12", host_agreement_version: "1.9", policy_versions: [rev3, rev3] });
+    });
+
+    test("a hold from before they were kept gets the current rules, and no guess at the texts", async () => {
+      expect(await stored(await held({}))).toEqual({
+        terms_version: null,
+        host_agreement_version: null,
+        policy_versions: [POLICY_VERSION, POLICY_VERSION],
+      });
+    });
+
+    test("rules this release doesn't know stop the conversion, and no booking is left behind", async () => {
+      const intentId = await held({ policyVersion: "annex-b-2099-rev9" });
+      expect(await convert(intentId).catch((e) => e)).toBeInstanceOf(UnknownPolicyVersionError);
+      expect((await db.query(`SELECT 1 FROM bookings WHERE user_id = $1`, [guest])).rows).toEqual([]);
+      expect((await db.query(`SELECT status FROM booking_intents WHERE id = $1`, [intentId])).rows).toEqual([{ status: "open" }]);
+    });
   });
 
   test("confirms a two-room intent", async () => {

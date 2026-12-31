@@ -745,6 +745,9 @@ export const bookings = pgTable(
     commissionVatTreatment: text("commission_vat_treatment").$type<VatTreatment>(),
     commissionNetCents: bigint("commission_net_cents", { mode: "bigint" }),
     commissionVatCents: bigint("commission_vat_cents", { mode: "bigint" }),
+    /** The guest Terms and Host Agreement in force when the rooms were held (0087). NULL on bookings from before it. */
+    termsVersion: text("terms_version"),
+    hostAgreementVersion: text("host_agreement_version"),
     currency: char("currency", { length: 3 }).notNull().default("EUR"),
     stripePaymentIntentId: varchar("stripe_payment_intent_id", { length: 255 }),
     guestNotes: text("guest_notes"),

@@ -12,7 +12,10 @@ import {
   seedBooking,
   seedProperty,
 } from "@openbookings/db/testing";
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { POLICY_VERSION } from "@openbookings/pricing";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
+import { getDocument } from "@/lib/legal/documents";
 import { priceSelection, priceTonight, quoteStay, type SelectedRoom } from "./quote";
 
 const CHECK_IN = "2031-11-10";
@@ -429,6 +432,10 @@ describeWithDb("stay quote against Postgres", () => {
     expect(r.snapshot.roomsTotalCents).toBe(sum);
     expect(r.snapshot.totalCents).toBe(r.snapshot.roomsTotalCents + r.snapshot.touristTaxTotalCents);
     expect(r.snapshot.currency).toBe("EUR");
+    // The rules and texts shown now, kept with the hold.
+    expect(r.snapshot.policyVersion).toBe(POLICY_VERSION);
+    expect(r.snapshot.termsVersion).toBe(getDocument("terms")!.currentVersion);
+    expect(r.snapshot.hostAgreementVersion).toBe(HOST_AGREEMENT_VERSION);
     const rate = Number(
       ((await db.query(`SELECT commission_rate FROM properties WHERE id = $1`, [ids.propertyId])).rows[0] as {
         commission_rate: string;

@@ -528,6 +528,8 @@ export function reservationPolicy(i: {
   checkInTime: string | null;
   arrivalDate: string;
   confirmedAt: Date;
+  /** See `buildPolicySnapshot`. */
+  policyVersion?: string;
   nightPrices: { date: string; priceCents: number }[];
   touristTaxRules: TouristTaxRule[];
   adults: number;
@@ -547,6 +549,7 @@ export function reservationPolicy(i: {
     checkInTime: i.checkInTime,
     arrivalDate: i.arrivalDate,
     confirmedAt: i.confirmedAt,
+    policyVersion: i.policyVersion,
   });
   const stay = {
     nights: i.nightPrices,

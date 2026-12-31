@@ -306,6 +306,7 @@ export async function getBookingSummary(
         checkInTime: property.check_in_time,
         arrivalDate: intent.checkIn,
         now,
+        policyVersion: intent.snapshot.policyVersion,
         taxesUnstayedNights,
       }),
     };
