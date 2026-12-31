@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
-import { getPool } from '@openbookings/db';
+import { getSystemPool } from '@openbookings/db';
 import { runReviewInvitations } from '@openbookings/db/reviews';
 import { isTestingMode } from '@openbookings/demo';
 import { bearerAuthorized } from '@openbookings/messaging/cron-auth';
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
   try {
     const summary = await runReviewInvitations({
-      db: getPool(),
+      db: getSystemPool(),
       now: new Date(),
       testing: isTestingMode(),
       send: (mail) => sendReviewMail(mail),

@@ -17,7 +17,7 @@ const env = readAuthEnv();
 export const auth = createHostAuth({
   baseURL: env.AUTH_BASE_URL,
   secret: env.BETTER_AUTH_SECRET,
-  databaseUrl: process.env.DATABASE_URL!,
+  databaseUrl: (process.env.AUTH_DATABASE_URL || process.env.DATABASE_URL)!,
   sendMagicLink,
   sendSecurityAlert,
   sendInvitationEmail,

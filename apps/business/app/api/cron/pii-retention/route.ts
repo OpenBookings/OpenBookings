@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query } from "@openbookings/db";
+import { systemQuery } from "@openbookings/db";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
 import { deleteExpiredSignRequests } from "@/lib/onboarding/sign-requests";
 import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const redacted = await query<{ id: string }>(
+  const redacted = await systemQuery<{ id: string }>(
     `UPDATE bookings
      SET guest_notes = NULL,
          cancellation_reason = NULL,

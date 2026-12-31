@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { CONSENT_RETENTION_YEARS, query } from "@openbookings/db";
+import { CONSENT_RETENTION_YEARS, systemQuery } from "@openbookings/db";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const deleted = await query<{ id: string }>(
+  const deleted = await systemQuery<{ id: string }>(
     `DELETE FROM consent_log
      WHERE created_at < NOW() - make_interval(years => $1)
      RETURNING id`,

@@ -1,8 +1,8 @@
-import { getPool, type Queryable } from "@openbookings/db";
+import { getSystemPool, type Queryable } from "@openbookings/db";
 import { generateBackupCodes, hashBackupCode } from "@openbookings/auth/backup-codes";
 import { MAX_FACTOR_FAILURES } from "@openbookings/auth/step-up-hooks";
 
-const defaultDb = (): Queryable => getPool();
+const defaultDb = (): Queryable => getSystemPool();
 
 /** A new set has not been saved yet: "I've saved these codes" applies to one set. */
 async function markCodesUnsaved(userId: string, db: Queryable): Promise<void> {

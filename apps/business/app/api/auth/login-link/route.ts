@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { checkRateLimit, getClientIP } from "@/lib/rateLimit";
-import { query, queryOne } from "@openbookings/db";
+import { authQuery } from "@openbookings/db";
 import { suppressedEmails } from "@openbookings/db/email-suppressions";
 import { emailDomainAcceptsMail } from "@openbookings/mailing/email-domain";
 import { allowLogin } from "@openbookings/turnstile/login";
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
   // Our email provider drops what we send to these without an error, so
   // "check your inbox" would be about an email that never comes.
   try {
-    if ((await suppressedEmails([normalizedEmail], query)).size > 0) {
+    if ((await suppressedEmails([normalizedEmail], authQuery)).size > 0) {
       return NextResponse.json({ error: "We can't reach this address", code: "blocked_email" }, { status: 422 });
     }
   } catch {
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
 
   // Block sign-in attempts from private accounts before sending the link
   try {
-    const existingUser = await queryOne<{ account_type: string | null }>(
+    const [existingUser] = await authQuery<{ account_type: string | null }>(
       `SELECT account_type FROM "user" WHERE email = $1`,
       [normalizedEmail]
     );

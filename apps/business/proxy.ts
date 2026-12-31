@@ -6,7 +6,7 @@ import { csrfRefusal } from "@openbookings/auth/same-origin";
 import { auth } from "@/lib/auth"; // from packages/auth
 import { getOnboardingFacts, wizardInProgress } from "@/lib/onboarding-facts";
 import { onboardingWallDecision } from "@/lib/onboarding-wall";
-import { withTransaction } from "@openbookings/db";
+import { withSystemTransaction } from "@openbookings/db";
 import { propertyLinkRedirect } from "@/lib/property-link";
 import { ensureDemoMembership, isTestingMode } from "@openbookings/demo";
 import { readGateDecision } from "@/lib/security/gate";
@@ -92,7 +92,7 @@ export async function proxy(request: NextRequest) {
     const testing = isTestingMode();
     let ensured = false;
     if (testing && !facts.hasDemoMembership) {
-      await withTransaction((tx) => ensureDemoMembership(tx, { userId: session.user.id }));
+      await withSystemTransaction((tx) => ensureDemoMembership(tx, { userId: session.user.id }));
       ensured = true;
     }
     const decision = onboardingWallDecision({
