@@ -17,7 +17,15 @@ import {
   type IntentRoomInput,
   type IntentSnapshot,
 } from "./booking-intents";
-import { applyPendingMigrations, connectionString, describeWithDb, seedProperty } from "./testing/db-harness";
+import {
+  applyPendingMigrations,
+  connectionString,
+  describeWithDb,
+  restoreDatabaseRoles,
+  seedBooking,
+  seedGuest,
+  seedProperty,
+} from "./testing/db-harness";
 
 const CHECK_IN = "2031-11-10";
 const CHECK_OUT = "2031-11-12"; // 2 nights
@@ -137,6 +145,31 @@ describeWithDb("booking intents against Postgres", () => {
   const held = async () =>
     (await loadStayAvailability(db, { propertyId: ids.propertyId, checkIn: CHECK_IN, checkOut: CHECK_OUT, now: NOW }))[0]
       .nights.map((n) => n.held);
+
+  /** Run `fn` as the guest site does for one signed-in guest: RLS on. */
+  const asGuest = async <T>(userId: string, fn: () => Promise<T>): Promise<T> => {
+    await db.query(`SELECT set_config('app.user_id', $1, true)`, [userId]);
+    await db.query(`SET LOCAL ROLE ob_web`);
+    try {
+      return await fn();
+    } finally {
+      await db.query("RESET ROLE");
+    }
+  };
+
+  test("as ob_web, the last room cannot be sold twice: not when booked, not when held", async () => {
+    await restoreDatabaseRoles(db);
+    await db.query(`UPDATE rooms SET total_units = 1 WHERE id = $1`, [ids.roomId]);
+    const [guestA, guestB] = [await seedGuest(db), await seedGuest(db)];
+
+    const { bookingId } = await seedBooking(db, ids, { checkIn: CHECK_IN, nights: 2, userId: guestA });
+    await db.query(`UPDATE bookings SET status = 'confirmed' WHERE id = $1`, [bookingId]);
+    expect(await asGuest(guestB, () => create(guestB))).toEqual({ ok: false, error: "unavailable", roomIds: [ids.roomId] });
+
+    await db.query(`UPDATE bookings SET status = 'cancelled' WHERE id = $1`, [bookingId]);
+    expect((await asGuest(guestA, () => create(guestA))).ok).toBe(true);
+    expect(await asGuest(guestB, () => create(guestB))).toEqual({ ok: false, error: "unavailable", roomIds: [ids.roomId] });
+  });
 
   describe("payments the webhook may have missed", () => {
     const realNow = new Date();

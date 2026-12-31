@@ -319,6 +319,23 @@ describeWithDb("availability on an app-managed property", () => {
     }
   });
 
+  test("as ob_web, another guest's bookings count on a managed property, settled ones only once", async () => {
+    await push({ unitsLeft: 1, receivedAt: ago(60) });
+    await delivery(await confirmedBooking(), "delivered", ago(31));
+    await restoreDatabaseRoles(db);
+    const asGuest = async () => {
+      await db.query(`SET LOCAL ROLE ob_web`);
+      try {
+        return (await stay()).nights[0];
+      } finally {
+        await db.query("RESET ROLE");
+      }
+    };
+    expect(await asGuest()).toMatchObject({ total: 2, booked: 1, bookable: 1 });
+    await delivery(await confirmedBooking(), "pending", null);
+    expect(await asGuest()).toMatchObject({ total: 2, booked: 2, bookable: 0 });
+  });
+
   test("a delivery row of another installation does not settle a booking", async () => {
     await push({ unitsLeft: 2, receivedAt: ago(60) });
     const bookingId = await confirmedBooking();

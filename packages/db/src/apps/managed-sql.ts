@@ -9,8 +9,8 @@
  * scope where they are spliced:
  *
  *   r            a rooms row (MANAGED_PROPERTY_SQL)
- *   scope_rooms  CTE: id, property_id, managed (SETTLED_BOOKED_SQL)
- *   nights       CTE: d date, one row per night counted (SETTLED_BOOKED_SQL)
+ *   scope_rooms  CTE: id, managed (SETTLED_BOOKED_SQL)
+ *   nights       CTE: d date, one row per night counted, no gaps (SETTLED_BOOKED_SQL)
  *   clock        CTE: now timestamptz, one row (SETTLED_BOOKED_SQL)
  *
  * `clock` is how "now" gets in: the stay query binds its `now` parameter, so
@@ -26,7 +26,9 @@
 export const MANAGED_PROPERTY_SQL = `app.app_property_is_managed(r.property_id)`;
 
 /**
- * CTE body: (room_id, date, units) — per room and night, our reservations the
+ * CTE body: (room_id, date, units), read through 0086's SECURITY DEFINER
+ * `app.room_units_settled`, which holds the rule: a guest's own connection
+ * cannot see other guests' bookings. Per room and night, our reservations the
  * app has already counted in the units left it sent, so they must not be taken
  * off that number again.
  *
@@ -47,28 +49,11 @@ export const MANAGED_PROPERTY_SQL = `app.app_property_is_managed(r.property_id)`
  * change, and selling one room fewer beats selling one the hotel does not hold.
  */
 export const SETTLED_BOOKED_SQL = `
-  SELECT res.room_id, n.d AS date, COUNT(*)::int AS units
-  FROM reservations res
-  JOIN bookings b              ON b.id = res.booking_id
-  JOIN scope_rooms sr          ON sr.id = res.room_id AND sr.managed
-  JOIN nights n                ON n.d >= b.check_in_date
-                              AND n.d < LEAST(b.check_out_date, COALESCE(b.departed_early_on + 1, b.check_out_date))
-  JOIN app_installations ai    ON ai.property_id = sr.property_id AND ai.status = 'active'
-  JOIN app_booking_delivery dl ON dl.installation_id = ai.id AND dl.booking_id = b.id
-  LEFT JOIN app_inventory inv  ON inv.room_id = res.room_id AND inv.date = n.d
-  CROSS JOIN clock
-  WHERE b.status::text IN ('confirmed', 'checked_in', 'completed')
-    AND res.cancelled_at IS NULL
-    AND (
-      dl.status = 'not_sent'
-      OR (
-        dl.status = 'delivered'
-        AND dl.acknowledged_at IS NOT NULL
-        AND (
-          inv.received_at >= dl.acknowledged_at + INTERVAL '3 minutes'
-          OR clock.now >= dl.acknowledged_at + INTERVAL '30 minutes'
-        )
-      )
-    )
-  GROUP BY res.room_id, n.d
+  SELECT s.settled_room_id AS room_id, s.night AS date, s.units
+  FROM app.room_units_settled(
+    (SELECT array_agg(id) FROM scope_rooms WHERE managed),
+    (SELECT min(d) FROM nights),
+    (SELECT max(d) + 1 FROM nights),
+    (SELECT now FROM clock)
+  ) s
 `;
