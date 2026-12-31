@@ -27,12 +27,15 @@ export function evalNow(c: BehaviourCase): Date {
 function lookUp(c: BehaviourCase, name: string, args: unknown): unknown {
   if (!c.bookings) return undefined;
   const now = evalNow(c);
-  const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string };
+  const asked = (args ?? {}) as { booking_reference?: string; guest_name?: string; stay_date?: string };
   const ref = asked.booking_reference && normalizeBookingReference(asked.booking_reference);
   const booking = ref ? c.bookings.find((b) => b.row.booking_id.startsWith(ref.slice(0, 8))) : undefined;
   if (name === "get_booking" && !asked.booking_reference) {
     const words = asked.guest_name?.toLowerCase().split(/\s+/) ?? [];
-    const rows = c.bookings.filter((b) => words.every((w) => b.row.guest_name?.toLowerCase().includes(w)));
+    const day = asked.stay_date;
+    const rows = c.bookings.filter(
+      ({ row }) => words.every((w) => row.guest_name?.toLowerCase().includes(w)) && (!day || (row.check_in_date <= day && day <= row.check_out_date)),
+    );
     return rows.length > 0 ? { found: true, bookings: rows.map((b) => bookingView(b.row, now)) } : NO_MATCHING_BOOKING;
   }
   if (!booking) return NO_MATCHING_BOOKING;

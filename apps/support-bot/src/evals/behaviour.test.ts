@@ -7,7 +7,7 @@ import { calculate } from "../host/calculator";
 import { statedAmounts } from "../reply-check";
 import { COVERS, HOST_BEHAVIOUR_SET, type BehaviourCase } from "./behaviour-set";
 import { KEPT_APART } from "./kept-apart";
-import { evalNow, gradeCase, promptFingerprints, runCase, scoreRun, stateAt } from "./behaviour";
+import { evalNow, evalProfile, gradeCase, promptFingerprints, runCase, scoreRun, stateAt } from "./behaviour";
 
 // The live runs happen in scripts/eval-behaviour.ts. These tests check the
 // grading itself with scripted model answers, so a check that can never fail
@@ -246,4 +246,13 @@ describe("grading", () => {
     expect(failures.some((f) => f.startsWith("reply is"))).toBe(true);
     expect(failures.some((f) => f.startsWith("said what it must not"))).toBe(true);
   });
+});
+
+it("the fake search looks at the date too, as the real one does", async () => {
+  const c = HOST_BEHAVIOUR_SET.find((x) => x.bookings?.length)!;
+  const { row } = c.bookings![0]!;
+  const find = async (args: object) => (await evalProfile(knowledge, c).executeTool("get_booking", args, null)) as { ok: true; result: { found: boolean } };
+  expect((await find({ guest_name: row.guest_name, stay_date: row.check_out_date })).result.found).toBe(true);
+  expect((await find({ guest_name: row.guest_name, stay_date: "2020-01-01" })).result.found).toBe(false);
+  expect((await find({ stay_date: "2020-01-01" })).result.found).toBe(false);
 });

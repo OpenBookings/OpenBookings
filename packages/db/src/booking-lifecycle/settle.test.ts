@@ -96,6 +96,13 @@ describe("settle: left early", () => {
     expect([s.least.toDo, s.most.owed.touristTaxCents]).toEqual([parts(0, 0), 0]);
   });
 
+  test("recorded after a goodwill refund that capped the room price: the tax is what the refund says", () => {
+    const [a, b] = NOW(1_770);
+    const rooms = [{ ...a!, refunded: parts(18_000, 3_540), earlyDepartureTaxCents: 3_540 }, { ...b!, refunded: parts(0, 3_540), earlyDepartureTaxCents: 3_540 }];
+    const s = settled(booking(rooms, { status: "checked_in", departed: "2026-12-15", onBooking: parts(218_000, 0) }), LEFT);
+    expect(s.most).toMatchObject({ owed: { touristTaxCents: 7_080 }, already: { touristTaxCents: 7_080 }, toDo: { touristTaxCents: 0 } });
+  });
+
   test("already recorded and refunded: nothing left, and the recorded night wins", () => {
     const rooms = OLD().map((r) => ({ ...r, refunded: parts(59_000, 3_540) }));
     const s = settled(booking(rooms, { status: "checked_in", departed: "2026-12-15" }), { kind: "early_departure", lastNightStayed: "2026-12-14" });

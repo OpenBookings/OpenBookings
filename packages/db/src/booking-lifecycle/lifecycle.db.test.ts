@@ -686,6 +686,22 @@ describeWithDb("booking lifecycle against Postgres", () => {
     }
   }
 
+  test("a recorded departure keeps its tax when an earlier refund capped the room price", async () => {
+    // The town taxes nights not stayed, so the tax follows the room price the hotel chooses.
+    await db.query(
+      `UPDATE reservations SET nights = (
+         SELECT jsonb_agg(n || jsonb_build_object('unstayedTaxCents', n->'touristTaxCents')) FROM jsonb_array_elements(nights) n
+       ) WHERE booking_id = $1`,
+      [bookingId],
+    );
+    await issueGoodwillRefund(deps(AFTER_ARRIVAL), { bookingId, actor: host, roomPriceCents: 50_000, touristTax: false });
+    await recordEarlyDeparture(deps(AFTER_ARRIVAL), { bookingId, actor: host, lastNightStayed: NIGHT_1, roomRefundCents: 40_000 });
+    expect(await refundRows()).toEqual({ roomPriceCents: 60_000, touristTaxCents: 1_200 });
+    const s = settle((await loadBookingState(lifecycleDb(), bookingId, AFTER_ARRIVAL))!, { kind: "early_departure", lastNightStayed: NIGHT_1 });
+    if (!s.ok) throw new Error(s.error);
+    expect([s.most.owed, s.most.already, s.most.toDo].map((p) => p.touristTaxCents)).toEqual([1_200, 1_200, 0]);
+  });
+
   test("the state names who cancelled a room, what returns commission and what didn't go through", async () => {
     await cancelRooms(deps(), { bookingId, actor: guest, reservationIds: [reservationIds[0]] });
     await db.query(
