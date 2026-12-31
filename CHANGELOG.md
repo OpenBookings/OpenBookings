@@ -49,6 +49,11 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   before it is saved, and a price history shows who changed which price, with undo per save. Price
   changes are deleted after 2 years by the `host-retention` job (Privacy notice for hosts
   2026-12-20). Needs migration `0080`.
+- Support assistant: every answer Roy writes to a host is checked before it is sent. Code puts in the
+  calculated lines, buttons and links and stops any other amount, date or link; a second model checks
+  that the answer fits the question. A rejected answer is rewritten at most twice, then a person takes
+  over. New optional settings `ROY_MODELS` and `ROY_CHECK_MODELS`, both `AI_MODELS` when unset. Needs
+  migration 0084.
 - Support assistant: each host message is first read into a fixed form, and code looks up the bookings,
   calculations and help texts before Roy writes. Two messages in a row get one answer. Needs migration
   0083.

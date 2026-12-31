@@ -39,6 +39,13 @@ describe("modelListFromEnv", () => {
     ]);
   });
 
+  test("a list for one job wins when it is set, and its mistakes name it", () => {
+    const env = { AI_MODELS: "mistral:a", ROY_MODELS: "scaleway:x" };
+    expect(modelListFromEnv(env, "ROY_MODELS").map((m) => m.ref)).toEqual(["scaleway:x"]);
+    expect(modelListFromEnv({ ...env, ROY_MODELS: " " }, "ROY_MODELS").map((m) => m.ref)).toEqual(["mistral:a"]);
+    expect(() => modelListFromEnv({ ...env, ROY_MODELS: "nope" }, "ROY_MODELS")).toThrow("ROY_MODELS");
+  });
+
   test("neither set is an error naming AI_MODELS", () => {
     expect(() => modelListFromEnv({})).toThrow("AI_MODELS is not set");
   });

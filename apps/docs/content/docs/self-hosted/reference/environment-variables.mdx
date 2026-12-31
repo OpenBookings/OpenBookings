@@ -200,6 +200,8 @@ ROLE admin_reader;` (or `admin_writer`).
 | Variable | Required | Description |
 | --- | --- | --- |
 | `AI_MODELS` | yes | The models the bot answers with, in the order to try them: `<provider>:<model>`, separated by commas, such as `mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct`. The providers are `mistral`, `scaleway` and `openai-compatible`. Not set: the bot uses `mistral:` with `MISTRAL_MODEL`. |
+| `ROY_MODELS` | no | The models the host assistant answers with, written the same way. Not set: `AI_MODELS`. |
+| `ROY_CHECK_MODELS` | no | The models that check each of its answers before a host gets it. Not set: `AI_MODELS`. A different model than in `ROY_MODELS` is less likely to miss the same mistake. |
 | `MISTRAL_API_KEY` | with a `mistral:` model | See [Messaging and jobs](#messaging-and-jobs). |
 | `SCALEWAY_AI_API_KEY` / `SCALEWAY_AI_BASE_URL` | with a `scaleway:` model | Scaleway Generative APIs: an IAM secret key, and optionally your project's own endpoint (default `https://api.scaleway.ai/v1`). |
 | `OPENAI_COMPATIBLE_BASE_URL` / `OPENAI_COMPATIBLE_API_KEY` | with an `openai-compatible:` model | Any server with an OpenAI-compatible chat API, such as Ollama (`http://localhost:11434/v1`) or vLLM. The key is optional. |
@@ -210,11 +212,12 @@ skipped for a minute. The usage table (`support_bot_turns.model_ref`) records wh
 answered each message.
 
 <Callout type="warn">
-Every model in `AI_MODELS` receives the support conversations and the booking details the bot
+Every model in these lists receives the support conversations and the booking details the bot
 looks up. Each provider is a processor of that personal data: list it in your privacy policy, with
 where it processes the data. Before you add a model, check that it can call the bot's tools and
 hand off to a person: `bun run scripts/check-models.ts --model <provider>:<model>` and
-`bun run eval:live --model <provider>:<model>` in `apps/support-bot`.
+`bun run eval:live --model <provider>:<model>` in `apps/support-bot`. For a model in
+`ROY_CHECK_MODELS`, also run `bun run eval:reader --model <provider>:<model>`.
 </Callout>
 
 The host dashboard's chat widget also reads `NEXT_PUBLIC_CHATWOOT_BASE_URL`,

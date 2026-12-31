@@ -73,10 +73,10 @@ function buildModel(ref: ModelRef, env: Env): LanguageModel {
 /**
  * The configured models, in order, ready to call. Throws when the list can't
  * be read or a provider's key is missing, so a bad configuration fails at
- * startup rather than on the first request.
+ * startup rather than on the first request. `variable`: see modelListFromEnv.
  */
-export function loadModels(env: Env = process.env): ModelEntry[] {
-  return modelListFromEnv(env).map((ref) => ({ ...ref, model: buildModel(ref, env) }));
+export function loadModels(env: Env = process.env, variable?: string): ModelEntry[] {
+  return modelListFromEnv(env, variable).map((ref) => ({ ...ref, model: buildModel(ref, env) }));
 }
 
 /** Like loadModels, for an explicit list (scripts, evals). */
@@ -84,9 +84,10 @@ export function loadModelList(list: string, env: Env = process.env): ModelEntry[
   return parseModelList(list).map((ref) => ({ ...ref, model: buildModel(ref, env) }));
 }
 
-/** Every variable the configured models need: for a service's startup check. */
-export function requiredModelEnv(env: Env = process.env): string[] {
-  const providers = new Set(modelListFromEnv(env).map((r) => r.provider));
+/** Every variable the configured models need, those of the lists in `variables` included: for a service's startup check. */
+export function requiredModelEnv(env: Env = process.env, variables: string[] = []): string[] {
+  const lists = [undefined, ...variables].flatMap((v) => modelListFromEnv(env, v));
+  const providers = new Set(lists.map((r) => r.provider));
   return [...providers].flatMap((p) => PROVIDER_ENV[p].required);
 }
 

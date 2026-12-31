@@ -2,8 +2,9 @@ import { mock } from "bun:test";
 import type { CachedTurn, SupportReservation } from "@openbookings/db";
 import type { PaymentSummary } from "@openbookings/stripe";
 import type { ChatwootMessage } from "@openbookings/support";
-import type { ChatFn } from "../agent/loop";
+import type { ChatFn, ChatResponse } from "../agent/loop";
 import { READ_PROMPT, type Reading } from "../host/room/reading";
+import { CHECK_PROMPT, type Verdict } from "../host/room/second-reader";
 
 /**
  * Shared test doubles for `@openbookings/db`, the Stripe payment lookup and the
@@ -19,10 +20,17 @@ import { READ_PROMPT, type Reading } from "../host/room/reading";
  * `resetMocks()` in `beforeEach`.
  */
 
+/** The second reader's answer, for tests: everything right, but for what `wrong` says. */
+export const verdict = (wrong: Partial<Verdict> = {}): ChatResponse => ({
+  content: null,
+  toolCalls: [{ id: "check", function: { name: "give_verdict", arguments: { room_fits: true, agrees_with_colleague: true, supported: true, all_answered: true, ...wrong } } }],
+});
+const APPROVED = verdict();
+
 /**
  * A host turn first asks the model what the message asks. This answers that
- * with `reading` (by default a how-to question that needs no lookup) and gives
- * every other call to `chat`.
+ * with `reading` (by default a how-to question that needs no lookup), approves
+ * every reply as the second reader, and gives every other call to `chat`.
  */
 export function readsFirst<T extends ChatFn>(chat: T, questions: Partial<Reading["questions"][number]>[] = [{}], language = "en"): T {
   const wrapped: ChatFn = async (messages) =>
@@ -31,7 +39,9 @@ export function readsFirst<T extends ChatFn>(chat: T, questions: Partial<Reading
           content: null,
           toolCalls: [{ id: "read", function: { name: "note_questions", arguments: { language, questions: questions.map((q) => ({ question: "How?", kind: "how_to", ...q })) } } }],
         }
-      : chat(messages);
+      : messages[0]?.content === CHECK_PROMPT
+        ? APPROVED
+        : chat(messages);
   return Object.assign(wrapped, chat);
 }
 
@@ -292,6 +302,12 @@ mock.module("@openbookings/db", () => ({
   recordSupportBotTurn: async (t: { eventId: string; conversationId: number; contactId: number | null; audience: string }) => {
     if (botTurns.some((r) => r.eventId === t.eventId)) return;
     botTurns.push({ ...t, receivedAt: Date.now(), outcome: null, promptTokens: 0, completionTokens: 0, modelCalls: 0, toolCalls: 0 });
+  },
+  supportBotTurnAnswers: async (eventIds: string[]) =>
+    botTurns.some((r) => eventIds.includes(r.eventId) && (r.outcome === null || ["reply", "redirected", "escalated"].includes(r.outcome))),
+  forgetSupportBotTurn: async (eventId: string) => {
+    const at = botTurns.findIndex((r) => r.eventId === eventId && r.outcome === null);
+    if (at !== -1) botTurns.splice(at, 1);
   },
   countSupportBotTurnsInConversation: async (conversationId: number, windowMs: number) =>
     botTurns.filter((r) => r.conversationId === conversationId && r.receivedAt > Date.now() - windowMs).length,

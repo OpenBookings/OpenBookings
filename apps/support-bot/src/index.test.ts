@@ -249,6 +249,8 @@ describe("POST /webhooks/chatwoot", () => {
     enqueueFails = false;
     expect(failed.status).toBe(500);
     expect(processedEvents.has("message_created:4242")).toBe(false);
+    // Nor does an older message wait for this one's answer.
+    expect(botTurns.filter((t) => t.eventId === "message_created:4242")).toEqual([]);
 
     const retried = await post(body);
     expect(retried.status).toBe(200);

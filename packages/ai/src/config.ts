@@ -49,8 +49,11 @@ export function parseModelList(raw: string, variable = "AI_MODELS"): ModelRef[] 
 /**
  * The model list from the environment. AI_MODELS wins; without it, an install
  * configured before AI_MODELS existed keeps working on MISTRAL_MODEL alone.
+ * `variable` names a list for one job (such as ROY_MODELS) that wins when set.
  */
-export function modelListFromEnv(env: Record<string, string | undefined> = process.env): ModelRef[] {
+export function modelListFromEnv(env: Record<string, string | undefined> = process.env, variable?: string): ModelRef[] {
+  const own = variable && env[variable]?.trim();
+  if (own) return parseModelList(own, variable);
   const list = env.AI_MODELS?.trim();
   if (list) return parseModelList(list);
   const legacy = env.MISTRAL_MODEL?.trim();

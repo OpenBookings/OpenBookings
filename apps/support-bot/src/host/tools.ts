@@ -51,11 +51,13 @@ export const NO_MATCHING_BOOKING = {
 
 const AMBIGUOUS_BOOKING = {
   found: false,
+  why: "ambiguous",
   note: "More than one booking starts with that reference. Ask the host for a few more characters.",
 } as const;
 
 const NO_VERIFIED_HOST = {
   found: false,
+  why: "no_account",
   note: "This conversation has no verified host account attached, so booking data cannot be looked up. Call escalate_to_human.",
 } as const;
 
@@ -193,7 +195,7 @@ export const HOST_TOOLS = {
   },
   calculate: {
     description:
-      "Work out what a booking's refund comes to: room price, tourist tax and the commission the host gets back, what was already refunded and what is left to do. Call it for every question about money on a booking after an early departure, a no-show, a cancellation or a refund, also when the host only asks about commission. Returns finished lines: copy them all, word for word.",
+      "Work out what a booking's refund comes to: room price, tourist tax and the commission the host gets back, what was already refunded and what is left to do. Call it for every question about money on a booking after an early departure, a no-show, a cancellation or a refund, also when the host only asks about commission. Returns finished lines, each with the placeholder to write.",
     schema: calculateArgs,
     execute: async (args: CalculateArgs, ctx: HostToolContext) => {
       if (!ctx.hostUserId) return NO_VERIFIED_HOST;

@@ -50,7 +50,24 @@ help passages. What needs no model, code answers: a booking it can't find, a req
 for a person, a payout question, only some of the rooms. Roy writes from the room and
 can still call tools. The room is built again for every message and never stored. When
 the host writes again before the answer is sent, that turn stops (`superseded`) and
-the newest message's turn answers everything.
+the newest message's turn answers everything, unless that message got no turn (over the host's
+limit, or its task never started). Roy keeps his own list of models that just failed: his
+calls get less time than a guest's.
+
+**The check** (`src/host/room/`). Roy writes placeholders for calculated lines,
+buttons and links; `place.ts` puts the real ones in and adds the lines of a
+calculation he left out. `checks.ts` then stops an amount, percentage, date or number
+of nights that isn't in the room, a link or button that isn't, an answer without its
+source, and an offer to do something for the host. What is left goes to a second model
+(`second-reader.ts`): does the room fit the question, does the room support every
+sentence, is every question answered, does it go against a colleague? A rejected reply
+goes back to Roy with the reason, at most twice; a room about something else is read
+again once. After that the calculated lines go out as code wrote them if the reader
+confirmed the room, and otherwise nothing does: a person gets the ticket, with the
+question, the calculation, the texts and the rejected answer in the note. Without a
+verdict nothing goes out either. A model call may take 12 seconds, no try starts after
+25, and at 45 a person takes over. `support_bot_turns` keeps the kinds of question, the
+number of tries and the checks that rejected one, as codes.
 
 **Calculator** (`src/host/calculator.ts`). `calculate` takes a booking and a
 situation (left early, no-show, cancellation, a refund of an amount), never loose
@@ -127,6 +144,10 @@ builds them from `AI_MODELS`, an ordered list of `<provider>:<model>`:
 ```
 AI_MODELS=mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct
 ```
+
+Host tickets can have their own lists: `ROY_MODELS` for reading and answering, and
+`ROY_CHECK_MODELS` for the second reader. Each is `AI_MODELS` when unset. The guest
+assistant always uses `AI_MODELS`.
 
 **One conversation, one model.** A turn goes to the model the conversation's
 last turn used (`support_bot_turns.model_ref`), or to the first in the list
@@ -269,6 +290,9 @@ Two, both in `src/evals/`:
   (five times per question, since answers vary) and read the answers it prints.
   Twenty more questions are kept apart (`--kept-apart`): run them only at the
   end of a piece of work, and don't write prompts against them.
+- **Second reader** (`bun run eval:reader`, not in CI): over 60 wrong replies that code
+  lets through, half of them from a room about something else, which it must stop, and
+  some 30 good ones it must let go. Run it before a model goes into `ROY_CHECK_MODELS`.
 
 Both sets were written by hand from the docs. Add real host questions,
 anonymised, as they come in.

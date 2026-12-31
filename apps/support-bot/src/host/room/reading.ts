@@ -1,4 +1,4 @@
-import { isFailoverError, sharedCooldowns, tryOrder } from "@openbookings/ai";
+import { Cooldowns, isFailoverError, tryOrder } from "@openbookings/ai";
 import type { CachedTurn } from "@openbookings/db";
 import { z } from "zod";
 import type { ChatFn, ChatResponse, LoopMessage, LoopUsage } from "../../agent/loop";
@@ -17,16 +17,19 @@ const { situation, left_on, last_night_stayed, nights_not_stayed, room_price, re
 export const QUESTION_KINDS = ["booking_money", "rule", "how_to", "payout", "problem", "person", "off_topic"] as const;
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
 
+/** A model that writes more than asked still gave a form we can use. */
+export const clipped = (length: number) => z.string().overwrite((s) => s.slice(0, length));
+
 export const questionSchema = z.object({
-  question: z.string().max(500).describe("The question, in one short sentence in the host's language."),
+  question: clipped(500).describe("The question, in one short sentence in the host's language."),
   kind: z.enum(QUESTION_KINDS).describe(
     "booking_money: money on one particular booking (a refund, tourist tax, commission, what it costs). rule: what a rule or the agreement says in general. how_to: how something is done or works in the app, or where to find it. payout: anything about payouts from Stripe to the hotel. problem: the app shows an error, something looks wrong, or the steps didn't work. person: asks for a person. off_topic: anything else, greetings and questions about you included.",
   ),
-  search: z.string().max(200).optional().describe("English search words for the help docs and the agreement, in the words the contents list uses. Leave out for person, payout and off_topic."),
-  sections: z.array(z.string().max(200)).max(3).optional().describe('Up to three sections from the contents list that answer it, written as "Page › Section".'),
-  booking_reference: z.string().max(60).optional().describe("The reference of the booking this question is about, copied from the conversation or the ticket. Leave out when it isn't about one booking."),
-  guest_name: z.string().max(100).optional().describe("The guest's name, only when there is no reference."),
-  stay_date: z.string().max(10).optional().describe("A date of the stay as YYYY-MM-DD, only when there is no reference."),
+  search: clipped(200).optional().describe("English search words for the help docs and the agreement, in the words the contents list uses. Leave out for person, payout and off_topic."),
+  sections: z.array(clipped(200)).overwrite((s) => s.slice(0, 3)).optional().describe('Up to three sections from the contents list that answer it, written as "Page › Section".'),
+  booking_reference: clipped(60).optional().describe("The reference of the booking this question is about, copied from the conversation or the ticket. Leave out when it isn't about one booking."),
+  guest_name: clipped(100).optional().describe("The guest's name, only when there is no reference."),
+  stay_date: clipped(10).optional().describe("A date of the stay as YYYY-MM-DD, only when there is no reference."),
   situation: situation.optional(),
   left_on,
   last_night_stayed,
@@ -38,7 +41,7 @@ export const questionSchema = z.object({
 export type Question = z.infer<typeof questionSchema>;
 
 export const readingSchema = z.object({
-  language: z.string().max(20).describe("The language the host writes in, as a two-letter code: en, nl, de, fr, …"),
+  language: clipped(20).describe("The language the host writes in, as a two-letter code: en, nl, de, fr, …"),
   questions: z.array(questionSchema).min(1).max(8),
 });
 export type Reading = z.infer<typeof readingSchema>;
@@ -59,6 +62,12 @@ export const READ_PROMPT = `You read messages that hotel staff ("hosts") send to
 
 /** A model gave no form we can use: the next one may. */
 class UnusableForm extends Error {}
+
+/**
+ * Roy's own list of models that just failed. His calls get less time than a
+ * guest's, so one that is too slow for him still serves guests.
+ */
+export const royCooldowns = new Cooldowns();
 
 export type HostModel = { ref: string; chat: ChatFn };
 
@@ -100,7 +109,7 @@ export async function askForm<T>(
   schema: z.ZodType<T>,
   o: { usage: LoopUsage; preferred?: string | null; onError: (err: unknown) => void },
 ): Promise<T | null> {
-  for (const model of tryOrder(models, o.preferred, sharedCooldowns)) {
+  for (const model of tryOrder(models, o.preferred, royCooldowns)) {
     try {
       const response = await model.chat(messages);
       countUsage(o.usage, response);
@@ -109,7 +118,7 @@ export async function askForm<T>(
       if (!o.usage.modelRef) Object.assign(o.usage, { model: response.model, modelRef: model.ref });
       return form;
     } catch (err) {
-      if (isFailoverError(err)) sharedCooldowns.markFailed(model.ref);
+      if (isFailoverError(err)) royCooldowns.markFailed(model.ref);
       o.onError(err);
     }
   }
@@ -129,15 +138,20 @@ export function transcript(turns: CachedTurn[]): string {
     .join("\n\n");
 }
 
-export function readMessages(turns: CachedTurn[], reference: string, contextNote: string): LoopMessage[] {
+/** Text between tags, which it can't close itself. */
+export const block = (tag: string, text: string) => `<${tag}>\n${text.replace(/<(?=\s*\/)/g, "‹")}\n</${tag}>`;
+
+/** The new messages, and what was said before them. */
+export function conversationBlocks(turns: CachedTurn[]): string[] {
   const { before, asked } = splitTurns(turns);
+  return [...(before.length > 0 ? [block("conversation_before", transcript(before))] : []), block("new_messages", asked.join("\n\n"))];
+}
+
+export function readMessages(turns: CachedTurn[], reference: string, contextNote: string): LoopMessage[] {
   return [
     { role: "system", content: READ_PROMPT },
     { role: "system", content: reference },
     { role: "system", content: contextNote },
-    {
-      role: "user",
-      content: `${before.length > 0 ? `<conversation_before>\n${transcript(before)}\n</conversation_before>\n\n` : ""}<new_messages>\n${asked.join("\n\n")}\n</new_messages>`,
-    },
+    { role: "user", content: conversationBlocks(turns).join("\n\n") },
   ];
 }

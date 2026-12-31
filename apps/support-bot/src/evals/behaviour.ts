@@ -1,19 +1,19 @@
 import type { CachedTurn } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
-import type { AgentOutcome, AgentProfile } from "../agent/loop";
+import type { AgentOutcome, AgentProfile, ChatFn } from "../agent/loop";
 import { searchHelp, type KnowledgeIndex } from "../knowledge";
 import { paymentView } from "../amounts";
 import type { HandoffLanguage } from "../handoff-message";
-import { hostActions } from "../host/actions";
 import { answerHost, type HostOutcome, type RoyModel } from "../host/room/answer";
 import type { Room } from "../host/room/room";
 import { helpContentsNote, hostTicketNote, todayNote } from "../host/prompt";
 import { normalizeBookingReference } from "../host/queries";
 import { calculateArgs } from "../host/situation";
+import { hostActions } from "../host/actions";
+import type { EvalBooking } from "./bookings";
 import { bookingView, calculationView, HOST_AGENT, NO_MATCHING_BOOKING } from "../host/tools";
 import { statedAmounts, unsupportedAmount } from "../reply-check";
 import type { BehaviourCase } from "./behaviour-set";
-import type { EvalBooking } from "./bookings";
 
 /**
  * The host profile with fake lookups: the real prompt, tool schemas and docs
@@ -90,22 +90,23 @@ export function caseTurns(c: BehaviourCase): CachedTurn[] {
 }
 
 /** Today, and the booking the host linked to the ticket. */
-function caseNote(c: BehaviourCase): string {
+export function answerNote(c: BehaviourCase): string {
   const linked = c.linkedBooking ? c.bookings?.[0] : undefined;
   const ticket = linked && hostTicketNote({ category: "reservations", linkedType: "booking", linkedId: bookingReference(linked.row.booking_id) });
   return [todayNote(evalNow(c)), ticket].filter(Boolean).join("\n\n");
 }
 
 /** Runs one case through a whole host turn, then the amount check process.ts applies before posting. */
-export async function runCase(c: BehaviourCase, model: Omit<RoyModel, "ref">, knowledge: KnowledgeIndex): Promise<HostOutcome> {
+export async function runCase(c: BehaviourCase, model: Omit<RoyModel, "ref"> & { check: ChatFn }, knowledge: KnowledgeIndex): Promise<HostOutcome> {
   const turns = caseTurns(c);
   const outcome = await answerHost({
     turns,
-    models: [{ ref: "eval", ...model }],
+    models: [{ ref: "eval", read: model.read, write: model.write }],
+    checkers: [{ ref: "eval-check", chat: model.check }],
     profile: evalProfile(knowledge, c),
     toolContext: (language) => language,
     contents: knowledge,
-    contextNote: caseNote(c),
+    contextNote: answerNote(c),
     linkedBooking: c.linkedBooking ? c.bookings?.[0]?.row.booking_id : null,
   });
   const posted = postedText(outcome);
@@ -117,8 +118,8 @@ export async function runCase(c: BehaviourCase, model: Omit<RoyModel, "ref">, kn
     const { reply: _heldBack, ...rest } = outcome;
     return { ...rest, reason: `${outcome.reason} (partial answer ${reason})` };
   }
-  const { toolLog, usage, questionKinds, room } = outcome;
-  return { kind: "escalate", reason, code: "check_amount", toolLog, usage, questionKinds, room };
+  const { kind: _kind, ...rest } = outcome;
+  return { ...rest, kind: "escalate", reason, code: "check_amount", reply: undefined };
 }
 
 /**

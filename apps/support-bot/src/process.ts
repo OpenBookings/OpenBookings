@@ -8,6 +8,7 @@ import {
   lastSupportBotModelRef,
   markEventReplied,
   setConversationCache,
+  supportBotTurnAnswers,
   SUPPORT_CONTEXT_RETENTION_HOURS,
   type CachedTurn,
 } from "@openbookings/db";
@@ -36,6 +37,7 @@ import {
   type LoopUsage,
   type ToolCallLogEntry,
 } from "./agent/loop";
+import { messageEventId } from "./event-id";
 import { turnBlockedBy } from "./limits";
 import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
@@ -45,8 +47,9 @@ import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
 import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
-import { answerHost, type RoyModel } from "./host/room/answer";
+import { answerHost, ROY_CALL_TIMEOUT_MS, type HostOutcome, type RoyModel } from "./host/room/answer";
 import { readToolSchemas } from "./host/room/reading";
+import { checkToolSchemas } from "./host/room/second-reader";
 import { getKnowledge } from "./knowledge";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
@@ -136,9 +139,12 @@ async function ticketMessages(payload: ProcessConversationPayload) {
 }
 type TicketMessages = Awaited<ReturnType<typeof ticketMessages>>;
 
-/** The host wrote again after `messageId`: that message's turn answers everything, this one stops. */
+/**
+ * The host wrote again after `messageId`, and that message's turn answers everything: this one stops. A message
+ * that got no turn (over the host's limit, or its task never started) answers nothing.
+ */
 const wroteAgain = (messages: TicketMessages, messageId: number) =>
-  messages?.some((m) => m.message_type === 0 && m.id > messageId) ?? false;
+  supportBotTurnAnswers((messages ?? []).filter((m) => m.message_type === 0 && m.id > messageId).map((m) => messageEventId(m.id)));
 
 /**
  * A host ticket's conversation up to the message being answered (left out
@@ -194,6 +200,8 @@ export async function processConversation(
   const startedAt = Date.now();
   /** The ticket-title call of a host's first message, run beside the turn. */
   let naming: Promise<LoopUsage | null> = Promise.resolve(null);
+  /** How a host answer came about: for the usage row (codes only) and the note. */
+  let record: HostOutcome | null = null;
 
   /**
    * Close the turn's usage row (support_bot_turns). Best effort: bookkeeping
@@ -243,6 +251,9 @@ export async function processConversation(
       toolCalls: toolLog.length,
       // The model can call a tool that doesn't exist, and that name is its own text: only ours are kept.
       toolsUsed: isHost ? toolLog.map((e) => e.name).filter((name) => Object.hasOwn(HOST_TOOLS, name)) : [],
+      questionKinds: record?.questionKinds,
+      replyTries: record?.tries,
+      rejectedChecks: record?.rejectedBy,
       latencyMs: Date.now() - startedAt,
     }).catch((err) => {
       console.error("Recording usage for %s failed", eventId, err);
@@ -266,7 +277,7 @@ export async function processConversation(
     heldBack?: string,
   ) => {
     trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack), isHost ? code : undefined);
+    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack, record), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);
@@ -306,7 +317,7 @@ export async function processConversation(
   // knows what a colleague told the host. Guests' conversations can't be (see
   // fetchTurnsFromChatwoot), so those run on the cache.
   const messages = isHost ? await ticketMessages(payload) : null;
-  if (wroteAgain(messages, payload.messageId)) {
+  if (await wroteAgain(messages, payload.messageId)) {
     trace("process", "the host wrote again, leaving it to that message's turn", { conversationId });
     await markEventReplied(eventId);
     await finish("superseded");
@@ -396,18 +407,26 @@ export async function processConversation(
   const hostModels = (): RoyModel[] =>
     deps.chat
       ? [{ ref: "injected", read: deps.chat, write: deps.chat }]
-      : env.models.map((m) => ({
+      : env.royModels.map((m) => ({
           ref: m.ref,
-          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true }),
-          write: modelChat(m.model, HOST_AGENT, { cacheKey }),
+          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS }),
+          write: modelChat(m.model, HOST_AGENT, { cacheKey, timeoutMs: ROY_CALL_TIMEOUT_MS }),
+        }));
+  const checkers = () =>
+    deps.chat
+      ? [{ ref: "injected", chat: deps.chat }]
+      : env.royCheckModels.map((m) => ({
+          ref: m.ref,
+          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS }),
         }));
   let outcome: AgentOutcome;
   try {
     outcome =
       payload.audience === "host"
-        ? await answerHost({
+        ? (record = await answerHost({
             turns,
             models: hostModels(),
+            checkers: checkers(),
             preferred,
             profile: HOST_AGENT,
             // Identity comes from the HMAC-verified contact, never the chat.
@@ -417,7 +436,7 @@ export async function processConversation(
             onError: (err) => reportError(err, { area: "host-reading", conversationId, eventId }),
             contextNote: [todayNote(new Date()), payload.ticket && hostTicketNote(payload.ticket)].filter(Boolean).join("\n\n"),
             onToolResult,
-          })
+          }))
         : await runTurn({
             turns,
             models: modelsFor(GUEST_AGENT),
@@ -504,7 +523,7 @@ export async function processConversation(
   }
 
   // The host wrote again while this answer was made: one answer, to everything.
-  if (isHost && wroteAgain(await ticketMessages(payload), payload.messageId)) {
+  if (isHost && (await wroteAgain(await ticketMessages(payload), payload.messageId))) {
     trace("process", "the host wrote again while the model worked, leaving it to that message's turn", { conversationId });
     await markEventReplied(eventId);
     await finish("superseded", outcome.usage, allLookups(outcome.toolLog));
