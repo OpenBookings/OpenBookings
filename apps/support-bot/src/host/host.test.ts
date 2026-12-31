@@ -233,6 +233,33 @@ describe("host pipeline", () => {
     ticket: { category: "payments", linkedType: "booking", linkedId: BOOKING_ID },
   };
 
+  it("links a hand-off to the admin console only for a booking the host can open", async () => {
+    process.env.ADMIN_APP_URL = "https://admin.test/";
+    try {
+      const evil = { ...payload.ticket, about: "OB-0A1B-2C3D", aboutUrl: "https://evil.test/" };
+      const noteFor = async (n: number) => {
+        chatwootCalls.length = 0;
+        await processConversation({ ...payload, eventId: `message_created:${n}`, content: "I will file a chargeback", ticket: evil }, { chat: chat([]) });
+        return JSON.stringify(chatwootCalls);
+      };
+      // No ticket of ours: a conversation the host made themselves.
+      expect(await noteFor(60)).not.toMatch(/admin\.test|evil\.test/);
+      expect(sqlCalls).toHaveLength(0);
+
+      supportTickets.set(88, { id: "t-1", organization_id: "org_a", opened_by_user_id: "user_host_1", status: "open" });
+      sqlResults.push([]);
+      expect(await noteFor(61)).not.toMatch(/admin\.test|evil\.test/);
+
+      sqlResults.push([bookingRow()]);
+      const note = await noteFor(62);
+      expect(note).toContain(`Hotel Test · [Open in admin](https://admin.test/bookings/${BOOKING_ID})`);
+      expect(note).not.toContain("evil.test");
+      expect(sqlCalls.at(-1)!.values).toEqual(["user_host_1", BOOKING_ID, "org_a"]);
+    } finally {
+      delete process.env.ADMIN_APP_URL;
+    }
+  });
+
   it("looks the org up from the ticket row, never from chat", async () => {
     supportTickets.set(88, { id: "t-1", organization_id: "org_ticket", opened_by_user_id: "user_host_1", status: "open" });
     sqlResults.push([]);

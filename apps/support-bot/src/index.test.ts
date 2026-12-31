@@ -321,7 +321,7 @@ describe("POST /webhooks/chatwoot — host tickets", () => {
       audience: "host",
       hostUserId: "user_host_1",
       guestEmail: null,
-      ticket: { category: "payments", linkedType: "booking", linkedId: "0a1b2c3d", about: "OB-0A1B-2C3D · Hotel", aboutUrl: "https://admin.test/bookings/0a1b2c3d" },
+      ticket: { category: "payments", linkedType: "booking", linkedId: "0a1b2c3d", about: "OB-0A1B-2C3D · Hotel" },
     });
   });
 

@@ -24,9 +24,12 @@ const DRAFT_MAX = 2000;
 /** More bookings than this is a list someone searched, not what the ticket is about. */
 const MAX_BOOKINGS = 3;
 
-/** What the host linked to the ticket. A ticket from before `about` existed still has the booking's id. */
+/**
+ * What the host linked to the ticket, by name only: a host can write these attributes, so a link never comes from
+ * them. A ticket from before `about` existed still has the booking's id.
+ */
 export function ticketAbout(ticket: ProcessConversationPayload["ticket"]): TicketAbout | null {
-  if (ticket?.about) return { text: ticket.about, url: ticket.aboutUrl };
+  if (ticket?.about) return { text: ticket.about };
   return ticket?.linkedType === "booking" && ticket.linkedId ? { text: bookingReference(ticket.linkedId) } : null;
 }
 
@@ -117,6 +120,8 @@ function bookingLines(b: Booking, toolLog: ToolCallLogEntry[], about: TicketAbou
     rooms.set(text, (rooms.get(text) ?? 0) + 1);
   }
   const buttons = b.buttons_for_host?.map((x) => x.button) ?? [];
+  // Bookings from before the price split was stored miss some of these.
+  const split = [b.rooms_total && `rooms ${b.rooms_total}`, b.tourist_tax && `tourist tax ${b.tourist_tax}`].filter(Boolean).join(", ");
   return [
     "",
     `**Booking ${plain(b.booking_reference)}**`,
@@ -127,7 +132,7 @@ function bookingLines(b: Booking, toolLog: ToolCallLogEntry[], about: TicketAbou
       // The About line has it already.
       !about?.text.includes(b.booking_reference) && property,
     ]),
-    list([`Total ${b.total}: rooms ${b.rooms_total}, tourist tax ${b.tourist_tax}`, b.commission && `commission ${b.commission}`]),
+    list([`Total ${b.total ?? "not stored"}${split && `: ${split}`}`, b.commission && `commission ${b.commission}`]),
     ...[...rooms].map(([text, n]) => list([`${n} × ${text}`])),
     ...[paymentLine(toolLog, b.booking_reference)].filter((l) => l !== null),
     ...(buttons.length > 0 ? [`- The host can use: ${plain(buttons.join(", "))}`] : []),

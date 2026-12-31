@@ -41,11 +41,14 @@ import { messageEventId } from "./event-id";
 import { turnBlockedBy } from "./limits";
 import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
+import type { TicketAbout } from "@openbookings/support/about";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
+import { bookingReference } from "@openbookings/db/booking-reference";
 import { escalationNote, ticketAbout } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
+import { findHostBooking } from "./host/queries";
 import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
 import { stepReporter } from "./host/step-reporter";
 import { answerHost, ROY_CALL_LIMITS, type HostOutcome, type RoyModel } from "./host/room/answer";
@@ -55,6 +58,25 @@ import { getKnowledge } from "./knowledge";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
+
+/**
+ * What the ticket is about, with a link to the admin console only for a booking this host can open: the ticket's
+ * attributes can be the host's own. A failed lookup costs the link, never the hand-off.
+ */
+async function linkedItem({ conversationId, hostUserId, ticket }: ProcessConversationPayload): Promise<TicketAbout | null> {
+  const named = ticketAbout(ticket);
+  if (!env.adminAppUrl || !hostUserId?.trim() || ticket?.linkedType !== "booking" || !ticket.linkedId) return named;
+  try {
+    const organizationId = (await findSupportTicketByConversation(conversationId))?.organization_id ?? null;
+    const match = await findHostBooking(hostUserId.trim(), organizationId, ticket.linkedId);
+    if (match.kind !== "found") return named;
+    const { booking_id, property_name } = match.booking;
+    return { text: `${bookingReference(booking_id)} · ${property_name}`, url: `${env.adminAppUrl}/bookings/${booking_id}` };
+  } catch (err) {
+    reportError(err, { area: "handoff-link", conversationId });
+    return named;
+  }
+}
 
 /** Cached context is used until it is due for deletion. */
 const CONTEXT_CACHE_TTL_MS = SUPPORT_CONTEXT_RETENTION_HOURS * 60 * 60 * 1000;
@@ -279,7 +301,7 @@ export async function processConversation(
     sent?: string,
   ) => {
     trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote({ reason, toolLog, about: ticketAbout(payload.ticket), sent, heldBack, host: record }), isHost ? code : undefined);
+    await handOffToHuman(conversationId, escalationNote({ reason, toolLog, about: await linkedItem(payload), sent, heldBack, host: record }), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);

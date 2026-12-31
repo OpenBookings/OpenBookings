@@ -44,9 +44,8 @@ export type ProcessConversationPayload = {
     category: string | null;
     linkedType: string | null;
     linkedId: string | null;
-    /** The linked item as people read it, and its admin page: for the hand-off note. Tickets from before have neither. */
+    /** The linked item as people read it, for the hand-off note. Tickets from before don't have it. */
     about?: string | null;
-    aboutUrl?: string | null;
   };
   /** Epoch ms the webhook queued the task: the turn's span reports how long it waited (retries included). */
   queuedAt?: number;

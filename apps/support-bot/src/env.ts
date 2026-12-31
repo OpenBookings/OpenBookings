@@ -148,6 +148,10 @@ export const env = {
   get hostCheckModels(): ModelEntry[] {
     return loadModels(process.env, "AI_HOST_CHECK_MODELS");
   },
+  /** The admin console, for the link in a hand-off note. Optional: no link without it. */
+  get adminAppUrl(): string | null {
+    return process.env.ADMIN_APP_URL?.trim().replace(/\/$/, "") || null;
+  },
   get chatwootBaseUrl() {
     return required("CHATWOOT_BASE_URL").replace(/\/$/, "");
   },

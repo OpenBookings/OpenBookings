@@ -149,12 +149,18 @@ describe("escalationNote", () => {
   });
 });
 
+it("leaves out amounts a booking doesn't have", () => {
+  const total = (b: object) => escalationNote({ reason: "x", toolLog: [{ ...looked, result: { found: true, booking: { ...booking, commission: null, ...b } } }] }).split("\n").find((l) => l.startsWith("- Total"));
+  expect(total({ rooms_total: null, tourist_tax: null })).toBe("- Total €2,501.60");
+  expect(total({ total: null, rooms_total: null, tourist_tax: null })).toBe("- Total not stored");
+});
+
 describe("ticketAbout", () => {
   const none = { category: "other", linkedType: null, linkedId: null };
 
-  it("is what the business app recorded; a ticket from before still names its booking", () => {
+  it("is what the ticket says, never with a link; a ticket from before still names its booking", () => {
     const linked = { ...none, linkedType: "booking", linkedId: BOOKING_ID };
-    expect(ticketAbout({ ...linked, about: about.text, aboutUrl: about.url })).toEqual(about);
+    expect(ticketAbout({ ...linked, about: about.text })).toEqual({ text: about.text });
     expect(ticketAbout(linked)).toEqual({ text: REF });
     expect(ticketAbout(none)).toBeNull();
     expect(ticketAbout(undefined)).toBeNull();

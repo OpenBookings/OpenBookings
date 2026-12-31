@@ -36,7 +36,7 @@ export function plain(value: unknown, max = 500): string {
 /** The note's "About" line and the blank line after it; nothing when no item is linked. */
 export function aboutLines(about: TicketAbout | null | undefined): string[] {
   if (!about) return [];
-  // The name is the host's own text; the link comes from our server, but only a plain one is made clickable.
+  // The name is the host's own text; the link must come from our server, and only a plain one is made clickable.
   const link = about.url && /^https?:\/\/[^\s()[\]<>\\]+$/.test(about.url) ? ` · [Open in admin](${about.url})` : "";
   return [`**About:** ${plain(about.text)}${link}`, ""];
 }

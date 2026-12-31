@@ -27,7 +27,7 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
   the apps through `/api/lettermint/webhook`, stored as hashes in `email_suppressions`. Both sign-in
   forms say so instead of "check your inbox", and the team page marks an invitation "Not delivered".
 - Support tickets show the team which booking or listing a host linked: in the hand-off note and in two new
-  Chatwoot attributes, `about` and `about_url` (with `ADMIN_APP_URL` set in the host dashboard).
+  Chatwoot attributes, `about` and `about_url` (with `ADMIN_APP_URL` set in the host dashboard and the support bot).
 - `self-host/`: a Docker Compose project that runs every app, with an optional Cloudflare Tunnel and the
   scheduled jobs. Images are built for ARM.
 - Self-hosting documentation, organised as tutorials, how-to guides, reference and explanation.
