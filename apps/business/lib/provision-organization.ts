@@ -1,6 +1,6 @@
 import { RATES_TAX_INCLUSIVE_DOC_ID } from "@openbookings/authz/rates-doc";
 import { recordViesResult, upsertBillingProfile } from "@openbookings/billing/profiles";
-import { isCurrentHostAgreement, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { acceptances, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import type { PoolClient } from "pg";
 import {
@@ -173,13 +173,11 @@ export async function provisionOrganizationTx(
     [organizationId, input.userId],
   );
 
-  // 4. Consent rows. The Host Agreement row's doc_id carries the version
-  // accepted (`host-agreement@1.2`); the DPA is part of it. Legacy
+  // 4. Consent rows, one per accepted version of the Host Agreement. Its
+  // doc_id carries the version (`host-agreement@1.2`); the DPA is part of it. Legacy
   // `partnerAgreement` / `dpa` clicks showed no text and are not carried over.
-  const hostAgreement = isCurrentHostAgreement(input.legal.hostAgreement)
-    ? input.legal.hostAgreement!
-    : undefined;
-  if (hostAgreement) await insertAgreementConsentTx(client, organizationId, input, hostAgreement);
+  const [hostAgreement, ...upcoming] = acceptances(input.legal);
+  for (const record of acceptances(input.legal)) await insertAgreementConsentTx(client, organizationId, input, record);
   // The old wizard asked for the rates statement too; new hosts give it on
   // the rates page. Without it the organisation cannot set prices.
   const rates = input.legal.ratesInclusive;
@@ -220,6 +218,7 @@ export async function provisionOrganizationTx(
             docId: hostAgreement.docId,
             ...(hostAgreement.signerEmail && { signerEmail: hostAgreement.signerEmail }),
             ...(hostAgreement.signedVia && { signedVia: hostAgreement.signedVia }),
+            ...(upcoming.length > 0 && { upcoming: upcoming.map((r) => r.docId) }),
           },
         }),
       }),
@@ -253,8 +252,9 @@ export async function insertAgreementConsentTx(
   await client.query(
     `INSERT INTO org_consent
        (organization_id, doc_id, signed_by_user_id, signer_full_name,
-        signer_role_title, signer_ip, signed_at, document_url, signer_email, signed_via)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        signer_role_title, signer_ip, signed_at, document_url, signer_email, signed_via,
+        content_hash, acceptance_kind)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
     [
       organizationId,
       record.docId,
@@ -266,6 +266,8 @@ export async function insertAgreementConsentTx(
       record.documentUrl ?? null,
       record.signerEmail ?? null,
       record.signedVia ?? null,
+      record.contentHash ?? null,
+      record.kind ?? null,
     ],
   );
 }
@@ -288,8 +290,10 @@ export async function missingAgreementEvidenceTx(
     document_url: string | null;
     signer_email: string | null;
     signed_via: string | null;
+    content_hash: string | null;
+    acceptance_kind: string | null;
   }>(
-    `SELECT signer_full_name, signer_role_title, signer_ip, signed_at, document_url, signer_email, signed_via
+    `SELECT signer_full_name, signer_role_title, signer_ip, signed_at, document_url, signer_email, signed_via, content_hash, acceptance_kind
        FROM org_consent WHERE organization_id = $1 AND doc_id = $2
       ORDER BY signed_at DESC`,
     [organizationId, record.docId],
@@ -304,5 +308,7 @@ export async function missingAgreementEvidenceTx(
   if (record.signerName && row.signer_full_name !== record.signerName) missing.push("signer_full_name");
   if ((row.signer_email ?? undefined) !== record.signerEmail) missing.push("signer_email");
   if ((row.signed_via ?? undefined) !== record.signedVia) missing.push("signed_via");
+  if ((row.content_hash ?? undefined) !== record.contentHash) missing.push("content_hash");
+  if ((row.acceptance_kind ?? undefined) !== record.kind) missing.push("acceptance_kind");
   return missing;
 }

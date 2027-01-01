@@ -28,7 +28,7 @@ const record: AgreementCopyRecord = {
   signerEmail: "jane@example.test",
   signedVia: "self",
 };
-const input = { record, legalCompanyName: `De "Gouden" Leeuw <Hotels> B.V.`, copyHtml: "<!doctype html><p>Full text</p>" };
+const input = { record, legalCompanyName: `De "Gouden" Leeuw <Hotels> B.V.`, attachment: { filename: "host-agreement-v1.6.pdf", content: "JVBERg==", contentType: "application/pdf" } };
 
 describe("renderAgreementCopy", () => {
   test("the subject names the version and the company", async () => {
@@ -49,11 +49,12 @@ describe("renderAgreementCopy", () => {
     expect(html).toContain("https://b.example.test/legal/host-agreement/v/1.6");
   });
 
-  test("the full text is attached as an HTML file named after the version", async () => {
-    const { attachment } = await renderAgreementCopy(input);
-    expect(attachment.filename).toBe("host-agreement-v1.6.html");
-    expect(attachment.contentType).toBe("text/html");
-    expect(Buffer.from(attachment.content, "base64").toString("utf8")).toBe(input.copyHtml);
+  test("the body names the attached file; an announced version says from when", async () => {
+    expect((await renderAgreementCopy(input)).html).toContain("host-agreement-v1.6.pdf");
+    expect((await renderAgreementCopy(input)).html).not.toContain("Takes effect");
+    const { html } = await renderAgreementCopy({ ...input, record: { ...record, effectiveAt: "2027-01-31T23:00:00.000Z" } });
+    expect(html).toContain("Takes effect");
+    expect(html).toContain("1 February 2027");
   });
 
   test("someone who accepted through a link is told so, and not sent to a portal they can't open", async () => {
@@ -78,25 +79,25 @@ describe("sendAgreementCopy", () => {
     const sent: Sent[] = [];
     const ok = await sendAgreementCopy(
       { record, legalCompanyName: "Acme", to: ["host@example.test", "HOST@example.test", "signer@example.test"] },
-      { getClient: fakeClient(sent), loadCopy: async () => "<p>text</p>" },
+      { getClient: fakeClient(sent), load: async () => input.attachment },
     );
     expect(ok).toBe(true);
     expect(sent.map((m) => m.to?.[0])).toEqual(["host@example.test", "signer@example.test"]);
     expect(String(sent[0]!.from?.[0])).toMatch(/^OpenBookings Legal <legal@/);
-    expect(sent[0]!.attach?.[0]).toMatchObject({ filename: "host-agreement-v1.6.html", contentType: "text/html" });
+    expect(sent[0]!.attach?.[0]).toMatchObject({ filename: "host-agreement-v1.6.pdf", contentType: "application/pdf" });
   });
 
   test("never throws: a failed send or a missing copy is logged and reported", async () => {
     const errors: unknown[] = [];
     const log = (_m: string, d: unknown) => errors.push(d);
     expect(
-      await sendAgreementCopy({ record, legalCompanyName: "Acme", to: ["a@example.test"] }, { loadCopy: async () => null, log }),
+      await sendAgreementCopy({ record, legalCompanyName: "Acme", to: ["a@example.test"] }, { load: async () => null, log }),
     ).toBe(false);
     expect(
       await sendAgreementCopy(
         { record, legalCompanyName: "Acme", to: ["a@example.test"] },
         {
-          loadCopy: async () => "<p>text</p>",
+          load: async () => input.attachment,
           getClient: () => {
             throw new Error("no transport");
           },

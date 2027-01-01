@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { HOST_AGREEMENT_DOC_ID, hostAgreementUrl } from "@openbookings/authz/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
 import { UNDELIVERABLE_EMAIL } from "@openbookings/mailing/email-domain";
 import type { Queryable } from "@openbookings/db";
-import { decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { allAccepted, decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
 import {
   companyData,
@@ -12,6 +11,7 @@ import {
   type OnboardingStepData,
 } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { writeAgreementRecord } from "./agreement-record";
+import { agreementsToAccept } from "./agreements";
 
 /**
  * "Someone else signs" (Q3): a host asks the person who may sign for the
@@ -117,8 +117,9 @@ async function hostState(db: Queryable, userId: string) {
     [userId],
   );
   const stepData = row?.step_data ?? {};
-  const progress = deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [] });
-  return { stepData, progress };
+  const agreements = await agreementsToAccept(db);
+  const progress = deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [], agreements });
+  return { stepData, progress, agreements };
 }
 
 /**
@@ -138,7 +139,7 @@ export async function createSignRequest(
     return { ok: false, error: "Some fields need another look.", fieldErrors };
   }
   const signer = parsed.data;
-  const { stepData, progress } = await hostState(deps.db, input.userId);
+  const { stepData, progress, agreements } = await hostState(deps.db, input.userId);
   if (progress.company !== "complete") return { ok: false, error: "Finish your company details first." };
   if (progress.agreement === "accepted") return { ok: false, error: "The Host Agreement is already accepted." };
   if (!(await deps.acceptsMail(signer.email))) {
@@ -167,7 +168,7 @@ export async function createSignRequest(
          created_at = EXCLUDED.created_at,
          last_sent_at = EXCLUDED.last_sent_at,
          expires_at = EXCLUDED.expires_at`,
-      [input.userId, signer.name, signer.role, signer.email, legalCompanyName, HOST_AGREEMENT_DOC_ID, hash, now, expiresAt],
+      [input.userId, signer.name, signer.role, signer.email, legalCompanyName, agreements.current.docId, hash, now, expiresAt],
     );
     return {
       to: signer.email,
@@ -312,6 +313,8 @@ export type SignRequestView = {
   docId: string;
   hostName: string;
   expiresAt: Date;
+  /** The host's legal step: what is accepted already. */
+  legal: LegalNBoringData | undefined;
 };
 
 /** The open request behind a link, or null when the token is unknown, malformed or expired. */
@@ -329,12 +332,14 @@ export async function loadSignRequestByToken(
     host_name: string | null;
     host_email: string;
     expires_at: Date;
+    legal: LegalNBoringData | null;
   }>(
     deps.db,
     `SELECT r.signer_name, r.signer_role, r.legal_company_name, r.doc_id, r.expires_at,
-            u.name AS host_name, u.email AS host_email
+            u.name AS host_name, u.email AS host_email, ho.step_data -> 'legal-n-boring' AS legal
        FROM host_agreement_sign_requests r
        JOIN "user" u ON u.id = r.requested_by_user_id
+       LEFT JOIN host_onboarding ho ON ho.user_id = r.requested_by_user_id
       WHERE r.token_hash = $1 AND r.expires_at > $2`,
     [hashSignToken(token), now],
   );
@@ -346,16 +351,18 @@ export async function loadSignRequestByToken(
     docId: row.doc_id,
     hostName: row.host_name?.trim() || row.host_email,
     expiresAt: row.expires_at,
+    legal: row.legal ?? undefined,
   };
 }
 
 export type AcceptSignRequestResult =
-  | { ok: true; signedAt: string; legalCompanyName: string }
+  /** `done`: no other version is left to accept, and the link stops working. */
+  | { ok: true; signedAt: string; legalCompanyName: string; done: boolean }
   | {
       ok: false;
       /**
        * - expired: unknown, expired or already used link (the page says the same for all three);
-       * - outdated: a newer agreement version is in force; the host must send a new request;
+       * - outdated: a newer agreement version is in force and the host must send a new request, or the page shows another version than there is to accept;
        * - company-changed: the host changed the company's legal name since asking;
        * - already-accepted: the agreement was accepted some other way meanwhile;
        * - unavailable: no published text to accept;
@@ -367,12 +374,13 @@ export type AcceptSignRequestResult =
 /**
  * The signer accepts. In one transaction: lock the request by its hash, check
  * it, write the acceptance into the host's wizard row (the same guarded write
- * as the host's own), delete the request. Then the emails: the copy to the
- * signer and the host, and a short notice to the host.
+ * as the host's own), delete the request once every version is accepted. Then
+ * the emails: the copy to the signer and the host, and at the end a short
+ * notice to the host.
  */
 export async function acceptSignRequest(
   deps: SignRequestDeps,
-  input: { token: unknown; authorised: unknown; ip: string },
+  input: { token: unknown; authorised: unknown; docId: string; ip: string },
 ): Promise<AcceptSignRequestResult> {
   if (input.authorised !== true) return { ok: false, reason: "not-authorised" };
   if (!isWellFormedToken(input.token)) return { ok: false, reason: "expired" };
@@ -401,7 +409,8 @@ export async function acceptSignRequest(
       [hash],
     );
     if (!request || request.expires_at <= now) return { ok: false as const, reason: "expired" as const };
-    if (request.doc_id !== HOST_AGREEMENT_DOC_ID) return { ok: false as const, reason: "outdated" as const };
+    const agreements = await agreementsToAccept(tx);
+    if (request.doc_id !== agreements.current.docId) return { ok: false as const, reason: "outdated" as const };
 
     const [host] = await rowsOf<{ step_data: OnboardingStepData }>(
       tx,
@@ -418,7 +427,8 @@ export async function acceptSignRequest(
     }
 
     const legal = host.step_data["legal-n-boring"] ?? ({} as LegalNBoringData);
-    const decision = decideHostAgreementSignature(legal, {
+    const decision = decideHostAgreementSignature(legal, agreements, {
+      docId: input.docId,
       signer: {
         name: request.signer_name,
         role: request.signer_role,
@@ -428,29 +438,29 @@ export async function acceptSignRequest(
       },
       ip: input.ip,
       now,
-      documentUrl: hostAgreementUrl(),
     });
-    if (decision.kind === "unavailable") return { ok: false as const, reason: "unavailable" as const };
-    if (decision.kind === "already-signed" || !(await writeAgreementRecord(runner(tx), request.requested_by_user_id, decision.data))) {
-      await tx.query(`DELETE FROM host_agreement_sign_requests WHERE id = $1`, [request.id]);
-      return { ok: false as const, reason: "already-accepted" as const };
-    }
-    await tx.query(`DELETE FROM host_agreement_sign_requests WHERE id = $1`, [request.id]);
-    return { ok: true as const, record: decision.record, request };
+    if (decision.kind === "unavailable" || decision.kind === "outdated") return { ok: false as const, reason: decision.kind };
+    const signed = decision.kind === "sign" && (await writeAgreementRecord(runner(tx), request.requested_by_user_id, decision.record));
+    const done = allAccepted(decision.kind === "sign" ? decision.data : legal, agreements);
+    if (done) await tx.query(`DELETE FROM host_agreement_sign_requests WHERE id = $1`, [request.id]);
+    if (!signed) return { ok: false as const, reason: "already-accepted" as const };
+    return { ok: true as const, record: decision.record, request, done };
   });
 
   if (!outcome.ok) return outcome;
-  const { record, request } = outcome;
+  const { record, request, done } = outcome;
   const log = deps.log ?? ((message: string, detail: unknown) => console.error(message, detail));
   await deps.mail.copy({
     record: { ...record, version: record.version! },
     legalCompanyName: request.legal_company_name,
     to: [request.signer_email, request.host_email],
   });
-  await deps.mail
-    .accepted({ to: request.host_email, signerName: request.signer_name, legalCompanyName: request.legal_company_name })
-    .catch((error: unknown) => log("[sign-request] accepted notice failed", error instanceof Error ? error.message : error));
-  return { ok: true, signedAt: record.signedAt, legalCompanyName: request.legal_company_name };
+  if (done) {
+    await deps.mail
+      .accepted({ to: request.host_email, signerName: request.signer_name, legalCompanyName: request.legal_company_name })
+      .catch((error: unknown) => log("[sign-request] accepted notice failed", error instanceof Error ? error.message : error));
+  }
+  return { ok: true, signedAt: record.signedAt, legalCompanyName: request.legal_company_name, done };
 }
 
 /** The retention sweep: requests past their expiry are deleted. Returns how many. */

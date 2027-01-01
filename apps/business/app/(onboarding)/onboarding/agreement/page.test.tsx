@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mockModules } from "@/lib/mock-modules";
 import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import type { Agreements } from "../_lib/host-agreement";
 import type { OnboardingStepData } from "../_lib/step-data";
 
 let stepData: OnboardingStepData = {};
 let openRequest: unknown = null;
+const current = { docId: HOST_AGREEMENT_DOC_ID, version: HOST_AGREEMENT_VERSION, documentUrl: "x", contentHash: null };
+let agreements: Agreements = { current, upcoming: null };
 
 await mockModules(import.meta.dir, {
   "next/navigation": () => ({
@@ -27,7 +30,7 @@ await mockModules(import.meta.dir, {
   "@/lib/onboarding/sign-request-deps": () => ({ signRequestDeps: () => ({}) }),
   "../_lib/status": () => ({
     getOnboardingContext: async () => ({
-      row: { completed_steps: ["company", "hotel"], stripe_account_id: null, step_data: stepData, signRequestOpen: false, wizardFinished: false },
+      row: { completed_steps: ["company", "hotel"], stripe_account_id: null, step_data: stepData, signRequestOpen: false, agreements, wizardFinished: false },
       hasCompletedOrg: false,
       formerOwner: false,
     }),
@@ -50,6 +53,7 @@ const company = { legalName: "De Gouden Leeuw Hotels B.V.", fullName: "Jane de V
 beforeEach(() => {
   stepData = { company };
   openRequest = null;
+  agreements = { current, upcoming: null };
 });
 
 describe("the agreement step", () => {
@@ -104,5 +108,37 @@ describe("the agreement step", () => {
     expect(shown).toContain("A copy is in your inbox.");
     expect(shown).toContain("Continue");
     expect(shown).not.toContain("I'm authorised to sign");
+  });
+
+  describe("while another version is announced", () => {
+    const upcoming = { docId: "host-agreement@9.9", version: "9.9", documentUrl: "x", contentHash: "v1:x", effectiveAt: new Date("2027-01-31T23:00:00Z"), summary: "Commission changes." };
+    const signed = (docId: string) => ({ docId, version: "x", signedAt: "2026-12-11T14:32:00.000Z", signerIp: "127.0.0.1", signerName: "Jane de Vries" });
+    beforeEach(() => {
+      agreements = { current, upcoming };
+    });
+
+    test("first the current one, as always", async () => {
+      const shown = text(renderToStaticMarkup(await AgreementPage()));
+      expect(shown).toContain(`Version ${HOST_AGREEMENT_VERSION}`);
+      expect(shown).not.toContain("Commission changes.");
+    });
+
+    test("then the announced one: what changes, from when, and its own Accept", async () => {
+      stepData = { company, "legal-n-boring": { hostAgreement: signed(current.docId) } };
+      const shown = text(renderToStaticMarkup(await AgreementPage()));
+      expect(shown).toContain("Version 9.9");
+      expect(shown).toContain("Changes on 1 February 2027");
+      expect(shown).toContain("Commission changes.");
+      expect(shown).toContain("I'm authorised to sign");
+      expect(shown).not.toContain("Continue");
+      expect(shown).not.toContain("In short");
+    });
+
+    test("both accepted: one receipt for the two", async () => {
+      stepData = { company, "legal-n-boring": { hostAgreement: signed(current.docId), upcomingAgreements: { [upcoming.docId]: signed(upcoming.docId) } } };
+      const shown = text(renderToStaticMarkup(await AgreementPage()));
+      expect(shown).toContain(`${HOST_AGREEMENT_VERSION}, and 9.9 from 1 February 2027`);
+      expect(shown).toContain("Continue");
+    });
   });
 });

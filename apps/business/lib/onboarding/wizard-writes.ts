@@ -1,11 +1,12 @@
 import type { Queryable } from "@openbookings/db";
-import { isCurrentHostAgreement } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { acceptanceOf, type Agreements } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import {
   changedAgreementFields,
   companyData,
   type ClientStep,
   type OnboardingStepData,
 } from "@/app/(onboarding)/onboarding/_lib/step-data";
+import { agreementsToAccept } from "./agreements";
 
 /** The nested object of each step, merged field by field rather than replaced. */
 const NESTED_KEY: Record<ClientStep, string> = { company: "registeredAddress", hotel: "address" };
@@ -48,8 +49,8 @@ export async function mergeStep(
 export const LOCKED_MESSAGE = "This is in the Host Agreement you accepted, so it can't be changed here.";
 
 /** The agreement-named fields a company draft or step would change after acceptance. */
-export function lockedChanges(stepData: OnboardingStepData, next: Record<string, unknown>): Record<string, string> {
-  if (!isCurrentHostAgreement(stepData["legal-n-boring"]?.hostAgreement)) return {};
+export function lockedChanges(stepData: OnboardingStepData, next: Record<string, unknown>, agreements: Agreements): Record<string, string> {
+  if (!acceptanceOf(stepData["legal-n-boring"], agreements.current)) return {};
   const current = companyData(stepData);
   const merged = {
     legalName: String(next.legalName ?? current.legalName ?? ""),
@@ -79,7 +80,7 @@ export async function writeCompanyStep(
   return transaction(async (tx) => {
     const { rows } = await tx.query(`SELECT step_data FROM host_onboarding WHERE user_id = $1 FOR UPDATE`, [userId]);
     const stepData = ((rows[0] as { step_data: OnboardingStepData } | undefined)?.step_data ?? {}) as OnboardingStepData;
-    const locked = lockedChanges(stepData, values);
+    const locked = lockedChanges(stepData, values, await agreementsToAccept(tx));
     if (Object.keys(locked).length > 0) return { ok: false, locked };
     await mergeStep(tx, userId, "company", values, complete);
     return { ok: true };

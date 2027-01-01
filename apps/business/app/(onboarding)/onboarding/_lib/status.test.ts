@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HOST_AGREEMENT_DOC_ID } from "@openbookings/authz/host-agreement";
+import { HOST_AGREEMENT_DOC_ID, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import {
   resolveOnboardingRedirect,
   stepRedirect,
@@ -30,6 +30,10 @@ const row = (over: Partial<OnboardingRow> = {}): OnboardingRow => ({
   stripe_account_id: "acct_1",
   step_data: { company, hotel, stripe_account_id: "acct_1" },
   signRequestOpen: false,
+  agreements: {
+    current: { docId: HOST_AGREEMENT_DOC_ID, version: HOST_AGREEMENT_VERSION, documentUrl: "x", contentHash: null },
+    upcoming: null,
+  },
   wizardFinished: false,
   ...over,
 });

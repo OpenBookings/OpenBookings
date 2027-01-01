@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import type { Queryable } from "@openbookings/db";
+import { legalSource } from "@openbookings/legal";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { CONNECT_OWNER_METADATA_KEY, type retrieveConnectAccount } from "@openbookings/stripe";
 import { completionBlocker, completionPrecheck, type CompletionBlocker } from "@/lib/onboarding-completion";
@@ -8,10 +9,11 @@ import {
   missingAgreementEvidenceTx,
   provisionOrganizationTx,
 } from "@/lib/provision-organization";
+import { agreementsToAccept } from "./agreements";
 import { promoteOnboardingToProperty } from "@/app/(onboarding)/onboarding/promotion";
 import { summariseStripeAccount } from "@/app/(onboarding)/onboarding/_lib/status";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
-import { isCurrentHostAgreement } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { acceptances, type Agreements } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import {
   companyData,
   hotelData,
@@ -121,7 +123,7 @@ export async function completeOnboardingFor(
   }
 
   // A first look, so a host who isn't done hears why without a transaction.
-  const early = checkAnswers(stepData, row.completed_steps, detailsSubmitted);
+  const early = checkAnswers(stepData, row.completed_steps, detailsSubmitted, await agreementsToAccept(deps.db));
   if (!early.ok) return early;
 
   const outcome = await deps.transaction(async (client): Promise<CompleteOnboardingResult> => {
@@ -144,9 +146,12 @@ export async function completeOnboardingFor(
     const stepData = locked.step_data ?? {};
     // The account Stripe vouched for above must still be the wizard's.
     if ((stepData.stripe_account_id ?? null) !== stripeAccountId) return { ok: false, reason: "payments" };
-    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted);
+    // The lock of an announcement, shared: either this host is there to get
+    // its email, or they have accepted what it announces.
+    if (legalSource("host-agreement") === "db") await client.query(`SELECT pg_advisory_xact_lock_shared(hashtext('legal:host-agreement'))`);
+    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted, await agreementsToAccept(client));
     if (!answers.ok) return answers;
-    const { company, legal, agreement } = answers;
+    const { company, legal, accepted } = answers;
 
     const provisionInput = {
       userId,
@@ -161,8 +166,8 @@ export async function completeOnboardingFor(
 
     // An organisation the user already owned got no consent rows from
     // provisioning; the acceptance must be on it before the row goes.
-    if (provisioned.alreadyProvisioned && (await missingAgreementEvidenceTx(client, orgId, agreement)).includes("row")) {
-      await insertAgreementConsentTx(client, orgId, provisionInput, agreement);
+    for (const record of provisioned.alreadyProvisioned ? accepted : []) {
+      if ((await missingAgreementEvidenceTx(client, orgId, record)).includes("row")) await insertAgreementConsentTx(client, orgId, provisionInput, record);
     }
 
     const result = await promoteOnboardingToProperty({ userId, userEmail: user.email, stepData }, txDeps);
@@ -188,9 +193,11 @@ export async function completeOnboardingFor(
     );
 
     // Evidence first: the row about to go is the acceptance's other copy.
-    const missing = await missingAgreementEvidenceTx(client, orgId, agreement);
-    if (missing.length > 0) {
-      throw new Error(`Host Agreement acceptance not fully recorded (${missing.join(", ")}); onboarding not completed`);
+    for (const record of accepted) {
+      const missing = await missingAgreementEvidenceTx(client, orgId, record);
+      if (missing.length > 0) {
+        throw new Error(`Acceptance of ${record.docId} not fully recorded (${missing.join(", ")}); onboarding not completed`);
+      }
     }
     const legacy = Object.fromEntries(
       LEGACY_LEGAL_KEYS.filter((key) => legal[key] !== undefined).map((key) => [key, legal[key]]),
@@ -216,17 +223,15 @@ export async function completeOnboardingFor(
 /**
  * Whether the wizard's answers are complete, valid and accepted: every step
  * done (Stripe's part as `detailsSubmitted` says), both forms valid, the
- * current Host Agreement accepted.
+ * Host Agreement accepted, the announced one too.
  */
-function checkAnswers(stepData: OnboardingStepData, completedSteps: string[], detailsSubmitted: boolean) {
-  const progress = deriveProgress({ stepData, completedSteps, detailsSubmitted });
+function checkAnswers(stepData: OnboardingStepData, completedSteps: string[], detailsSubmitted: boolean, agreements: Agreements) {
+  const progress = deriveProgress({ stepData, completedSteps, detailsSubmitted, agreements });
   const blocker = completionBlocker(progress);
   if (blocker) return { ok: false as const, reason: blocker };
 
   const company = validateStep("company", companyData(stepData));
   if (!company.ok || !validateStep("hotel", hotelData(stepData)).ok) return { ok: false as const, reason: "company" as const };
   const legal = stepData["legal-n-boring"] ?? {};
-  const agreement = legal.hostAgreement!;
-  if (!isCurrentHostAgreement(agreement)) return { ok: false as const, reason: "agreement" as const };
-  return { ok: true as const, company: company.data, legal, agreement };
+  return { ok: true as const, company: company.data, legal, accepted: acceptances(legal) };
 }

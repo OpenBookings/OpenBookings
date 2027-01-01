@@ -26,7 +26,7 @@ import {
   type LegalNBoringData,
   type OnboardingStepData,
 } from "./_lib/step-data";
-import { hostAgreementUrl } from "@openbookings/authz/host-agreement";
+import { agreementsToAccept } from "@/lib/onboarding/agreements";
 import { recordSelfAcceptance } from "@/lib/onboarding/self-accept";
 import { clientIp } from "@/lib/client-ip";
 import { sendAgreementCopy } from "@/lib/mailing/host-agreement-copy";
@@ -122,7 +122,7 @@ export async function completeStep(step: ClientStep, data: unknown): Promise<Ste
     // Early, so a locked field doesn't cost a VIES call; writeCompanyStep
     // checks again under the row's lock.
     const stepData = await loadStepData();
-    const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>);
+    const locked = lockedChanges(stepData, validated.data as unknown as Record<string, unknown>, await agreementsToAccept(pool));
     if (Object.keys(locked).length > 0) return { ok: false, error: LOCKED_MESSAGE, fieldErrors: locked };
 
     // The VIES rule holds on the server too: the form checks on blur, but a
@@ -261,14 +261,16 @@ export async function loadStepData(): Promise<OnboardingStepData> {
 }
 
 export type SignHostAgreementResult =
-  | { ok: true; signedAt: string; alreadySigned: boolean }
-  | { ok: false; error: string };
+  /** `done`: no other version is left to accept. */
+  | { ok: true; signedAt: string; done: boolean }
+  /** `outdated`: the page shows another version than there is to accept. */
+  | { ok: false; error: string; outdated?: boolean };
 
 /**
- * Record that the host accepted the current Host Agreement themselves.
+ * Record that the host accepted the Host Agreement on the page themselves.
  *
  * The browser only confirms the host is authorised to sign
- * (`{ authorised: true }`). Who signs, in what role and for which company come
+ * and which version it shows (`{ authorised: true, docId }`). Who signs, in what role and for which company come
  * from the saved company step on the server; the email from the session; the
  * IP from the request. The record keeps the version and where its text was
  * published, and a copy is emailed to the host (from legal@, untracked).
@@ -278,10 +280,11 @@ export type SignHostAgreementResult =
  * record. Accepting a newer version later is a new record. An open request to
  * someone else to accept is withdrawn: the host signed instead.
  *
- * Refused when there is no text to link (a malformed HOST_AGREEMENT_URL):
+ * Refused when the page shows a version that isn't there to accept (any more),
+ * and when there is no text to link (a malformed HOST_AGREEMENT_URL):
  * accepting an agreement nobody can read is no agreement.
  */
-export async function signHostAgreement(input: { authorised: true }): Promise<SignHostAgreementResult> {
+export async function signHostAgreement(input: { authorised: true; docId: string }): Promise<SignHostAgreementResult> {
   const session = await getSession();
   if (input?.authorised !== true) {
     return { ok: false, error: "Confirm that you're authorised to sign for the company." };
@@ -294,9 +297,10 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
     email: session.user.email,
     ip,
     now: new Date(),
-    documentUrl: hostAgreementUrl(),
+    docId: String(input.docId),
   });
-  if (outcome.kind === "already-signed") return { ok: true, signedAt: outcome.signedAt, alreadySigned: true };
+  if (outcome.kind === "already-signed") return { ok: true, signedAt: outcome.signedAt, done: outcome.done };
+  if (outcome.kind === "outdated") return { ok: false, error: "There's a newer version. Read it before you accept.", outdated: true };
   if (outcome.kind === "unavailable") {
     return { ok: false, error: "The Host Agreement is not published yet, so it cannot be accepted." };
   }
@@ -313,7 +317,7 @@ export async function signHostAgreement(input: { authorised: true }): Promise<Si
     to: [session.user.email],
   });
 
-  return { ok: true, signedAt: record.signedAt, alreadySigned: false };
+  return { ok: true, signedAt: record.signedAt, done: outcome.done };
 }
 
 /** Emails to signers per host per day, requests and resends together. */

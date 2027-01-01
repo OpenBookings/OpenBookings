@@ -127,6 +127,8 @@ export interface LegalNBoringData {
   cocNumber?: string;
   /** Acceptance of the Host Agreement, with the version accepted (see host-agreement.ts). */
   hostAgreement?: LegalSignatureRecord;
+  /** Versions accepted before they took effect, by docId. */
+  upcomingAgreements?: Record<string, LegalSignatureRecord>;
   /**
    * Legacy: clicks on the unversioned "Partner Agreement" button, which showed
    * no text. Kept as history; they do not count as accepting the Host Agreement.

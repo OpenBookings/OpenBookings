@@ -1,8 +1,10 @@
-import { queryOne } from "@openbookings/db";
+import { getPool, queryOne } from "@openbookings/db";
 import { retrieveConnectAccount } from "@openbookings/stripe";
+import { agreementsToAccept } from "@/lib/onboarding/agreements";
 import { getOnboardingFacts, isFormerOwner } from "@/lib/onboarding-facts";
 import { summariseStripeAccount, type StripeAccountSummary } from "@/lib/stripe-readiness";
 import { WELCOME_PATH, stepPath, type OnboardingStep } from "../steps";
+import type { Agreements } from "./host-agreement";
 import { deriveProgress, firstOpenStep, stepReachable, type OnboardingProgress } from "./progress";
 import type { OnboardingStepData } from "./step-data";
 
@@ -12,6 +14,8 @@ export interface OnboardingRow {
   step_data: OnboardingStepData;
   /** An unexpired request to someone else to accept the Host Agreement. */
   signRequestOpen: boolean;
+  /** What there is to accept now. */
+  agreements: Agreements;
   /**
    * The Stripe account this wizard created is on a completed organisation.
    * Only rows of wizards finished before completion deleted the row (until
@@ -39,7 +43,7 @@ export interface OnboardingStatus {
 /** The user's wizard row and the facts around it. */
 export async function getOnboardingContext(userId: string): Promise<OnboardingContext> {
   const facts = await getOnboardingFacts(userId);
-  const [row, formerOwner] = await Promise.all([
+  const [row, agreements, formerOwner] = await Promise.all([
     facts.wizard
       ? queryOne<{ step_data: OnboardingStepData | null; sign_request_open: boolean }>(
           `SELECT ho.step_data,
@@ -51,6 +55,7 @@ export async function getOnboardingContext(userId: string): Promise<OnboardingCo
           [userId],
         )
       : null,
+    facts.wizard ? agreementsToAccept(getPool()) : null,
     // Only matters without a wizard row and without a completed organisation.
     facts.wizard || facts.hasCompletedOrg ? false : isFormerOwner(userId),
   ]);
@@ -61,6 +66,7 @@ export async function getOnboardingContext(userId: string): Promise<OnboardingCo
           stripe_account_id: facts.wizard.stripeAccountId,
           step_data: row?.step_data ?? {},
           signRequestOpen: row?.sign_request_open ?? false,
+          agreements: agreements!,
           wizardFinished: facts.wizard.finished,
         }
       : null,
@@ -75,6 +81,7 @@ export function rowProgress(row: OnboardingRow, detailsSubmitted?: boolean | nul
     stepData: row.step_data,
     completedSteps: row.completed_steps,
     signRequestOpen: row.signRequestOpen,
+    agreements: row.agreements,
     detailsSubmitted,
   });
 }

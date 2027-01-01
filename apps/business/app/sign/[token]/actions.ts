@@ -15,9 +15,9 @@ import { signRequestDeps } from "@/lib/onboarding/sign-request-deps";
  *
  * /sign is outside the proxy's matcher (proxy.ts), so no sign-in is asked.
  */
-export async function acceptAsSigner(token: string, input: { authorised: true }): Promise<AcceptSignRequestResult> {
+export async function acceptAsSigner(token: string, input: { authorised: true; docId: string }): Promise<AcceptSignRequestResult> {
   const ip = clientIp(await headers());
   // Tokens are unguessable; this only keeps one address from hammering the lookup.
   if (!checkRateLimit(`sign-accept:${ip}`, 20, 10 * 60 * 1000).allowed) return { ok: false, reason: "expired" };
-  return acceptSignRequest(signRequestDeps(), { token, authorised: input?.authorised, ip });
+  return acceptSignRequest(signRequestDeps(), { token, authorised: input?.authorised, docId: String(input?.docId), ip });
 }

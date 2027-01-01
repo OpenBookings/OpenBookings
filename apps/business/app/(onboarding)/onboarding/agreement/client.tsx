@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cancelSignature, requestSignature, resendSignature, signHostAgreement } from "../actions";
-import { AcceptedReceipt, AgreementColumns, InShort } from "../_components/agreement-parts";
+import { AcceptedReceipt, AgreementColumns, AgreementSummary } from "../_components/agreement-parts";
 import { FIELD_INPUT, FormField } from "../_components/form-field";
 import { StepHeading } from "@/components/onboarding/step-heading";
 import { OnboardingShell } from "../_components/shell";
@@ -23,6 +23,7 @@ import {
   type AgreementRequest,
   type AgreementState,
 } from "../_lib/agreement-view";
+import type { ShownAgreement } from "../_lib/agreement-text";
 import type { OnboardingProgress } from "../_lib/progress";
 import type { OnboardingStatus } from "../_lib/status";
 import { STEP_HEADINGS, stepPath } from "../steps";
@@ -42,16 +43,14 @@ const linkButton =
 
 export function AgreementStep({
   progress,
-  version,
-  inShort,
+  agreement,
   signer,
   accepted: serverAccepted,
   request: serverRequest,
   document,
 }: {
   progress: OnboardingProgress;
-  version: string;
-  inShort: readonly string[];
+  agreement: Omit<ShownAgreement, "document">;
   signer: { name: string; role: string; company: string };
   accepted: AgreementState["accepted"];
   request: AgreementState["request"];
@@ -78,13 +77,15 @@ export function AgreementStep({
   function accept() {
     setError(null);
     startTransition(async () => {
-      const outcome = await runAction(() => signHostAgreement({ authorised: true }));
+      const outcome = await runAction(() => signHostAgreement({ authorised: true, docId: agreement.docId }));
       const result = outcome.ok ? outcome.value : ({ ok: false, error: outcome.message } as const);
       if (!result.ok) {
         setError(result.error);
+        if ("outdated" in result && result.outdated) router.refresh();
         return;
       }
-      update({ accepted: { version, signedAt: result.signedAt, by: signer.name }, request: null });
+      // With another version to accept, the refresh brings it.
+      if (result.done) update({ accepted: { version: agreement.version, signedAt: result.signedAt, by: signer.name }, request: null });
       router.refresh();
     });
   }
@@ -107,7 +108,7 @@ export function AgreementStep({
     );
   } else {
     panel = (
-      <SignPanel name={signer.name} role={signer.role} company={signer.company} pending={pending} error={error} onAccept={accept}>
+      <SignPanel key={agreement.docId} name={signer.name} role={signer.role} company={signer.company} pending={pending} error={error} onAccept={accept}>
         <button type="button" className={`${linkButton} justify-self-center`} onClick={() => setAsking(true)}>
           Someone else signs
         </button>
@@ -134,12 +135,12 @@ export function AgreementStep({
         />
       }
     >
-      <StepHeading title={STEP_HEADINGS.agreement} subtitle={`Version ${version}`} />
+      <StepHeading title={STEP_HEADINGS.agreement} subtitle={`Version ${agreement.version}`} />
       <AgreementColumns
         document={document}
         side={
           <>
-            {inShort.length > 0 ? <InShort lines={inShort} /> : null}
+            <AgreementSummary agreement={agreement} />
             {panel}
           </>
         }

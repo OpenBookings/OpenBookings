@@ -22,7 +22,7 @@ const input = (userId: string) => ({
   email: `${userId}@example.test`,
   ip: "203.0.113.7",
   now: new Date("2026-12-12T09:00:00.000Z"),
-  documentUrl: "/legal/host-agreement/v/x",
+  docId: HOST_AGREEMENT_DOC_ID,
 });
 
 describeWithDb("recordSelfAcceptance against Postgres", () => {
@@ -89,7 +89,7 @@ describeWithDb("recordSelfAcceptance against Postgres", () => {
     const userId = await host({ company });
     const first = await recordSelfAcceptance(transaction, input(userId));
     const again = await recordSelfAcceptance(transaction, { ...input(userId), ip: "198.51.100.1", now: new Date("2026-12-13T09:00:00.000Z") });
-    expect(again).toEqual({ kind: "already-signed", signedAt: first.kind === "signed" ? first.record.signedAt : "" });
+    expect(again).toEqual({ kind: "already-signed", signedAt: first.kind === "signed" ? first.record.signedAt : "", done: true });
     expect((await acceptanceOf(userId)).signerIp).toBe("203.0.113.7");
   });
 
@@ -101,7 +101,14 @@ describeWithDb("recordSelfAcceptance against Postgres", () => {
 
   test("refuses when there is no agreement text to link", async () => {
     const userId = await host({ company });
-    expect(await recordSelfAcceptance(transaction, { ...input(userId), documentUrl: null })).toEqual({ kind: "unavailable" });
+    const configured = process.env.HOST_AGREEMENT_URL;
+    process.env.HOST_AGREEMENT_URL = "not a url";
+    try {
+      expect(await recordSelfAcceptance(transaction, input(userId))).toEqual({ kind: "unavailable" });
+    } finally {
+      if (configured === undefined) delete process.env.HOST_AGREEMENT_URL;
+      else process.env.HOST_AGREEMENT_URL = configured;
+    }
     expect(await acceptanceOf(userId)).toBeNull();
   });
 });

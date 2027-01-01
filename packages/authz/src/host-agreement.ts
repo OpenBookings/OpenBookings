@@ -36,7 +36,7 @@ export function hostAgreementVersionPath(version: string): string {
 }
 
 /**
- * Where the current version's text is read, or null when a host must not be
+ * Where a version's text is read (the current one unless `version` says so), or null when a host must not be
  * asked to accept it.
  *
  * By default that is this version's page on the business app, which every
@@ -47,9 +47,10 @@ export function hostAgreementVersionPath(version: string): string {
  */
 export function hostAgreementUrl(
   env: Readonly<Record<string, string | undefined>> = process.env,
+  version: string = HOST_AGREEMENT_VERSION,
 ): string | null {
   const configured = env.HOST_AGREEMENT_URL?.trim();
-  if (!configured) return hostAgreementVersionPath(HOST_AGREEMENT_VERSION);
+  if (!configured) return hostAgreementVersionPath(version);
   try {
     const url = new URL(configured);
     if (url.protocol === "https:" || url.protocol === "http:") return url.toString();
