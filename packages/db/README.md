@@ -87,6 +87,11 @@ than joining `reservations` / `booking_intent_rooms` as a guest.
 A table added by a later migration is not granted to any app role until that
 migration grants it: there are deliberately no default privileges.
 
+Published legal texts (`legal_releases`, `legal_versions`, `legal_texts`, 0088)
+and host acceptances (`org_consent`) are locked by triggers instead, for every
+role including the owner. Apps read the `legal_published_*` views, which leave
+drafts out; they have no rights on the tables.
+
 ## Migrations
 
 Migrations in `drizzle/` are **applied by hand** (psql or the Neon SQL editor).

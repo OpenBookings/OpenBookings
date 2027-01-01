@@ -26,6 +26,31 @@ describeWithDb("property readiness against Postgres", () => {
   let propertyId: string;
   let orgId: string;
 
+  /** The property's organisation, with everything in place. An acceptance cannot be deleted, so a test without one starts without it. */
+  async function seedOrg(ratesConfirmed: boolean): Promise<void> {
+    orgId = `org-${crypto.randomUUID()}`;
+    await db.query(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'Org', $1, NOW())`, [orgId]);
+    await db.query(`UPDATE properties SET organization_id = $2 WHERE id = $1`, [propertyId, orgId]);
+    await db.query(`INSERT INTO org_profile (organization_id, legal_entity_name) VALUES ($1, 'Hotel BV')`, [orgId]);
+    await db.query(`UPDATE properties SET stripe_account_id = $2 WHERE id = $1`, [propertyId, `acct_${crypto.randomUUID().slice(0, 8)}`]);
+    if (ratesConfirmed) {
+      await db.query(
+        `INSERT INTO org_consent (organization_id, doc_id, signed_by_user_id, signer_full_name, signed_at)
+         VALUES ($1, $2, 'u', 'Owner', NOW())`,
+        [orgId, RATES_TAX_INCLUSIVE_DOC_ID],
+      );
+    }
+    await upsertBillingProfile(db, orgId, {
+      legalName: "Hotel BV",
+      addressLine1: "1 Street",
+      postalCode: "1011AA",
+      city: "Amsterdam",
+      countryCode: "NL",
+      vatId: "NL123456789B01",
+      billingEmail: "billing@hotel.test",
+    });
+  }
+
   beforeAll(async () => {
     db = new Client({ connectionString });
     await db.connect();
@@ -37,28 +62,10 @@ describeWithDb("property readiness against Postgres", () => {
     await db.query("BEGIN");
     await applyPendingMigrations(db);
     ({ propertyId } = await seedProperty(db));
-    orgId = `org-${crypto.randomUUID()}`;
-    await db.query(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'Org', $1, NOW())`, [orgId]);
-    await db.query(`UPDATE properties SET organization_id = $2 WHERE id = $1`, [propertyId, orgId]);
-    await db.query(`INSERT INTO org_profile (organization_id, legal_entity_name) VALUES ($1, 'Hotel BV')`, [orgId]);
-    await db.query(`UPDATE properties SET stripe_account_id = $2 WHERE id = $1`, [propertyId, `acct_${crypto.randomUUID().slice(0, 8)}`]);
-    await db.query(
-      `INSERT INTO org_consent (organization_id, doc_id, signed_by_user_id, signer_full_name, signed_at)
-       VALUES ($1, $2, 'u', 'Owner', NOW())`,
-      [orgId, RATES_TAX_INCLUSIVE_DOC_ID],
-    );
     await db.query(`INSERT INTO property_content (property_id, legal_company_name, vat_number) VALUES ($1, 'Hotel BV', 'NL123456789B01')`, [
       propertyId,
     ]);
-    await upsertBillingProfile(db, orgId, {
-      legalName: "Hotel BV",
-      addressLine1: "1 Street",
-      postalCode: "1011AA",
-      city: "Amsterdam",
-      countryCode: "NL",
-      vatId: "NL123456789B01",
-      billingEmail: "billing@hotel.test",
-    });
+    await seedOrg(true);
   });
   afterEach(async () => {
     await db.query("ROLLBACK");
@@ -114,7 +121,7 @@ describeWithDb("property readiness against Postgres", () => {
   });
 
   test("unconfirmed rates alone make it not ready", async () => {
-    await db.query(`DELETE FROM org_consent WHERE organization_id = $1`, [orgId]);
+    await seedOrg(false);
     expect(await propertyReadiness(db, propertyId)).toEqual({ ready: false, missing: ["rates_confirmed"] });
   });
 
@@ -177,7 +184,7 @@ describeWithDb("property readiness against Postgres", () => {
   });
 
   test("items come back in a fixed order", async () => {
-    await db.query(`DELETE FROM org_consent WHERE organization_id = $1`, [orgId]);
+    await seedOrg(false);
     await db.query(`UPDATE properties SET stripe_account_id = NULL WHERE id = $1`, [propertyId]);
     await db.query(`DELETE FROM billing_profiles WHERE organization_id = $1`, [orgId]);
     expect((await propertyReadiness(db, propertyId)).missing).toEqual(["stripe_account", "rates_confirmed", "billing_profile"]);

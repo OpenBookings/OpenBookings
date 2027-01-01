@@ -25,6 +25,8 @@ describeBackfill("0069 copies the agreement's URL from the audit log onto the ac
   beforeEach(async () => {
     await db.query("BEGIN");
     await applyPendingMigrationsBefore(db, MIGRATION);
+    // On a database that already has 0088, acceptances can no longer change.
+    await db.query("DROP TRIGGER IF EXISTS org_consent_append_only ON org_consent");
   });
   afterEach(async () => {
     await db.query("ROLLBACK");
