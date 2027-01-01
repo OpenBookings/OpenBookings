@@ -1,13 +1,24 @@
 import type { Queryable } from "@openbookings/db";
 import Link from "next/link";
 import { compareTexts, parseRange, type Piece, type SectionChange } from "../compare";
-import { legalTexts, listVersions } from "../read";
+import { legalTexts, listVersions, versionBefore } from "../read";
 import type { LegalDocument as Document, LegalLocale, LegalText, ListedVersion } from "../types";
+import { DraftNotice } from "./LegalDocument";
 import { LegalFrame } from "./LegalFrame";
 import type { LegalSite } from "./LegalVersionPage";
-import { effectiveMoment, LEGAL_STRINGS } from "./strings";
+import { effectiveMoment, LEGAL_LOCALE_TAGS, LEGAL_STRINGS } from "./strings";
 
-export type LegalComparison = { from: ListedVersion; to: ListedVersion; locale: LegalLocale; title: string; changes: SectionChange[] };
+export type LegalComparison = {
+  from: ListedVersion;
+  to: ListedVersion;
+  locale: LegalLocale;
+  title: string;
+  changes: SectionChange[];
+  /** Draft when either text is. */
+  translationStatus: LegalText["translationStatus"];
+  /** What `to` says changed, when `from` is the version it replaced. */
+  summary: string | null;
+};
 
 /** Two exact versions, in the language asked for when both have it. Null when the range or a version doesn't exist. */
 export async function loadLegalComparison(db: Queryable, document: Document, locale: LegalLocale, range: string): Promise<LegalComparison | null> {
@@ -20,12 +31,20 @@ export async function loadLegalComparison(db: Queryable, document: Document, loc
   const [before, after] = await Promise.all([legalTexts(db, document, from.version), legalTexts(db, document, to.version)]);
   const shared = [before, after].every((texts) => texts.some((t) => t.locale === locale));
   const pick = (texts: LegalText[]) => texts.find((t) => (shared ? t.locale === locale : t.isAuthoritative))!;
-  const text = pick(after);
-  return { from, to, locale: text.locale, title: text.title, changes: compareTexts(pick(before).markdown, text.markdown) };
+  const [old, text] = [pick(before), pick(after)];
+  return {
+    from,
+    to,
+    locale: text.locale,
+    title: text.title,
+    changes: compareTexts(old.markdown, text.markdown),
+    translationStatus: old.translationStatus === "draft" ? "draft" : text.translationStatus,
+    summary: versionBefore(versions, to.version)?.version === from.version ? to.summary : null,
+  };
 }
 
 export function LegalComparePage({ comparison, site }: { comparison: LegalComparison; site: LegalSite }) {
-  const { from, to, locale, title, changes } = comparison;
+  const { from, to, locale, title, changes, translationStatus, summary } = comparison;
   const t = LEGAL_STRINGS[locale];
   const base = site.base(locale);
   const different = changes.some((c) => c.change !== "same" || c.renumberedFrom !== null);
@@ -46,7 +65,12 @@ export function LegalComparePage({ comparison, site }: { comparison: LegalCompar
           </li>
         ))}
       </ul>
-      {to.summary && <p className="mb-10 rounded-2xl border border-white/10 bg-white/4 p-5 text-white/70">{to.summary}</p>}
+      {translationStatus === "draft" && <DraftNotice locale={locale} authoritativeHref={`${site.base("en")}/compare/${from.version}...${to.version}`} />}
+      {summary && (
+        <p lang={LEGAL_LOCALE_TAGS.en} className="mb-10 rounded-2xl border border-white/10 bg-white/4 p-5 text-white/70">
+          {summary}
+        </p>
+      )}
       {different ? (
         <div className="space-y-6">
           {changes.map((change) => (
@@ -66,7 +90,7 @@ function Change({ change, locale }: { change: SectionChange; locale: LegalLocale
   const title = change.title || t.introduction;
   const label = change.change === "added" ? t.added : change.change === "removed" ? t.removed : null;
   const renumbered = change.renumberedFrom !== null && (
-    <span className="ml-3 text-sm font-normal text-white/50">
+    <span className="text-sm text-white/50">
       {t.renumbered} ({change.renumberedFrom} → {change.number ?? "–"})
     </span>
   );
@@ -77,22 +101,24 @@ function Change({ change, locale }: { change: SectionChange; locale: LegalLocale
         <summary className="cursor-pointer">
           {number}
           {title}
-          {renumbered}
+          {renumbered && <>&ensp;{renumbered}</>}
         </summary>
         <Pieces pieces={change.pieces} locale={locale} />
       </details>
     );
   }
   return (
-    <section id={change.id} className="scroll-mt-28 rounded-xl border border-white/15 bg-white/3 px-5 py-4">
-      <h2 className="text-xl font-semibold tracking-tight text-white">
-        {number}
-        {change.titleFrom !== null && <Mark kind="removed" text={change.titleFrom} locale={locale} />}
-        {change.titleFrom !== null && " "}
-        {change.titleFrom !== null ? <Mark kind="added" text={title} locale={locale} /> : title}
-        {label && <span className="ml-3 text-sm font-normal text-white/50">{label}</span>}
+    <section id={change.id} data-toc={`${number ?? ""}${title}`} className="scroll-mt-28 rounded-xl border border-white/15 bg-white/3 px-5 py-4">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="text-xl font-semibold tracking-tight text-white">
+          {number}
+          {change.titleFrom !== null && <Mark kind="removed" text={change.titleFrom} locale={locale} />}
+          {change.titleFrom !== null && " "}
+          {change.titleFrom !== null ? <Mark kind="added" text={title} locale={locale} /> : title}
+        </h2>
+        {label && <span className="text-sm text-white/50">{label}</span>}
         {renumbered}
-      </h2>
+      </div>
       <Pieces pieces={change.pieces} locale={locale} />
     </section>
   );

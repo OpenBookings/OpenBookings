@@ -1,4 +1,5 @@
 import type { Queryable } from "@openbookings/db";
+import { isVersionName } from "./compare";
 import { byVersion, legalTexts, listVersions } from "./read";
 import { NoLegalVersionError, type LegalDocument, type LegalLocale, type ListedVersion } from "./types";
 
@@ -16,6 +17,7 @@ export async function legalFile(
   db: Queryable,
   { document, locale, version, format, visibility }: { document: LegalDocument; locale: LegalLocale; version: string; format: string; visibility: "public" | "private" },
 ): Promise<Response> {
+  if (!isVersionName(version)) return noLegalFile();
   const headers = { "Cache-Control": `${visibility}, max-age=31536000, immutable`, "X-Robots-Tag": "noindex" };
   try {
     if (format === "json") {

@@ -85,7 +85,7 @@ describeWithDb("history, compare and plain text on the guest site", () => {
   });
 
   test("what doesn't exist is a 404 that nobody keeps", async () => {
-    const missing = [await get("t9", "md"), await get("t9", "json"), await get("t2", "xml"), await get("t1", "md", { locale: "nl", doc: "terms" }), await get("t1", "md", { locale: "en", doc: "privacy" })];
+    const missing = [await get("t9", "md"), await get("a\0b", "md"), await get("t9", "json"), await get("t2", "xml"), await get("t1", "md", { locale: "nl", doc: "terms" }), await get("t1", "md", { locale: "en", doc: "privacy" })];
     for (const response of missing) {
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toBe("no-store");

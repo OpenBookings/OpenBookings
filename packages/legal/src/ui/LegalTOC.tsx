@@ -11,6 +11,7 @@ type Entry = { id: string; label: string };
  * because that list would otherwise have to be duplicated and kept in sync for
  * every language. Each `<Section>` renders `<section id>` containing an `<h2>`,
  * so the headings are discoverable without the document declaring them twice.
+ * A comparison gives `data-toc`, because its heading can hold the old title too.
  *
  * The read is deferred to an animation frame: it waits until layout has settled
  * before measuring, and it keeps the state update out of the effect body so
@@ -36,7 +37,7 @@ export function LegalTOC({ heading, navLabel }: { heading: string; navLabel: str
       setEntries(
         sections.map((el) => ({
           id: el.id,
-          label: el.querySelector("h2")?.textContent?.trim() ?? el.id,
+          label: el.dataset.toc ?? el.querySelector("h2")?.textContent?.trim() ?? el.id,
         }))
       );
 

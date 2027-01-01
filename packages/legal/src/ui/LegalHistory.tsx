@@ -1,23 +1,22 @@
 import type { Queryable } from "@openbookings/db";
 import Link from "next/link";
-import { legalTexts, listVersions } from "../read";
+import { legalTexts, listVersions, versionBefore } from "../read";
 import type { LegalDocument as Document, LegalLocale, ListedVersion } from "../types";
 import { LegalFrame } from "./LegalFrame";
 import { LegalEmpty, type LegalSite } from "./LegalVersionPage";
-import { effectiveMoment, LEGAL_STRINGS } from "./strings";
+import { effectiveMoment, LEGAL_LOCALE_TAGS, LEGAL_STRINGS } from "./strings";
 
 /** Every published version of a document, newest first. */
-export async function LegalHistoryPage({ db, document, locale, site }: { db: Queryable; document: Document; locale: LegalLocale; site: LegalSite }) {
+export async function LegalHistoryPage({ db, document, locale: asked, site }: { db: Queryable; document: Document; locale: LegalLocale; site: LegalSite }) {
   const versions = await listVersions(db, document);
   const newest = versions.find((v) => v.status === "in_force") ?? versions[0];
-  if (!newest) return <LegalEmpty locale={locale} backHref={site.backHref} />;
+  if (!newest) return <LegalEmpty locale={asked} backHref={site.backHref} />;
 
   const texts = await legalTexts(db, document, newest.version);
-  const text = texts.find((t) => t.locale === locale) ?? texts[0]!;
+  const text = texts.find((t) => t.locale === asked) ?? texts[0]!;
+  const locale = text.locale;
   const t = LEGAL_STRINGS[locale];
   const base = site.base(locale);
-  /** What a version replaced: the one before it that took effect. */
-  const before = (i: number) => versions.slice(i + 1).find((v) => v.status !== "withdrawn");
 
   return (
     <LegalFrame
@@ -30,8 +29,8 @@ export async function LegalHistoryPage({ db, document, locale, site }: { db: Que
         <Link href={base}>{text.title}</Link>
       </h1>
       <ol className="divide-y divide-white/8">
-        {versions.map((version, i) => (
-          <HistoryRow key={version.version} version={version} previous={before(i)} base={base} locale={locale} />
+        {versions.map((version) => (
+          <HistoryRow key={version.version} version={version} previous={versionBefore(versions, version.version)} base={base} locale={locale} />
         ))}
       </ol>
     </LegalFrame>
@@ -61,7 +60,7 @@ function HistoryRow({ version, previous, base, locale }: { version: ListedVersio
           </>
         )}
       </p>
-      {version.summary && <p className="mt-2 text-white/70">{version.summary}</p>}
+      {version.summary && <p lang={LEGAL_LOCALE_TAGS.en} className="mt-2 text-white/70">{version.summary}</p>}
     </li>
   );
 }

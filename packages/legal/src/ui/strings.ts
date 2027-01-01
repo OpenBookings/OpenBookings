@@ -79,6 +79,8 @@ export type LegalStrings = {
   /** `{date}` is the moment from `effectiveMoment`. */
   upcoming: { title: string; text: string };
   withdrawn: { title: string; text: string };
+  /** On an upcoming or withdrawn version. */
+  readInForce: string;
   /** On the current text, while another version is announced. */
   next: { title: string; read: string; compare: string };
   /** A new install, before the first text is published. */
@@ -123,6 +125,7 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     history: "All versions",
     upcoming: { title: "Not in force yet", text: "Takes effect on {date}." },
     withdrawn: { title: "Withdrawn", text: "This version never took effect." },
+    readInForce: "Read the version in force",
     next: { title: "New version from {date}", read: "Read it", compare: "See what changes" },
     noText: "No text has been published yet.",
     whatChanged: "What changed",
@@ -162,6 +165,7 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     history: "Alle versies",
     upcoming: { title: "Nog niet van kracht", text: "Gaat in op {date}." },
     withdrawn: { title: "Ingetrokken", text: "Deze versie is nooit ingegaan." },
+    readInForce: "Lees de geldende versie",
     next: { title: "Nieuwe versie vanaf {date}", read: "Lees de nieuwe versie", compare: "Bekijk wat er verandert" },
     noText: "Er is nog geen tekst gepubliceerd.",
     whatChanged: "Wat er is veranderd",
@@ -201,6 +205,7 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     history: "Toutes les versions",
     upcoming: { title: "Pas encore en vigueur", text: "Entre en vigueur le {date}." },
     withdrawn: { title: "Retirée", text: "Cette version n'est jamais entrée en vigueur." },
+    readInForce: "Lire la version en vigueur",
     next: { title: "Nouvelle version à partir du {date}", read: "Lire la nouvelle version", compare: "Voir les changements" },
     noText: "Aucun texte n'a encore été publié.",
     whatChanged: "Ce qui a changé",

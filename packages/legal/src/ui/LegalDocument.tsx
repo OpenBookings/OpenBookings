@@ -64,10 +64,11 @@ export function LegalDocument({
           {title}
         </h1>
         <p className="text-sm text-white/40">
-          {"effectiveAt" in dates ? (
+          {status === "withdrawn" ? null : "effectiveAt" in dates ? (
             <>
               {t.effective}{" "}
               <time dateTime={dates.effectiveAt.toISOString()}>{effectiveMoment(dates.effectiveAt, locale)}</time>
+              &ensp;·&ensp;
             </>
           ) : (
             <>
@@ -75,9 +76,10 @@ export function LegalDocument({
               <time dateTime={dates.lastUpdated}>{formatDate(dates.lastUpdated, locale)}</time>
               &ensp;·&ensp;{t.effective}{" "}
               <time dateTime={dates.effectiveFrom}>{formatDate(dates.effectiveFrom, locale)}</time>
+              &ensp;·&ensp;
             </>
           )}
-          &ensp;·&ensp;{t.version} <code className="text-white/50">{version}</code>
+          {t.version} <code className="text-white/50">{version}</code>
           {historyHref && (
             <>
               &ensp;·&ensp;
@@ -89,22 +91,7 @@ export function LegalDocument({
         </p>
       </header>
 
-      {translationStatus === "draft" && authoritativeHref && (
-        <div className="mb-10 rounded-2xl border border-amber-400/25 bg-amber-400/5 p-5">
-          <p className="mb-1 font-medium text-amber-200/90">{t.draft.title}</p>
-          <p className="text-sm text-amber-100/60">
-            {t.draft.before}
-            <Link
-              href={authoritativeHref}
-              hrefLang={LEGAL_LOCALE_TAGS.en}
-              className="underline underline-offset-2"
-            >
-              {t.draft.authoritative}
-            </Link>
-            {t.draft.after}
-          </p>
-        </div>
-      )}
+      {translationStatus === "draft" && authoritativeHref && <DraftNotice locale={locale} authoritativeHref={authoritativeHref} />}
 
       {status === "replaced" && (
         <Notice title={t.superseded.title}>
@@ -116,9 +103,15 @@ export function LegalDocument({
         </Notice>
       )}
       {status === "upcoming" && "effectiveAt" in dates && (
-        <Notice title={t.upcoming.title}>{t.upcoming.text.replace("{date}", effectiveMoment(dates.effectiveAt, locale))}</Notice>
+        <Notice title={t.upcoming.title}>
+          {t.upcoming.text.replace("{date}", effectiveMoment(dates.effectiveAt, locale))} <NoticeLink href={currentHref}>{t.readInForce}</NoticeLink>
+        </Notice>
       )}
-      {status === "withdrawn" && <Notice title={t.withdrawn.title}>{t.withdrawn.text}</Notice>}
+      {status === "withdrawn" && (
+        <Notice title={t.withdrawn.title}>
+          {t.withdrawn.text} <NoticeLink href={currentHref}>{t.readInForce}</NoticeLink>
+        </Notice>
+      )}
       {upcoming && (
         <Notice title={t.next.title.replace("{date}", effectiveMoment(upcoming.effectiveAt, locale))}>
           <NoticeLink href={upcoming.href}>{t.next.read}</NoticeLink>
@@ -131,6 +124,23 @@ export function LegalDocument({
 
       <div className="space-y-14">{children}</div>
     </LegalFrame>
+  );
+}
+
+/** On anything that shows an unreviewed translation. */
+export function DraftNotice({ locale, authoritativeHref }: { locale: LegalLocale; authoritativeHref: string }) {
+  const t = LEGAL_STRINGS[locale].draft;
+  return (
+    <div className="mb-10 rounded-2xl border border-amber-400/25 bg-amber-400/5 p-5">
+      <p className="mb-1 font-medium text-amber-200/90">{t.title}</p>
+      <p className="text-sm text-amber-100/60">
+        {t.before}
+        <Link href={authoritativeHref} hrefLang={LEGAL_LOCALE_TAGS.en} className="underline underline-offset-2">
+          {t.authoritative}
+        </Link>
+        {t.after}
+      </p>
+    </div>
   );
 }
 

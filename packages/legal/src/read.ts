@@ -58,6 +58,11 @@ export async function listVersions(db: Queryable, document: LegalDocument, at?: 
   return rows as ListedVersion[];
 }
 
+/** What a version replaced, or will replace: the one before it that took effect. `versions` as `listVersions` gives them. */
+export function versionBefore(versions: readonly ListedVersion[], version: string): ListedVersion | undefined {
+  return versions.slice(versions.findIndex((v) => v.version === version) + 1).find((v) => v.status !== "withdrawn");
+}
+
 /** The texts of an exact version, the authoritative one first. */
 export async function legalTexts(db: Queryable, document: LegalDocument, version: string): Promise<LegalText[]> {
   const { rows } = await db.query(

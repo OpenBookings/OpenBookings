@@ -43,7 +43,7 @@ describeWithDb("a legal page from the database", () => {
     expect(loaded).toMatchObject({ text: { locale: "en" } });
   });
 
-  test("an old version stays on its own address in every language, and links to the current one", async () => {
+  test("an old version says so, and links to the current one", async () => {
     const html = await page("en", "t1");
     expect(html).toContain("Text of t1");
     expect(html).toContain("Superseded version");

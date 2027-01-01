@@ -69,6 +69,9 @@ export function compareTexts(from: string, to: string): SectionChange[] {
 const VERSION = "[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*";
 const RANGE = new RegExp(`^(${VERSION})\\.{3}(${VERSION})$`);
 
+/** A name a version can have. Anything else in an address never reaches the database. */
+export const isVersionName = (name: string) => new RegExp(`^${VERSION}$`).test(name);
+
 /** "1.11...1.12" as its two versions, or null. */
 export function parseRange(range: string): [from: string, to: string] | null {
   const match = range.match(RANGE);
