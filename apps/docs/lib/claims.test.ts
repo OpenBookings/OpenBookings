@@ -55,7 +55,15 @@ import {
 } from "@openbookings/stripe/commission-rate";
 import { STRIPE_STANDARD_EEA_LABEL, stripeStandardFeeCents } from "@openbookings/stripe/stripe-pricing";
 import { applicationFeeCents, commissionRefundDue } from "@openbookings/stripe/fees";
-import { MIN_HOTEL_ROOMS, MIN_LISTING_PHOTOS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
+import {
+  MAX_FEATURED_AMENITIES,
+  MAX_PHOTO_MB,
+  MIN_HOTEL_ROOMS,
+  MIN_LISTING_PHOTOS,
+  MIN_ROOM_PHOTOS,
+  ROOM_DESCRIPTION_LENGTH,
+  SIGN_REQUEST_TTL_DAYS,
+} from "@openbookings/authz/host-onboarding";
 
 const ROOT = join(import.meta.dir, "../content/docs");
 const RELEASE_NOTE_FILE = process.env.RELEASE_NOTE_FILE;
@@ -495,6 +503,16 @@ describe("host onboarding and going live", () => {
     expect(page("business/rooms-and-property/your-property-details.mdx")).toContain(
       `Your hotel needs at least ${MIN_LISTING_PHOTOS} photos before it can go live: the **Hero image** behind your property name, and at least ${MIN_LISTING_PHOTOS - 1} photos in the **Gallery**`,
     );
+  });
+
+  test("the room pages state what a room type needs and how large a photo can be", () => {
+    const rooms = page("business/rooms-and-property/room-types-and-rooms.mdx");
+    expect(rooms).toContain(`a description of ${ROOM_DESCRIPTION_LENGTH.min} to ${ROOM_DESCRIPTION_LENGTH.max} characters`);
+    expect(rooms).toContain(`**Photos**: at least ${MIN_ROOM_PHOTOS}, each with alt text`);
+    expect(rooms).toContain(`Star up to ${MAX_FEATURED_AMENITIES} to show them on the room card`);
+    const photos = page("business/rooms-and-property/photos.mdx");
+    expect(photos).toContain(`A room type needs at least ${MIN_ROOM_PHOTOS} photos`);
+    expect(photos).toContain(`up to ${MAX_PHOTO_MB} MB each`);
   });
 
   test("no page names another room minimum", () => {

@@ -22,5 +22,15 @@ export const SIGN_REQUEST_TTL_DAYS = 14;
  */
 export const MIN_LISTING_PHOTOS = 5;
 
+/** What a room type needs before it can be published, as the room editor applies it. */
+export const MIN_ROOM_PHOTOS = 3;
+export const ROOM_DESCRIPTION_LENGTH = { min: 40, max: 400 } as const;
+
+/** Amenities a host can star to show on the room card. */
+export const MAX_FEATURED_AMENITIES = 6;
+
+/** The largest photo a host can upload. */
+export const MAX_PHOTO_MB = 10;
+
 /** Where onboarding's "Privacy" link goes: the public Privacy notice for hosts. */
 export { HOST_PRIVACY_PATH } from "./host-privacy";

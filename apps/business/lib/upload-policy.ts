@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { MAX_PHOTO_MB } from "@openbookings/authz/host-onboarding";
 
 /**
  * Rules for host image uploads (R2), shared by /api/upload/presign and
@@ -6,7 +7,7 @@ import { createHash } from "node:crypto";
  */
 
 /** Matches the 10 MB the upload widgets already advertise (image-manager). */
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = MAX_PHOTO_MB * 1024 * 1024;
 
 const EXT_BY_TYPE: Record<string, string> = {
   "image/jpeg": "jpg",
