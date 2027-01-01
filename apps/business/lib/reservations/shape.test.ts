@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { UNKNOWN_RULES_LINE } from "@openbookings/pricing";
 import { displayStatus, toGuestContact, toHostReservation, type HostReservationRow } from "./shape";
 
 const room = (id: string, extra: Partial<HostReservationRow["rooms"][number]> = {}): HostReservationRow["rooms"][number] => ({
@@ -62,6 +63,18 @@ describe("toHostReservation", () => {
     expect(r.actions).toEqual(["cancel", "goodwill_refund"]);
     expect(r.rooms[0]).toMatchObject({ reservationId: "r1", tierLabel: "Flex", paidCents: 20650, cancelledAt: null });
     expect(r.rooms[0].policyLines[0]).toBe("Free cancellation until Sun 9 Nov 2031, 15:00.");
+  });
+
+  test("rules this release doesn't know: the rooms show, without actions and without a rule", () => {
+    const unknown = { policy_version: "annex-b-2099-rev9" };
+    const r = toHostReservation(row({ rooms: [room("r1", unknown), room("r2", unknown)] }), NOW);
+    expect(r.rooms.map((x) => x.paidCents)).toEqual([20650, 20650]);
+    expect(r.rooms[0].policyLines).toEqual([UNKNOWN_RULES_LINE]);
+    expect(r.noShowLine).toBe(UNKNOWN_RULES_LINE);
+    expect(r.actions).toEqual([]);
+    expect(r.timeline.steps.map((s) => s.label)).toEqual(["Booked", "Today", "Check-in", "Check-out"]);
+    expect(r.timeline.steps.at(-1)?.detail).toBe(UNKNOWN_RULES_LINE);
+    expect(r.timeline.headline.sentence).toBe("Check-in from Mon 10 Nov, 15:00.");
   });
 
   test("the no-show and policy lines follow the rules each room was booked under", () => {

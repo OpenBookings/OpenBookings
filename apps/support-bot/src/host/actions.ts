@@ -1,4 +1,4 @@
-import { allowedActions, checkInClosesAt, hostNoShowDeadline, type BookingAction, type BookingStatus } from "@openbookings/pricing";
+import { allowedActions, checkInClosesAt, hostNoShowDeadline, knowsPolicyVersion, type BookingAction, type BookingStatus } from "@openbookings/pricing";
 import type { HostBooking } from "./queries";
 
 /**
@@ -20,6 +20,7 @@ export const HOST_BUTTONS: Record<BookingAction | "retry_refund", { button: stri
 export function hostActions(b: HostBooking, now: Date): BookingAction[] {
   // Without its policy snapshot (still pending) a booking has no actions.
   if (b.rooms.length === 0 || b.rooms.some((r) => !r.check_in_at)) return [];
+  if (b.rooms.some((r) => r.policy_version !== undefined && !knowsPolicyVersion(r.policy_version))) return [];
   return allowedActions({
     status: b.status as BookingStatus,
     checkInAt: new Date(b.rooms[0]!.check_in_at!),

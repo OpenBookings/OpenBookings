@@ -12,15 +12,13 @@ import {
   checkNonRefundable,
   comparableRefundableCents,
   recommendedNonRefundableMaxCents,
-  POLICY_VERSION,
-  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
   earlyDepartureRange,
-  isLegacyPolicy,
   snapshotTier,
   type CancellationTier,
   type NightValue,
   type PolicySnapshot,
 } from "./cancellation";
+import { LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS, POLICY_VERSION } from "./policy-rules";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -165,15 +163,6 @@ const legacy = (tier: CancellationTier): PolicySnapshot => ({ ...snapshot(tier),
 /** Nights in a town that also taxes nights paid for but not stayed (Berlin): all of their tax. */
 const taxedUnstayed = (nights: NightValue[]): NightValue[] =>
   nights.map((n) => ({ ...n, unstayedTaxCents: n.touristTaxCents }));
-
-describe("isLegacyPolicy", () => {
-  test("rev. 2 and rev. 3 bookings, and ones without a version, keep the old rules", () => {
-    expect(isLegacyPolicy(REV3)).toBe(true);
-    expect(isLegacyPolicy("annex-b-2026-10-30-rev2")).toBe(true);
-    expect(isLegacyPolicy("")).toBe(true);
-    expect(isLegacyPolicy(POLICY_VERSION)).toBe(false);
-  });
-});
 
 describe("calculateRefund — no-shows", () => {
   for (const tier of ["flex", "standard", "non_refundable"] as const) {

@@ -53,8 +53,8 @@ export type ChatwootCall =
   | { kind: "handoff"; conversationId: number; content: string }
   | { kind: "card"; conversationId: number; content: string };
 
-/** The two fields a test actually varies; the rest of the row is filled in. */
-export type FakeReservation = { bookingId: string; guestEmail: string | null };
+/** The fields a test actually varies; the rest of the row is filled in. */
+export type FakeReservation = { bookingId: string; guestEmail: string | null; termsVersion?: string };
 
 /** In-memory stand-in for the processed_events table. */
 export const processedEvents = new Map<string, { repliedAt: boolean }>();
@@ -193,6 +193,8 @@ function reservationRow(fake: FakeReservation): SupportReservation {
     cancellation_reason: null,
     cancelled_at: null,
     created_at: "2026-08-01T00:00:00.000Z",
+    terms_version: fake.termsVersion ?? null,
+    host_agreement_version: null,
     guest_email: fake.guestEmail,
     property_name: "Test Villa",
     property_city: "Amsterdam",

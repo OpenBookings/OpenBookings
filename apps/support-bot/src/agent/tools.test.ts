@@ -52,6 +52,28 @@ describe("guestToolSchemas", () => {
   });
 });
 
+describe("search_help about one booking", () => {
+  const search = (booking_reference: string | undefined, ctx = GUEST) => executeTool("search_help", { query: "problem with your stay refund", booking_reference }, ctx);
+
+  it("says nothing about another guest's booking that it wouldn't say about an unknown one", async () => {
+    const other = await search(OTHER_REF);
+    expect(other).toEqual(await search("33333333-3333-3333-3333-333333333333"));
+    expect(JSON.stringify(other)).not.toContain("passages");
+    expect(JSON.stringify(other)).toContain("search again without booking_reference");
+    expect(JSON.stringify(await search(OWN_REF, ANONYMOUS))).not.toContain("passages");
+    expect(JSON.stringify(await search(OWN_OB, UNVERIFIED))).not.toContain("passages");
+  });
+
+  it("searches the Terms the guest's own booking was made under", async () => {
+    reservations.set(OWN_REF, { bookingId: OWN_REF, guestEmail: "guest@example.com", termsVersion: "2026-12-12" });
+    const own = (await search(OWN_REF)) as { result: { passages: { source: string; version: string; in_force_for?: string[] }[] } };
+    const terms = own.result.passages.filter((p) => p.source === "Terms of Service");
+    expect(terms.length).toBeGreaterThan(0);
+    for (const p of terms) expect(p).toMatchObject({ version: "2026-12-12", in_force_for: [OWN_OB] });
+    expect(JSON.stringify(await search(undefined))).not.toContain("in_force_for");
+  });
+});
+
 describe("amounts", () => {
   // Written in euros by code, so the model copies a figure instead of
   // converting cents (it once wrote €250.16 for 250160). Never a whole-euro

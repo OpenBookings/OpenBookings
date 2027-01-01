@@ -1,12 +1,12 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import { HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
 import { parseMdx, plainText, splitLong } from "./mdx";
-import { searchHelp } from "./index";
+import { knowledgeFor, legalVersionsOf, searchHelp, searchHelpForBooking } from "./index";
 import { KnowledgeIndex } from "./search";
-import { currentLegalVersion, KNOWLEDGE_PATHS, loadKnowledge, REPO_ROOT } from "./sources";
+import { currentLegalVersion, KNOWLEDGE_PATHS, loadKnowledge, REPO_ROOT, versionOn } from "./sources";
 
 const URLS = { docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" };
 // The real files: these tests break when a source moves, which is the point.
@@ -85,6 +85,124 @@ describe("sources", () => {
       expect(c.text).not.toMatch(/<\/?[A-Z][A-Za-z]*[\s>]|^export const|\]\(/m);
       expect(c.text.length).toBeLessThanOrEqual(1500);
     }
+  });
+});
+
+describe("the texts a booking was made under", () => {
+  const { terms: termsRegistry, hostAgreement: agreementRegistry } = knowledge.registries;
+  const booking = (terms_version: string | null, host_agreement_version: string | null) => ({
+    booking_id: "9bf6209d-0000-4000-8000-000000000000",
+    terms_version,
+    host_agreement_version,
+    confirmed_at: "2026-12-14T09:00:00Z",
+    created_at: "2026-12-14T09:00:00Z",
+  });
+
+  it("finds the version in force on a day", () => {
+    expect(versionOn(termsRegistry, "2026-12-17", "terms")).toBe("2026-12-12");
+    expect(versionOn(termsRegistry, "2026-12-18", "terms")).toBe("2026-12-18");
+    expect(versionOn(termsRegistry, "2026-10-01", "terms")).toBeNull();
+    expect(versionOn(agreementRegistry, "2026-11-27")).toBe("1.6"); // 1.5 has the same date
+  });
+
+  it("takes the stored versions, and else goes by the day in Amsterdam the booking was made", () => {
+    expect(legalVersionsOf(booking("2026-11-20", "1.4"))).toEqual({ terms: "2026-11-20", hostAgreement: "1.4" });
+    expect(legalVersionsOf(booking(null, null))).toEqual({ terms: "2026-12-12", hostAgreement: "1.9" });
+    // As Postgres writes it: 23:30 UTC on the 17th is the 18th in Amsterdam.
+    expect(legalVersionsOf({ ...booking(null, null), confirmed_at: "2026-12-17 23:30:00+00" })).toEqual({ terms: "2026-12-18", hostAgreement: "1.10" });
+    expect(legalVersionsOf({ ...booking(null, null), confirmed_at: null, created_at: "2026-10-01 10:00:00+00" })).toEqual({ terms: null, hostAgreement: null });
+  });
+
+  it("gives a guest the Terms of that version, and the current Privacy Policy", () => {
+    const termsOf = (terms: string) => knowledgeFor("guest", { terms, hostAgreement: null }).chunks.filter((c) => c.source === "Terms of Service");
+    const has72 = (terms: string) => termsOf(terms).some((c) => c.text.includes("within 72 hours of finding it"));
+    expect(has72("2026-12-12")).toBe(false);
+    expect(has72("2026-12-18")).toBe(true);
+    expect(new Set(termsOf("2026-12-12").map((c) => c.version))).toEqual(new Set(["2026-12-12"]));
+    expect(termsOf("2026-12-12").every((c) => c.url.includes("/legal/en/terms/v/2026-12-12"))).toBe(true);
+    const privacy = (chunks: { source: string; version: string | null; text: string }[]) => chunks.filter((c) => c.source === "Privacy Policy").map((c) => [c.version, c.text]);
+    expect(privacy(knowledgeFor("guest", { terms: "2026-12-12", hostAgreement: null }).chunks)).toEqual(privacy(knowledge.guest.chunks));
+  });
+
+  it("gives a host that version's Annex B, and the rest of the agreement as it is now", () => {
+    const agreement = knowledgeFor("host", { terms: null, hostAgreement: "1.9" }).chunks.filter((c) => c.source === "Host Agreement");
+    const annexB = agreement.filter((c) => c.title.includes("Annex B"));
+    expect(annexB.length).toBeGreaterThan(0);
+    for (const c of annexB) {
+      expect(c.version).toBe("1.9");
+      expect(c.url).toEndWith("/legal/host-agreement/v/1.9");
+    }
+    const section4 = agreement.filter((c) => c.title.includes("› 4. "));
+    expect(section4.length).toBeGreaterThan(0);
+    expect(agreement.filter((c) => !annexB.includes(c)).every((c) => c.version === HOST_AGREEMENT_VERSION)).toBe(true);
+  });
+
+  it("has no text for a version that was never published or isn't known, and says who answers then", () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const v of [null, "9.99"]) {
+        expect(knowledgeFor("host", { terms: null, hostAgreement: v }).chunks.some((c) => c.title.includes("Annex B"))).toBe(false);
+      }
+      for (const v of [null, "2099-01-01"]) {
+        expect(knowledgeFor("guest", { terms: v, hostAgreement: null }).chunks.some((c) => c.source === "Terms of Service")).toBe(false);
+      }
+      expect(logged.mock.calls.map((c) => JSON.stringify(c)).filter((l) => /9\.99|2099-01-01/.test(l)).length).toBeGreaterThanOrEqual(2);
+      for (const [audience, b] of [
+        ["host", booking(null, "9.99")],
+        ["guest", booking("2099-01-01", null)],
+        ["host", { ...booking(null, null), confirmed_at: "2026-10-01T00:00:00Z" }],
+        ["guest", { ...booking(null, null), confirmed_at: "2026-10-01T00:00:00Z" }],
+      ] as const) {
+        const result = searchHelpForBooking(audience, b, "keep personal data how long");
+        expect(result.note).toContain("call escalate_to_human");
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("names the booking next to its own text only, and notes when that text is an older one", () => {
+    const old = searchHelpForBooking("host", booking(null, "1.9"), "property unable to provide the stay full refund");
+    if (!old.found) throw new Error("nothing found");
+    const mine = old.passages.filter((p) => p.title.includes("Annex B"));
+    expect(mine.length).toBeGreaterThan(0);
+    for (const p of old.passages) expect(p.in_force_for).toEqual(mine.includes(p) ? ["OB-9BF6-209D"] : undefined);
+    expect(old.note).toContain("OB-9BF6-209D");
+
+    const now = searchHelpForBooking("host", booking(null, HOST_AGREEMENT_VERSION), "property unable to provide the stay full refund");
+    if (!now.found) throw new Error("nothing found");
+    expect(now.passages.find((p) => p.title.includes("Annex B"))?.in_force_for).toEqual(["OB-9BF6-209D"]);
+    expect(now.note).toBeUndefined();
+  });
+
+  it("gives a host all the rules of an older booking, whatever the search finds: only then can their silence be read", () => {
+    const annexB = knowledgeFor("host", { terms: null, hostAgreement: "1.9" }).chunks.filter((c) => c.title.includes("Annex B")).map((c) => c.text);
+    for (const query of ["how long guest has to report a problem with the stay", "broken shower report time"]) {
+      const old = searchHelpForBooking("host", booking(null, "1.9"), query);
+      if (!old.found) throw new Error("nothing found");
+      expect(old.passages.slice(0, annexB.length).map((p) => p.text)).toEqual(annexB);
+    }
+    const now = searchHelpForBooking("host", booking(null, HOST_AGREEMENT_VERSION), "how long guest has to report a problem with the stay");
+    if (!now.found) throw new Error("nothing found");
+    expect(now.passages.length).toBeLessThanOrEqual(3);
+  });
+
+  it("tells Roy that silence means no rule only for a host: a guest's search gives some of the Terms, not all", () => {
+    const note = (audience: "guest" | "host", b: ReturnType<typeof booking>) => searchHelpForBooking(audience, b, "cancel refund").note;
+    expect(note("host", booking(null, "1.9"))).toContain("say that they set none");
+    expect(note("guest", booking("2026-11-20", null))).toContain("older Terms");
+    expect(note("guest", booking("2026-11-20", null))).not.toMatch(/set none|help docs/i);
+  });
+
+  it("leaves out the help sections that restate today's rules when the booking has older ones, or ones that aren't here", () => {
+    const helpOf = (hostAgreement: string | null) => knowledgeFor("host", { terms: null, hostAgreement }).chunks.filter((c) => c.source === "Help docs");
+    const says72 = (hostAgreement: string | null) => helpOf(hostAgreement).some((c) => c.text.includes("within 72 hours of finding it"));
+    expect([says72(HOST_AGREEMENT_VERSION), says72("1.9"), says72(null)]).toEqual([true, false, false]);
+    // How the app works is the same for every booking.
+    for (const v of ["1.9", null]) expect(helpOf(v).some((c) => c.title === "Cancellations and no-shows › The actions")).toBe(true);
+    const now = searchHelpForBooking("host", booking(null, HOST_AGREEMENT_VERSION), "how long guest has to report a problem with the stay");
+    if (!now.found) throw new Error("nothing found");
+    expect(now.passages.find((p) => p.title.endsWith("When something is wrong with the stay"))?.in_force_for).toEqual(["OB-9BF6-209D"]);
   });
 });
 

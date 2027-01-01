@@ -359,12 +359,14 @@ export function PoliciesSheet({
   open,
   onOpenChange,
   cancellations,
+  termsHref,
   payAtPropertyNote,
   times,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cancellations: TripSummaryCancellation[];
+  termsHref: string;
   payAtPropertyNote: string | null;
   times: string | null;
 }) {
@@ -376,7 +378,7 @@ export function PoliciesSheet({
       >
         <DialogTitle className="font-serif text-[26px] leading-none font-normal">Policies</DialogTitle>
         <DialogDescription className="sr-only">What cancelling costs, and the terms of this booking.</DialogDescription>
-        <PolicyFooter cancellations={cancellations} payAtPropertyNote={payAtPropertyNote} times={times} />
+        <PolicyFooter cancellations={cancellations} termsHref={termsHref} payAtPropertyNote={payAtPropertyNote} times={times} />
       </DialogContent>
     </Dialog>
   );

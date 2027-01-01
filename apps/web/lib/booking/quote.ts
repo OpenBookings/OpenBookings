@@ -13,6 +13,7 @@ import {
   freeCancellationUntil,
   perBookingTouristTaxCents,
   perRoomParty,
+  POLICY_VERSION,
   resolveRoom,
   snapshotTier,
   splitVat,
@@ -24,10 +25,12 @@ import {
   type TouristTaxResult,
   type UnavailableReason,
 } from "@openbookings/pricing";
+import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import { commissionSplit } from "@openbookings/billing/commission";
 import { billingTreatmentForProperty } from "@openbookings/billing/profiles";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
 import { stayBoundErrors } from "@/app/api/query/search-bounds";
+import { getDocument } from "@/lib/legal/documents";
 import { possibleRoomParties, partyKey } from "./room-parties";
 import { MAX_INFANTS_PER_ROOM, MAX_ROOMS, todayInZone, type StayInput } from "./stay-input";
 
@@ -639,6 +642,9 @@ export async function priceSelection(
       commissionNetCents: split ? split.netCents : null,
       commissionVatCents: split ? split.vatCents : null,
       currency: "EUR",
+      policyVersion: POLICY_VERSION,
+      termsVersion: getDocument("terms")?.currentVersion,
+      hostAgreementVersion: HOST_AGREEMENT_VERSION,
       rooms: picked.map(({ s, room, plan }) => ({
         roomId: s.roomId,
         ratePlanId: s.ratePlanId,

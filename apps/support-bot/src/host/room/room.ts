@@ -23,7 +23,7 @@ import type { Question, Reading } from "./reading";
 export const MAX_BOOKINGS = 3;
 
 type BookingView = ReturnType<typeof bookingView>;
-export type RoomText = { source: string; title: string; url: string; version: string | null; text: string };
+export type RoomText = { source: string; title: string; url: string; version: string | null; text: string; in_force_for?: string[] };
 /** `byRoy`: he looked this one up himself, on top of what the message asks. */
 export type RoomFacts = { booking: string; situation: string; lines: FactLine[]; byRoy?: true };
 /** `booking`: the one code found. `settled`: code answered it, with a line in `fixed` or a hand-off. */
@@ -38,6 +38,8 @@ export type Room = {
   payments: { booking: string; payment: unknown }[];
   facts: RoomFacts[];
   texts: RoomText[];
+  /** Bookings made under an older text, or one that isn't here. */
+  textNotes: string[];
   /** Why there is no calculation, for Roy to act on. */
   notes: string[];
   /** Lines code wrote for the host. */
@@ -48,6 +50,9 @@ export type Room = {
 
 /** With these the host can still help: Roy asks, or says it. The others need a person. */
 const ROY_CAN_ANSWER: ReadonlySet<CalculationError> = new Set(["bad_date", "bad_amount", "not_allowed", "nothing_to_refund", "invalid_amount"]);
+
+/** The same words can stand in two versions of a text: then they are two passages. */
+const samePassage = (a: Pick<RoomText, "title" | "text" | "version">) => (b: RoomText) => a.title === b.title && a.text === b.text && a.version === b.version;
 
 /** Why the others go to a person, for that person. The calculator's own notes are written to Roy. */
 const FOR_THE_TEAM: Partial<Record<CalculationError, string>> = {
@@ -72,8 +77,11 @@ function addToRoom(room: Room, name: string, args: unknown, result: unknown, byR
     room.payments = [...room.payments.filter((p) => p.booking !== entry.booking), entry];
   } else if (name === "search_help") {
     for (const p of (r.passages ?? []) as RoomText[]) {
-      if (!room.texts.some((t) => t.title === p.title && t.text === p.text)) room.texts.push(p);
+      const known = room.texts.find(samePassage(p));
+      if (!known) room.texts.push({ ...p });
+      else if (p.in_force_for) known.in_force_for = [...new Set([...(known.in_force_for ?? []), ...p.in_force_for])];
     }
+    if (r.found && typeof r.note === "string" && !room.textNotes.includes(r.note)) room.textNotes.push(r.note);
   } else if (name === "calculate" && r.lines) {
     const facts = { booking: r.booking_reference as string, situation: (args as { situation: string }).situation, lines: r.lines as FactLine[] };
     const same = (f: RoomFacts) => f.booking === facts.booking && JSON.stringify(f.lines) === JSON.stringify(facts.lines);
@@ -117,7 +125,7 @@ function withTags(room: Room, result: unknown): unknown {
   }
   if (r.passages) {
     r.passages = (r.passages as RoomText[]).map(({ url: _url, ...p }) => ({
-      cite: textTag(room.texts.findIndex((t) => t.title === p.title && t.text === p.text) + 1),
+      cite: textTag(room.texts.findIndex(samePassage(p)) + 1),
       ...p,
     }));
   }
@@ -134,6 +142,8 @@ export async function fillRoom(
     linkedBooking?: string | null;
     /** Everything said in the ticket: a reference that isn't in it was made up. */
     conversation: string[];
+    /** The host's messages since the last answer. */
+    asked?: string[];
     /** Gets the room while it is still empty, to follow along. */
     onRoom?: (room: Room) => void;
   },
@@ -148,6 +158,7 @@ export async function fillRoom(
     payments: [],
     facts: [],
     texts: [],
+    textNotes: [],
     notes: [],
     fixed: [],
     handOff: null,
@@ -182,6 +193,16 @@ export async function fillRoom(
     return said.includes(ref.slice(0, 8)) || linked?.startsWith(ref.slice(0, 8)) ? ref : null;
   };
   const mentioned = new Set([...(linked ? [linked.slice(0, 8)] : []), ...o.conversation.flatMap(referencesIn)]);
+  // The reading left out the booking the host just named: without it, that booking gets today's general rules.
+  const [named, ...others] = new Set((o.asked ?? []).flatMap(referencesIn));
+  const filledIn = new Set<Question>();
+  if (named && others.length === 0 && !room.questions.some((q) => q.booking_reference || q.guest_name || q.stay_date)) {
+    for (const q of room.questions) {
+      if (q.kind === "person" || q.kind === "payout" || q.kind === "off_topic") continue;
+      q.booking_reference = bookingReference(named);
+      filledIn.add(q);
+    }
+  }
   const needsBooking = (q: Question) => q.kind === "booking_money" || Boolean(q.booking_reference || q.guest_name || q.stay_date);
   /** What identifies a question's booking, or null when nothing does. */
   const keyOf = (q: Question): Record<string, string> | null => {
@@ -220,6 +241,8 @@ export async function fillRoom(
     // A lookup that broke says nothing about whether the booking exists.
     if (room.handOff?.code === "lookup_failed") q.settled = true;
     else if (found.length === 1) q.booking = found[0]!.booking_reference;
+    // Not a booking we can read: the question can still be answered in general, but not what it comes to.
+    else if (filledIn.has(q) && q.kind !== "booking_money") delete q.booking_reference;
     else if (why === "no_account") {
       room.handOff ??= { reason: "The ticket has no verified host account, so bookings can't be looked up.", code: "cant_answer" };
       q.settled = true;
@@ -264,7 +287,12 @@ export async function fillRoom(
   for (const q of room.questions) {
     if (q.settled || (!q.search && !q.sections?.length)) continue;
     if (q.kind === "person" || q.kind === "payout" || q.kind === "off_topic") continue;
-    await look("search_help", { query: q.search ?? q.question, sections: q.sections });
+    const r = await look("search_help", { query: q.search ?? q.question, sections: q.sections, ...(q.booking && { booking_reference: q.booking }) });
+    // What the rules of that booking say, or don't say, can't be told without them.
+    if (r.no_text_for && q.kind === "rule") {
+      q.settled = true;
+      room.handOff ??= { reason: `The assistant doesn't have the cancellation rules ${q.booking} was made under.`, code: "cant_answer" };
+    }
   }
   return room;
 }
@@ -297,9 +325,14 @@ export function contents(room: Room, tags: boolean): string[] {
     parts.push(`Bookings:\n${room.bookings.map((b) => JSON.stringify(tags ? (withTags(room, { booking: b }) as { booking: unknown }).booking : b)).join("\n")}`);
   }
   if (room.payments.length > 0) parts.push(`Payments by guests:\n${room.payments.map((p) => JSON.stringify(p)).join("\n")}`);
+  if (room.textNotes.length > 0) parts.push(`About the texts:\n${room.textNotes.map((n) => `- ${n}`).join("\n")}`);
   if (room.texts.length > 0) {
+    const about = (t: RoomText) => {
+      const marks = [t.version && `version ${t.version}`, t.in_force_for && `the text for ${t.in_force_for.join(" and ")}`].filter(Boolean);
+      return marks.length > 0 ? ` (${marks.join(", ")})` : "";
+    };
     parts.push(
-      `Texts:\n${room.texts.map((t, i) => `${tags ? textTag(i + 1) : `[${i + 1}]`} ${t.source}${t.version ? ` (version ${t.version})` : ""}: ${t.title}\n${t.text}`).join("\n\n")}`,
+      `Texts:\n${room.texts.map((t, i) => `${tags ? textTag(i + 1) : `[${i + 1}]`} ${t.source}${about(t)}: ${t.title}\n${t.text}`).join("\n\n")}`,
     );
   }
   return parts;

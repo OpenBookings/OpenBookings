@@ -33,6 +33,12 @@ describe("checkoutCancellationTerms", () => {
     expect(terms.steps.at(-1)?.detail).toBe("The hotel keeps the room price, and tourist tax the town charges on nights not stayed.");
   });
 
+  test("a hold made under older rules shows those", () => {
+    const terms = checkoutCancellationTerms({ ...stay, isRefundable: true, policyVersion: "annex-b-2026-10-30-rev3" });
+    expect(terms.policyLines).toContain("If you leave early, the next 7 nights are charged and any nights after that are refunded.");
+    expect(terms.policyLines).not.toContain(NO_SHOW_LINE);
+  });
+
   test("a non-refundable rate asks the guest to confirm before paying", () => {
     const terms = checkoutCancellationTerms({ ...stay, isRefundable: false });
     expect(terms.cancellationTier).toBe("non_refundable");

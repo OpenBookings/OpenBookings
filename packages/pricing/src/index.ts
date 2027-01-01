@@ -6,6 +6,7 @@
 export * from "./calculator";
 export * from "./availability";
 export * from "./tourist-tax";
+export * from "./policy-rules";
 export * from "./cancellation";
 export * from "./cancellation-copy";
 export * from "./guests";

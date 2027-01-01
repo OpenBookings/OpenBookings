@@ -2,11 +2,12 @@ import {
   allowedActions,
   checkInClosesAt,
   TIER_LABELS,
+  UNKNOWN_RULES_LINE,
   type BookingStatus,
   type CancellationTier,
   type NightValue,
 } from '@openbookings/pricing';
-import { buildTimeline, displayStatus, formatWhen, type Timeline } from './timeline';
+import { buildTimeline, displayStatus, formatWhen, rulesKnown, type Timeline } from './timeline';
 import { bookingReference } from '@openbookings/db/booking-reference';
 
 /** One row of the guest booking query (load.ts). Timestamps arrive as ISO text. */
@@ -92,6 +93,7 @@ function extrasText(r: GuestBookingRow['rooms'][number]): string | null {
 
 export function toGuestBooking(row: GuestBookingRow, now: Date): GuestBooking {
   const snapshotted = row.rooms.length > 0 && row.rooms.every((r) => r.cancellation_tier && r.check_in_at);
+  const known = rulesKnown(row);
   const rooms = row.rooms.map((r): GuestBookingRoom => {
     const tier = r.cancellation_tier ?? 'standard';
     const freeUntil = tier === 'non_refundable' || !r.full_refund_until ? null : new Date(r.full_refund_until);
@@ -99,8 +101,9 @@ export function toGuestBooking(row: GuestBookingRow, now: Date): GuestBooking {
       reservationId: r.reservation_id,
       roomName: r.room_name,
       tierLabel: TIER_LABELS[tier],
-      cancelHint:
-        freeUntil && freeUntil.getTime() >= now.getTime()
+      cancelHint: !known
+        ? UNKNOWN_RULES_LINE
+        : freeUntil && freeUntil.getTime() >= now.getTime()
           ? `Full refund until ${formatWhen(freeUntil, row.timezone, now)}.`
           : "The room price isn't refunded. Tourist tax is.",
       cancelledAt: r.cancelled_at,
@@ -112,6 +115,7 @@ export function toGuestBooking(row: GuestBookingRow, now: Date): GuestBooking {
 
   const canCancel =
     snapshotted &&
+    known &&
     allowedActions({
       status: row.status,
       checkInAt: new Date(row.rooms[0].check_in_at as string),

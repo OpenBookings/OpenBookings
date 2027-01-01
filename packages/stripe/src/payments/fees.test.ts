@@ -179,5 +179,10 @@ describe("commissionBack", () => {
     expect(back(118_000, 125_080, 0, 0)).toEqual({ totalCents: 5_310, alreadyCents: 5_310, toDoCents: 0 });
   });
   test("rounded down to the cent", () => expect(back(0, 0, 7_080, 0).toDoCents).toBe(318));
+  test("commission back applies to every booking, old ones too: changing this changes existing bookings", () => {
+    const refunded = { roomPriceCents: 0, amountCents: 0 };
+    const toDo = { roomPriceCents: 20_000, touristTaxCents: 2_400 };
+    expect(commissionBack({ chargeCents: 103_000, feeCents: 4_500, roomTotalCents: 100_000, refunded, toDo })).toEqual({ totalCents: 900, alreadyCents: 0, toDoCents: 900 });
+  });
   test("no commission, nothing back", () => expect(back(0, 0, 236_000, 14_160, 0)).toEqual({ totalCents: 0, alreadyCents: 0, toDoCents: 0 }));
 });

@@ -15,7 +15,7 @@ import { toSituation, type CalculateArgs, type SituationError } from "./situatio
 export type CalculationError = SituationError | PlanError | "no_terms" | "dispute" | "not_through";
 
 /** The parts of a booking's state a calculation reads. */
-export type CalculatorState = Pick<BookingState, "rooms" | "refunded" | "actions" | "returnsCommission" | "notThroughCents" | "refundedInStripeCents" | "disputeLost"> & {
+export type CalculatorState = Pick<BookingState, "rooms" | "rulesKnown" | "refunded" | "actions" | "returnsCommission" | "notThroughCents" | "refundedInStripeCents" | "disputeLost"> & {
   booking: Pick<BookingState["booking"], "status" | "departed_early_on">;
 };
 
@@ -33,7 +33,7 @@ export function calculate(
 ): { ok: true; lines: FactLine[] } | { ok: false; error: CalculationError } {
   const { rooms } = state;
   const first = rooms[0];
-  if (!first) return { ok: false, error: "no_terms" };
+  if (!first || !state.rulesKnown) return { ok: false, error: "no_terms" };
   if (state.disputeLost) return { ok: false, error: "dispute" };
 
   const read = toSituation(args, first.nights.map((n) => n.date), now);

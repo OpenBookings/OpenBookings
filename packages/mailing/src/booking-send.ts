@@ -3,7 +3,7 @@ import { DELIVERY_FAILURE_KIND_SQL, type DeliveryFailureKind } from "@openbookin
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { guestEmailSql, guestNameSql } from "@openbookings/db/deleted-users";
 import { hostRecipients, isTestingMode } from "@openbookings/demo";
-import { keepsUnstayedTax, policyRuleLines, POLICY_VERSION } from "@openbookings/pricing";
+import { keepsUnstayedTax, policyRuleLines } from "@openbookings/pricing";
 import { getEmailClient } from "./client";
 import { sender } from "./senders";
 import {
@@ -228,10 +228,11 @@ export async function sendBookingConfirmed(bookingId: string, deps: SendDeps = {
   };
   const seller = { legalName: b.legal_name, vatNumber: b.vat_number };
   // The rooms of one booking are booked together, under the same rules and town.
-  const rules = policyRuleLines(b.rooms[0]?.policy_version ?? POLICY_VERSION, {
+  const rules = policyRuleLines(b.rooms[0]?.policy_version ?? null, {
     taxesUnstayedNights: b.rooms.some((r) => keepsUnstayedTax(r.nights)),
   });
-  const stayRules = [rules.earlyDeparture, ...(b.tourist_tax_cents > 0 ? [rules.touristTax] : []), rules.noShow];
+  // A Set: rules this release doesn't know are one and the same line.
+  const stayRules = [...new Set([rules.earlyDeparture, ...(b.tourist_tax_cents > 0 ? [rules.touristTax] : []), rules.noShow])];
   await deliverAll([
     async () =>
       deliver(

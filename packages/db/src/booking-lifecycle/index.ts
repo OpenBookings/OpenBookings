@@ -26,6 +26,7 @@ import {
   allowedActions,
   checkInClosesAt,
   hostNoShowDeadline,
+  knowsPolicyVersion,
   type BookingAction,
   type BookingStatus,
   type CancellationTier,
@@ -186,7 +187,9 @@ type ReservationRow = {
 export type BookingState = {
   booking: BookingRow;
   rooms: RoomState[];
-  /** What may happen now. Empty for a booking without a policy snapshot (still pending). */
+  /** Whether this release has the rules of every room. Without them nothing may be worked out for the booking. */
+  rulesKnown: boolean;
+  /** What may happen now. Empty for a booking without a policy snapshot (still pending), or without known rules. */
   actions: BookingAction[];
   /**
    * Refund rows on the whole booking so far, per part — failed and pending ones
@@ -290,7 +293,7 @@ export async function loadBookingState(
           confirmedAt: booking.confirmed_at ?? (r.check_in_at as Date),
           checkInAt: r.check_in_at as Date,
           fullRefundUntil: r.full_refund_until,
-          policyVersion: r.policy_version ?? "",
+          policyVersion: r.policy_version,
         },
         nights: r.nights,
         cancelledAt: r.cancelled_at,
@@ -303,7 +306,10 @@ export async function loadBookingState(
       }))
     : [];
 
-  const actions = (snapshotted
+  const unknown = rooms.find((r) => !knowsPolicyVersion(r.snapshot.policyVersion));
+  if (unknown) console.error("unknown policy version", unknown.snapshot.policyVersion, bookingId);
+
+  const actions = (snapshotted && !unknown
     ? allowedActions({
         status: booking.status,
         checkInAt: rooms[0].snapshot.checkInAt,
@@ -329,6 +335,7 @@ export async function loadBookingState(
   return {
     booking,
     rooms,
+    rulesKnown: !unknown,
     actions,
     refunded: { roomPriceCents: Number(total.room_price_cents), touristTaxCents: Number(total.tourist_tax_cents) },
     taxRefundedOnBookingCents: Number(total.booking_tax_cents),
@@ -578,7 +585,7 @@ export async function previewRefund(
   const event = i.event ?? { kind: "guest_cancellation", at: now };
   const actor = event.kind === "guest_cancellation" ? "guest" : "host";
   const state = await loadBookingState(db, i.bookingId, now, false, actor);
-  if (!state || state.rooms.length === 0) return null;
+  if (!state || state.rooms.length === 0 || !state.rulesKnown) return null;
   // Previewing what a guest can't do would promise a refund the cancel then refuses.
   if (actor === "guest" && !state.actions.includes("cancel")) return null;
 

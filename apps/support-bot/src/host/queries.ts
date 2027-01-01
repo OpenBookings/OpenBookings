@@ -47,6 +47,9 @@ export type HostBooking = {
   property_name: string;
   timezone: string;
   confirmed_at: string | null;
+  /** The legal texts it was made under (0087); null on older bookings. */
+  terms_version: string | null;
+  host_agreement_version: string | null;
   /** For what can still be done with the booking (./actions). Times are HH:MM. */
   departed_early_on: string | null;
   check_in_time: string | null;
@@ -77,6 +80,8 @@ const SELECT = `
     p.name AS property_name,
     p.timezone,
     b.confirmed_at::text AS confirmed_at,
+    b.terms_version,
+    b.host_agreement_version,
     b.departed_early_on::text AS departed_early_on,
     to_char(p.check_in_time, 'HH24:MI') AS check_in_time,
     to_char(p.check_out_time, 'HH24:MI') AS check_out_time,

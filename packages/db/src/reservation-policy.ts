@@ -73,6 +73,9 @@ const DAY = 86_400_000;
  * the host may have changed while the guest was paying. A field missing from
  * it (intents made before the tier was kept) falls back to the live value.
  *
+ * `policyVersion` is the version of the rules the guest was shown. Left out:
+ * the current one. Throws on one this release doesn't have.
+ *
  * `perBookingChargesOn` is the reservation that carries the tourist tax owed
  * once per booking (the booking's first room, as checkout charged it). Every
  * other room leaves it out, so it is stored, and refunded, once. Left out: the
@@ -89,6 +92,7 @@ export async function confirmBookingPolicy(
     nightPrices?: Record<string, NightPrice[]>;
     touristTaxCents?: Record<string, number>;
     policy?: Record<string, { tier?: PropertyCancellationTier; isRefundable?: boolean }>;
+    policyVersion?: string;
     perBookingChargesOn?: string;
   },
 ): Promise<void> {
@@ -135,6 +139,7 @@ export async function confirmBookingPolicy(
       checkInTime: row.check_in_time,
       arrivalDate: row.check_in_date,
       confirmedAt: input.confirmedAt,
+      policyVersion: input.policyVersion,
       nightPrices,
       touristTaxRules: row.tourist_tax_rules,
       adults: row.adults,

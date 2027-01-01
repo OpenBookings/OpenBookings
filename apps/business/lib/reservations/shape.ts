@@ -15,7 +15,7 @@ import {
 } from "@openbookings/pricing";
 import { refundLeft, roomPaidParts, type RefundParts } from "@openbookings/db/booking-lifecycle";
 import { bookingReference } from "@openbookings/db/booking-reference";
-import { buildHostTimeline, type HostTimeline } from "./timeline";
+import { buildHostTimeline, rulesKnown, type HostTimeline } from "./timeline";
 import type { ReservationStatus, ReservationSummary } from "@/components/dashboard/reservation-types";
 
 const regionNames = new Intl.DisplayNames(["en-GB"], { type: "region" });
@@ -121,7 +121,7 @@ export type HostReservationRow = {
 
 /** The version a room was booked under: a snapshot without one predates versions. */
 const policyVersionOf = (r: HostReservationRow["rooms"][number]) =>
-  r.policy_version === undefined ? POLICY_VERSION : (r.policy_version ?? "");
+  r.policy_version === undefined ? POLICY_VERSION : r.policy_version;
 
 type HostReservationRoom = {
   reservationId: string;
@@ -240,7 +240,7 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     };
   });
 
-  const actions = snapshotted
+  const actions = snapshotted && rulesKnown(row)
     ? allowedActions({
         status: row.status,
         checkInAt: new Date(row.rooms[0].check_in_at as string),

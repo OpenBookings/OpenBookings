@@ -29,6 +29,13 @@ const REGIONS: Record<(typeof LEGAL_LOCALES)[number], Record<string, string>> = 
   fr: { Neon: "UE (Francfort)", "[HOSTING]": "[HOSTING LOCATION]", MapTiler: "UE (France et Irlande)", Sentry: "UE (Allemagne)" },
 };
 
+// The support bot finds the text a booking was made under by this order (versionOn, apps/support-bot).
+test.each(["privacy", "terms"])("%s: versions are listed newest first", (slug) => {
+  const dates = getDocument(slug)!.versions.map((v) => v.effectiveFrom);
+  expect(dates.length).toBeGreaterThan(1);
+  expect([...dates].sort().reverse()).toEqual(dates);
+});
+
 describe("privacy policy registry", () => {
   const doc = getDocument("privacy")!;
 

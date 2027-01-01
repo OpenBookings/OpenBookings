@@ -179,6 +179,8 @@ describeWithDb("checkout summary of a booking intent", () => {
       commissionNetCents: null,
       commissionVatCents: null,
       currency: "EUR",
+      policyVersion: "annex-b-2026-10-30-rev3",
+      termsVersion: "2026-12-12",
       rooms: [
         {
           roomId: ids.roomId,
@@ -208,6 +210,9 @@ describeWithDb("checkout summary of a booking intent", () => {
     const s = await summary(created.intentId);
     expect(s.rooms[0]!.isRefundable).toBe(true);
     expect(s.rooms[0]!.cancellation.cancellationTier).toBe("standard");
+    // Held under rev. 3 and older Terms, so those are the ones read while paying.
+    expect(s.termsHref).toBe("/legal/en/terms/v/2026-12-12");
+    expect(s.rooms[0]!.cancellation.policyLines).toContain("If you don't show up, nothing is refunded, tourist tax included.");
     expect(s.rooms[0]!.cancellation.requiresNonRefundableConsent).toBe(false);
   });
 
@@ -215,6 +220,7 @@ describeWithDb("checkout summary of a booking intent", () => {
     await db.query(`UPDATE properties SET cancellation_tier = 'standard' WHERE id = $1`, [ids.propertyId]);
     const { intentId } = await twoRoomIntent();
     const s = await summary(intentId);
+    expect(s.termsHref).toBe("/legal/en/terms");
     expect(s.rooms[0]!.cancellation.cancellationTier).toBe("standard");
     expect(s.rooms[1]!.cancellation.cancellationTier).toBe("non_refundable");
   });

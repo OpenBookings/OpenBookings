@@ -569,6 +569,7 @@ function CheckoutSession({
         open={policiesOpen && !wide}
         onOpenChange={setPoliciesOpen}
         cancellations={props.cancellations}
+        termsHref={props.termsHref}
         payAtPropertyNote={props.payAtPropertyNote}
         times={times}
       />

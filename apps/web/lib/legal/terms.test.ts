@@ -217,7 +217,7 @@ describe("current terms of service content", () => {
       expect(noShow).not.toMatch(/tourist tax included|ook de toeristenbelasting niet|taxe de séjour comprise/);
     });
 
-    test(`${locale}: on leaving early the property decides; old bookings keep their rules (earlyDepartureRange, isLegacyPolicy)`, () => {
+    test(`${locale}: on leaving early the property decides; old bookings keep their rules (earlyDepartureRange, policyRules)`, () => {
       const early = clause(source, "8.4A");
       expect(early).toMatch(/the property decides|beslist de accommodatie|l'établissement décide/);
       expect(early).toMatch(/18 December 2026|18 december 2026|18 décembre 2026/);

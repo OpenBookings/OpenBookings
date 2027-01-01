@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { UNKNOWN_RULES_LINE } from '@openbookings/pricing';
 import { toGuestBooking, type GuestBookingRow } from "./shape";
 
 const room = (id: string, extra: Partial<GuestBookingRow["rooms"][number]> = {}): GuestBookingRow["rooms"][number] => ({
@@ -45,6 +46,17 @@ describe("toGuestBooking", () => {
     expect(b.rooms[0].cancelHint).toBe("Full refund until Sun 9 Nov, 15:00.");
     expect(b.cancelHint).toBe("Full refund until Sun 9 Nov, 15:00.");
     expect(b.totalPaidCents).toBe(75200);
+  });
+
+  test("rules this release doesn't know: the rooms show, nothing can be cancelled and no rule is stated", () => {
+    const unknown = { policy_version: 'annex-b-2099-rev9' };
+    const b = toGuestBooking(row({ rooms: [room('r1', unknown), room('r2', unknown)] }), NOW);
+    expect(b.rooms.map((r) => r.paidCents)).toEqual([37600, 37600]);
+    expect(b.canCancel).toBe(false);
+    expect(b.cancelHint).toBe(UNKNOWN_RULES_LINE);
+    expect(b.timeline.steps.map((s) => s.label)).toEqual(['Booked', 'Today', 'Check-in', 'Check-out']);
+    expect(b.timeline.steps.at(-1)?.detail).toBe(UNKNOWN_RULES_LINE);
+    expect(b.timeline.headline.sentence).toBe('Check in from Mon 10 Nov, 15:00.');
   });
 
   test("cots, extra beds and infants show on the room, and what is owed at the hotel on the booking", () => {

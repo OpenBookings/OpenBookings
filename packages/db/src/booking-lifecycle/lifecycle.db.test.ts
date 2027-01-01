@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Client } from "pg";
 import { loadBookingEvents, type BookingEventKind } from "../booking-events";
 import { parseEuroInput } from "@openbookings/pricing/money";
@@ -636,6 +636,58 @@ describeWithDb("booking lifecycle against Postgres", () => {
     refund = works;
     await retryRefunds({ ...deps(), findRefund: async () => null }, { bookingId });
     expect(calls.map((c) => c.roomPrice?.refundCents)).toEqual([0]);
+  });
+
+  describe("a booking with rules this release doesn't know", () => {
+    const unknownRules = () => db.query(`UPDATE reservations SET policy_version = 'annex-b-2099-rev9' WHERE booking_id = $1`, [bookingId]);
+    const quietly = async <T,>(fn: () => Promise<T>): Promise<T> => {
+      const spy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        return await fn();
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    test("nothing can be done with it, and its rooms keep their nights", async () => {
+      expect((await loadBookingState(lifecycleDb(), bookingId, TEN_DAYS_BEFORE))!.rulesKnown).toBe(true);
+      await unknownRules();
+      const spy = spyOn(console, "error").mockImplementation(() => {});
+      const state = (await loadBookingState(lifecycleDb(), bookingId, TEN_DAYS_BEFORE))!;
+      const logged = spy.mock.calls.map((c) => c.join(" "));
+      spy.mockRestore();
+      expect(state.rulesKnown).toBe(false);
+      expect(state.actions).toEqual([]);
+      expect(state.rooms.map((r) => r.nights.length)).toEqual([3, 3]);
+      expect(logged).toEqual([`unknown policy version annex-b-2099-rev9 ${bookingId}`]);
+    });
+
+    test("no refund is worked out, and cancelling is refused", async () => {
+      await unknownRules();
+      const now = new Date(CHECK_IN_AT + 12 * 3_600_000);
+      await quietly(async () => {
+        expect(await previewRefund({ bookingId, reservationIds: null }, deps())).toBeNull();
+        expect(await previewRefund({ bookingId, reservationIds: null, event: { kind: "no_show" } }, deps(now))).toBeNull();
+        const event = { kind: "early_departure" as const, lastNightStayed: CHECK_IN };
+        expect(await previewRefund({ bookingId, reservationIds: null, event }, deps(now))).toBeNull();
+        for (const actor of [guest, host]) {
+          expect(await cancelRooms(deps(), { bookingId, actor, reservationIds: null })).toEqual({ ok: false, error: "not_allowed" });
+        }
+      });
+      expect((await one<{ n: number }>(`SELECT COUNT(*)::int AS n FROM refunds WHERE booking_id = $1`, [bookingId])).n).toBe(0);
+    });
+
+    test("a refused tax refund is still retried with its split, so no commission comes back on tax", async () => {
+      const works = refund;
+      refund = async () => {
+        throw new Error("card_declined");
+      };
+      await goodwill(0, true);
+      refund = works;
+      await unknownRules();
+      await quietly(() => retryRefunds({ ...deps(), findRefund: async () => null }, { bookingId }));
+      expect(calls.map((c) => [c.amountCents, c.roomPrice])).toEqual([[1_800, { refundCents: 0, totalCents: 60_000 }]]);
+    });
   });
 
   // What Roy tells hosts (`settle`) against what the actions really refund.

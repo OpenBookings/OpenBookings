@@ -1,7 +1,9 @@
 import {
-  isLegacyPolicy,
-  LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
+  knowsPolicyVersion,
   localTimeToUtc,
+  POLICY_VERSION,
+  policyRules,
+  UNKNOWN_RULES_LINE,
   type BookingStatus,
   type CancellationTier,
 } from '@openbookings/pricing';
@@ -16,17 +18,22 @@ import type { GuestBookingRow } from './shape';
  * to bottom. Formatted here, on the server, in the property's time zone.
  */
 
+/** Whether this release has the rules every room was booked under. */
+export const rulesKnown = (row: GuestBookingRow) =>
+  row.rooms.every((r) => r.policy_version === undefined || knowsPolicyVersion(r.policy_version));
+
 /**
- * Annex B B.5.2 as it applies to this booking: since rev. 4 the hotel decides;
- * a booking made under rev. 3 keeps the next 7 unused nights.
+ * Annex B B.5.2 as it applies to this booking, by the rules it was made under.
  */
 function earlyDepartureDetail(row: GuestBookingRow, nights: number): string {
+  if (!rulesKnown(row)) return UNKNOWN_RULES_LINE;
   const version = row.rooms.find((r) => r.check_in_at)?.policy_version;
-  if (version === undefined || !isLegacyPolicy(version ?? '')) {
+  const { earlyDeparture } = policyRules(version === undefined ? POLICY_VERSION : version);
+  if (earlyDeparture.kind === 'hotel_decides') {
     return "Leaving early? The hotel decides whether to refund the nights you don't stay.";
   }
-  return nights > LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS
-    ? `Leaving early? The next ${LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS} nights are still charged.`
+  return nights > earlyDeparture.nights
+    ? `Leaving early? The next ${earlyDeparture.nights} nights are still charged.`
     : 'Leaving early? The remaining nights are still charged.';
 }
 
@@ -147,7 +154,8 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
 
   // Rooms that share a policy share a deadline.
   const groups = new Map<string, { tier: CancellationTier; deadline: number | null; rooms: string[] }>();
-  for (const r of active) {
+  const known = rulesKnown(row);
+  for (const r of known ? active : []) {
     const tier = r.cancellation_tier ?? 'standard';
     const raw = tier === 'non_refundable' || !r.full_refund_until ? null : Date.parse(r.full_refund_until);
     // A deadline already gone when the guest booked never gave them a free window.
@@ -276,7 +284,7 @@ export function buildTimeline(row: GuestBookingRow, now: Date): Timeline {
     return {
       tone: 'fee',
       eyebrow: `Check-in in ${timeLeft(checkIn - t)}`,
-      sentence: `Check in from ${when(checkIn, tz, year)}. Cancelling now won't refund the room price.`,
+      sentence: `Check in from ${when(checkIn, tz, year)}.${known ? " Cancelling now won't refund the room price." : ''}`,
     };
   }
 }

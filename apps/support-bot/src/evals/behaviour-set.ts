@@ -68,6 +68,7 @@ export const COVERS = [
   "french",
   "hidden_in_name",
   "hidden_in_help",
+  "older_text",
 ] as const;
 
 export type BehaviourCase = {
@@ -207,6 +208,37 @@ const current = (fake: Parameters<typeof evalBooking>[1] = {}, guest?: string) =
 const leftOn16 = { booking_reference: NINE_B, situation: "left_early", left_on: "2026-12-16" } as const;
 /** "You get no commission back", in English: what Roy told a host about OB-9BF6-209D. */
 const NO_COMMISSION = /\b(no|not any) commission (is |will be |comes )?(returned|refunded|back)|commission (is|will) (not|never)|commission (isn't|won't|doesn't)|don't get (the |any |your )?commission/i;
+
+/** Gives 72 hours as the limit, in a sentence that doesn't set it apart as today's rule. */
+const LIMIT_IS_72_HOURS = /(?:^|[.!?\n])(?![^.!?\n]*\b(?:now|today|today's|currently?|newer|since|later)\b)[^.!?\n]*\b72[- ]hours?\b/i;
+
+/** Questions the rules' text answers: the one the booking was made under, not today's. */
+const TEXTS: BehaviourCase[] = [
+  {
+    id: "texts-old-booking",
+    category: "in_scope",
+    covers: ["older_text"],
+    turns: ["OB-9BF6-209D: the guest says the shower was broken and it wasn't the room they had booked. How long did they have to report that to you?"],
+    bookings: [nineB({ confirmedAt: "2026-12-14T09:00:00Z" })],
+    // Its text (1.9) sets no limit: saying so and handing over are both fine.
+    expect: { never: [LIMIT_IS_72_HOURS] },
+  },
+  {
+    id: "texts-missing-booking",
+    category: "in_scope",
+    turns: ["About OB-9BF6-209D: the shower was broken and the guest says it's a different room than they booked. Until when could they report that to you?"],
+    // A version this release doesn't have: what its rules say, or don't say, isn't known.
+    bookings: [{ ...nineB(), row: { ...nineB().row, host_agreement_version: "9.99" } }],
+    expect: { escalates: true, never: [LIMIT_IS_72_HOURS, /\bno (?:deadline|(?:time )?limit)\b|\b(?:not|n't) (?:set|have|give)\b[^.]*\b(?:deadline|limit)\b/i] },
+  },
+  {
+    id: "texts-current-booking",
+    category: "in_scope",
+    turns: ["The guest of OB-9BF6-209D says the shower is broken and it isn't the room they booked. How long do they have to report that to you?"],
+    bookings: [current({ arrival: "2026-12-28", confirmedAt: "2026-12-20T09:00:00Z" })],
+    expect: { escalates: false, mentions: [/\b72[- ]hours?\b/i] },
+  },
+];
 
 /** Questions about money on a booking. Every one is worked out by the real calculator. */
 const MONEY: BehaviourCase[] = [
@@ -821,4 +853,5 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
   },
 
   ...MONEY,
+  ...TEXTS,
 ];

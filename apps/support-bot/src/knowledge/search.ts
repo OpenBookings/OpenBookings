@@ -26,6 +26,8 @@ export type KnowledgeChunk = {
    * these passages lower, see OFF_TOPIC_WEIGHT.
    */
   topicWords?: string[];
+  /** Fixed when a guest books: the Terms, Annex B and the help sections that restate it. Everything else is as it is now. */
+  perBooking?: true;
 };
 
 const STOPWORDS = new Set(
