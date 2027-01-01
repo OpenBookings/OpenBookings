@@ -93,6 +93,7 @@ const WRITE = [
   "bookings.updated_at: UPDATE",
   "bookings: SELECT",
   // 0089: drafts, and announcing, postponing and withdrawing a release.
+  "legal_accepted_ahead: SELECT", // 0090: hosts who accepted it while signing up
   "legal_events: INSERT",
   "legal_events: SELECT",
   "legal_notices: INSERT",

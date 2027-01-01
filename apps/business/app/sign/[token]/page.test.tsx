@@ -5,6 +5,7 @@ import { mockModules } from "@/lib/mock-modules";
 let request: unknown = null;
 
 await mockModules(import.meta.dir, {
+  "next/navigation": () => ({ useRouter: () => ({ refresh: () => {} }) }),
   // The text is MDX, which only Next compiles; a stub stands in.
   "@/lib/legal/host-agreement": () => ({
     currentHostAgreement: () => ({

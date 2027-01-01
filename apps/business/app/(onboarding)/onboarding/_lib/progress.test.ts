@@ -38,8 +38,12 @@ const oldText = { displayName: "Villa", tagline: "Quiet", description: "Nice", h
 const oldLocation = { streetAddress: "1 Main St", city: "Amsterdam", country: "Netherlands", postalCode: "1011AB", coordinates: [4.9, 52.37] as [number, number] };
 const OLD_STEPS = ["core-info-location", "core-info-text", "legal-n-boring"];
 
+const agreements = {
+  current: { docId: HOST_AGREEMENT_DOC_ID, version: HOST_AGREEMENT_VERSION, documentUrl: "x", contentHash: null },
+  upcoming: null,
+};
 const progress = (stepData: OnboardingStepData, completedSteps: string[] = [], extra = {}) =>
-  deriveProgress({ stepData, completedSteps, ...extra });
+  deriveProgress({ stepData, completedSteps, agreements, ...extra });
 
 describe("deriveProgress", () => {
   test("an empty wizard has everything open", () => {

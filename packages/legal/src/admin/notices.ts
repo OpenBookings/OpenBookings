@@ -44,8 +44,9 @@ async function eventVersions(db: Queryable, eventId: string): Promise<EventRow[]
  * Takes a notice up, and writes down when it was first tried: from then on its
  * key counts down. Not when it is overtaken: by a newer event of its release,
  * which says everything itself, or by the deletion of the account. And nobody
- * hears that something is off when they never heard it was on. Once an address
- * is cleared we can't tell who that was: then everyone it is for hears it.
+ * hears that something is off when they never heard it was on, from us or
+ * while signing up. Once an address is cleared we can't tell who that was: then
+ * everyone it is for hears it.
  */
 const TAKE = `
   UPDATE legal_notices n SET attempted_at = COALESCE(n.attempted_at, now())
@@ -56,7 +57,10 @@ const TAKE = `
      AND (e.event <> 'withdrawn' OR EXISTS (
            SELECT 1 FROM legal_notices earlier JOIN legal_events ee ON ee.id = earlier.event_id
             WHERE ee.release_id = e.release_id AND earlier.id <> n.id AND earlier.attempted_at IS NOT NULL
-               AND (earlier.email = n.email OR earlier.user_id = n.user_id OR earlier.email IS NULL)))
+              AND (earlier.email = n.email OR earlier.user_id = n.user_id OR earlier.email IS NULL))
+          OR EXISTS (
+           SELECT 1 FROM legal_event_versions v JOIN legal_accepted_ahead a ON a.doc_id = v.document || '@' || v.version
+            WHERE v.event_id = e.id AND a.user_id = n.user_id))
   RETURNING n.event_id AS "eventId", n.email, n.documents`;
 
 /**

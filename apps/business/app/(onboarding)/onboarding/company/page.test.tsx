@@ -16,7 +16,7 @@ await mockModules(import.meta.dir, {
   "@/lib/auth": () => ({ getServerSession: async () => ({ user: { id: "u-1" } }) }),
   "../_lib/status": () => ({
     getOnboardingContext: async () => ({
-      row: { completed_steps: [], stripe_account_id: null, step_data: stepData, signRequestOpen: false, wizardFinished: false },
+      row: { completed_steps: [], stripe_account_id: null, step_data: stepData, signRequestOpen: false, agreements: { current: { docId: HOST_AGREEMENT_DOC_ID }, upcoming: null }, wizardFinished: false },
       hasCompletedOrg: false,
       formerOwner: false,
     }),

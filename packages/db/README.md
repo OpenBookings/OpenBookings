@@ -91,7 +91,8 @@ Published legal texts (`legal_releases`, `legal_versions`, `legal_texts`, 0088)
 and host acceptances (`org_consent`) are locked by triggers instead, for every
 role including the owner. Apps read the `legal_published_*` views, which leave
 drafts out; they have no rights on the tables. Drafts and announcements are
-written by the admin console as `ob_admin_write` (0089).
+written by the admin console as `ob_admin_write` (0089). `legal_accepted_ahead`
+(0090) tells it who accepted an announced version while signing up, and no more.
 
 ## Migrations
 

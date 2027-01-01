@@ -51,13 +51,16 @@ export type SignerFailure =
   | "unavailable"
   | "not-authorised";
 
+/** The page was open while a version was announced, withdrawn or took effect; it shows the right one again. */
+export const OUTDATED_MESSAGE = "The Host Agreement changed while this page was open. Read it again before you accept.";
+
 /** What the signer reads when acceptAsSigner refuses. Never says more than the link already showed. */
 export function signerErrorMessage(reason: SignerFailure, who: { hostName: string; company: string }): string {
   switch (reason) {
     case "expired":
       return `This link has expired. Ask ${who.hostName} to send a new one.`;
     case "outdated":
-      return `There is a newer version of the Host Agreement. Ask ${who.hostName} to send a new link.`;
+      return OUTDATED_MESSAGE;
     case "company-changed":
       return `The company's details changed since this link was sent. Ask ${who.hostName} to send a new link.`;
     case "already-accepted":
@@ -76,13 +79,16 @@ export type AgreementRequest = { signerName: string; signerRole: string; signerE
 /** The agreement step's state: accepted (by whom), or someone asked (who), or neither. */
 export type AgreementState = { accepted: AgreementAccepted | null; request: AgreementRequest | null };
 
+/** What the server says, and which version it is about. */
+type ServerState = AgreementState & { docId: string };
+
 /** A change the host made on the page, and the server's state it was made on. */
 export type AgreementChange = AgreementState & { basis: string };
 
-const stateKey = (state: AgreementState) => JSON.stringify([state.accepted, state.request]);
+const stateKey = (state: ServerState) => JSON.stringify([state.docId, state.accepted, state.request]);
 
 /** Record the host's change (`next`) made while the server said `server`. */
-export function localAgreementState(server: AgreementState, next: AgreementState): AgreementChange {
+export function localAgreementState(server: ServerState, next: AgreementState): AgreementChange {
   return { accepted: next.accepted, request: next.request, basis: stateKey(server) };
 }
 
@@ -92,7 +98,7 @@ export function localAgreementState(server: AgreementState, next: AgreementState
  * own action refreshes); the host's own change shows only until then, so the
  * page never keeps saying "Waiting" after the other person signed.
  */
-export function shownAgreementState(server: AgreementState, change: AgreementChange | null): AgreementState {
+export function shownAgreementState(server: ServerState, change: AgreementChange | null): AgreementState {
   if (!change || change.basis !== stateKey(server)) return server;
   return { accepted: change.accepted, request: change.request };
 }

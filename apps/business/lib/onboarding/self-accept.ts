@@ -1,17 +1,21 @@
 import type { Queryable } from "@openbookings/db";
-import { decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
+import { allAccepted, decideHostAgreementSignature, type LegalSignatureRecord } from "@/app/(onboarding)/onboarding/_lib/host-agreement";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
 import { companyData, type LegalNBoringData, type OnboardingStepData } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { writeAgreementRecord } from "./agreement-record";
+import { lockedAgreements } from "./agreements";
 
 export type SelfAcceptOutcome =
-  | { kind: "signed"; record: LegalSignatureRecord }
-  | { kind: "already-signed"; signedAt: string }
+  /** `done`: no other version is left to accept. */
+  | { kind: "signed"; record: LegalSignatureRecord; done: boolean }
+  | { kind: "already-signed"; signedAt: string; done: boolean }
+  | { kind: "outdated" }
   | { kind: "unavailable" }
   | { kind: "company-incomplete" };
 
 /**
- * Record the host's own acceptance of the current Host Agreement.
+ * Record the host's own acceptance of the Host Agreement version on their
+ * page (`docId`): the one in force, or after it the one announced.
  *
  * Read, decide and write share one transaction and the wizard row's lock
  * (FOR UPDATE). A company draft saved meanwhile takes the same lock
@@ -21,7 +25,7 @@ export type SelfAcceptOutcome =
  */
 export async function recordSelfAcceptance(
   transaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>,
-  input: { userId: string; email: string; ip: string; now: Date; documentUrl: string | null },
+  input: { userId: string; email: string; ip: string; now: Date; docId: string },
 ): Promise<SelfAcceptOutcome> {
   return transaction(async (tx) => {
     const { rows } = await tx.query(
@@ -33,7 +37,9 @@ export async function recordSelfAcceptance(
     const legal = stepData["legal-n-boring"] ?? ({} as LegalNBoringData);
     const company = companyData(stepData);
 
-    const decision = decideHostAgreementSignature(legal, {
+    const agreements = await lockedAgreements(tx);
+    const decision = decideHostAgreementSignature(legal, agreements, {
+      docId: input.docId,
       signer: {
         name: company.fullName?.trim() ?? "",
         role: company.roleTitle?.trim() ?? "",
@@ -43,28 +49,21 @@ export async function recordSelfAcceptance(
       },
       ip: input.ip,
       now: input.now,
-      documentUrl: input.documentUrl,
     });
-    if (decision.kind === "already-signed") return { kind: "already-signed", signedAt: decision.record.signedAt };
-    if (decision.kind === "unavailable") return { kind: "unavailable" };
+    if (decision.kind === "already-signed") return { kind: "already-signed", signedAt: decision.record.signedAt, done: allAccepted(legal, agreements) };
+    if (decision.kind !== "sign") return decision;
 
     // The acceptance names the company and the signer, so that step must be done.
-    if (deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [] }).company !== "complete") {
+    if (deriveProgress({ stepData, completedSteps: row?.completed_steps ?? [], agreements }).company !== "complete") {
       return { kind: "company-incomplete" };
     }
 
     const run = async <T = unknown>(text: string, values?: unknown[]) => (await tx.query(text, values)).rows as T[];
-    if (!(await writeAgreementRecord(run, input.userId, decision.data))) {
+    const done = allAccepted(decision.data, agreements);
+    if (!(await writeAgreementRecord(run, input.userId, decision.record))) {
       // Unreachable under the lock, kept for safety: someone recorded this version first.
-      const { rows: now } = await tx.query(
-        `SELECT step_data #>> '{legal-n-boring,hostAgreement,signedAt}' AS signed_at FROM host_onboarding WHERE user_id = $1`,
-        [input.userId],
-      );
-      return {
-        kind: "already-signed",
-        signedAt: (now[0] as { signed_at: string | null } | undefined)?.signed_at ?? decision.record.signedAt,
-      };
+      return { kind: "already-signed", signedAt: decision.record.signedAt, done };
     }
-    return { kind: "signed", record: decision.record };
+    return { kind: "signed", record: decision.record, done };
   });
 }

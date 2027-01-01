@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
 import { getOnboardingContext, rowProgress, stepRedirect } from "../_lib/status";
 import { companyData, compactVat } from "../_lib/step-data";
-import { isCurrentHostAgreement } from "../_lib/host-agreement";
+import { acceptanceOf } from "../_lib/host-agreement";
 import { companyFormValues } from "../_lib/company-form";
 import { CompanyStep, type InitialVies } from "./client";
 
@@ -37,7 +37,7 @@ export default async function CompanyPage() {
       progress={rowProgress(row)}
       initial={values}
       initialVies={vies}
-      locked={isCurrentHostAgreement(row.step_data["legal-n-boring"]?.hostAgreement)}
+      locked={acceptanceOf(row.step_data["legal-n-boring"], row.agreements.current) !== undefined}
     />
   );
 }

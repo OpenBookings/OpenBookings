@@ -22,12 +22,12 @@ function tag(state: { all(node: MdxJsxFlowElement | MdxJsxTextElement): ElementC
 }
 
 /** A legal text from the database, in the same design as the MDX files. */
-export function LegalBody({ markdown, locale }: { markdown: string; locale: LegalLocale }) {
+export function LegalBody({ markdown, locale, components }: { markdown: string; locale: LegalLocale; /** Instead of the legal pages' own. */ components?: typeof legalMdxComponents }) {
   const hast = unified()
     .use(remarkRehype, { handlers: { mdxJsxFlowElement: tag, mdxJsxTextElement: tag } })
     .runSync(parseLegalMarkdown(markdown));
   return toJsxRuntime(hast, {
     ...jsxRuntime,
-    components: { ...legalMdxComponents, DashItem, Meta: (props: ComponentProps<typeof Meta>) => <Meta {...props} locale={locale} /> } as never,
+    components: { ...legalMdxComponents, DashItem, Meta: (props: ComponentProps<typeof Meta>) => <Meta {...props} locale={locale} />, ...components } as never,
   });
 }

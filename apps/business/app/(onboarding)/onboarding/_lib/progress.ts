@@ -1,5 +1,5 @@
 import { MIN_HOTEL_ROOMS } from "@openbookings/authz/host-onboarding";
-import { isCurrentHostAgreement } from "./host-agreement";
+import { allAccepted, type Agreements } from "./host-agreement";
 import { compactVat, companyData, hotelData, validateStep, type OnboardingStepData } from "./step-data";
 import type { OnboardingStep } from "../steps";
 
@@ -22,6 +22,8 @@ export type OnboardingProgress = {
 
 export type ProgressInput = {
   stepData: OnboardingStepData;
+  /** What there is to accept now. */
+  agreements: Agreements;
   /** Steps the host finished with Continue. Old wizard slugs in here count for nothing. */
   completedSteps?: readonly string[];
   /** An unexpired request to someone else to accept the agreement. */
@@ -44,7 +46,7 @@ export function deriveProgress(input: ProgressInput): OnboardingProgress {
   const belowMinimum = typeof hotel.rooms === "number" && hotel.rooms < MIN_HOTEL_ROOMS;
   const hotelComplete = done.has("hotel") && validateStep("hotel", hotel).ok;
 
-  const agreement = isCurrentHostAgreement(stepData["legal-n-boring"]?.hostAgreement)
+  const agreement = allAccepted(stepData["legal-n-boring"], input.agreements)
     ? "accepted"
     : input.signRequestOpen
       ? "awaiting-signer"
