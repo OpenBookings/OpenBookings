@@ -69,3 +69,19 @@ export async function htmlFromMdx(mdx: string, locale: LegalLocale): Promise<{ t
 
 /** A stored text as the legal pages show it. */
 export const htmlFromDb = (markdown: string, locale: LegalLocale) => tidy(renderToStaticMarkup(createElement(LegalBody, { markdown, locale })));
+
+/** Midnight in Amsterdam, this many days from today: 0 is in force, 40 is upcoming. */
+export async function midnight(db: Client, days: number): Promise<string> {
+  const { rows } = await db.query<{ at: Date }>(
+    `SELECT ((now() AT TIME ZONE 'Europe/Amsterdam')::date + $1::int)::timestamp AT TIME ZONE 'Europe/Amsterdam' AS at`,
+    [days],
+  );
+  return rows[0]!.at.toISOString();
+}
+
+/** For the rest of this transaction the database has no published text, as on a new install. */
+export async function emptyLegalTables(db: Client): Promise<void> {
+  for (const view of ["legal_published_versions", "legal_published_texts"]) {
+    await db.query(`CREATE TEMP VIEW ${view} AS SELECT * FROM public.${view} WHERE false`);
+  }
+}
