@@ -99,6 +99,8 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Changed
 
+- Before check-in time, "Refund booking" cancels the booking with a full refund. To refund for another reason and
+  keep the booking, hotels contact support, who can still do it in the admin console.
 - The admin console starts invoice runs on the `invoice-job` container instead of a Scaleway Serverless Job,
   and shows what the latest run printed. Set `INVOICE_JOB_SECRET` in `self-host/.env` and fill in
   `env/invoice-job.env`; `SCW_JOBS_REGION`, `SCW_INVOICE_JOB_DEFINITION_ID` and `SCW_JOBS_SECRET_KEY` are gone.

@@ -10,6 +10,7 @@
  */
 
 import { bookingReference } from "@openbookings/db/booking-reference";
+import type { LinkOption } from "./types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,6 +20,11 @@ export function isUuid(value: string | null | undefined): value is string {
 
 export function shortBookingRef(bookingId: string): string {
   return bookingReference(bookingId);
+}
+
+/** A booking tagged on a new ticket. */
+export function bookingLink(bookingId: string): LinkOption | null {
+  return isUuid(bookingId) ? { type: "booking", id: bookingId, label: `Booking ${shortBookingRef(bookingId)}`, detail: "" } : null;
 }
 
 export function ticketRef(conversationId: number): string {

@@ -109,6 +109,13 @@ test("no situation: the plain facts, and what is odd about the refunds", () => {
   ]);
 });
 
+test("before check-in time there is no refund to work out that keeps the booking", () => {
+  const upcoming = fakeBooking({ status: "confirmed" });
+  const refund = { situation: "refund_amount" as const, room_price: "50" };
+  expect(run(upcoming, refund, "en", new Date("2026-12-13T10:00:00Z"))).toEqual({ ok: false, error: "not_allowed" });
+  expect(run(upcoming, refund, "en", new Date("2026-12-14T14:00:00Z")).ok).toBe(true);
+});
+
 describe("after other refunds", () => {
   const goodwill = { onBooking: { roomPriceCents: 50_000, touristTaxCents: 0 } };
 

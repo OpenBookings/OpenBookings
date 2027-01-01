@@ -61,6 +61,7 @@ describe("toHostReservation", () => {
     // Every night's price and tourist tax, to the cent: 2 rooms × (2 × €103.25).
     expect(r.totalCents).toBe(41300);
     expect(r.actions).toEqual(["cancel", "goodwill_refund"]);
+    expect(r.refundCancels).toBe(true);
     expect(r.rooms[0]).toMatchObject({ reservationId: "r1", tierLabel: "Flex", paidCents: 20650, cancelledAt: null });
     expect(r.rooms[0].policyLines[0]).toBe("Free cancellation until Sun 9 Nov 2031, 15:00.");
   });
@@ -151,6 +152,10 @@ describe("toHostReservation", () => {
     const r = row({ check_in_until: "01:00" });
     expect(toHostReservation(r, new Date("2031-11-10T22:30:00Z")).actions).not.toContain("mark_no_show");
     expect(toHostReservation(r, new Date("2031-11-11T00:30:00Z")).actions).toContain("mark_no_show");
+  });
+
+  test("from check-in time a refund leaves the booking as it is", () => {
+    expect(toHostReservation(row(), new Date("2031-11-10T14:00:00Z")).refundCancels).toBe(false);
   });
 
   test("goodwill is still possible on a no-show", () => {

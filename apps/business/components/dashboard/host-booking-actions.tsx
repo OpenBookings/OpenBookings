@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Ban, HandCoins, LogIn, LogOut, RotateCw, UserX } from "lucide-react";
+import { ContactSupportLink } from "@/components/support/get-help-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -34,6 +35,7 @@ import {
 import { cancelRefundCents } from "@/lib/reservations/refund-left";
 import type { HostReservation } from "@/lib/reservations/shape";
 import { runAction } from "@/lib/run-action";
+import { bookingLink } from "@/lib/support/references";
 
 /** "€12.50": a refund amount in cents, always with cents. */
 const refundText = (cents: number) => formatCents(cents, { whole: "always-decimals" });
@@ -57,7 +59,14 @@ type Pending = { kind: "no_show" } | { kind: "cancel" } | { kind: "early_departu
  * state allows them (`reservation.actions`, worked out on the server). Every
  * action that moves money, or can't be undone, asks first.
  */
-export function HostBookingActions({ reservation }: { reservation: HostReservation }) {
+export function HostBookingActions({
+  reservation,
+  onContactSupport,
+}: {
+  reservation: HostReservation;
+  /** Closes the panel this sits in: support can't be used over it. */
+  onContactSupport: () => void;
+}) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [pending, setPending] = React.useState<Pending | null>(null);
@@ -151,7 +160,20 @@ export function HostBookingActions({ reservation }: { reservation: HostReservati
             {pending?.kind === "early_departure" && (
               <EarlyDeparture reservation={reservation} busy={busy} perform={perform} />
             )}
-            {pending?.kind === "goodwill" && <Goodwill reservation={reservation} busy={busy} perform={perform} />}
+            {pending?.kind === "goodwill" &&
+              (reservation.refundCancels ? (
+                <CancelRooms
+                  reservation={reservation}
+                  busy={busy}
+                  perform={perform}
+                  onContactSupport={() => {
+                    setPending(null);
+                    onContactSupport();
+                  }}
+                />
+              ) : (
+                <Goodwill reservation={reservation} busy={busy} perform={perform} />
+              ))}
           </AlertDialogContent>
         </AlertDialog>
       </div>
@@ -342,8 +364,21 @@ function EarlyDeparture({ reservation, busy, perform }: { reservation: HostReser
  * Which rooms to cancel. A host cancellation always refunds the guest in
  * full, so each room shows what it cost; the total is capped at what is
  * left to refund (a goodwill refund may already have gone out).
+ *
+ * With `onContactSupport` it was opened by Refund booking: it says that this
+ * cancels, and offers support for any other reason to refund.
  */
-function CancelRooms({ reservation, busy, perform }: { reservation: HostReservation; busy: boolean; perform: Perform }) {
+function CancelRooms({
+  reservation,
+  busy,
+  perform,
+  onContactSupport,
+}: {
+  reservation: HostReservation;
+  busy: boolean;
+  perform: Perform;
+  onContactSupport?: () => void;
+}) {
   const active = reservation.rooms.filter((r) => !r.cancelledAt);
   const [chosen, setChosen] = React.useState<string[]>(() => active.map((r) => r.reservationId));
   const picked = active.filter((r) => chosen.includes(r.reservationId));
@@ -360,7 +395,7 @@ function CancelRooms({ reservation, busy, perform }: { reservation: HostReservat
 
   return (
     <Confirm
-      title={several ? "Cancel rooms" : "Cancel this booking?"}
+      title={onContactSupport ? "A refund now cancels the booking" : several ? "Cancel rooms" : "Cancel this booking?"}
       body={
         several
           ? "Pick the rooms to cancel. The guest gets a full refund for each, from your Stripe balance. Our commission on it is returned to you."
@@ -413,6 +448,16 @@ function CancelRooms({ reservation, busy, perform }: { reservation: HostReservat
           <span>Guest gets back</span>
           <span className="tabular-nums">{refundText(refundCents)}</span>
         </div>
+        {onContactSupport && (
+          <ContactSupportLink
+            variant="outline"
+            category="bookings"
+            linked={bookingLink(reservation.id)}
+            onBeforeOpen={onContactSupport}
+          >
+            Another reason to refund? Contact support
+          </ContactSupportLink>
+        )}
       </div>
     </Confirm>
   );

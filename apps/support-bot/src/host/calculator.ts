@@ -7,6 +7,7 @@ import {
   type PlanError,
   type Settlement,
 } from "@openbookings/db/booking-lifecycle";
+import { refundCancelsBooking } from "@openbookings/pricing";
 import { commissionBack } from "@openbookings/stripe/fees";
 import type { HandoffLanguage } from "../handoff-message";
 import { factLines, type Calculation, type FactLine } from "./fact-lines";
@@ -39,6 +40,9 @@ export function calculate(
   const read = toSituation(args, first.nights.map((n) => n.date), now);
   if (!read.ok) return read;
   const { situation } = read;
+  if (situation?.kind === "goodwill" && refundCancelsBooking({ status: state.booking.status, checkInAt: first.snapshot.checkInAt, now })) {
+    return { ok: false, error: "not_allowed" };
+  }
   // A refused refund counts as refunded until someone retries it, so "already refunded" and the commission would be wrong.
   if (situation && state.notThroughCents > 0) return { ok: false, error: "not_through" };
 

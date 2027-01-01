@@ -14,7 +14,7 @@ import { GetHelpButton } from "@/components/support/get-help-button";
 import { breakGlass } from "@/lib/reservations/break-glass";
 import { bookingDeliveryAction } from "@/lib/apps/delivery-action";
 import type { BookingDelivery } from "@/lib/apps/managed-view";
-import { isUuid, shortBookingRef } from "@/lib/support/references";
+import { bookingLink, isUuid } from "@/lib/support/references";
 import {
   Drawer,
   DrawerClose,
@@ -341,11 +341,7 @@ export function ReservationsView({
                   variant="ghost"
                   size="icon-sm"
                   label="Get help with this booking"
-                  linked={
-                    isUuid(detail.id)
-                      ? { type: "booking", id: detail.id, label: `Booking ${shortBookingRef(detail.id)}`, detail: "" }
-                      : null
-                  }
+                  linked={bookingLink(detail.id)}
                 />
               ) : null}
               <DrawerClose asChild>
@@ -375,7 +371,7 @@ export function ReservationsView({
           </div>
           {!loading && detail && (
             <DrawerFooter className="border-t px-5 py-3">
-              <HostBookingActions reservation={detail} />
+              <HostBookingActions reservation={detail} onContactSupport={handleClose} />
             </DrawerFooter>
           )}
         </DrawerContent>
