@@ -150,5 +150,5 @@ export async function readerCase(c: ReaderCase, knowledge: KnowledgeIndex) {
   const placed = place(c.draft, room, "");
   const contextNote = answerNote(asCase);
   const findings = checkReply(placed, room, { today: contextNote, complete: true, said: "", colleague: "" });
-  return { room, reply: placed.text, findings, messages: checkMessages(turns, room, placed.text, { contextNote, after: null }) };
+  return { room, reply: placed.text, findings, messages: checkMessages(turns, room, placed.toCheck, { contextNote, after: null }) };
 }

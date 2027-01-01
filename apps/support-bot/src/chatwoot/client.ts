@@ -12,6 +12,7 @@ export {
   handOffToHuman,
   postCardMessage,
   postReply,
+  setConversationCustomAttributes,
   setTypingStatus,
 } from "@openbookings/support";
 

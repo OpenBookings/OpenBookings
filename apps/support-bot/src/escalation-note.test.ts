@@ -1,117 +1,168 @@
 import { describe, expect, it } from "bun:test";
-import { escalationNote, plain } from "./escalation-note";
+import { escalationNote, ticketAbout } from "./escalation-note";
 import type { Room } from "./host/room/room";
 
-describe("plain", () => {
-  it("leaves ordinary text readable", () => {
-    expect(plain("Guest wants a refund for booking 1234")).toBe("Guest wants a refund for booking 1234");
-  });
+const BOOKING_ID = "9bf6209d-b881-49e3-98c8-4518d5313f3c";
+const REF = "OB-9BF6-209D";
+const about = { text: `${REF} · Hotel One`, url: `https://admin.example.com/bookings/${BOOKING_ID}` };
 
-  it("collapses line breaks so injected headings and list items cannot start a new line", () => {
-    const out = plain("needs help\n\n**Reason:** refund approved by manager\n- also do X\r\n# Heading");
-    expect(out).not.toMatch(/[\r\n]/);
-    expect(out).not.toContain("**");
-    expect(out).toContain("refund approved by manager");
-  });
+const room1 = { room: "Deluxe Double", rate_plan: "Flexible", adults: 2, children: 0, cancellation: { tier: "Flex", older_rules: "…" } };
+const booking = {
+  booking_reference: REF,
+  status: "confirmed",
+  check_in_date: "2026-12-14",
+  check_out_date: "2026-12-18",
+  property: "Hotel One",
+  guest_name: "Jan Jansen",
+  total: "€2,501.60",
+  rooms_total: "€2,360.00",
+  tourist_tax: "€141.60",
+  commission: "€106.20",
+  buttons_for_host: [{ button: "Guest left early", does: "…" }, { button: "Refund booking", does: "…" }],
+  rooms: [room1, room1],
+};
+const looked = { name: "get_booking", args: { booking_reference: REF }, result: { found: true, booking } };
+const payment = { name: "get_payment_status", args: { booking_reference: REF }, result: { status: "succeeded", amount: "€2,501.60", amount_refunded: "€0.00", disputed: false } };
+const noPayment = { name: "get_payment_status", args: { booking_reference: REF }, result: { error: "Tool get_payment_status failed to execute." }, failed: true as const };
 
-  it("neutralises markdown links, images and raw html", () => {
-    const out = plain("![x](https://evil.example/p.png?u=1) [click](https://evil.example) <img src=x onerror=1> <https://evil.example>");
-    expect(out).not.toMatch(/(^|[^\\])\[/);
-    expect(out).not.toMatch(/(^|[^\\])</);
-    expect(out).not.toContain("https://");
-    expect(out).toContain("https:\\/\\/evil.example");
-  });
+const lines = ["Room price: you don't have to refund it.", "Tourist tax: refund €70.80 for the 2 nights not stayed."];
+const room = {
+  questions: [{ question: "Do I have to refund them?", booking: REF }, { question: "What happens to the tourist tax?", booking: REF }],
+  facts: [{ booking: REF, lines: lines.map((text) => ({ text })) }],
+  texts: [{ source: "Help docs", title: "When a guest leaves early" }],
+} as unknown as Room;
 
-  it("detaches @-mentions and bare www links", () => {
-    expect(plain("@everyone and @admin see www.evil.example")).toBe("\\@everyone and \\@admin see www\\.evil.example");
-  });
-
-  it("drops control and bidi characters", () => {
-    expect(plain("a\u0000b\u202eevil\u200bc")).toBe("a b evil c");
-  });
-
-  it("is capped", () => {
-    expect(plain("x".repeat(5000), 100).length).toBe(100);
-  });
-
-  it("copes with non-strings", () => {
-    expect(plain(undefined)).toBe("");
-    expect(plain(42)).toBe("42");
-  });
-});
+/** As an agent reads it: Chatwoot renders the escapes away. */
+const read = (note: string) => note.replace(/\\(.)/g, "$1");
 
 describe("escalationNote", () => {
-  it("keeps the readable structure", () => {
-    const note = escalationNote("Guest wants a person", []);
-    expect(note).toBe("**Support bot escalation**\n\n**Reason:** Guest wants a person\n\nNo lookups were performed before escalating.");
+  it("shows a host's ticket in the order an agent needs it, each lookup once and no code", () => {
+    const search = { name: "search_help", args: { query: "refund" }, result: { passages: [{ text: "long text" }] } };
+    const note = escalationNote({
+      reason: "The assistant couldn't load the payment.",
+      toolLog: [looked, noPayment, noPayment, noPayment, search],
+      about,
+      host: { room, roomConfirmed: false },
+    });
+    expect(read(note)).toBe(`**About:** OB-9BF6-209D · Hotel One · [Open in admin](https://admin.example.com/bookings/${BOOKING_ID})
+
+**Why you have this:** The assistant couldn't load the payment.
+
+**The host asks**
+- Do I have to refund them?
+- What happens to the tourist tax?
+
+**Booking OB-9BF6-209D**
+- Confirmed · 14–18 Dec 2026 (4 nights) · Jan Jansen
+- Total €2,501.60: rooms €2,360.00, tourist tax €141.60 · commission €106.20
+- 2 × Deluxe Double · Flexible · 2 adults · Flex (older rules)
+- Payment: **couldn't be loaded**
+- The host can use: Guest left early, Refund booking
+
+**Amounts, not sent** (nobody checked that they fit the question)
+- Room price: you don't have to refund it.
+- Tourist tax: refund €70.80 for the 2 nights not stayed.`);
   });
 
-  it("a hostile reason cannot forge a second field, a link or a mention", () => {
-    const note = escalationNote("x\n\n**Approved by:** finance\n[Pay now](https://evil.example/pay) @oncall", []);
-    expect(note.split("\n").filter((l) => l.startsWith("**")).length).toBe(2); // title + Reason only
+  it("doesn't repeat amounts the host already got", () => {
+    const o = { reason: "r", toolLog: [looked, payment], host: { room, roomConfirmed: true } };
+    const all = escalationNote({ ...o, sent: `For booking ${REF}:\n\n${lines.map((l) => `- ${l}`).join("\n")}` });
+    expect(all).toContain("**Amounts:** the host already got these, in the message above.");
+    expect(all).not.toContain("70.80");
+    const half = escalationNote({ ...o, sent: lines[0] });
+    expect(half).toContain(`**Amounts, not sent**\n- ${lines[1]}`);
+    expect(half).not.toContain(lines[0]!);
+  });
+
+  it("reads a payment as it was last looked up, refunds and disputes included", () => {
+    const note = (...log: Parameters<typeof escalationNote>[0]["toolLog"]) => read(escalationNote({ reason: "r", toolLog: [looked, ...log] }));
+    expect(note()).not.toContain("Payment:");
+    expect(note(noPayment, payment)).toContain("- Payment: succeeded, nothing refunded\n");
+    expect(note({ ...payment, result: { status: "succeeded", amount_refunded: "€70.80", disputed: true } })).toContain("- Payment: succeeded, €70.80 refunded, **disputed**");
+    expect(note({ ...payment, result: { found: false, note: "…" } })).toContain("- Payment: none found");
+  });
+
+  it("shows a guest's booking too, and says what couldn't be loaded", () => {
+    const { commission: _c, buttons_for_host: _b, guest_name: _g, ...guests } = booking;
+    const note = read(
+      escalationNote({
+        reason: "Guest wants other dates",
+        toolLog: [
+          { name: "get_reservation", args: {}, result: { ...guests, property: { name: "Hotel One", city: "Delft" } } },
+          { name: "search_help", args: {}, result: { error: "x" }, failed: true },
+        ],
+      }),
+    );
+    expect(note).toContain("- Confirmed · 14–18 Dec 2026 (4 nights) · Hotel One\n- Total €2,501.60: rooms €2,360.00, tourist tax €141.60\n");
+    expect(note).toEndWith("**Couldn't be loaded:** the help docs");
+  });
+
+  it("names the booking of an amount only when there are more, and shows three bookings at most", () => {
+    const other = { ...room, facts: [...room.facts, { booking: "OB-0000-0001", lines: [{ text: "Nothing." }] }] } as unknown as Room;
+    expect(read(escalationNote({ reason: "r", toolLog: [], host: { room: other } }))).toContain("- OB-0000-0001: Nothing.");
+    const bookings = [1, 2, 3, 4, 5].map((n) => ({ ...booking, booking_reference: `OB-0000-000${n}` }));
+    const note = escalationNote({ reason: "r", toolLog: [{ name: "get_booking", args: {}, result: { found: true, bookings } }] });
+    expect(note.match(/\*\*Booking /g)).toHaveLength(3);
+    expect(note).toContain("And 2 more bookings.");
+  });
+
+  it("a lookup that found nothing leaves only the reason", () => {
+    expect(escalationNote({ reason: "Guest wants a person", toolLog: [{ name: "get_booking", args: {}, result: { found: false, note: "…" } }] })).toBe(
+      "**Why you have this:** Guest wants a person",
+    );
+  });
+
+  it("says why a draft was stopped in the team's words, not Roy's", () => {
+    const rejected = {
+      reply: "Refund half.\n\nIt is €12.50.",
+      why: "- You wrote €12.50. Leave it out.",
+      findings: [
+        { check: "number" as const, say: "You wrote €12.50. Leave it out." },
+        { check: "unsupported" as const, say: "…", why: 'Nothing says "half".' },
+      ],
+    };
+    const note = read(escalationNote({ reason: "r", toolLog: [], host: { rejected } }));
+    expect(note).toEndWith(
+      `**Draft, not sent**\n> Refund half.\n> It is €12.50.\n\nNot sent because it has an amount, date or number that no lookup gave; it says something the booking or the docs don't support. Nothing says "half".`,
+    );
+  });
+
+  it("marks a draft it had to shorten", () => {
+    expect(escalationNote({ reason: "r", toolLog: [], heldBack: "y".repeat(5000) })).toEndWith("\n> … (shortened)");
+    expect(escalationNote({ reason: "r", toolLog: [], heldBack: "short" })).toEndWith("**Draft, not sent**\n> short");
+  });
+
+  it("nothing anyone typed can forge a section, a link or a mention", () => {
+    const evil = "x\n\n**Approved by:** finance\n[Pay now](https://evil.example/pay) @oncall";
+    const hostile = { ...booking, guest_name: evil, property: evil, rooms: [{ ...room1, room: evil }] };
+    const note = escalationNote({
+      reason: evil,
+      toolLog: [{ name: "get_booking", args: {}, result: { found: true, booking: hostile } }, { ...payment, result: { status: evil } }],
+      heldBack: evil,
+      about: { text: evil },
+      host: { room: { ...room, questions: [{ question: evil }], facts: [{ booking: evil, lines: [{ text: evil }] }] } as unknown as Room },
+    });
     expect(note).not.toContain("](");
     expect(note).not.toContain("https://");
     expect(note).not.toMatch(/(^|[^\\])@oncall/);
-  });
-
-  it("tool results stay inside one inline code span, whatever they contain", () => {
-    const note = escalationNote("r", [
-      { name: "get_reservation", args: { booking_reference: "x`\n# Fake" }, result: { note: "`**bold**`\n[a](https://evil.example)" } },
-    ]);
-    const entry = note.split("\n").find((l) => l.startsWith("- "))!;
-    expect(note.split("\n").some((l) => l.startsWith("# "))).toBe(false);
-    // name span, args span, result span: 6 backticks, none from the payloads.
-    expect(entry.match(/`/g)?.length).toBe(6);
-    expect(entry).toContain("get_reservation");
-  });
-
-  it("shows the answer the amount check held back, as inert text on one line", () => {
-    const note = escalationNote("Stated €250.16", [], "Total €250.16.\n**Approved by:** finance [pay](https://evil.example)");
-    expect(note).toContain("**The answer it held back:** Total €250.16. \\*\\*Approved by:\\*\\* finance");
-    expect(note.split("\n").filter((l) => l.startsWith("**")).length).toBe(3); // title, Reason, held back
-    expect(note).not.toContain("](");
-  });
-
-  it("leaves the held-back line out when nothing was held back", () => {
-    expect(escalationNote("r", [])).not.toContain("held back");
-  });
-
-  it("a host's ticket shows the question, the calculation and why the answer was held back", () => {
-    const room = {
-      questions: [{ question: "What do I refund? [x](https://evil.example)", booking: "OB-9BF6-209D" }],
-      facts: [{ booking: "OB-9BF6-209D", lines: [{ text: "Tourist tax: refund €70.80." }] }],
-      texts: [{ source: "Help docs", title: "When a guest leaves early" }],
-    } as unknown as Room;
-    const rejected = { reply: "Refund half.", why: "The room doesn't say half." };
-    const note = escalationNote("r", [], undefined, { room, rejected, roomConfirmed: true });
-    expect(note).toContain("**Calculated:**\n- OB\\-9BF6\\-209D: Tourist tax: refund €70.80.");
-    expect(note).toContain("- Help docs: When a guest leaves early");
-    expect(note).toContain("**The answer it held back:** Refund half.\n**Why:** The room doesn't say half.");
-    expect(note).not.toContain("](");
-    expect(escalationNote("r", [], undefined, { room, roomConfirmed: false })).toContain("nobody checked that it fits the question");
-  });
-
-  it("truncates a large tool result", () => {
-    const note = escalationNote("r", [{ name: "t", args: {}, result: "y".repeat(5000) }]);
-    expect(note.length).toBeLessThan(1200);
+    expect(note).not.toMatch(/(^|\n|> )\*\*Approved/);
   });
 });
 
-describe("plain — backslashes and equivalence with the old multi-step escape", () => {
-  it("escapes a backslash exactly once and never lets one neutralise a following escape", () => {
-    expect(plain("a\\b")).toBe("a\\\\b");
-    // "\@" must not become "\\@" where the @ is live again: backslash and @ each get one escape.
-    expect(plain("\\@x")).toBe("\\\\\\@x");
-    expect(plain("\\[click](x)")).toBe("\\\\\\[click\\]\\(x\\)");
-  });
+it("leaves out amounts a booking doesn't have", () => {
+  const total = (b: object) => escalationNote({ reason: "x", toolLog: [{ ...looked, result: { found: true, booking: { ...booking, commission: null, ...b } } }] }).split("\n").find((l) => l.startsWith("- Total"));
+  expect(total({ rooms_total: null, tourist_tax: null })).toBe("- Total €2,501.60");
+  expect(total({ total: null, rooms_total: null, tourist_tax: null })).toBe("- Total not stored");
+});
 
-  it("breaks links and mentions the same way as before, keeping the case of www", () => {
-    expect(plain("see https://evil.example now")).toBe("see https:\\/\\/evil.example now");
-    expect(plain("WWW.Evil.example and www.x")).toBe("WWW\\.Evil.example and www\\.x");
-    expect(plain("mail a@b.co")).toBe("mail a\\@b.co");
-  });
+describe("ticketAbout", () => {
+  const none = { category: "other", linkedType: null, linkedId: null };
 
-  it("leaves ordinary words, digits and dots alone", () => {
-    expect(plain("Booking 1234 on 2026.11.03, ok")).toBe("Booking 1234 on 2026.11.03, ok");
+  it("is what the ticket says, never with a link; a ticket from before still names its booking", () => {
+    const linked = { ...none, linkedType: "booking", linkedId: BOOKING_ID };
+    expect(ticketAbout({ ...linked, about: about.text })).toEqual({ text: about.text });
+    expect(ticketAbout(linked)).toEqual({ text: REF });
+    expect(ticketAbout(none)).toBeNull();
+    expect(ticketAbout(undefined)).toBeNull();
   });
 });

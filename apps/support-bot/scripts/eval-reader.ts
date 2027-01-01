@@ -7,7 +7,7 @@
  *   bun run eval:reader --only room-left-on-16,reply-half
  *   bun run eval:reader --model scaleway:llama-3.3-70b-instruct
  *
- * Runs the first model in ROY_CHECK_MODELS (or AI_MODELS) unless --model names
+ * Runs the first model in AI_HOST_CHECK_MODELS (or AI_MODELS) unless --model names
  * one. Nothing touches the database, Stripe or Chatwoot. Exits 1 on a wrong
  * verdict.
  */
@@ -15,8 +15,8 @@ import { loadModelList } from "@openbookings/ai";
 import { modelChat } from "../src/agent/loop";
 import { env } from "../src/env";
 import { READER_SET, readerCase } from "../src/evals/reader-set";
-import { ROY_CALL_TIMEOUT_MS } from "../src/host/room/answer";
-import { checkToolSchemas, readAgain } from "../src/host/room/second-reader";
+import { ROY_CALL_LIMITS } from "../src/host/room/answer";
+import { CHECK_THINKING, checkToolSchemas, readAgain } from "../src/host/room/second-reader";
 import { loadKnowledge } from "../src/knowledge/sources";
 
 function arg(name: string): string | undefined {
@@ -27,9 +27,9 @@ function arg(name: string): string | undefined {
 const only = arg("only")?.split(",");
 const repeat = Math.max(1, Number(arg("repeat") ?? 1));
 const ref = arg("model");
-const model = ref ? loadModelList(ref)[0]! : env.royCheckModels[0]!;
+const model = ref ? loadModelList(ref)[0]! : env.hostCheckModels[0]!;
 const knowledge = loadKnowledge(env.knowledgeUrls).host;
-const chat = modelChat(model.model, { toolSchemas: checkToolSchemas }, { mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS });
+const chat = modelChat(model.model, { toolSchemas: checkToolSchemas }, { mustCall: true, limits: ROY_CALL_LIMITS, thinking: CHECK_THINKING });
 const cases = only ? READER_SET.filter((c) => only.includes(c.id)) : READER_SET;
 
 console.log(`\nSecond reader: ${cases.length} cases × ${repeat}, model ${model.ref}\n`);

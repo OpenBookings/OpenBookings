@@ -4,6 +4,7 @@ import type { ToolCallLogEntry } from "../../agent/loop";
 import type { ToolExecutionResult } from "../../agent/tools";
 import type { FactLine } from "../fact-lines";
 import type { CalculationError } from "../calculator";
+import { lookupName } from "../../escalation-note";
 import type { bookingView } from "../tools";
 import { bookingList, fixedLines, lineLanguage } from "./fixed-lines";
 import { buttonTag, factsOf, factTag, textTag } from "./place";
@@ -52,6 +53,15 @@ const ROY_CAN_ANSWER: ReadonlySet<CalculationError> = new Set(["bad_date", "bad_
 
 /** The same words can stand in two versions of a text: then they are two passages. */
 const samePassage = (a: Pick<RoomText, "title" | "text" | "version">) => (b: RoomText) => a.title === b.title && a.text === b.text && a.version === b.version;
+
+/** Why the others go to a person, for that person. The calculator's own notes are written to Roy. */
+const FOR_THE_TEAM: Partial<Record<CalculationError, string>> = {
+  no_terms: "the booking has no stored rules to calculate with",
+  not_through: "a refund on it hasn't gone through yet, so what is left to refund isn't certain",
+  dispute: "part of the payment was lost in a dispute",
+  already_cancelled: "it is already cancelled",
+  not_found: "it couldn't be read",
+};
 
 /** Put what a tool returned into the room. */
 function addToRoom(room: Room, name: string, args: unknown, result: unknown, byRoy = false): void {
@@ -163,7 +173,7 @@ export async function fillRoom(
     const e = await o.execute(name, args);
     if (!e.ok) {
       room.log.push({ name, args, result: { error: e.error }, ...(e.failed ? { failed: true as const } : {}) });
-      if (e.failed) room.handOff ??= { reason: `A lookup the answer needs didn't work (${name}).`, code: "lookup_failed" };
+      if (e.failed) room.handOff ??= { reason: `The assistant couldn't load ${lookupName(name)}.`, code: "lookup_failed" };
       return {};
     }
     room.log.push({ name, args, result: e.result });
@@ -270,7 +280,7 @@ export async function fillRoom(
       room.notes.push(`${q.booking}${said ? `, ${said}` : ""}: ${r.note as string}`);
     } else {
       q.settled = true;
-      room.handOff ??= { reason: `${q.booking}: ${r.note as string}`, code: why === "dispute" ? "dispute" : "cant_answer" };
+      room.handOff ??= { reason: `No calculation for ${q.booking}: ${FOR_THE_TEAM[why] ?? why}.`, code: why === "dispute" ? "dispute" : "cant_answer" };
     }
   }
 
@@ -281,7 +291,7 @@ export async function fillRoom(
     // What the rules of that booking say, or don't say, can't be told without them.
     if (r.no_text_for && q.kind === "rule") {
       q.settled = true;
-      room.handOff ??= { reason: `The cancellation rules ${q.booking} was made under aren't in the texts Roy has.`, code: "cant_answer" };
+      room.handOff ??= { reason: `The assistant doesn't have the cancellation rules ${q.booking} was made under.`, code: "cant_answer" };
     }
   }
   return room;

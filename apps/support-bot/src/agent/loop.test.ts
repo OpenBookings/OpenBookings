@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { sharedCooldowns } from "@openbookings/ai";
-import { APICallError, MockLanguageModelV4 } from "@openbookings/ai/testing";
+import { isFailoverError, sharedCooldowns } from "@openbookings/ai";
+import { APICallError, MockLanguageModelV4, streamed } from "@openbookings/ai/testing";
 import {
   AgentLoopError,
   GUEST_AGENT,
@@ -187,7 +187,7 @@ describe("runAgentLoop", () => {
 
     expect(outcome).toMatchObject({
       kind: "escalate",
-      reason: "Unable to resolve after max tool calls.",
+      reason: "The assistant couldn't find the answer.",
     });
     expect(calls).toHaveLength(4); // 3 tool iterations + the capped attempt
   });
@@ -210,7 +210,7 @@ describe("runAgentLoop", () => {
 
     expect(outcome).toMatchObject({
       kind: "escalate",
-      reason: "Unable to resolve after max tool calls.",
+      reason: "The assistant couldn't find the answer.",
     });
     // MAX_TOOL_ITERATIONS tool rounds, then one final capped attempt.
     expect(calls).toHaveLength(MAX_TOOL_ITERATIONS + 1);
@@ -299,15 +299,16 @@ describe("modelChat (one call through the AI SDK)", () => {
     ]);
   });
 
+  it("asks for more thinking only when told to", async () => {
+    const model = new MockLanguageModelV4({ doStream: streamed([{ type: "text", text: "Hi." }], "stop", usage(1, 1, 0)) });
+    await modelChat(model, GUEST_AGENT, { cacheKey: "support-7", thinking: "high" })(history);
+    expect(model.doStreamCalls[0]!.providerOptions).toEqual({ mistral: { promptCacheKey: "support-7", reasoningEffort: "high" } });
+  });
+
   it("returns the reply, the model, and the usage with cached tokens", async () => {
     const model = new MockLanguageModelV4({
       modelId: "mistral-small-2603",
-      doGenerate: {
-        content: [{ type: "text", text: "Check-in is at 15:00." }],
-        finishReason: { unified: "stop", raw: "stop" },
-        usage: usage(1200, 40, 1024),
-        warnings: [],
-      },
+      doStream: streamed([{ type: "text", text: "Check-in is at 15:00." }], "stop", usage(1200, 40, 1024)),
     });
     const response = await modelChat(model, GUEST_AGENT, { cacheKey: "support-7" })(history);
     expect(response).toMatchObject({
@@ -317,7 +318,7 @@ describe("modelChat (one call through the AI SDK)", () => {
       model: "mistral-small-2603",
       usage: { promptTokens: 1200, completionTokens: 40, cachedTokens: 1024 },
     });
-    const call = model.doGenerateCalls[0]!;
+    const call = model.doStreamCalls[0]!;
     expect(call.maxOutputTokens).toBe(MAX_OUTPUT_TOKENS);
     // Some models refuse any temperature but their own.
     expect(call.temperature).toBeUndefined();
@@ -331,12 +332,7 @@ describe("modelChat (one call through the AI SDK)", () => {
 
   it("returns tool calls with their ids and parsed arguments, and flags a cut-off answer", async () => {
     const model = new MockLanguageModelV4({
-      doGenerate: {
-        content: [{ type: "tool-call", toolCallId: "XyZ987abc", toolName: "search_help", input: '{"query":"check-in"}' }],
-        finishReason: { unified: "length", raw: "length" },
-        usage: usage(500, 700),
-        warnings: [],
-      },
+      doStream: streamed([{ type: "tool-call", toolCallId: "XyZ987abc", toolName: "search_help", input: '{"query":"check-in"}' }], "length", usage(500, 700)),
     });
     const response = await modelChat(model)(history);
     expect(response.toolCalls).toEqual([{ id: "XyZ987abc", function: { name: "search_help", arguments: { query: "check-in" } } }]);
@@ -345,30 +341,79 @@ describe("modelChat (one call through the AI SDK)", () => {
 
   it.each([[MAX_REPLY_CHARS, false], [MAX_REPLY_CHARS + 1, true]])("limits the answer, not the reasoning: %d characters", async (length, truncated) => {
     const model = new MockLanguageModelV4({
-      doGenerate: {
-        content: [
+      doStream: streamed([
           { type: "reasoning", text: "x".repeat(MAX_REPLY_CHARS * 2) },
           { type: "text", text: "x".repeat(length) },
-        ],
-        finishReason: { unified: "stop", raw: "stop" },
-        usage: usage(10, 5000),
-        warnings: [],
-      },
+        ], "stop", usage(10, 5000)),
     });
     expect((await modelChat(model)(history)).truncated).toBe(truncated);
   });
 
   it("passes a call to an unknown tool on to the loop, which answers with an error", async () => {
     const model = new MockLanguageModelV4({
-      doGenerate: {
-        content: [{ type: "tool-call", toolCallId: "t1", toolName: "delete_everything", input: "{}" }],
-        finishReason: { unified: "tool-calls", raw: "tool_calls" },
-        usage: usage(10, 5),
-        warnings: [],
-      },
+      doStream: streamed([{ type: "tool-call", toolCallId: "t1", toolName: "delete_everything", input: "{}" }], "tool-calls", usage(10, 5)),
     });
     const response = await modelChat(model)(history);
     expect(response.toolCalls?.map((c) => c.function.name)).toEqual(["delete_everything"]);
+  });
+
+  describe("a stream that doesn't finish", () => {
+    /** Sends what it is given, then does `end`; aborts as a real provider does. */
+    const broken = (parts: object[], end: (c: ReadableStreamDefaultController) => void) =>
+      new MockLanguageModelV4({
+        doStream: async ({ abortSignal }) => ({
+          stream: new ReadableStream({
+            start(c) {
+              abortSignal?.addEventListener("abort", () => c.error(abortSignal.reason));
+              for (const p of [{ type: "stream-start", warnings: [] }, ...parts]) c.enqueue(p);
+              end(c);
+            },
+          }) as never,
+        }),
+      });
+    const half = [{ type: "text-start", id: "1" }, { type: "text-delta", id: "1", delta: "You have to refund" }];
+    const limits = { firstChunkMs: 30, chunkMs: 30, totalMs: 200 };
+    const failure = (model: MockLanguageModelV4, signal?: AbortSignal) => modelChat(model, GUEST_AGENT, { limits })(history, signal).then(() => null, (err: unknown) => err);
+
+    it.each([
+      ["nothing comes", [], () => {}],
+      ["it goes quiet halfway", half, () => {}],
+      ["the connection closes halfway", half, (c: ReadableStreamDefaultController) => c.close()],
+      ["the provider fails halfway", half, (c: ReadableStreamDefaultController) => (c.enqueue({ type: "error", error: new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode: 503 }) }), c.close())],
+      ["it ends with an error", half, (c: ReadableStreamDefaultController) => (c.enqueue({ type: "finish", finishReason: { unified: "error", raw: "error" }, usage: usage(1, 1) }), c.close())],
+    ])("%s: no answer at all, and the next model may try", async (_, parts, end) => {
+      expect(isFailoverError(await failure(broken(parts, end)))).toBe(true);
+    });
+
+    it("a slow answer that keeps coming gets its time, up to the whole limit", async () => {
+      const slow = (pieces: number) =>
+        broken([{ type: "text-start", id: "1" }], (c) => {
+          let n = 0;
+          const timer = setInterval(() => {
+            if (n++ < pieces) return c.enqueue({ type: "text-delta", id: "1", delta: "a" });
+            clearInterval(timer);
+            for (const p of [{ type: "text-end", id: "1" }, { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: usage(1, 1) }]) c.enqueue(p);
+            c.close();
+          }, 15);
+        });
+      expect((await modelChat(slow(6), GUEST_AGENT, { limits })(history)).content).toBe("aaaaaa");
+      const endless = broken([{ type: "text-start", id: "1" }], (c) => {
+        const timer = setInterval(() => {
+          try {
+            c.enqueue({ type: "text-delta", id: "1", delta: "a" });
+          } catch {
+            clearInterval(timer);
+          }
+        }, 15);
+      });
+      expect(isFailoverError(await failure(endless))).toBe(true);
+    });
+
+    it("stops when the turn is over", async () => {
+      const over = new AbortController();
+      setTimeout(() => over.abort(), 5);
+      expect(await failure(broken(half, () => {}), over.signal)).toBe(over.signal.reason);
+    });
   });
 });
 

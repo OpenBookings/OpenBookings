@@ -16,7 +16,8 @@ export const REPLY_CHECKS = [
   "unsupported", "skipped", "wrong_room", "colleague",
 ] as const;
 export type ReplyCheck = (typeof REPLY_CHECKS)[number];
-export type Finding = { check: ReplyCheck; say: string };
+/** `say` is for Roy. `why`: what the second reader saw, also for the hand-off note. */
+export type Finding = { check: ReplyCheck; say: string; why?: string };
 
 /** How a calculated line says one night: without the number. */
 const ONE_NIGHT = /\b(?:the|de|die|la) (?:niet verbleven |nicht genutzte )?(?:night|nacht|nuit)\b/i;

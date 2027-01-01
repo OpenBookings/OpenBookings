@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+  attributeCalls,
   botTurns,
   chatwootCalls,
   contextCache,
@@ -150,8 +151,7 @@ describe("escalation hand-off parity", () => {
 
     // Same note shape both ways; only the reason line differs.
     for (const note of [ruleNote, modelNote]) {
-      expect(note.content).toContain("**Support bot escalation**");
-      expect(note.content).toContain("**Reason:**");
+      expect(note.content).toStartWith("**Why you have this:**");
     }
     expect(ruleNote.content).toContain("chargeback");
     expect(modelNote.content).toContain("Guest wants a person");
@@ -259,7 +259,7 @@ describe("model failure", () => {
       completionTokens: 40,
       toolCalls: 1,
     });
-    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("get_reservation");
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("could not answer");
   });
 
   it("hands off when the reply was cut off at the token cap", async () => {
@@ -346,6 +346,17 @@ describe("a small hotel's enquiry from onboarding", () => {
     expect(chatwootCalls).toEqual([]);
     expect(typingCalls).toEqual([]);
     expect(botTurns.find((t) => t.eventId === EVENT_ID)?.outcome).toBe("taken_over");
+  });
+});
+
+describe("what the host sees meanwhile", () => {
+  it("is Roy's step, on host tickets only", async () => {
+    await processConversation(payload(), { chat: scriptedChat([{ content: "From 15:00." }]) });
+    expect(attributeCalls).toEqual([]);
+    resetMocks();
+    await processConversation(payload({ audience: "host", guestEmail: null, hostUserId: "u1" }), { chat: hostChat([{ content: "Payouts run weekly." }]) });
+    expect(attributeCalls[0]).toEqual({ roy_step: "read" });
+    expect(attributeCalls.at(-1)).toEqual({ roy_step: "check" });
   });
 });
 
@@ -530,7 +541,7 @@ describe("amount check", () => {
       chat: scriptedChat([{ content: "You'll get €150.00 back within 10 days." }]),
     });
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain(
-      "**The answer it held back:** You'll get €150.00 back within 10 days.",
+      "**Draft, not sent**\n> You'll get €150.00 back within 10 days.",
     );
   });
 });
@@ -621,7 +632,7 @@ describe("partial answer before a hand-off", () => {
     });
     expect(handoffState()).toEqual(ESCALATED);
     expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("€150.00");
-    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("**The answer it held back:** You'll get €150.00 back.");
+    expect(chatwootCalls.find((c) => c.kind === "note")?.content).toContain("**Draft, not sent**\n> You'll get €150.00 back.");
   });
 
   it("posts nothing extra when the model hands off without an answer", async () => {

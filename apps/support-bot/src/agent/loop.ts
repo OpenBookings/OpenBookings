@@ -1,8 +1,9 @@
 import {
-  generateText,
   isFailoverError,
   jsonSchema,
+  NoOutputGeneratedError,
   promptCacheOptions,
+  streamText,
   tool,
   withFailover,
   type Cooldowns,
@@ -39,6 +40,9 @@ export const MAX_REPLY_CHARS = 2800;
 
 /** One model call, retries included, may take this long before it counts as failed. */
 export const MODEL_TIMEOUT_MS = 30_000;
+
+/** When a model call counts as failed. `firstChunkMs`: nothing came at all. `chunkMs`: it went quiet halfway. */
+export type CallLimits = { totalMs: number; firstChunkMs?: number; chunkMs?: number };
 
 /**
  * Quick retries on the same model (429, 5xx, a dropped connection), with the
@@ -249,7 +253,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       trace("loop", "empty response from model → escalate");
       return {
         kind: "escalate",
-        reason: "Model returned an empty response.",
+        reason: "The assistant gave no answer.",
         code: handoffCode("cant_answer", toolLog),
         toolLog,
         usage,
@@ -260,7 +264,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
       trace("loop", "max iterations reached → escalate");
       return {
         kind: "escalate",
-        reason: "Unable to resolve after max tool calls.",
+        reason: "The assistant couldn't find the answer.",
         code: handoffCode("cant_answer", toolLog),
         toolLog,
         usage,
@@ -314,7 +318,7 @@ export async function runAgentLoop<Ctx = ToolContext>(opts: {
   // Unreachable: the cap check above returns first. Kept for type totality.
   return {
     kind: "escalate",
-    reason: "Unable to resolve after max tool calls.",
+    reason: "The assistant couldn't find the answer.",
     code: handoffCode("cant_answer", toolLog),
     toolLog,
     usage,
@@ -417,17 +421,25 @@ function sdkTools(schemas: ReturnType<typeof guestToolSchemas>): ToolSet {
 /**
  * The production ChatFn: one call to `model` through the AI SDK. The model
  * comes from @openbookings/ai (AI_MODELS), never from a string.
+ *
+ * Streamed only to see whether the model is still at work: a slow answer gets
+ * its time and a dead one doesn't. The answer comes back whole, once the model
+ * says it is done, or not at all.
  */
 export function modelChat<Ctx>(
   model: LanguageModel,
   profile: Pick<AgentProfile<Ctx>, "toolSchemas"> = GUEST_AGENT as unknown as AgentProfile<Ctx>,
-  /** `mustCall`: the answer is a tool call (a form to fill in), never text. */
-  opts: { cacheKey?: string; mustCall?: boolean; timeoutMs?: number } = {},
+  /**
+   * `mustCall`: the answer is a tool call (a form to fill in), never text.
+   * `thinking`: the model's own default when left out; only Mistral models with a choice get it.
+   */
+  opts: { cacheKey?: string; mustCall?: boolean; limits?: CallLimits; thinking?: "high" } = {},
 ): ChatFn {
   const tools = sdkTools(profile.toolSchemas());
   return async (loopMessages, signal) => {
     const { instructions, messages } = toModelMessages(loopMessages);
-    const result = await generateText({
+    let failed: unknown;
+    const stream = streamText({
       model,
       instructions: instructions.map((content) => ({ role: "system" as const, content })),
       messages,
@@ -435,21 +447,40 @@ export function modelChat<Ctx>(
       toolChoice: opts.mustCall ? "required" : "auto",
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MODEL_RETRIES,
-      abortSignal: AbortSignal.any([AbortSignal.timeout(opts.timeoutMs ?? MODEL_TIMEOUT_MS), ...(signal ? [signal] : [])]),
-      providerOptions: promptCacheOptions(opts.cacheKey),
+      abortSignal: signal,
+      timeout: opts.limits ?? { totalMs: MODEL_TIMEOUT_MS },
+      providerOptions: { mistral: { ...promptCacheOptions(opts.cacheKey)?.mistral, ...(opts.thinking && { reasoningEffort: opts.thinking }) } },
+      // The SDK would log it, request and all, and reject with a vaguer error.
+      onError: ({ error }) => {
+        failed ??= error;
+      },
     });
+    const [text, toolCalls, finishReason, response, usage] = await Promise.all([
+      stream.text,
+      stream.toolCalls,
+      stream.finishReason,
+      stream.response,
+      stream.usage,
+    ]).catch((err) => {
+      throw failed ?? err;
+    });
+    if (failed) throw failed;
+    // A connection that drops halfway ends as "other", with half the text as if it were the answer.
+    if (finishReason === "error" || finishReason === "other") {
+      throw new NoOutputGeneratedError({ message: `The model stopped before it was done (${finishReason}).` });
+    }
     return {
-      content: result.text,
-      toolCalls: result.toolCalls.map((tc) => ({
+      content: text,
+      toolCalls: toolCalls.map((tc) => ({
         id: tc.toolCallId,
         function: { name: tc.toolName, arguments: (tc.input ?? {}) as Record<string, unknown> },
       })),
-      truncated: result.finishReason === "length" || result.text.length > MAX_REPLY_CHARS,
-      model: result.response.modelId,
+      truncated: finishReason === "length" || finishReason === "content-filter" || text.length > MAX_REPLY_CHARS,
+      model: response.modelId,
       usage: {
-        promptTokens: result.usage.inputTokens ?? 0,
-        completionTokens: result.usage.outputTokens ?? 0,
-        cachedTokens: result.usage.inputTokenDetails.cacheReadTokens ?? 0,
+        promptTokens: usage.inputTokens ?? 0,
+        completionTokens: usage.outputTokens ?? 0,
+        cachedTokens: usage.inputTokenDetails.cacheReadTokens ?? 0,
       },
     };
   };

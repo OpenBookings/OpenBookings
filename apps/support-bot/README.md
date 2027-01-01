@@ -62,11 +62,13 @@ source, and an offer to do something for the host. What is left goes to a second
 (`second-reader.ts`): does the room fit the question, does the room support every
 sentence, is every question answered, does it go against a colleague? A rejected reply
 goes back to Roy with the reason, at most twice; a room about something else is read
-again once. After that the calculated lines go out as code wrote them if the reader
-confirmed the room, and otherwise nothing does: a person gets the ticket, with the
-question, the calculation, the texts and the rejected answer in the note. Without a
-verdict nothing goes out either. A model call may take 12 seconds, no try starts after
-25, and at 45 a person takes over. `support_bot_turns` keeps the kinds of question, the
+again once. After that nothing goes out: a person gets the ticket, with the question,
+the booking, the calculation and the rejected answer in the note. The same goes when no
+model can write, or when there is no verdict. Model calls are streamed, only to see whether the
+model is still at work: one that sends nothing for 10 seconds, goes quiet for 5 or takes
+over 30 counts as failed, and what it wrote so far is dropped. No try starts after 40
+seconds, and at 90 a person takes over. Meanwhile the panel shows Roy's step (`roy_step`
+on the conversation, `src/host/step-reporter.ts`). `support_bot_turns` keeps the kinds of question, the
 number of tries and the checks that rejected one, as codes.
 
 **Calculator** (`src/host/calculator.ts`). `calculate` takes a booking and a
@@ -145,9 +147,10 @@ builds them from `AI_MODELS`, an ordered list of `<provider>:<model>`:
 AI_MODELS=mistral:mistral-small-2603,scaleway:llama-3.3-70b-instruct
 ```
 
-Host tickets can have their own lists: `ROY_MODELS` for reading and answering, and
-`ROY_CHECK_MODELS` for the second reader. Each is `AI_MODELS` when unset. The guest
-assistant always uses `AI_MODELS`.
+Host tickets can have their own lists: `AI_HOST_MODELS` for reading and answering, and
+`AI_HOST_CHECK_MODELS` for the second reader. Each is `AI_MODELS` when unset. The guest
+assistant always uses `AI_MODELS`. The second reader runs with high thinking
+(`CHECK_THINKING`) on Mistral models that have the choice.
 
 **One conversation, one model.** A turn goes to the model the conversation's
 last turn used (`support_bot_turns.model_ref`), or to the first in the list
@@ -292,7 +295,7 @@ Two, both in `src/evals/`:
   end of a piece of work, and don't write prompts against them.
 - **Second reader** (`bun run eval:reader`, not in CI): over 60 wrong replies that code
   lets through, half of them from a room about something else, which it must stop, and
-  some 30 good ones it must let go. Run it before a model goes into `ROY_CHECK_MODELS`.
+  some 30 good ones it must let go. Run it before a model goes into `AI_HOST_CHECK_MODELS`.
 
 Both sets were written by hand from the docs. Add real host questions,
 anonymised, as they come in.

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { usePostHog } from "@openbookings/analytics/client";
+import { royStep, type RoyStep } from "@openbookings/support/roy-step";
 import {
   createTicketAction,
   draftTicketAction,
@@ -78,6 +79,8 @@ export type ChatState = {
   loading: boolean;
   error: string | null;
   botTyping: boolean;
+  /** Roy's last step (see roy-step.ts). */
+  botStep: RoyStep | null;
   personTyping: string | null;
   /** When the host last wrote, for the silent-assistant rule. */
   lastHostAt: number | null;
@@ -412,6 +415,7 @@ export function SupportProvider({
           loading: false,
           error: null,
           botTyping: existing?.botTyping ?? false,
+          botStep: existing?.botStep ?? null,
           personTyping: existing?.personTyping ?? null,
           lastHostAt:
             [...data.messages].reverse().find((m) => m.kind === "host")?.createdAt ?? existing?.lastHostAt ?? null,
@@ -440,6 +444,7 @@ export function SupportProvider({
                 loading: false,
                 error: result.error,
                 botTyping: false,
+                botStep: null,
                 personTyping: null,
                 lastHostAt: null,
               },
@@ -673,8 +678,11 @@ export function SupportProvider({
           return;
         }
         case "conversation.updated": {
-          // Sent on (re)assignment among other changes; only the assignee is read here.
-          if (!ticketId || !("meta" in event.data)) return;
+          // Sent on (re)assignment and each step of Roy's, among other changes.
+          if (!ticketId) return;
+          const botStep = royStep(event.data.custom_attributes);
+          if (botStep) updateChat(ticketId, (chat) => ({ ...chat, botStep }));
+          if (!("meta" in event.data)) return;
           const assignee = assigneeName(event.data.meta);
           updateChat(ticketId, (chat) => (chat.ticket ? { ...chat, ticket: { ...chat.ticket, assignee } } : chat));
           return;

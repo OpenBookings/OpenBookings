@@ -304,7 +304,7 @@ describe("POST /webhooks/chatwoot — host tickets", () => {
         id: 88,
         inbox_id: 9,
         channel: "Channel::Api",
-        custom_attributes: { category: "payments", linked_type: "booking", linked_id: "0a1b2c3d" },
+        custom_attributes: { category: "payments", linked_type: "booking", linked_id: "0a1b2c3d", about: "OB-0A1B-2C3D · Hotel", about_url: "https://admin.test/bookings/0a1b2c3d" },
       },
       ...overrides,
     });
@@ -321,7 +321,7 @@ describe("POST /webhooks/chatwoot — host tickets", () => {
       audience: "host",
       hostUserId: "user_host_1",
       guestEmail: null,
-      ticket: { category: "payments", linkedType: "booking", linkedId: "0a1b2c3d" },
+      ticket: { category: "payments", linkedType: "booking", linkedId: "0a1b2c3d", about: "OB-0A1B-2C3D · Hotel" },
     });
   });
 

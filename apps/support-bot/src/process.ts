@@ -41,19 +41,42 @@ import { messageEventId } from "./event-id";
 import { turnBlockedBy } from "./limits";
 import { unsupportedAmount } from "./reply-check";
 import type { SupportBotOutcome } from "@openbookings/db";
+import type { TicketAbout } from "@openbookings/support/about";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
-import { escalationNote } from "./escalation-note";
+import { bookingReference } from "@openbookings/db/booking-reference";
+import { escalationNote, ticketAbout } from "./escalation-note";
 import { reportError, turnFinished } from "./observability";
 import { handoffMessage } from "./handoff-message";
 import { hostTicketNote, SUPPORT_TEAM_MARKER, todayNote } from "./host/prompt";
+import { findHostBooking } from "./host/queries";
 import { HOST_AGENT, HOST_TOOLS } from "./host/tools";
-import { answerHost, ROY_CALL_TIMEOUT_MS, type HostOutcome, type RoyModel } from "./host/room/answer";
+import { stepReporter } from "./host/step-reporter";
+import { answerHost, ROY_CALL_LIMITS, type HostOutcome, type RoyModel } from "./host/room/answer";
 import { readToolSchemas } from "./host/room/reading";
-import { checkToolSchemas } from "./host/room/second-reader";
+import { CHECK_THINKING, checkToolSchemas } from "./host/room/second-reader";
 import { getKnowledge } from "./knowledge";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
+
+/**
+ * What the ticket is about, with a link to the admin console only for a booking this host can open: the ticket's
+ * attributes can be the host's own. A failed lookup costs the link, never the hand-off.
+ */
+async function linkedItem({ conversationId, hostUserId, ticket }: ProcessConversationPayload): Promise<TicketAbout | null> {
+  const named = ticketAbout(ticket);
+  if (!env.adminAppUrl || !hostUserId?.trim() || ticket?.linkedType !== "booking" || !ticket.linkedId) return named;
+  try {
+    const organizationId = (await findSupportTicketByConversation(conversationId))?.organization_id ?? null;
+    const match = await findHostBooking(hostUserId.trim(), organizationId, ticket.linkedId);
+    if (match.kind !== "found") return named;
+    const { booking_id, property_name } = match.booking;
+    return { text: `${bookingReference(booking_id)} · ${property_name}`, url: `${env.adminAppUrl}/bookings/${booking_id}` };
+  } catch (err) {
+    reportError(err, { area: "handoff-link", conversationId });
+    return named;
+  }
+}
 
 /** Cached context is used until it is due for deletion. */
 const CONTEXT_CACHE_TTL_MS = SUPPORT_CONTEXT_RETENTION_HOURS * 60 * 60 * 1000;
@@ -275,9 +298,10 @@ export async function processConversation(
     toolLog: ToolCallLogEntry[],
     guestTexts: string[],
     heldBack?: string,
+    sent?: string,
   ) => {
     trace("process", "escalating", { conversationId, reason, code, toolCalls: toolLog.length });
-    await handOffToHuman(conversationId, escalationNote(reason, toolLog, heldBack, record), isHost ? code : undefined);
+    await handOffToHuman(conversationId, escalationNote({ reason, toolLog, about: await linkedItem(payload), sent, heldBack, host: record }), isHost ? code : undefined);
     let notice: string | null = null;
     if (!isHost) {
       notice = handoffMessage(guestTexts);
@@ -386,8 +410,10 @@ export async function processConversation(
     naming = nameTicket(conversationId, turns.map((t) => t.content).join("\n\n"), { model: title });
   }
 
-  // The contact sees "Writing a reply…" while the model works. Best effort:
-  // a failed indicator must never cost the reply.
+  // The contact sees what Roy is doing (host), or that he types (guest), while
+  // the model works. Best effort: a failed indicator must never cost the reply.
+  const showStep = stepReporter(conversationId);
+  if (isHost) await showStep("read");
   await setTypingStatus(conversationId, true).catch((err) =>
     trace("process", "typing on failed", { err: String(err) }),
   );
@@ -407,17 +433,17 @@ export async function processConversation(
   const hostModels = (): RoyModel[] =>
     deps.chat
       ? [{ ref: "injected", read: deps.chat, write: deps.chat }]
-      : env.royModels.map((m) => ({
+      : env.hostModels.map((m) => ({
           ref: m.ref,
-          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS }),
-          write: modelChat(m.model, HOST_AGENT, { cacheKey, timeoutMs: ROY_CALL_TIMEOUT_MS }),
+          read: modelChat(m.model, { toolSchemas: readToolSchemas }, { cacheKey: `${cacheKey}-read`, mustCall: true, limits: ROY_CALL_LIMITS }),
+          write: modelChat(m.model, HOST_AGENT, { cacheKey, limits: ROY_CALL_LIMITS }),
         }));
   const checkers = () =>
     deps.chat
       ? [{ ref: "injected", chat: deps.chat }]
-      : env.royCheckModels.map((m) => ({
+      : env.hostCheckModels.map((m) => ({
           ref: m.ref,
-          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, timeoutMs: ROY_CALL_TIMEOUT_MS }),
+          chat: modelChat(m.model, { toolSchemas: checkToolSchemas }, { cacheKey: `${cacheKey}-check`, mustCall: true, limits: ROY_CALL_LIMITS, thinking: CHECK_THINKING }),
         }));
   let outcome: AgentOutcome;
   try {
@@ -436,6 +462,7 @@ export async function processConversation(
             onError: (err) => reportError(err, { area: "host-reading", conversationId, eventId }),
             contextNote: [todayNote(new Date()), payload.ticket && hostTicketNote(payload.ticket)].filter(Boolean).join("\n\n"),
             onToolResult,
+            onStep: (step) => void showStep(step),
           }))
         : await runTurn({
             turns,
@@ -542,7 +569,7 @@ export async function processConversation(
   }
 
   if (outcome.kind === "escalate") {
-    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts, heldBack);
+    const notice = await escalate(outcome.reason, outcome.code, allLookups(outcome.toolLog), guestTexts, heldBack, outcome.reply);
     await setConversationCache(conversationId, [
       ...turns,
       ...posted,

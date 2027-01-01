@@ -255,6 +255,7 @@ export function PanelChat({
     status,
     messages,
     botTyping: chat?.botTyping ?? false,
+    botStep: chat?.botStep ?? null,
     personTyping: chat?.personTyping ?? null,
     assignee: ticket?.assignee ?? null,
     handedOff: Boolean(ticket?.handedOffAt),

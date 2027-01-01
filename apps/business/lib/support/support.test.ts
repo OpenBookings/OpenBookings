@@ -272,6 +272,7 @@ describe("presence", () => {
     status: "pending" as const,
     messages: [host],
     botTyping: false,
+    botStep: null,
     personTyping: null,
     assignee: null,
     handedOff: false,
@@ -283,6 +284,9 @@ describe("presence", () => {
   test("Roy looks, then writes, then offers a person after 30 s", () => {
     expect(presence(base)).toEqual({ who: "roy", mood: "search", status: "Looking into it…", offerPerson: false });
     expect(presence({ ...base, botTyping: true })).toMatchObject({ who: "roy", mood: "write", status: "Writing a reply…" });
+    expect(presence({ ...base, botTyping: true, botStep: "payment" })).toMatchObject({ mood: "search", status: "Checking the payment…" });
+    // The attribute keeps its last step after a turn: without typing it says nothing.
+    expect(presence({ ...base, botStep: "check" })).toMatchObject({ status: "Looking into it…" });
     expect(presence({ ...base, now: SILENT_ASSISTANT_MS })).toMatchObject({
       mood: "stall",
       status: "Still working on it…",

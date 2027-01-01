@@ -1,4 +1,4 @@
-import { APICallError, RetryError } from "ai";
+import { APICallError, NoOutputGeneratedError, RetryError } from "ai";
 
 /**
  * Failover across the configured models: try them in order, move to the next
@@ -27,6 +27,8 @@ export function isFailoverError(err: unknown): boolean {
     if (err.statusCode === undefined) return true;
     return FAILOVER_STATUSES.has(err.statusCode) || err.statusCode >= 500;
   }
+  // A stream that stopped before the model said it was done.
+  if (NoOutputGeneratedError.isInstance(err)) return true;
   if (err instanceof Error) {
     // Our own deadline (AbortSignal.timeout) or a dropped connection in fetch.
     if (err.name === "TimeoutError" || err.name === "AbortError") return true;

@@ -344,14 +344,14 @@ export async function searchLinkables(
 
 /**
  * Verify a linked item belongs to the org and the user can read it. Returns
- * its label and property, or null. Every create re-checks, so a forged id
+ * its label, its property and how the support team reads it (`about`), or null. Every create re-checks, so a forged id
  * can't attach another org's booking to a ticket.
  */
 export async function resolveLinked(
   scope: SupportScope,
   kind: LinkedKind,
   id: string,
-): Promise<{ label: string; propertyId: string } | null> {
+): Promise<{ label: string; propertyId: string; about: string } | null> {
   if (!isUuid(id)) return null;
   if (kind === "listing") {
     const row = await scope.db.queryOne<{ id: string; name: string }>(
@@ -359,15 +359,17 @@ export async function resolveLinked(
         WHERE p.id = $3::uuid AND p.organization_id = $1 AND ${propertyReadAccessSql("$2")}`,
       [scope.userId, id],
     );
-    return row ? { label: row.name, propertyId: row.id } : null;
+    return row ? { label: row.name, propertyId: row.id, about: row.name } : null;
   }
-  const row = await scope.db.queryOne<{ id: string; property_id: string }>(
-    `SELECT b.id::text AS id, p.id::text AS property_id
+  const row = await scope.db.queryOne<{ id: string; property_id: string; property_name: string }>(
+    `SELECT b.id::text AS id, p.id::text AS property_id, p.name AS property_name
        FROM bookings b JOIN properties p ON p.id = b.hotel_id
       WHERE b.id = $3::uuid AND p.organization_id = $1 AND ${propertyReadAccessSql("$2")}`,
     [scope.userId, id],
   );
-  return row ? { label: `Booking ${shortBookingRef(row.id)}`, propertyId: row.property_id } : null;
+  if (!row) return null;
+  const reference = shortBookingRef(row.id);
+  return { label: `Booking ${reference}`, propertyId: row.property_id, about: `${reference} · ${row.property_name}` };
 }
 
 /**

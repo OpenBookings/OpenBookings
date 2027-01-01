@@ -1,7 +1,7 @@
 /**
  * Live check of each language model the support bot may use.
  *
- *   bun run scripts/check-models.ts                                 every model in AI_MODELS, ROY_MODELS and ROY_CHECK_MODELS
+ *   bun run scripts/check-models.ts                                 every model in AI_MODELS, AI_HOST_MODELS and AI_HOST_CHECK_MODELS
  *   bun run scripts/check-models.ts --model scaleway:llama-3.3-70b-instruct   a candidate, before it goes in
  *
  * Per model, four things that fail independently:
@@ -93,7 +93,7 @@ for (const entry of models) {
 
 // The forms a host turn asks for: a model that can't fill them in can't be Roy or his second reader.
 console.log("\nRoy's forms\n");
-await checkRoyModels(candidate ? models : env.royModels, candidate ? models : env.royCheckModels, () => failures++);
+await checkRoyModels(candidate ? models : env.hostModels, candidate ? models : env.hostCheckModels, () => failures++);
 
 console.log(failures === 0 ? "\nAll models OK\n" : `\n${failures} check(s) failed\n`);
 process.exit(failures === 0 ? 0 : 1);

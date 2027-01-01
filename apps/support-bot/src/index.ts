@@ -44,7 +44,7 @@ if (import.meta.main) {
   // Not awaited: the bot serves meanwhile. Not in dev, where every reload would call the models.
   if (process.env.NODE_ENV === 'production') {
     void checkModels(env.models)
-    if (env.supportChatEnabled) void checkRoyModels(env.royModels, env.royCheckModels)
+    if (env.supportChatEnabled) void checkRoyModels(env.hostModels, env.hostCheckModels)
   }
 }
 
@@ -222,7 +222,7 @@ app.post('/webhooks/chatwoot', async (c) => {
             // accepts it with our server's HMAC, so the chat can't forge it.
             hostUserId:
               payload.sender?.identifier?.trim() || payload.conversation?.meta?.sender?.identifier?.trim() || null,
-            ticket: { category: attr('category'), linkedType: attr('linked_type'), linkedId: attr('linked_id') },
+            ticket: { category: attr('category'), linkedType: attr('linked_type'), linkedId: attr('linked_id'), about: attr('about') },
           }
         : {}),
     })
