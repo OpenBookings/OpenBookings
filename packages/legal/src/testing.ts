@@ -1,8 +1,14 @@
 /** Shared by the suites that publish legal texts, here and in the apps. */
+import { evaluate } from "@mdx-js/mdx";
 import { Client } from "pg";
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as jsxRuntime from "react/jsx-runtime";
+import remarkGfm from "remark-gfm";
 import { applyPendingMigrations, connectionString } from "@openbookings/db/testing";
 import { contentHash } from "./hash";
-import type { ChangeType, LegalDocument, LegalFacts, LegalText } from "./types";
+import type { ChangeType, LegalDocument, LegalFacts, LegalLocale, LegalText } from "./types";
+import { LegalBody, legalMdxComponents, Meta } from "./ui";
 
 /** A connection in a transaction that is never committed, with the legal tables ready. */
 export async function legalTestDb(): Promise<Client> {
@@ -50,3 +56,16 @@ export async function publish(db: Client, effectiveAt: string, drafts: Draft[], 
   }
   return rows[0]!.id;
 }
+
+/** White space between tags is not part of the page; MDX leaves some, we don't. */
+const tidy = (html: string) => html.replace(/>\s+</g, "><").trim();
+
+/** An .mdx file as the legal pages show it today. */
+export async function htmlFromMdx(mdx: string, locale: LegalLocale): Promise<{ title: string; html: string }> {
+  const components = { ...legalMdxComponents, Meta: (props: ComponentProps<typeof Meta>) => createElement(Meta, { ...props, locale }) };
+  const { default: Body, title } = await evaluate(mdx, { ...jsxRuntime, remarkPlugins: [remarkGfm] });
+  return { title: title as string, html: tidy(renderToStaticMarkup(createElement(Body, { components }))) };
+}
+
+/** A stored text as the legal pages show it. */
+export const htmlFromDb = (markdown: string, locale: LegalLocale) => tidy(renderToStaticMarkup(createElement(LegalBody, { markdown, locale })));
