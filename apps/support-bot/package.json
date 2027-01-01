@@ -8,8 +8,8 @@
     "build": "tsc --noEmit",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "eval:live": "bun run scripts/eval-behaviour.ts",
-    "eval:reader": "bun run scripts/eval-reader.ts"
+    "eval:live": "LEGAL_SOURCE=repo bun run scripts/eval-behaviour.ts",
+    "eval:reader": "LEGAL_SOURCE=repo bun run scripts/eval-reader.ts"
   },
   "dependencies": {
     "@openbookings/ai": "workspace:*",
