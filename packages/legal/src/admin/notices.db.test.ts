@@ -139,6 +139,24 @@ describeWithDb("notices", () => {
     expect(await status()).toEqual(["sent 2", "skipped 2"]);
   });
 
+  test("a withdrawal finds who heard of it after their address was cleared, or changed", async () => {
+    await queue(1);
+    await sendNotices(db, async () => "m");
+    await db.query("UPDATE legal_notices SET email = 'old@example.test'");
+    await queue(1, await event("withdrawn"));
+    const read: string[] = [];
+    const send = async ({ event }: Notice) => (read.push(event), "m");
+    await sendNotices(db, send);
+    expect(read).toEqual(["withdrawn"]);
+
+    await db.query("DELETE FROM legal_notices WHERE event_id <> $1", [eventId]);
+    await db.query("UPDATE legal_notices SET sent_at = now() - interval '91 days'");
+    expect(await clearNoticeAddresses(db)).toBe(1);
+    await queue(1, await event("withdrawn"));
+    await sendNotices(db, send);
+    expect(read).toEqual(["withdrawn", "withdrawn"]);
+  });
+
   test("an account deleted in the meantime gets nothing", async () => {
     await queue(2);
     await db.query(`UPDATE "user" SET deleted_at = now() WHERE id = 't-1'`);
