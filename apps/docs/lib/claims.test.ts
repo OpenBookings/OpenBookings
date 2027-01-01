@@ -56,6 +56,8 @@ import {
 import { STRIPE_STANDARD_EEA_LABEL, stripeStandardFeeCents } from "@openbookings/stripe/stripe-pricing";
 import { applicationFeeCents, commissionRefundDue } from "@openbookings/stripe/fees";
 import { MIN_HOTEL_ROOMS, MIN_LISTING_PHOTOS, SIGN_REQUEST_TTL_DAYS } from "@openbookings/authz/host-onboarding";
+import { LIMITS, MAX_FEATURED_AMENITIES } from "../../business/app/(dashboard)/dashboard/listings/rooms/_lib/constants";
+import { ALLOWED_TYPES, MAX_UPLOAD_BYTES } from "../../business/lib/upload-policy";
 
 const ROOT = join(import.meta.dir, "../content/docs");
 const RELEASE_NOTE_FILE = process.env.RELEASE_NOTE_FILE;
@@ -497,6 +499,17 @@ describe("host onboarding and going live", () => {
     );
   });
 
+  test("the room pages state what a room type needs and which photos it takes", () => {
+    const rooms = page("business/rooms-and-property/room-types-and-rooms.mdx");
+    expect(rooms).toContain(`a description of ${LIMITS.roomDescription.min} to ${LIMITS.roomDescription.max} characters`);
+    expect(rooms).toContain(`**Photos**: at least ${LIMITS.minPhotos}, each with alt text`);
+    expect(rooms).toContain(`Star up to ${MAX_FEATURED_AMENITIES} to show them on the room card`);
+    const photos = page("business/rooms-and-property/photos.mdx");
+    expect(photos).toContain(`A room type needs at least ${LIMITS.minPhotos} photos`);
+    expect([...ALLOWED_TYPES].sort()).toEqual(["image/jpeg", "image/png", "image/webp"]);
+    expect(photos).toContain(`JPEG, PNG or WebP, up to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB each`);
+  });
+
   test("no page names another room minimum", () => {
     const stated = sweep(/(\d+)\+? rooms or more|fewer than (\d+) rooms|hotels with (\d+)\+ rooms/gi);
     expect(stated.length).toBeGreaterThan(0);
@@ -509,7 +522,7 @@ describe("host onboarding and going live", () => {
   });
 
   test("no page names another photo minimum", () => {
-    const stated = sweep(/at least (\d+)(?: photos)?,? (?:before it can go live|the hero image)|needs at least (\d+) photos/gi);
+    const stated = sweep(/at least (\d+)(?: photos)?,? (?:before it can go live|the hero image)|hotel needs at least (\d+) photos/gi);
     expect(stated.length).toBeGreaterThan(0);
     const wrong = stated.filter((s) => Number(s.groups.find(Boolean)) !== MIN_LISTING_PHOTOS);
     expect(wrong.map((s) => s.where)).toEqual([]);
