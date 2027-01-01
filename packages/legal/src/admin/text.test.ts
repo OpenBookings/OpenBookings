@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Draft } from "./drafts";
-import { draftProblems, fillFacts, textProblems } from "./text";
+import { draftProblems, fillFacts, plainProblems, textProblems } from "./text";
 
 const section = (id: string, text: string) => `<Section id="${id}" title="T">\n\n${text}\n\n</Section>`;
 
@@ -55,4 +55,11 @@ test("a draft's title, short summary and summary can't hold a placeholder, and t
     "Terms, English: {{y}} is not filled in",
     "Terms, English: the PDF in the email can't show Ł, ź, →, −",
   ]);
+});
+
+test("unclosed brackets, however many, don't keep the editor waiting", () => {
+  const start = performance.now();
+  fillFacts("{{a".repeat(50_000), {}, "en");
+  plainProblems("{{a".repeat(50_000) + "[".repeat(50_000));
+  expect(performance.now() - start).toBeLessThan(500);
 });

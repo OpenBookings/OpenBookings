@@ -9,7 +9,7 @@ import type { Draft } from "./drafts";
 
 export const URGENT_GROUNDS = { legal_duty: "A legal duty that leaves no time", sudden_danger: "A sudden danger, such as fraud or a data breach" } as const;
 
-const PLACEHOLDER = /\{\{(.*?)\}\}/g;
+const PLACEHOLDER = /\{\{([^{}\n]*)\}\}/g;
 
 /** "Commission percent" as "[COMMISSION PERCENT]", which the checks see as not filled in. */
 const open = (key: FactKey) => `[${LEGAL_FACTS[key].label.replaceAll("-", " ").toUpperCase()}]`;
@@ -33,7 +33,7 @@ function* walk(node: Nodes): Generator<Nodes> {
 
 /** [KVK], [to be confirmed], {{facts.x}}. Our texts use two pairs of brackets themselves: "[removed]" and "[ Reserved — … ]". */
 const notFilledIn = (text: string): string[] =>
-  [...new Set(text.match(/\[[^\]\n]*\]|\{\{.*?\}\}/g) ?? [])].filter((found) => !/^\[(removed|\s*Reserved\b.*)\]$/.test(found)).map((found) => `${found} is not filled in`);
+  [...new Set(text.match(/\[[^[\]\n]*\]|\{\{[^{}\n]*\}\}/g) ?? [])].filter((found) => !/^\[(removed|\s*Reserved\b.*)\]$/.test(found)).map((found) => `${found} is not filled in`);
 
 /** Plain words a reader gets: the summary, the explanation. */
 export const plainProblems = notFilledIn;
