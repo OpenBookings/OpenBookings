@@ -1,3 +1,5 @@
+import { POLICY_VERSIONS } from '@openbookings/pricing'
+
 /**
  * What is running, served as JSON at the root endpoint: the release version,
  * the commit the image was built from and that commit's date. The image gets
@@ -16,6 +18,8 @@ export type BuildInfo = {
   commit: string | null
   /** The commit's date in UTC, ISO 8601. A rollback reports the date of the code it runs. */
   commitDate: string | null
+  /** The cancellation rules it knows: the admin console checks this before a legal release that needs them. */
+  policyVersions: readonly string[]
 }
 
 const RELEASE_VERSION = /^\d{4}\.([1-9]|[1-4]\d|5[0-3])\.[1-9]\d*$/
@@ -30,5 +34,6 @@ export function buildInfo(envVars: Record<string, string | undefined> = process.
     version: version && RELEASE_VERSION.test(version) ? version : null,
     commit: sha && /^[0-9a-f]{7,40}$/i.test(sha) ? sha.toLowerCase() : null,
     commitDate: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null,
+    policyVersions: POLICY_VERSIONS,
   }
 }

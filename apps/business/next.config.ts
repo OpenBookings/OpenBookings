@@ -49,6 +49,9 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 
+  // Bundled, the font library of pdfkit can't find its own files.
+  serverExternalPackages: ["pdfkit"],
+
   // Resizing is done by Cloudflare on cdn.openbookings.co, not by this
   // server. The size lists are deliberately short: each width is a separately
   // billed transformation per image.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { POLICY_VERSIONS } from '@openbookings/pricing'
 import { buildInfo } from './build-info'
 
 describe('build info', () => {
@@ -13,10 +14,12 @@ describe('build info', () => {
       version: '2026.50.17',
       commit: 'd71072a204e605de78e6e475c93ec666c810ee1b',
       commitDate: '2026-12-09T21:02:42.000Z',
+      policyVersions: POLICY_VERSIONS,
     })
   })
 
   it('reports null for what a local run does not know', () => {
+    expect(buildInfo({}).policyVersions).toEqual([...POLICY_VERSIONS])
     expect(buildInfo({})).toMatchObject({ version: null, commit: null, commitDate: null })
     expect(buildInfo({ RELEASE_VERSION: 'dev', GIT_SHA: 'not-a-sha', GIT_COMMIT_DATE: 'not a date' })).toMatchObject({
       version: null,

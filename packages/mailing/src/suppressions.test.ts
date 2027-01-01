@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import type { Suppression } from "@openbookings/db/email-suppressions";
-import { handleSuppressionWebhook, toSuppression } from "./suppressions";
+import { handleLettermintWebhook, toSuppression, type Delivery } from "./suppressions";
 
 const SECRET = "whsec_test_only";
 
@@ -28,16 +28,18 @@ async function send(req: Request, { secret = SECRET as string | undefined, fail 
   const added: Suppression[] = [];
   const removed: string[] = [];
   const reported: unknown[] = [];
-  const res = await handleSuppressionWebhook(req, {
+  const deliveries: Delivery[] = [];
+  const res = await handleLettermintWebhook(req, {
     secret,
     add: async (s) => {
       if (fail) throw new Error("database is down");
       added.push(s);
     },
     remove: async (id) => void removed.push(id),
+    delivery: async (d) => void deliveries.push(d),
     report: (error) => reported.push(error),
   });
-  return { status: res.status, added, removed, reported };
+  return { status: res.status, added, removed, deliveries, reported };
 }
 
 describe("Lettermint webhook", () => {
@@ -52,6 +54,18 @@ describe("Lettermint webhook", () => {
       added: [],
       removed: [data.suppression_id],
     });
+  });
+
+  test("what happened to an email is passed on, with the notice it belongs to", async () => {
+    const message = { message_id: "m-1", recipient: "guest@example.com", metadata: { legal_notice: "n-1" } };
+    const outcome = async (event: string, over: Record<string, unknown> = {}) => (await send(request({ event, data: { ...message, ...over } }))).deliveries;
+    expect(await outcome("message.delivered")).toEqual([{ noticeId: "n-1", messageId: "m-1", outcome: "delivered" }]);
+    for (const event of ["message.hard_bounced", "message.failed", "message.policy_rejected", "message.suppressed"]) {
+      expect(await outcome(event)).toEqual([{ noticeId: "n-1", messageId: "m-1", outcome: "failed" }]);
+    }
+    // Lettermint may have deleted the email before a late bounce: then there is no metadata.
+    for (const metadata of [undefined, null, {}, []]) expect(await outcome("message.hard_bounced", { metadata })).toEqual([{ noticeId: undefined, messageId: "m-1", outcome: "failed" }]);
+    for (const event of ["message.opened", "message.soft_bounced", "message.sent"]) expect(await outcome(event)).toEqual([]);
   });
 
   test("a wrong signature, an old one and none at all are refused", async () => {
@@ -77,10 +91,11 @@ describe("Lettermint webhook", () => {
     const failed = await send(request({ event: "suppression.added", data }), { fail: true });
     expect(failed.status).toBe(500);
     expect(failed.reported).toHaveLength(1);
-    const res = await handleSuppressionWebhook(request({ event: "suppression.added", data }), {
+    const res = await handleLettermintWebhook(request({ event: "suppression.added", data }), {
       secret: undefined,
       add: async () => {},
       remove: async () => {},
+      delivery: async () => {},
       report: () => {},
     });
     expect(res.status).toBe(500);
