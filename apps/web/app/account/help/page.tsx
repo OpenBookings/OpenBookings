@@ -2,21 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronDown, FileText, LifeBuoy, LockKeyhole, Mail, MessageSquare, CalendarDays } from "lucide-react";
 import {
-  EARLY_DEPARTURE_LINE,
-  NO_SHOW_LINE,
+  policyRuleLines,
   REFUND_TIMING_LINE,
   TIER_LABELS,
-  TIER_SUMMARIES,
-  TOURIST_TAX_LINE,
-  UNSTAYED_TAX_EXCEPTION_LINE,
+  tierSummary,
+  unstayedTaxException,
 } from "@openbookings/pricing";
+import { getPool } from "@openbookings/db";
+import { policyInForce } from "@openbookings/legal";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageHeader, Row, RowList, Section } from "../_components/section";
 
 export const metadata: Metadata = { title: "Help & Support" };
 
-const FAQ: { q: string; a: React.ReactNode }[] = [
+/** `policyVersion`: the rules a booking made now gets. */
+const faq = (policyVersion: string): { q: string; a: React.ReactNode }[] => [
   {
     q: "How do I change or cancel a booking?",
     a: (
@@ -36,12 +37,12 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
       <ul className="flex flex-col gap-1.5">
         {(["flex", "standard", "non_refundable"] as const).map((tier) => (
           <li key={tier}>
-            <span className="font-medium text-foreground">{TIER_LABELS[tier]}:</span> {TIER_SUMMARIES[tier]}
+            <span className="font-medium text-foreground">{TIER_LABELS[tier]}:</span> {tierSummary(tier, policyVersion)}
           </li>
         ))}
-        <li>{EARLY_DEPARTURE_LINE}</li>
+        <li>{policyRuleLines(policyVersion).earlyDeparture}</li>
         <li>
-          {NO_SHOW_LINE} {TOURIST_TAX_LINE} {UNSTAYED_TAX_EXCEPTION_LINE}
+          {policyRuleLines(policyVersion).noShow} {policyRuleLines(policyVersion).touristTax} {unstayedTaxException(policyVersion)}
         </li>
       </ul>
     ),
@@ -68,14 +69,15 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
   },
 ];
 
-export default function HelpPage() {
+export default async function HelpPage() {
+  const policyVersion = await policyInForce(getPool());
   return (
     <>
       <PageHeader title="Help & Support" description="Answers to common questions, and how to reach us." />
 
       <Section id="help-faq" title="Common questions">
         <Card className="gap-0 divide-y overflow-hidden py-0">
-          {FAQ.map((item) => (
+          {faq(policyVersion).map((item) => (
             <details key={item.q} className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-medium outline-none hover:bg-accent focus-visible:bg-accent [&::-webkit-details-marker]:hidden">
                 {item.q}

@@ -10,11 +10,12 @@ import {
   NO_SHOW_LINE as NO_SHOW_GUEST_LINE,
   policyRuleLines,
   TIER_LABELS,
-  TIER_SUMMARIES,
-  type PolicyStep,
   tierSummary,
+  unstayedTaxException,
+  type PolicyStep,
   UNKNOWN_RULES_LINE,
 } from "./cancellation-copy";
+import { POLICY_VERSION } from "./policy-rules";
 
 const TZ = "Europe/Amsterdam";
 const snapshot = (tier: CancellationTier) =>
@@ -48,17 +49,21 @@ describe("labels", () => {
   });
 
   test("every tier has a one-line summary", () => {
-    expect(TIER_SUMMARIES.flex).toBe(
+    expect(tierSummary("flex", POLICY_VERSION)).toBe(
       "Free cancellation until 24 hours before check-in. After that, the room price isn't refunded.",
     );
-    expect(TIER_SUMMARIES.standard).toBe(
+    expect(tierSummary("standard", POLICY_VERSION)).toBe(
       "Free cancellation until 7 days before check-in. After that, the room price isn't refunded.",
     );
-    expect(TIER_SUMMARIES.non_refundable).toBe(
+    expect(tierSummary("non_refundable", POLICY_VERSION)).toBe(
       "The room price isn't refunded if you cancel.",
     );
-    expect(Object.keys(TIER_SUMMARIES).sort()).toEqual(["flex", "non_refundable", "standard"]);
   });
+});
+
+test("the town tax exception is only said where the rules have it", () => {
+  expect(unstayedTaxException(POLICY_VERSION)).toContain("Some towns also charge tourist tax");
+  expect(unstayedTaxException("annex-b-2026-10-30-rev3")).toBe("");
 });
 
 describe("formatDeadline", () => {

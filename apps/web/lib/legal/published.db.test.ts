@@ -4,8 +4,11 @@ import { describeWithDb } from "@openbookings/db/testing";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import { NoLegalVersionError, policyForConsent } from "@openbookings/legal";
 import { beginLegalTest, emptyLegalTables, legalTestDb, midnight, publish } from "@openbookings/legal/testing";
+import { POLICY_VERSION } from "@openbookings/pricing";
 import { getCurrentVersion, getDocument } from "./documents";
 import { bookingVersions, indexedLegalPages, termsHref } from "./published";
+
+const REV3 = { cancellationPolicy: "annex-b-2026-10-30-rev3" } as const;
 
 describeWithDb("what the site takes from the published texts", () => {
   let db: Client;
@@ -28,9 +31,9 @@ describeWithDb("what the site takes from the published texts", () => {
   });
 
   test("a booking gets the versions in force, not the announced ones", async () => {
-    await publish(db, await midnight(db, -10), [{ document: "terms", version: "t1" }, { document: "host-agreement", version: "h1" }]);
-    await publish(db, await midnight(db, 40), [{ document: "terms", version: "t2" }, { document: "host-agreement", version: "h2" }]);
-    expect(await bookingVersions(db)).toEqual({ termsVersion: "t1", hostAgreementVersion: "h1" });
+    await publish(db, await midnight(db, -10), [{ document: "terms", version: "t1" }, { document: "host-agreement", version: "h1", facts: REV3 }]);
+    await publish(db, await midnight(db, 40), [{ document: "terms", version: "t2" }, { document: "host-agreement", version: "h2", facts: { cancellationPolicy: POLICY_VERSION } }]);
+    expect(await bookingVersions(db)).toEqual({ policyVersion: REV3.cancellationPolicy, termsVersion: "t1", hostAgreementVersion: "h1" });
   });
 
   test("no version in force stops the booking", async () => {
@@ -40,11 +43,11 @@ describeWithDb("what the site takes from the published texts", () => {
 
   test("each document follows its own setting", async () => {
     const terms = getCurrentVersion(getDocument("terms")!).version;
-    await publish(db, await midnight(db, -10), [{ document: "host-agreement", version: "h1" }]);
+    await publish(db, await midnight(db, -10), [{ document: "host-agreement", version: "h1", facts: REV3 }]);
     process.env.LEGAL_SOURCE = "host-agreement";
-    expect(await bookingVersions(db)).toEqual({ termsVersion: terms, hostAgreementVersion: "h1" });
+    expect(await bookingVersions(db)).toEqual({ policyVersion: REV3.cancellationPolicy, termsVersion: terms, hostAgreementVersion: "h1" });
     process.env.LEGAL_SOURCE = "repo";
-    expect(await bookingVersions(db)).toEqual({ termsVersion: terms, hostAgreementVersion: HOST_AGREEMENT_VERSION });
+    expect(await bookingVersions(db)).toEqual({ policyVersion: POLICY_VERSION, termsVersion: terms, hostAgreementVersion: HOST_AGREEMENT_VERSION });
   });
 
   test("checkout links to the hold's Terms when they are published", async () => {

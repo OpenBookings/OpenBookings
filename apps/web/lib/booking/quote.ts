@@ -13,7 +13,6 @@ import {
   freeCancellationUntil,
   perBookingTouristTaxCents,
   perRoomParty,
-  POLICY_VERSION,
   resolveRoom,
   snapshotTier,
   splitVat,
@@ -27,6 +26,7 @@ import {
 } from "@openbookings/pricing";
 import { commissionSplit } from "@openbookings/billing/commission";
 import { billingTreatmentForProperty } from "@openbookings/billing/profiles";
+import { policyInForce } from "@openbookings/legal";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
 import { stayBoundErrors } from "@/app/api/query/search-bounds";
 import { bookingVersions } from "@/lib/legal/published";
@@ -296,13 +296,14 @@ function mealPlan(row: PlanRow): string | null {
   return `${list[0].toUpperCase()}${list.slice(1)} included`;
 }
 
-function cancellationUntil(property: VisibleProperty, isRefundable: boolean, arrivalDate: string, now: Date): string | null {
+function cancellationUntil(property: VisibleProperty, isRefundable: boolean, arrivalDate: string, now: Date, policyVersion: string): string | null {
   const until = freeCancellationUntil({
     tier: snapshotTier(property.cancellationTier, isRefundable),
     timeZone: property.timezone,
     checkInTime: property.checkInTime,
     arrivalDate,
     now,
+    policyVersion,
   });
   return until ? until.toISOString() : null;
 }
@@ -344,7 +345,8 @@ export async function quoteStay(
   if (!property) return null;
 
   const { checkIn, checkOut } = i.stay;
-  const [rows, availability] = await Promise.all([
+  const [policyVersion, rows, availability] = await Promise.all([
+    policyInForce(db),
     loadPlanRows(db, { propertyId: property.id, checkIn, checkOut }),
     loadStayAvailability(db, { propertyId: property.id, checkIn, checkOut, now: i.now, excludeIntentId: i.viewerIntentId }),
   ]);
@@ -382,7 +384,7 @@ export async function quoteStay(
         touristTax: priced.tourist_tax,
         totalCents: priced.total_price_cents,
         perBookingTaxCents: perBookingTouristTaxCents(row.tourist_tax_rules ?? [], checkIn),
-        freeCancellationUntil: cancellationUntil(property, row.is_refundable, checkIn, i.now),
+        freeCancellationUntil: cancellationUntil(property, row.is_refundable, checkIn, i.now, policyVersion),
         discount: priced.discount,
         partyTotals: Object.fromEntries(
           parties.map((p) => [partyKey(p), resolveRoom(row, { ...p, arrivalDate: checkIn }, today).total_price_cents]),
@@ -625,6 +627,7 @@ export async function priceSelection(
   const commissionRate = Number(property.commissionRate);
   const commissionCents = applicationFeeEnabled() ? applicationFeeCents(roomsTotalCents, commissionRate) : 0;
   const treatment = await billingTreatmentForProperty(property.id, db);
+  const versions = await bookingVersions(db);
   const split = treatment ? commissionSplit({ feeCents: commissionCents, treatment }) : null;
 
   return {
@@ -641,8 +644,7 @@ export async function priceSelection(
       commissionNetCents: split ? split.netCents : null,
       commissionVatCents: split ? split.vatCents : null,
       currency: "EUR",
-      policyVersion: POLICY_VERSION,
-      ...(await bookingVersions(db)),
+      ...versions,
       rooms: picked.map(({ s, room, plan }) => ({
         roomId: s.roomId,
         ratePlanId: s.ratePlanId,
@@ -651,7 +653,7 @@ export async function priceSelection(
         isRefundable: plan.row.is_refundable,
         // Kept so the booking is confirmed under the terms shown, even if the host changes the tier mid-payment.
         cancellationTier: property.cancellationTier,
-        freeCancellationUntil: cancellationUntil(property, plan.row.is_refundable, i.checkIn, i.now),
+        freeCancellationUntil: cancellationUntil(property, plan.row.is_refundable, i.checkIn, i.now, versions.policyVersion),
       })),
     },
   };

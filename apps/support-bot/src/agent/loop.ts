@@ -15,7 +15,8 @@ import type { CachedTurn } from "@openbookings/db";
 import type { z } from "zod";
 import type { AssistantCard } from "@openbookings/support/assistant-card";
 import type { HandoffReason } from "@openbookings/support/handoff-reason";
-import { SYSTEM_PROMPT } from "./prompt";
+import { currentRules } from "../knowledge";
+import { systemPrompt } from "./prompt";
 import {
   cardArgs,
   escalateArgs,
@@ -111,7 +112,10 @@ export type AgentProfile<Ctx> = {
 
 export const GUEST_AGENT: AgentProfile<ToolContext> = {
   name: "guest",
-  systemPrompt: SYSTEM_PROMPT,
+  // Read per conversation: the rules change on a date, without a restart.
+  get systemPrompt() {
+    return systemPrompt(currentRules());
+  },
   toolSchemas: guestToolSchemas,
   executeTool,
 };

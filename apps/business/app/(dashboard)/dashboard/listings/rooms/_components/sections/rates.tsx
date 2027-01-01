@@ -367,6 +367,7 @@ export function RatesSection({ data, managed = false }: RoomSectionProps) {
         roomName={room.name}
         pricingHref={pricingHref}
         propertyTier={data.property.cancellationTier}
+        policyVersion={data.property.policyVersion}
         roomRates={rates}
         featuredRateId={room.featuredRateId}
         today={data.property.today}

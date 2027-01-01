@@ -3,7 +3,10 @@ import { describeWithDb } from "@openbookings/db/testing";
 import { NoLegalVersionError } from "@openbookings/legal";
 import { importLegalVersions, type ImportEntry } from "@openbookings/legal/import";
 import { beginLegalTest, emptyLegalTables, legalTestDb, midnight, publish } from "@openbookings/legal/testing";
-import { getKnowledge, knowledgeFor, legalVersionsOf, refreshKnowledge, setKnowledgeForTests } from "./index";
+import { policyRuleLines, POLICY_VERSION } from "@openbookings/pricing";
+import { GUEST_AGENT } from "../agent/loop";
+import { policyView } from "../policy-view";
+import { currentRules, getKnowledge, knowledgeFor, legalVersionsOf, refreshKnowledge, rulesReplacedOn, setKnowledgeForTests } from "./index";
 
 /** As packages/legal/scripts/import.ts puts them in. By path: each app type-checks its own files. */
 async function published(): Promise<ImportEntry[]> {
@@ -83,5 +86,24 @@ describeWithDb("the texts Roy reads, from the database", () => {
     process.env.LEGAL_SOURCE = "host-agreement";
     expect(refreshKnowledge(db)).rejects.toThrow(NoLegalVersionError);
     expect(() => getKnowledge()).toThrow("refreshKnowledge");
+  });
+
+  test("the version in force chooses the rules Roy gives, and the release date ends the old ones", async () => {
+    const REV3 = "annex-b-2026-10-30-rev3";
+    process.env.LEGAL_SOURCE = "host-agreement";
+    await publish(db, await midnight(db, -10), [{ ...agreement("h1"), facts: { cancellationPolicy: POLICY_VERSION } }]);
+    await refreshKnowledge(db);
+    expect(rulesReplacedOn(POLICY_VERSION)).toBeNull();
+    expect(GUEST_AGENT.systemPrompt).toContain(policyRuleLines(POLICY_VERSION).noShow);
+
+    await publish(db, await midnight(db, 0), [{ ...agreement("h2"), facts: { cancellationPolicy: REV3 } }]);
+    await refreshKnowledge(db);
+    expect(currentRules()).toBe(REV3);
+    expect(GUEST_AGENT.systemPrompt).toContain(policyRuleLines(REV3).noShow);
+    expect(GUEST_AGENT.systemPrompt).not.toContain(policyRuleLines(POLICY_VERSION).noShow);
+    const today = new Date().toLocaleDateString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", year: "numeric" });
+    expect(rulesReplacedOn(POLICY_VERSION)).toBe(today);
+    const room = { cancellation_tier: "flex" as const, check_in_at: "2031-11-10T14:00:00Z", full_refund_until: "2031-11-09T14:00:00Z", cancelled_at: null, policy_version: POLICY_VERSION };
+    expect(policyView(room, "Europe/Amsterdam", null, new Date())).toMatchObject({ older_rules: expect.stringContaining(`made before ${today}`) });
   });
 });

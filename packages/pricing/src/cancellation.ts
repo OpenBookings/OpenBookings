@@ -512,6 +512,8 @@ export function freeCancellationUntil(i: {
   checkInTime: string | null;
   arrivalDate: string;
   now: Date;
+  /** The rules a booking made now gets. */
+  policyVersion: string;
 }): Date | null {
   const s = buildPolicySnapshot({ ...i, confirmedAt: i.now });
   return s.fullRefundUntil && s.fullRefundUntil.getTime() > i.now.getTime() ? s.fullRefundUntil : null;

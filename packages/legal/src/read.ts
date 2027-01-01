@@ -1,4 +1,5 @@
 import type { Queryable } from "@openbookings/db";
+import { POLICY_VERSION, policyVersionOf, UnknownPolicyVersionError, type PolicyVersion } from "@openbookings/pricing";
 import { legalSource } from "./source";
 import { NoLegalVersionError, type ListedVersion, type LegalDocument, type LegalText, type LegalVersion } from "./types";
 
@@ -36,6 +37,20 @@ export async function inForceOf(db: Queryable, documents: readonly LegalDocument
   const missing = documents.find((document) => !found.has(document));
   if (missing) throw new NoLegalVersionError(missing, null);
   return found;
+}
+
+/** The cancellation rules a Host Agreement names. Throws rather than guess. */
+export function agreementPolicy({ document, version, facts }: Pick<LegalVersion, "document" | "version" | "facts">): PolicyVersion {
+  const named = facts.cancellationPolicy;
+  if (!named) throw new Error(`${document} ${version} names no cancellation rules`);
+  const known = policyVersionOf(named);
+  if (!known) throw new UnknownPolicyVersionError(named);
+  return known;
+}
+
+/** The rules a booking made now gets: the ones the Host Agreement in force names, or the code's while that text is in the repo. */
+export async function policyInForce(db: Queryable): Promise<PolicyVersion> {
+  return legalSource("host-agreement") === "db" ? agreementPolicy(await inForce(db, "host-agreement")) : POLICY_VERSION;
 }
 
 /**

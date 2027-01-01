@@ -109,6 +109,8 @@ export interface RoomEditorData {
     id: string;
     name: string;
     cancellationTier: PropertyCancellationTier;
+    /** The rules a booking made now gets. */
+    policyVersion: string;
     /** Today where the property is, YYYY-MM-DD. */
     today: string;
   };

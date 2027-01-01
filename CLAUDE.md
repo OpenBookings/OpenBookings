@@ -85,11 +85,15 @@ For new bookings only, in two releases:
 
 1. Add a row to `packages/pricing/src/policy-rules.ts`, with its words and fixed amounts.
    Release every app. Nothing changes yet.
-2. On the start date (after the notice the Terms and Host Agreement promise), point
-   `POLICY_VERSION` at it, set `replacedOn` on the old row, and publish the new legal versions.
-   Deploy the support bot before web, so Roy has the new texts before a booking names them.
+2. With the Host Agreement in the database: announce it and the Terms as one release, with the
+   fact `cancellationPolicy` set to the new row. On its date new bookings get the row, without a
+   deploy. Then point `POLICY_VERSION` at it and set `replacedOn` on the old row, with the help docs.
+   In the repository: on the start date (after the notice the Terms and Host Agreement promise), do
+   those two and publish the new legal versions. Deploy the support bot before web, so Roy has the
+   new texts before a booking names them.
    A help section that restates Annex B goes on `HELP_ON_ANNEX_B` in
    `apps/support-bot/src/knowledge/sources.ts`, so Roy leaves it out for older bookings.
 
 Never edit an existing row or its fixed amounts, and never compare version names in code:
-read the row. A rule the table has no field for gets a new field, filled in for every row.
+read the row. For what a booking made now gets, ask `policyInForce` (`@openbookings/legal`), not
+`POLICY_VERSION`. A rule the table has no field for gets a new field, filled in for every row.

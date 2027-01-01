@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
 import * as Sentry from "@sentry/nextjs";
 import { getPool } from "@openbookings/db";
+import { policyInForce } from "@openbookings/legal";
 import { infantsPayTouristTax, isValidTimeZone, touristTaxOnUnstayedNights } from "@openbookings/pricing";
 import { priceTonight, type TonightPrice } from "@/lib/booking/quote";
 import { todayInZone } from "@/lib/booking/stay-input";
@@ -110,10 +111,12 @@ async function HotelPageBody({ slug, page }: { slug: string; page: HotelPagePayl
       return {};
     },
   );
+  const policyVersion = await policyInForce(getPool());
   const rooms = withFeaturedRates(
     withCancellationTerms(
       withAllInPrices(page.rooms, page.touristTaxRules ?? [], today, tonight),
       hotel.cancellation_tier ?? "standard",
+      policyVersion,
     ),
     today,
   );
@@ -161,6 +164,7 @@ async function HotelPageBody({ slug, page }: { slug: string; page: HotelPagePayl
       />
       <PoliciesSection
         hotel={hotel}
+        policyVersion={policyVersion}
         hasNonRefundable={rooms.some((room) => room.rate_plans.some((plan) => !plan.is_refundable))}
         infantsPayTouristTax={infantsPayTouristTax(page.touristTaxRules ?? [], today)}
         taxesUnstayedNights={touristTaxOnUnstayedNights(page.touristTaxRules ?? [], today)}

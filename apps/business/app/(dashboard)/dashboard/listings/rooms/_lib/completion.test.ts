@@ -33,7 +33,7 @@ const photo = (n: number, alt: string | null = `Photo ${n}`) => ({
 /** A room with every section complete; tests knock out one thing at a time. */
 function complete(): RoomEditorData {
   return {
-    property: { id: "prop-1", name: "Hotel", cancellationTier: "standard", today: "2026-12-13" },
+    property: { id: "prop-1", name: "Hotel", cancellationTier: "standard", policyVersion: "annex-b-2026-12-18-rev4", today: "2026-12-13" },
     room: {
       id: "room-1",
       propertyId: "prop-1",

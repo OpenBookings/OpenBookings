@@ -1,16 +1,19 @@
 import type { Queryable } from "@openbookings/db";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
-import { byVersion, inForceOf, legalSource, legalTexts, listVersions, NoLegalVersionError, type LegalLocale } from "@openbookings/legal";
+import { POLICY_VERSION } from "@openbookings/pricing";
+import { agreementPolicy, byVersion, inForceOf, legalSource, legalTexts, listVersions, NoLegalVersionError, type LegalLocale } from "@openbookings/legal";
 import { getCurrentVersion, getDocument, getVersion, LEGAL_DOCUMENTS, LEGAL_LOCALES } from "./documents";
 
 /** What the site takes from the legal texts besides their pages: from the database or the repo, per document (LEGAL_SOURCE). */
 
-/** The texts a booking made now is made under. Throws when one of them has no version in force: no booking without terms. */
-export async function bookingVersions(db: Queryable): Promise<{ termsVersion: string; hostAgreementVersion: string }> {
+/** The rules and texts a booking made now is made under, read together. Throws when one of them has no version in force: no booking without terms. */
+export async function bookingVersions(db: Queryable): Promise<{ policyVersion: string; termsVersion: string; hostAgreementVersion: string }> {
   const published = await inForceOf(db, (["terms", "host-agreement"] as const).filter((document) => legalSource(document) === "db"));
+  const agreement = published.get("host-agreement");
   return {
+    policyVersion: agreement ? agreementPolicy(agreement) : POLICY_VERSION,
     termsVersion: published.get("terms")?.version ?? getDocument("terms")!.currentVersion,
-    hostAgreementVersion: published.get("host-agreement")?.version ?? HOST_AGREEMENT_VERSION,
+    hostAgreementVersion: agreement?.version ?? HOST_AGREEMENT_VERSION,
   };
 }
 

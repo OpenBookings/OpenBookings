@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { TouristTaxRule } from "@openbookings/pricing";
+import { POLICY_VERSION, type TouristTaxRule } from "@openbookings/pricing";
 import type { DbRoom } from "@/app/p/[hotel_slug]/_components/constants";
 import { withAllInPrices, withCancellationTerms } from "./listing-prices";
 
@@ -77,8 +77,9 @@ describe("withCancellationTerms", () => {
   });
 
   test("a refundable rate carries the property's tier", () => {
-    const [r] = withCancellationTerms([room({ rate_plans: [plan("flex", 10000, true)] })], "flex");
+    const [r] = withCancellationTerms([room({ rate_plans: [plan("flex", 10000, true)] })], "flex", POLICY_VERSION);
     expect(r.rate_plans[0].cancellation_tier).toBe("flex");
+    expect(r.rate_plans[0].cancellation_summary).toBe("Free cancellation until 24 hours before check-in. After that, the room price isn't refunded.");
   });
 
   test("every Non-refundable rate is shown, whatever its price, with the Non-refundable tier", () => {
@@ -86,6 +87,7 @@ describe("withCancellationTerms", () => {
       const [r] = withCancellationTerms(
         [room({ rate_plans: [plan("refundable", 10000, true), plan("saver", nrCents, false)] })],
         "standard",
+        POLICY_VERSION,
       );
       expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier])).toEqual([
         ["refundable", "standard"],
@@ -95,7 +97,7 @@ describe("withCancellationTerms", () => {
   });
 
   test("a Non-refundable rate with no refundable rate beside it is shown on its own", () => {
-    const [r] = withCancellationTerms([room({ rate_plans: [plan("saver", 9000, false)] })], "flex");
+    const [r] = withCancellationTerms([room({ rate_plans: [plan("saver", 9000, false)] })], "flex", POLICY_VERSION);
     expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier])).toEqual([["saver", "non_refundable"]]);
   });
 });
@@ -166,7 +168,7 @@ describe("a rate a connected app prices", () => {
       p1: { priceCents: null, sellable: false, managed: true },
       p2: { priceCents: 17000, sellable: true, managed: true },
     });
-    const [r] = withCancellationTerms(rooms, "standard");
+    const [r] = withCancellationTerms(rooms, "standard", POLICY_VERSION);
     expect(r.rate_plans.map((p) => [p.id, p.cancellation_tier, p.price_per_night_cents])).toEqual([
       ["p1", "standard", null],
       ["p2", "non_refundable", 17000],

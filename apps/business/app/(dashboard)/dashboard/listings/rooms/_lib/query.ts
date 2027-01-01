@@ -1,6 +1,7 @@
 import { FEATURED_RATE_WINDOW_DAYS, type OpenRun, type PropertyCancellationTier } from "@openbookings/pricing";
 import { CURRENT_PROPERTY_SQL, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
-import { openRunsSql } from "@openbookings/db";
+import { getPool, openRunsSql } from "@openbookings/db";
+import { policyInForce } from "@openbookings/legal";
 import { RATE_EXTRA_KEYS, type RateExtraKey } from "./constants";
 import { amenitiesFromLegacy, bedsFromLegacyLabel, normaliseBeds } from "./derive";
 import type {
@@ -279,6 +280,7 @@ export async function loadRoomEditor(
       id: room.property_id,
       name: room.property_name,
       cancellationTier: room.cancellation_tier,
+      policyVersion: await policyInForce(getPool()),
       today: room.today,
     },
     room: {
