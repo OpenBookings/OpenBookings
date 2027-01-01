@@ -5,7 +5,7 @@ import { POLICY_VERSION } from "@openbookings/pricing";
 import { HOST_AGREEMENT_VERSION } from "../../authz/src/host-agreement";
 import { LEGAL_FACTS, type FactKey } from "../src/facts";
 import { importedFacts } from "../src/import-facts";
-import { APP_FACTS, READ_FROM_VERSION } from "./app-facts";
+import { APP_FACTS, READ_FROM_VERSION, same } from "./app-facts";
 import { checkPublished, factDifferences, touchesLegalRules } from "./check-facts";
 
 const ROOT = join(import.meta.dir, "../../..");
@@ -86,4 +86,9 @@ test("knows which changes touch a legal rule", () => {
   expect(imports.length).toBeGreaterThan(10);
   for (const path of imports) expect([path, touchesLegalRules([`${path}.ts`]) || touchesLegalRules([`${path}/index.ts`])]).toEqual([path, true]);
   expect(touchesLegalRules(["apps/web/app/page.tsx", "packages/legal-notes.md", "README.md"])).toBe(false);
+});
+
+test("one fact that several constants follow: they have to be the same", () => {
+  expect(same("years", { LOG: 2, NOTES: 2 })).toBe(2);
+  expect(() => same("years", { LOG: 2, NOTES: 3 })).toThrow('{"LOG":2,"NOTES":3}');
 });

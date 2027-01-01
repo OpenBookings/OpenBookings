@@ -9,7 +9,7 @@ import { INVITATION_EXPIRES_IN_DAYS } from "../../auth/src/invitation";
 import { HOST_TERMINATION_NOTICE_DAYS } from "../../authz/src/host-agreement";
 import { SIGN_REQUEST_TTL_DAYS } from "../../authz/src/host-onboarding";
 import { CONSENT_RETENTION_YEARS } from "../../db/src/consent";
-import { INVITATION_RETENTION_DAYS, PRICE_HISTORY_RETENTION_YEARS } from "../../db/src/host-retention";
+import { ENQUIRY_NOTE_RETENTION_YEARS, INVITATION_RETENTION_DAYS, PRICE_HISTORY_RETENTION_YEARS, SECURITY_LOG_RETENTION_YEARS } from "../../db/src/host-retention";
 import { SUPPORT_BOT_RECORD_RETENTION_DAYS } from "../../db/src/support-bot-turns";
 import { DEFAULT_MESSAGE_RETENTION_DAYS } from "../../messaging/src/redaction";
 import {
@@ -32,6 +32,13 @@ import type { FactKey } from "../src/facts";
  * (`inForce(...).facts`), move it here from APP_FACTS and release that.
  */
 export const READ_FROM_VERSION = ["cancellationPolicy", "freeCancellationFlexHours", "freeCancellationStandardDays"] as const satisfies readonly FactKey[];
+
+/** One fact that several constants follow. When they part, the texts need a fact for each. */
+export function same(fact: string, constants: Record<string, number>): number {
+  const values = new Set(Object.values(constants));
+  if (values.size !== 1) throw new Error(`${fact}: one number in the texts, but the code has ${JSON.stringify(constants)}`);
+  return [...values][0]!;
+}
 
 /** The facts the code has a constant for: every published version has to say the same. */
 export const APP_FACTS: Record<Exclude<FactKey, (typeof READ_FROM_VERSION)[number]>, number> = {
@@ -56,6 +63,6 @@ export const APP_FACTS: Record<Exclude<FactKey, (typeof READ_FROM_VERSION)[numbe
   invitationKeptDays: INVITATION_RETENTION_DAYS,
   signRequestDays: SIGN_REQUEST_TTL_DAYS,
   recentSearchDays: RECENT_SEARCH_DAYS,
-  hostRecordYears: PRICE_HISTORY_RETENTION_YEARS,
+  hostRecordYears: same("host record years", { PRICE_HISTORY_RETENTION_YEARS, SECURITY_LOG_RETENTION_YEARS, ENQUIRY_NOTE_RETENTION_YEARS }),
   supportBotDays: SUPPORT_BOT_RECORD_RETENTION_DAYS,
 };
