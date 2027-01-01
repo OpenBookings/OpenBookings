@@ -89,6 +89,14 @@ export function factProblems(document: LegalDocument, text: string, facts: Legal
   });
 }
 
+/** Short lines of which every number with a unit has to be one of the facts ("In short", beside Accept). */
+export function inShortProblems(lines: string[], facts: LegalFacts, locale: LegalLocale): string[] {
+  return (Object.keys(UNITS) as (keyof typeof UNITS)[]).flatMap((unit) => {
+    const known = Object.entries(facts).flatMap(([key, value]) => (typeof value === "number" && key.endsWith(unit) ? [factNumber(value, locale)] : []));
+    return [...numbersIn(lines.join("\n"), UNITS[unit][locale]).keys()].filter((number) => !known.includes(number)).map((number) => `In short says ${number} ${unit.toLowerCase()}, which is none of the facts`);
+  });
+}
+
 /**
  * Whether the numbers of a new text moved with its facts. "30 days" can be
  * about several rules, so a fact that is somewhere in the text proves little:

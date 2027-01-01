@@ -134,9 +134,9 @@ describeWithDb("releases", () => {
 
     test("a date without enough notice, or none at all", async () => {
       const draft = await ready("terms");
-      expect(await problems([draft], { day: await day(30) })).toEqual([`the date is at least 31 days ahead: ${await day(31)} or later`]);
+      expect(await problems([draft], { day: await day(30) })).toEqual([`the date has to be at least 31 days ahead: ${await day(31)} or later`]);
       for (const wrong of ["", "2027-02-30", "tomorrow", "2027-3-1"]) expect(await problems([draft], { day: wrong })).toEqual(["pick a date"]);
-      expect(await problems([draft], { day: await day(0), changeType: "editorial" })).toEqual([`the date is tomorrow or later: ${await day(1)}`]);
+      expect(await problems([draft], { day: await day(0), changeType: "editorial" })).toEqual([`the date has to be tomorrow or later: ${await day(1)}`]);
       expect(await problems([draft], { day: await day(1), changeType: "editorial" })).toEqual([]);
       const urgent = { changeType: "urgent", urgentGround: "legal_duty", explanation: "A new law." } as const;
       expect(await problems([draft], { ...urgent, day: await day(1) })).toEqual([]);
@@ -173,7 +173,7 @@ describeWithDb("releases", () => {
       expect(await problems([])).toEqual(["pick at least one draft"]);
       expect(await problems([await ready("terms"), await ready("terms")])).toEqual(["Terms is in this release twice"]);
       const gone = await ready("terms");
-      await deleteDraft(db, gone.id);
+      await deleteDraft(db, gone.id, gone.revision);
       expect(await problems([gone])).toEqual(["a draft is gone, or already announced"]);
       const draft = await ready("terms");
       await saveDraft(db, { ...draft, summary: "Other." });
@@ -208,7 +208,7 @@ describeWithDb("releases", () => {
   test("the whole road: draft, announce, postpone, release, and the old version still there", async () => {
     const draft = await ready("terms", { version: "next" });
     const id = await announced([draft]);
-    expect(await postpone(db, id, await day(20), BY)).toEqual({ ok: false, error: "the new date is later than the one announced" });
+    expect(await postpone(db, id, await day(20), BY)).toEqual({ ok: false, error: "the new date has to be later than the one announced" });
     expect(await postpone(db, id, await day(45), BY)).toEqual({ ok: true });
     const at = new Date(await midnight(db, 45));
     expect((await inForce(db, "terms", new Date(at.getTime() - 1000))).version).toBe("2026-12-18");

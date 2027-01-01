@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { documentFacts, factChangeProblems, factNumber, factProblems, factUnit, LEGAL_FACTS, type FactKey } from "../facts";
+import { documentFacts, factChangeProblems, factNumber, factProblems, factUnit, inShortProblems, LEGAL_FACTS, type FactKey } from "../facts";
 import { LegalMarkdownError, legalSections, parseLegalMarkdown } from "../markdown";
 import { LEGAL_DOCUMENT_LABELS, type LegalFacts, type LegalLocale } from "../types";
 import { LEGAL_LOCALE_LABELS } from "../ui/strings";
@@ -8,6 +8,16 @@ import type { Draft } from "./drafts";
 // Also runs in the browser, while someone types (../editor.ts).
 
 export const URGENT_GROUNDS = { legal_duty: "A legal duty that leaves no time", sudden_danger: "A sudden danger, such as fraud or a data breach" } as const;
+
+/** Days between announcing a material change and the day it takes effect, both as Amsterdam dates. Gives 30 full days. */
+export const MATERIAL_NOTICE_DAYS = 31;
+
+/** A draft as it is stored: no spaces around the title and summary, no empty "in short" lines. */
+export const tidyDraft = (draft: Draft): Draft => ({
+  ...draft,
+  summary: draft.summary?.trim() || null,
+  texts: draft.texts.map((t) => ({ ...t, title: t.title.trim(), markdown: t.markdown.replace(/\r\n?/g, "\n"), inShort: t.inShort.map((line) => line.trim()).filter(Boolean) })),
+});
 
 const PLACEHOLDER = /\{\{([^{}\n]*)\}\}/g;
 
@@ -74,7 +84,7 @@ export function draftProblems(draft: Draft, before: Before | null): string[] {
   const missing = documentFacts(draft.document).filter((key) => draft.facts[key] === undefined);
   const sections = new Map<LegalLocale, string>();
   const perText = draft.texts.flatMap(({ locale, title, markdown, inShort, isAuthoritative }) => {
-    const found = notFilledIn([title, ...inShort].join("\n"));
+    const found = [...notFilledIn([title, ...inShort].join("\n")), ...inShortProblems(inShort, draft.facts, locale)];
     try {
       const text = fillFacts(markdown, draft.facts, locale);
       const missing = isAuthoritative ? [...new Set(title + text)].filter((character) => !PRINTABLE.has(character)) : [];

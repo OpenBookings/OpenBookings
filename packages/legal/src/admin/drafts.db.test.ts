@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Client } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
 import { beginLegalTest, draftVersion, emptyLegalTables, legalTestDb, midnight, publish } from "../testing";
+import { tidyDraft } from "./text";
 import { deleteDraft, listDrafts, loadDraft, saveDraft, startDraft, type Draft } from "./drafts";
 
 const body = (text: string) => `<Section id="a" title="A">\n\n${text}\n\n</Section>`;
@@ -56,6 +57,15 @@ describeWithDb("drafts", () => {
     const saved = (await loadDraft(db, draft.id))!;
     expect(saved).toMatchObject({ version: "2027-03-01", summary: "Reviews stay open longer.", facts: { reviewWindowDays: 60 }, revision: 2 });
     expect(saved.texts[0]!.markdown).toBe(body("{{facts.reviewWindowDays}} days"));
+    await saveDraft(db, { ...saved, texts: saved.texts.map((t) => ({ ...t, inShort: ["One ", "", " Two"] })) });
+    expect((await loadDraft(db, draft.id))!.texts[0]!.inShort).toEqual(["One", "Two"]);
+  });
+
+  test("the editor shows what was saved: tidyDraft gives exactly what comes back", async () => {
+    const draft = await start();
+    const typed: Draft = { ...draft, summary: "  ", texts: draft.texts.map((t) => ({ ...t, title: ` ${t.title} `, markdown: t.markdown.replaceAll("\n", "\r\n"), inShort: ["One ", "", " Two"] })) };
+    expect(await saveDraft(db, typed)).toEqual([]);
+    expect(await loadDraft(db, draft.id)).toEqual({ ...tidyDraft(typed), revision: draft.revision + 1 });
   });
 
   test("what is refused leaves the draft as it was", async () => {
@@ -82,6 +92,8 @@ describeWithDb("drafts", () => {
     expect(await saveDraft(db, changed(draft, body("First")))).toEqual([]);
     expect(await saveDraft(db, changed(draft, body("Second")))).toEqual(["Someone saved this draft after you opened it. Copy your text and reload."]);
     expect((await loadDraft(db, draft.id))!.texts[0]!.markdown).toBe(body("First"));
+    expect(await deleteDraft(db, draft.id, draft.revision)).toBe(false);
+    expect(await deleteDraft(db, draft.id, draft.revision + 1)).toBe(true);
   });
 
   test("a published version is no draft: it can't be loaded, saved or deleted as one", async () => {
@@ -90,8 +102,8 @@ describeWithDb("drafts", () => {
     const published = { ...draft, id: rows[0].id as string };
     expect(await loadDraft(db, published.id)).toBeNull();
     expect(await saveDraft(db, published)).toEqual(["This draft is gone, or already announced."]);
-    expect(await deleteDraft(db, published.id)).toBe(false);
-    expect(await deleteDraft(db, draft.id)).toBe(true);
+    expect(await deleteDraft(db, published.id, 1)).toBe(false);
+    expect(await deleteDraft(db, draft.id, 1)).toBe(true);
     expect(await loadDraft(db, draft.id)).toBeNull();
     expect(await loadDraft(db, "not-an-id")).toBeNull();
   });

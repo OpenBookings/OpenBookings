@@ -47,7 +47,6 @@ export function LegalComparePage({ comparison, site }: { comparison: LegalCompar
   const { from, to, locale, title, changes, translationStatus, summary } = comparison;
   const t = LEGAL_STRINGS[locale];
   const base = site.base(locale);
-  const different = changes.some((c) => c.change !== "same" || c.renumberedFrom !== null);
 
   return (
     <LegalFrame locale={locale} backHref={site.backHref} toc>
@@ -71,16 +70,20 @@ export function LegalComparePage({ comparison, site }: { comparison: LegalCompar
           {summary}
         </p>
       )}
-      {different ? (
-        <div className="space-y-6">
-          {changes.map((change) => (
-            <Change key={change.id} change={change} locale={locale} />
-          ))}
-        </div>
-      ) : (
-        <p className="text-white/70">{t.noDifferences}</p>
-      )}
+      <LegalChanges changes={changes} locale={locale} />
     </LegalFrame>
+  );
+}
+
+/** The differences, or that there are none. */
+export function LegalChanges({ changes, locale }: { changes: SectionChange[]; locale: LegalLocale }) {
+  if (!changes.some((c) => c.change !== "same" || c.renumberedFrom !== null)) return <p className="text-white/70">{LEGAL_STRINGS[locale].noDifferences}</p>;
+  return (
+    <div className="space-y-6">
+      {changes.map((change) => (
+        <Change key={change.id} change={change} locale={locale} />
+      ))}
+    </div>
   );
 }
 

@@ -24,6 +24,9 @@ export const DANGEROUS_ACTIONS = {
   "review.remove": { label: "Remove review or reply" },
   // Puts a removed item back after its author objected; the objection goes on the audit row.
   "review.restore": { label: "Restore review or reply" },
+  "legal.announce": { label: "Announce legal texts" },
+  "legal.postpone": { label: "Postpone legal texts" },
+  "legal.withdraw": { label: "Withdraw legal texts" },
   "security.enrol": { label: "Add a passkey or authenticator app" },
 } as const satisfies Record<string, { label: string }>;
 

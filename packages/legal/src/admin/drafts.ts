@@ -5,10 +5,7 @@ import { LegalMarkdownError, parseLegalMarkdown } from "../markdown";
 import { inForce, legalTexts } from "../read";
 import type { LegalDocument, LegalFacts, LegalText } from "../types";
 import { LEGAL_LOCALE_LABELS } from "../ui/strings";
-import { fillFacts } from "./text";
-
-/** Days between announcing a material change and the day it takes effect, both as Amsterdam dates. Gives 30 full days. */
-export const MATERIAL_NOTICE_DAYS = 31;
+import { fillFacts, MATERIAL_NOTICE_DAYS, tidyDraft } from "./text";
 
 export type Draft = {
   id: string;
@@ -96,7 +93,8 @@ function problemsOf(draft: Draft): string[] {
 }
 
 /** Saves a draft, or says why not and changes nothing. Needs a transaction. */
-export async function saveDraft(db: Queryable, draft: Draft): Promise<string[]> {
+export async function saveDraft(db: Queryable, typed: Draft): Promise<string[]> {
+  const draft = tidyDraft(typed);
   const stored = await loadDraft(db, draft.id, { lock: true });
   if (!stored) return ["This draft is gone, or already announced."];
   if (stored.revision !== draft.revision) return ["Someone saved this draft after you opened it. Copy your text and reload."];
@@ -110,15 +108,15 @@ export async function saveDraft(db: Queryable, draft: Draft): Promise<string[]> 
   await db.query("UPDATE legal_versions SET version = $2, summary = $3, facts = $4, revision = revision + 1 WHERE id = $1", [
     draft.id,
     draft.version,
-    draft.summary?.trim() || null,
+    draft.summary,
     JSON.stringify(draft.facts),
   ]);
   for (const t of draft.texts) {
     await db.query("UPDATE legal_texts SET title = $3, markdown = $4, in_short = $5, translation_status = $6 WHERE version_id = $1 AND locale = $2", [
       draft.id,
       t.locale,
-      t.title.trim(),
-      t.markdown.replace(/\r\n?/g, "\n"),
+      t.title,
+      t.markdown,
       t.inShort,
       t.translationStatus,
     ]);
@@ -126,9 +124,9 @@ export async function saveDraft(db: Queryable, draft: Draft): Promise<string[]> 
   return [];
 }
 
-/** False when there is no such draft. */
-export async function deleteDraft(db: Queryable, id: string): Promise<boolean> {
+/** False when there is no such draft, or someone saved it since. */
+export async function deleteDraft(db: Queryable, id: string, revision: number): Promise<boolean> {
   if (!UUID.test(id)) return false;
-  const { rows } = await db.query("DELETE FROM legal_versions WHERE id = $1 AND release_id IS NULL RETURNING id", [id]);
+  const { rows } = await db.query("DELETE FROM legal_versions WHERE id = $1 AND release_id IS NULL AND revision = $2 RETURNING id", [id, revision]);
   return rows.length > 0;
 }
