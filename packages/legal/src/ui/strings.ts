@@ -1,4 +1,4 @@
-import type { LegalLocale } from "../types";
+import type { ChangeType, LegalLocale, VersionStatus } from "../types";
 
 export const LEGAL_LOCALE_LABELS: Record<LegalLocale, string> = {
   en: "English",
@@ -83,6 +83,16 @@ export type LegalStrings = {
   next: { title: string; read: string; compare: string };
   /** A new install, before the first text is published. */
   noText: string;
+  /** The link to, and the heading of, a comparison. */
+  whatChanged: string;
+  noDifferences: string;
+  /** What stands before the first section. */
+  introduction: string;
+  added: string;
+  removed: string;
+  renumbered: string;
+  status: Record<VersionStatus, string>;
+  changeType: Record<ChangeType, string>;
 };
 
 export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
@@ -115,6 +125,14 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     withdrawn: { title: "Withdrawn", text: "This version never took effect." },
     next: { title: "New version from {date}", read: "Read it", compare: "See what changes" },
     noText: "No text has been published yet.",
+    whatChanged: "What changed",
+    noDifferences: "No differences",
+    introduction: "Introduction",
+    added: "Added",
+    removed: "Removed",
+    renumbered: "Renumbered",
+    status: { upcoming: "Not in force yet", in_force: "In force", replaced: "Replaced", withdrawn: "Withdrawn" },
+    changeType: { material: "Material", editorial: "Editorial", urgent: "Urgent" },
   },
 
   nl: {
@@ -146,6 +164,14 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     withdrawn: { title: "Ingetrokken", text: "Deze versie is nooit ingegaan." },
     next: { title: "Nieuwe versie vanaf {date}", read: "Lees de nieuwe versie", compare: "Bekijk wat er verandert" },
     noText: "Er is nog geen tekst gepubliceerd.",
+    whatChanged: "Wat er is veranderd",
+    noDifferences: "Geen verschillen",
+    introduction: "Inleiding",
+    added: "Toegevoegd",
+    removed: "Verwijderd",
+    renumbered: "Hernummerd",
+    status: { upcoming: "Nog niet van kracht", in_force: "Van kracht", replaced: "Vervangen", withdrawn: "Ingetrokken" },
+    changeType: { material: "Inhoudelijk", editorial: "Redactioneel", urgent: "Spoed" },
   },
 
   fr: {
@@ -177,6 +203,14 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     withdrawn: { title: "Retirée", text: "Cette version n'est jamais entrée en vigueur." },
     next: { title: "Nouvelle version à partir du {date}", read: "Lire la nouvelle version", compare: "Voir les changements" },
     noText: "Aucun texte n'a encore été publié.",
+    whatChanged: "Ce qui a changé",
+    noDifferences: "Aucune différence",
+    introduction: "Introduction",
+    added: "Ajouté",
+    removed: "Supprimé",
+    renumbered: "Renuméroté",
+    status: { upcoming: "Pas encore en vigueur", in_force: "En vigueur", replaced: "Remplacée", withdrawn: "Retirée" },
+    changeType: { material: "Importante", editorial: "Rédactionnelle", urgent: "Urgente" },
   },
 };
 

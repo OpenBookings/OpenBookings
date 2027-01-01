@@ -16,6 +16,7 @@
   "dependencies": {
     "@openbookings/db": "workspace:*",
     "@openbookings/pricing": "workspace:*",
+    "diff": "^10.0.1",
     "hast-util-to-jsx-runtime": "^2.3.6",
     "remark-gfm": "^4.0.1",
     "remark-mdx": "^3.1.1",
