@@ -1,10 +1,6 @@
 import Link from "next/link";
-import {
-  LEGAL_LOCALE_FLAGS,
-  LEGAL_LOCALE_LABELS,
-  LEGAL_LOCALE_TAGS,
-  type LegalLocale,
-} from "@/lib/legal/documents";
+import type { LegalLocale } from "../types";
+import { LEGAL_LOCALE_FLAGS, LEGAL_LOCALE_LABELS, LEGAL_LOCALE_TAGS } from "./strings";
 
 /**
  * Segmented language control for the top bar.
@@ -22,30 +18,28 @@ import {
  * back to the letters "BE", which is why the code is never dropped.
  */
 export function LanguageSwitcher({
-  locales,
+  languages,
   current,
   label,
-  hrefFor,
   className,
 }: {
-  locales: LegalLocale[];
+  languages: { locale: LegalLocale; href: string }[];
   /** The locale actually rendered, which is the one shown as selected. */
   current: LegalLocale;
   /** Already-translated "Language", used to name the landmark. */
   label: string;
-  hrefFor: (locale: LegalLocale) => string;
   className?: string;
 }) {
   return (
     <nav aria-label={label} className={className}>
       <ul className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 p-1">
-        {locales.map((code) => {
+        {languages.map(({ locale: code, href }) => {
           const isCurrent = code === current;
 
           return (
             <li key={code}>
               <Link
-                href={hrefFor(code)}
+                href={href}
                 hrefLang={LEGAL_LOCALE_TAGS[code]}
                 aria-current={isCurrent ? "true" : undefined}
                 className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-all duration-150 ${

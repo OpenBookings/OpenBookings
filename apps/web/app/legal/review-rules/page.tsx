@@ -8,9 +8,7 @@ import {
   REVIEW_RULES_LAST_UPDATED,
   REVIEW_WINDOW_DAYS,
 } from "@openbookings/pricing";
-import { InlineLink, Lead, Section } from "@openbookings/legal/ui";
-import { LegalDocument } from "@/components/legal/LegalDocument";
-import type { LegalDocument as LegalDocumentMeta, LegalVersion } from "@/lib/legal/documents";
+import { InlineLink, Lead, LegalDocument, Section } from "@openbookings/legal/ui";
 
 export const metadata: Metadata = {
   title: "Review rules | OpenBookings",
@@ -24,24 +22,20 @@ export const metadata: Metadata = {
  * review form. One English page rather than a registered legal text: the rules
  * come from REVIEW_RULES and the numbers from their constants, so the page
  * can't drift from what the check and the moderators apply. It borrows the
- * legal page shell; with no locales listed, the shell shows no language switcher.
+ * legal page shell.
  */
-const VERSION: LegalVersion = {
-  version: REVIEW_RULES_LAST_UPDATED,
-  effectiveFrom: REVIEW_RULES_LAST_UPDATED,
-  lastUpdated: REVIEW_RULES_LAST_UPDATED,
-  locales: {},
-};
-const DOC: LegalDocumentMeta = {
-  slug: "review-rules",
-  fallbackLocale: "en",
-  currentVersion: VERSION.version,
-  versions: [VERSION],
-};
-
 export default function ReviewRulesPage() {
   return (
-    <LegalDocument doc={DOC} version={VERSION} locale="en" status="translated" title="Review rules" isArchived={false}>
+    <LegalDocument
+      title="Review rules"
+      version={REVIEW_RULES_LAST_UPDATED}
+      locale="en"
+      dates={{ lastUpdated: REVIEW_RULES_LAST_UPDATED, effectiveFrom: REVIEW_RULES_LAST_UPDATED }}
+      status="in_force"
+      translationStatus="translated"
+      currentHref="/legal/review-rules"
+      backHref="/"
+    >
       <Lead>
         <p>
           Reviews help the next guests choose. These rules apply to every review, every reply from a property and

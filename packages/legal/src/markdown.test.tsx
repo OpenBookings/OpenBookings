@@ -109,7 +109,7 @@ test("the sections come out as plain lines, attributes included", () => {
       id: "fees",
       number: "1",
       title: "Fees",
-      blocks: ["You pay a fee.", "One", "Two", "Who | What", "Guest | Pays x", "Sub", "Email", "Your address.", "To write to you", "Contract", "Accept", "All of it", "A note"],
+      blocks: ["You pay a fee (/fees).", "One", "Two", "Who | What", "Guest | Pays x", "Sub", "Email", "Your address.", "To write to you", "Contract", "Accept", "All of it", "A note"],
     },
     { id: "annex-a", number: null, title: "Annex A", blocks: ["Text"] },
   ]);

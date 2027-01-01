@@ -1,9 +1,9 @@
-import { hostPrivacyMetadata, hostPrivacyVersionParams, renderHostPrivacy } from "../../_lib/render";
+import { hostPrivacyMetadata, renderHostPrivacy } from "../../_lib/render";
 
 export const metadata = hostPrivacyMetadata;
 
-export const dynamicParams = false;
-export const generateStaticParams = hostPrivacyVersionParams;
+// The setting and the database are read per request: an announcement can come at any moment.
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ version: string }> };
 

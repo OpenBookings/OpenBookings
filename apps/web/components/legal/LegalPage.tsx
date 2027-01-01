@@ -1,16 +1,15 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import type { MDXComponents } from "mdx/types";
-import type { ComponentProps } from "react";
-import { LegalDocument } from "@/components/legal/LegalDocument";
-import { Meta } from "@openbookings/legal/ui";
+import { cache, type ComponentProps } from "react";
+import { getPool } from "@openbookings/db";
+import { legalSource, type LegalDocument as DocumentName } from "@openbookings/legal";
+import { LegalDocument, type LegalSite, LegalVersionPage, loadLegalPage, Meta } from "@openbookings/legal/ui";
 import {
   getCurrentVersion,
   getDocument,
   getVersion,
   isLegalLocale,
-  LEGAL_DOCUMENTS,
-  LEGAL_LOCALES,
   resolveLocaleEntry,
   type LegalLocale,
 } from "@/lib/legal/documents";
@@ -48,7 +47,42 @@ async function resolve({ locale, doc: slug, version }: Params) {
   };
 }
 
+/** Where the guest site shows a document. */
+export const legalSite = (document: DocumentName): LegalSite => ({ base: (locale) => `/legal/${locale}/${document}`, backHref: "/" });
+
+/** The document an address names, when its pages read from the database. */
+export function databaseDocument({ locale, doc }: { locale: string; doc: string }): { document: DocumentName; locale: LegalLocale } | null {
+  if (!isLegalLocale(locale) || !getDocument(doc)) return null;
+  const document = doc as DocumentName;
+  return legalSource(document) === "db" ? { document, locale } : null;
+}
+
+// Once per request, so the metadata and the page can't disagree at midnight.
+const loadPage = cache((document: DocumentName, locale: LegalLocale, version?: string) => loadLegalPage(getPool(), document, locale, version));
+
+async function databaseMetadata({ document, locale }: { document: DocumentName; locale: LegalLocale }, version?: string): Promise<Metadata> {
+  const page = await loadPage(document, locale, version);
+  if (!page || page === "empty") return { robots: { index: false, follow: true } };
+
+  // The same rules as for the repo below: only a reviewed text in force is indexed.
+  const { text, locales } = page;
+  const shouldIndex = page.version.status === "in_force" && text.translationStatus === "translated";
+  const href = (code: LegalLocale) => `/legal/${code}/${document}`;
+  return {
+    title: `${text.title} | OpenBookings`,
+    alternates: {
+      canonical: href(shouldIndex && text.locale === locale ? locale : "en"),
+      languages: Object.fromEntries(locales.map((code) => [code, href(code)])),
+    },
+    robots: shouldIndex ? undefined : { index: false, follow: true },
+    other: { "ob:document-version": `${document}@${page.version.version}/${text.locale}` },
+  };
+}
+
 export async function generateLegalMetadata(params: Params): Promise<Metadata> {
+  const target = databaseDocument(params);
+  if (target) return databaseMetadata(target, params.version);
+
   const resolved = await resolve(params);
   if (!resolved) return {};
 
@@ -102,45 +136,33 @@ function localisedMdxComponents(locale: LegalLocale): MDXComponents {
 }
 
 export async function renderLegalPage(params: Params) {
+  const target = databaseDocument(params);
+  if (target) {
+    const page = await loadPage(target.document, target.locale, params.version);
+    if (!page) notFound();
+    return <LegalVersionPage page={page} locale={target.locale} site={legalSite(target.document)} />;
+  }
+
   const resolved = await resolve(params);
   if (!resolved) notFound();
 
   const { doc, version, locale, status, title, Body, isArchived } = resolved;
+  const href = (code: LegalLocale) => `/legal/${code}/${doc.slug}${isArchived ? `/v/${version.version}` : ""}`;
 
   return (
     <LegalDocument
-      doc={doc}
-      version={version}
-      locale={locale}
-      status={status}
       title={title}
-      isArchived={isArchived}
+      version={version.version}
+      locale={locale}
+      dates={version}
+      status={isArchived ? "replaced" : "in_force"}
+      translationStatus={status}
+      currentHref={`/legal/${locale}/${doc.slug}`}
+      authoritativeHref={href(doc.fallbackLocale)}
+      backHref="/"
+      languages={(Object.keys(version.locales) as LegalLocale[]).map((code) => ({ locale: code, href: href(code) }))}
     >
       <Body components={localisedMdxComponents(locale)} />
     </LegalDocument>
-  );
-}
-
-/** Every locale of every document's current version. */
-export function legalStaticParams(): Array<{ locale: string; doc: string }> {
-  return LEGAL_DOCUMENTS.flatMap((doc) =>
-    LEGAL_LOCALES.map((locale) => ({ locale, doc: doc.slug }))
-  );
-}
-
-/** Every locale of every registered version, including superseded ones. */
-export function legalVersionStaticParams(): Array<{
-  locale: string;
-  doc: string;
-  version: string;
-}> {
-  return LEGAL_DOCUMENTS.flatMap((doc) =>
-    doc.versions.flatMap((version) =>
-      LEGAL_LOCALES.map((locale) => ({
-        locale,
-        doc: doc.slug,
-        version: version.version,
-      }))
-    )
   );
 }

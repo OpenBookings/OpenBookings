@@ -33,13 +33,12 @@ await mockModules(import.meta.dir, {
       },
     };
     return {
-      HOST_PRIVACY_VERSIONS: [v],
       getHostPrivacyVersion: (version: string) => (version === "2026-12-12" ? v : undefined),
     };
   },
 }, ["@/lib/auth"]);
 
-const { hostPrivacyVersionParams, renderHostPrivacy } = await import("./render");
+const { renderHostPrivacy } = await import("./render");
 
 beforeEach(() => {
   loads = 0;
@@ -55,9 +54,5 @@ describe("Privacy notice for hosts page", () => {
 
   it("is a 404 for a version that was never published", async () => {
     await expect(renderHostPrivacy("1999-01-01")).rejects.toBeInstanceOf(NotFound);
-  });
-
-  it("prerenders every registered version", () => {
-    expect(hostPrivacyVersionParams()).toEqual([{ version: "2026-12-12" }]);
   });
 });

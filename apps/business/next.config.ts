@@ -94,6 +94,11 @@ const nextConfig: NextConfig = {
         source: "/ingest/:path*",
         destination: "https://eu.i.posthog.com/:path*",
       },
+      // A legal version as plain text or as its facts. Its name has dots of its own (1.12.md).
+      {
+        source: "/legal/:doc/v/:version([^/]+)\\.:format(md|json)",
+        destination: "/legal/:doc/v/:version/raw/:format",
+      },
     ];
   },
 
