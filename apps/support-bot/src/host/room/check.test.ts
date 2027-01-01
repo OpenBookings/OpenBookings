@@ -8,6 +8,7 @@ import { loadKnowledge } from "../../knowledge/sources";
 import { readsFirst, verdict } from "../../testing/mocks";
 import { answerHost } from "./answer";
 import { checkReply } from "./checks";
+import { fixedLines } from "./fixed-lines";
 import { numbersIn } from "./numbers";
 import { place } from "./place";
 import { READ_PROMPT, type Question, type Reading } from "./reading";
@@ -503,4 +504,10 @@ test("the current rules' calculation can stand in for a range of tax", async () 
   // Where the town taxes nights not stayed, the lines carry both amounts and nothing is typed.
   const booking = { ...evalBooking(NINE_B), state: NINE_B_NOW({ unstayedTaxCents: 885 }) };
   expect(check("So:", await roomFor([early], [booking]))).toEqual([]);
+});
+
+test("the checker knows the example reference hosts are shown, so asking for one isn't held against the reply", () => {
+  for (const language of ["en", "nl", "de", "fr"] as const) {
+    expect(CHECK_PROMPT).toContain(fixedLines(language).needReference.match(/OB-[0-9A-F]{4}-[0-9A-F]{4}/)![0]);
+  }
 });
