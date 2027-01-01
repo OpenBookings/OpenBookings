@@ -36,7 +36,12 @@ const audit =
 /** Posts `{ text }` to a Slack incoming webhook. */
 function slackPoster(url: string): (text: string) => Promise<void> {
   return async (text) => {
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) throw new Error(`Slack webhook answered ${res.status}`);
   };
 }

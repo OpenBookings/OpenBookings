@@ -45,6 +45,17 @@ describe("a run", () => {
     await runner.idle();
     expect(await (await runner.fetch(request(`/runs/${runId}`))).json()).toMatchObject({ state: "failed" });
   });
+  test("that hangs is stopped and failed, and the next one can start", async () => {
+    const runner = createRunner(SECRET, [process.execPath, "-e", "setInterval(() => {}, 1000)", "--"], 200);
+    const start = () => runner.fetch(request("/runs", { args: ["--step=draft"] }));
+    const { runId } = (await (await start()).json()) as { runId: string };
+    await runner.idle();
+    const result = (await (await runner.fetch(request(`/runs/${runId}`))).json()) as Record<string, unknown>;
+    expect(result.state).toBe("failed");
+    expect(result.output).toContain("Stopped (SIGKILL)");
+    expect((await start()).status).toBe(202);
+    await runner.idle();
+  });
   test("is the only one: a second is refused until it is done", async () => {
     const runner = createRunner(SECRET, FAKE_JOB);
     const start = () => runner.fetch(request("/runs", { args: ["--step=issue"] }));

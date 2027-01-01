@@ -10,6 +10,8 @@ type Run = {
 };
 
 const MAX_OUTPUT = 200_000;
+/** Far longer than a real run: one that takes this long hangs, and would block every later run. Steps can be rerun. */
+const MAX_RUN_MS = 60 * 60_000;
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
@@ -24,7 +26,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
  * checks the arguments itself. The latest run is kept in memory; the lasting
  * record is the step's `invoice_runs` row.
  */
-export function createRunner(secret: string | undefined, command: string[]) {
+export function createRunner(secret: string | undefined, command: string[], maxRunMs = MAX_RUN_MS) {
   let latest: Run | null = null;
   let finished: Promise<void> = Promise.resolve();
 
@@ -33,7 +35,13 @@ export function createRunner(secret: string | undefined, command: string[]) {
 
   async function follow(run: Run, args: string[]) {
     try {
-      const child = Bun.spawn([...command, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const child = Bun.spawn([...command, ...args], {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: maxRunMs,
+        killSignal: "SIGKILL",
+      });
       const read = async (stream: ReadableStream<Uint8Array>) => {
         const decoder = new TextDecoder();
         // The base tsconfig's DOM types don't know a stream can be iterated.
@@ -44,6 +52,7 @@ export function createRunner(secret: string | undefined, command: string[]) {
       };
       await Promise.all([read(child.stdout), read(child.stderr)]);
       run.exitCode = await child.exited;
+      if (child.signalCode) run.output += `\nStopped (${child.signalCode}): out of time or memory.`;
     } catch (error) {
       console.error(error);
       run.output += `\nCould not run the job: ${(error as Error).message}`;
