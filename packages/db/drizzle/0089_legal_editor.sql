@@ -7,6 +7,7 @@
 --   * A notice says which documents it is about, and when it was first tried.
 --     Its address can be cleared: it is an email log, kept as long as the
 --     privacy texts say (packages/legal/src/admin/notices.ts).
+--   * A draft counts its saves.
 --   * Two locks are tighter: only the import publishes without a type of
 --     change, and a postponement takes the same lock as an announcement.
 --
@@ -18,6 +19,9 @@ ALTER TABLE legal_releases ADD COLUMN IF NOT EXISTS explanation text NULL;
 ALTER TABLE legal_releases DROP CONSTRAINT IF EXISTS legal_releases_explanation;
 ALTER TABLE legal_releases ADD CONSTRAINT legal_releases_explanation
   CHECK ((change_type IS NOT DISTINCT FROM 'urgent') = (explanation IS NOT NULL));
+
+-- Goes up with every save of a draft, so nobody overwrites or announces a text they haven't seen.
+ALTER TABLE legal_versions ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
 
 -- Nothing has queued a notice before this, so there is no row without documents.
 ALTER TABLE legal_notices ADD COLUMN IF NOT EXISTS documents text[] NOT NULL;

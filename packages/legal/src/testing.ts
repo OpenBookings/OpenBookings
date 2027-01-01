@@ -79,9 +79,12 @@ export async function midnight(db: Client, days: number): Promise<string> {
   return rows[0]!.at.toISOString();
 }
 
-/** For the rest of this transaction the database has no published text, as on a new install. */
+/** For the rest of this transaction the database has no legal text, as on a new install. */
 export async function emptyLegalTables(db: Client): Promise<void> {
-  for (const view of ["legal_published_versions", "legal_published_texts"]) {
-    await db.query(`CREATE TEMP VIEW ${view} AS SELECT * FROM public.${view} WHERE false`);
+  // Without the locks that would refuse it; the rollback brings everything back.
+  for (const table of ["legal_notices", "legal_events", "legal_texts", "legal_versions", "legal_releases"]) {
+    await db.query(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
+    await db.query(`DELETE FROM ${table}`);
+    await db.query(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
   }
 }
