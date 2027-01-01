@@ -57,9 +57,14 @@ and creates the credential and step-up tables ([what each role may read](/docs/s
 
 ### Invoice runs
 
-The console can only start invoice runs through a Scaleway Serverless Job (`SCW_*` in the
-[environment variables](/self-hosted/reference/environment-variables)). Without one, run the steps by hand:
-`docker compose run --rm invoice-job --step=draft`.
+The console asks the `invoice-job` container to run them, so it never holds the full database login.
+With Docker Compose that container starts with `admin`: fill in `env/invoice-job.env`, and set
+`INVOICE_JOB_SECRET` in `.env` (`openssl rand -base64 32`). Then start a dry run on `/invoices`.
+
+Elsewhere, run the invoice job's image with the argument `serve`, without a public address, and set
+`INVOICE_JOB_SECRET` on both and `INVOICE_JOB_URL` on the console.
+
+By hand it still works too: `docker compose run --rm invoice-job --step=draft`.
 
 ## 3. Make someone staff
 

@@ -80,8 +80,8 @@ export function runSummary(input: Pick<JobInput, "step" | "month" | "entity">): 
 }
 
 /**
- * Where the Invoices page finds the Scaleway run to show: one audit row per
- * started run, written after Scaleway answered (the row runDangerous writes
+ * Where the Invoices page finds the run to show: one audit row per
+ * started run, written after the job answered (the row runDangerous writes
  * before the action cannot hold the run id yet). The page reads the newest.
  * Here, not in the "use server" file, which may export only async functions.
  */

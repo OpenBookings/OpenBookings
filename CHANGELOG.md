@@ -99,6 +99,9 @@ contain breaking changes, which are listed under **Changed** or **Removed**.
 
 ### Changed
 
+- The admin console starts invoice runs on the `invoice-job` container instead of a Scaleway Serverless Job,
+  and shows what the latest run printed. Set `INVOICE_JOB_SECRET` in `self-host/.env` and fill in
+  `env/invoice-job.env`; `SCW_JOBS_REGION`, `SCW_INVOICE_JOB_DEFINITION_ID` and `SCW_JOBS_SECRET_KEY` are gone.
 - Emails have a new layout, built with React Email in `packages/mailing`: a headline, the key facts
   and one button first, the details underneath. Headlines are pictures from the CDN.
   `EMAIL_PICTURES_URL` optionally names a folder with a picture per email; without it, emails have

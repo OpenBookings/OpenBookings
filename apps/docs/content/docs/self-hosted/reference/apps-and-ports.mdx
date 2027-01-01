@@ -11,7 +11,7 @@ description: The apps in the monorepo, where they run locally and in their image
 | Docs | `@openbookings/docs` | `http://localhost:3004` | 8082 | yes |
 | SiteMinder app | `@openbookings/siteminder` | `http://localhost:3006` | 8080 | optional, not yet |
 | Admin console | `@openbookings/admin` | `http://127.0.0.1:3005` | 8080 | yes, behind Cloudflare Access |
-| Invoice job | `@openbookings/invoice-job` | — (a CLI) | — | run by hand |
+| Invoice job | `@openbookings/invoice-job` | — (a CLI) | — | run by hand or from the admin console |
 | Test database | — | `postgres://…@127.0.0.1:5433/openbookings` | — | never |
 
 The SiteMinder app is optional; see [Environment variables](/self-hosted/reference/environment-variables#siteminder-app).

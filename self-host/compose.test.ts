@@ -10,7 +10,7 @@ type Service = {
 };
 
 const APPS = ["web", "business", "support-bot", "admin", "siteminder", "invoice-job"];
-const ALL = "tunnel,admin,jobs,siteminder,invoices";
+const ALL = "tunnel,admin,jobs,siteminder";
 let envDir: string;
 
 beforeAll(() => {
@@ -33,6 +33,7 @@ function config(profiles: string, dir = envDir): { name: string; services: Recor
         ENV_DIR: dir,
         TUNNEL_TOKEN: "the-tunnel-token",
         CRON_SECRET: "the-cron-secret",
+        INVOICE_JOB_SECRET: "the-invoice-secret",
       },
     },
   );
@@ -48,13 +49,13 @@ describe("what runs", () => {
   test("the sites and the support bot by default", () =>
     expect(Object.keys(config("").services).sort()).toEqual(["business", "docs", "support-bot", "web"]));
   test("the rest when switched on", () => {
-    const { services } = config("tunnel,admin,jobs,siteminder");
+    const { services } = config(ALL);
     expect(Object.keys(services).sort()).toEqual(
-      ["admin", "business", "cloudflared", "docs", "jobs", "siteminder", "support-bot", "web"],
+      ["admin", "business", "cloudflared", "docs", "invoice-job", "jobs", "siteminder", "support-bot", "web"],
     );
   });
   test("invoices are always made by the released version", () =>
-    expect(config("invoices").services["invoice-job"]!.pull_policy).toBe("always"));
+    expect(config("admin").services["invoice-job"]!.pull_policy).toBe("always"));
   test("without settings files too, so one app can run with only its own", () =>
     expect(Object.keys(config(ALL, "/nonexistent").services)).toHaveLength(9));
 });
@@ -78,6 +79,7 @@ describe("who can reach what", () => {
     const { services } = config(ALL);
     expect(having(services, (env) => env.TUNNEL_TOKEN)).toEqual(["cloudflared"]);
     expect(having(services, (env) => env.CRON_SECRET)).toEqual(["business", "jobs", "support-bot", "web"]);
+    expect(having(services, (env) => env.INVOICE_JOB_SECRET)).toEqual(["admin", "invoice-job"]);
   });
 });
 

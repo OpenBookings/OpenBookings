@@ -44,7 +44,7 @@ describe("dangerousAction", () => {
 
   test("a `kind: refused` answer is audited as refused too", async () => {
     const db = stubDb();
-    const answer = { kind: "refused", error: "Scaleway: insufficient permissions" };
+    const answer = { kind: "refused", error: "another run is still going" };
     expect(await dangerousAction(input, async () => answer, deps(db))).toEqual({ ok: true, value: answer });
     expect(db.sql).toEqual(["UPDATE admin_step_ups SET", "INSERT INTO audit_log", "INSERT INTO audit_log"]);
   });
