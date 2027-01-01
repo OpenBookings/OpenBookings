@@ -43,8 +43,8 @@ describeWithDb("checking refunds against their own rules", () => {
   });
 
   /** €100 and €3 tax a night. */
-  const booking = async (policyVersion: string, nights = 3, confirmedAt = CHECK_IN_AT - 40 * DAY) => {
-    const { bookingId } = await seedBooking(db, ids, { checkIn: CHECK_IN, nights });
+  const booking = async (policyVersion: string, nights = 3, confirmedAt = CHECK_IN_AT - 40 * DAY, rooms = 1) => {
+    const { bookingId } = await seedBooking(db, ids, { checkIn: CHECK_IN, nights, rooms });
     await confirmBookingPolicy(db, { bookingId, confirmedAt: new Date(confirmedAt), policyVersion });
     return bookingId;
   };
@@ -109,6 +109,16 @@ describeWithDb("checking refunds against their own rules", () => {
       await db.query(`DELETE FROM refunds WHERE booking_id = $1`, [bookingId]);
       expect(await only(bookingId)).toMatchObject([{ refundId: null, recordedCents: 0, recalculatedCents: cents }]);
     }
+  });
+
+  test("a free refund makes up for one room without its refund, not for two", async () => {
+    const bookingId = await booking(POLICY_VERSION, 3, undefined, 2);
+    const free = await issueGoodwillRefund(deps(CHECK_IN_AT - 20 * DAY), { bookingId, actor: { ...host, via: "admin" }, roomPriceCents: 900, touristTax: false });
+    expect(free.ok).toBe(true);
+    await cancelRooms(deps(CHECK_IN_AT - 1000), { bookingId, actor: guest, reservationIds: null });
+    expect(await only(bookingId)).toEqual([]);
+    await db.query(`DELETE FROM refunds WHERE booking_id = $1 AND breakdown ? 'rule'`, [bookingId]);
+    expect(await only(bookingId)).toMatchObject([{ refundId: null, recordedCents: 0, recalculatedCents: 900 }]);
   });
 
   test("names a refund that is too low, or split wrongly", async () => {

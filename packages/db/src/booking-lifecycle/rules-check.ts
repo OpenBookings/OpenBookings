@@ -64,7 +64,8 @@ type Outcome = StoredRoom & {
  * Every room that was cancelled, not shown up for or left early, with its
  * refund worked out again under the rules its booking was made under. A room
  * without a refund counts as 0. What was sent may only be less than the rules
- * say by what the booking got back outside them (a goodwill refund, say).
+ * say by what the booking got back outside them (a goodwill refund, say), once
+ * for all its rooms together.
  *
  * Left out: a booking an admin changed by hand, which ignores the rules, and a
  * room without a refund when nothing says who cancelled it.
@@ -94,17 +95,23 @@ export async function recheckRefunds(db: Queryable): Promise<{ checked: number; 
      ) outcome WHERE kind IS NOT NULL ORDER BY refunded_at NULLS LAST, reservation_id`,
   );
   const differences: RefundDifference[] = [];
+  const freeFormLeft = new Map<string, number>();
   for (const row of rows as Outcome[]) {
     const recorded = row.breakdown?.refund;
     const again = recalculate(row)?.refund;
     const sentCents = row.room_cents + row.tax_cents;
+    const short = again ? again.totalCents - sentCents : 0;
+    const freeForm = freeFormLeft.get(row.booking_id) ?? row.free_form_cents;
     const same =
       again !== undefined &&
       (!recorded || (again.accommodationCents === recorded.accommodationCents && again.touristTaxCents === recorded.touristTaxCents)) &&
       row.room_cents <= again.accommodationCents &&
       row.tax_cents <= again.touristTaxCents &&
-      again.totalCents - sentCents <= row.free_form_cents;
-    if (same) continue;
+      short <= freeForm;
+    if (same) {
+      freeFormLeft.set(row.booking_id, freeForm - short);
+      continue;
+    }
     differences.push({
       refundId: row.refund_id,
       bookingId: row.booking_id,
