@@ -105,9 +105,10 @@ export function parseLegalMarkdown(markdown: string): Root {
 const PHRASING = new Set<string>(["text", "strong", "emphasis", "inlineCode", "link"] satisfies PhrasingContent["type"][]);
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** Without the attributes of the node itself: `lines` has those. */
 function plainText(node: Nodes): string {
   if ("value" in node) return node.value;
-  return "children" in node ? node.children.map(plainText).join("") : "";
+  return "children" in node ? node.children.map((child) => [...Object.values(attributes(child)), plainText(child)].join(" ")).join("") : "";
 }
 
 function attributes(node: Nodes): Record<string, string> {

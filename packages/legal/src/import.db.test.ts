@@ -54,6 +54,13 @@ describeWithDb("importing published texts", () => {
     expect(await mine()).toEqual(["2000-02-01"]);
   });
 
+  test("another date or translation status is not the same version", async () => {
+    const original = entry("2000-02-01", "2000-02-01");
+    await importLegalVersions(db, [original]);
+    await expect(importLegalVersions(db, [{ ...original, effectiveFrom: "2000-02-02" }])).rejects.toBeInstanceOf(ImportMismatchError);
+    await expect(importLegalVersions(db, [{ ...original, texts: [{ ...original.texts[0]!, status: "draft" }] }])).rejects.toBeInstanceOf(ImportMismatchError);
+  });
+
   test("a draft with the same number is not taken for the published version", async () => {
     await draftVersion(db, { document: "terms", version: "2000-01-01" });
     await expect(importLegalVersions(db, [entry("2000-01-01", "2000-01-01")])).rejects.toBeInstanceOf(ImportMismatchError);

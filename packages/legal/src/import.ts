@@ -16,7 +16,7 @@ export type ImportEntry = {
 /** The database has this version, but not with this content. */
 export class ImportMismatchError extends Error {
   constructor(readonly versionId: string) {
-    super(`${versionId} is already in the database with other content. A published text never changes: add a new version.`);
+    super(`${versionId} is already in the database with another text, date or translation status. A published text never changes: add a new version.`);
     this.name = "ImportMismatchError";
   }
 }
@@ -65,10 +65,19 @@ export async function importLegalVersions(db: Queryable, oldestFirst: readonly I
     const earlier = sameDate.get(`${document} ${effectiveFrom}`) ?? 0;
     sameDate.set(`${document} ${effectiveFrom}`, earlier + 1);
 
-    const existing = (await db.query("SELECT content_hash, release_id FROM legal_versions WHERE document = $1 AND version = $2", [document, version]))
-      .rows[0] as { content_hash: string | null; release_id: string | null } | undefined;
+    // The hash leaves out the date and the translation status: compared on their own.
+    const existing = (
+      await db.query(
+        `SELECT v.content_hash, r.effective_at = ($3::date::timestamp AT TIME ZONE 'Europe/Amsterdam') AS same_date,
+                (SELECT jsonb_object_agg(t.locale, t.translation_status) FROM legal_texts t WHERE t.version_id = v.id) AS statuses
+           FROM legal_versions v LEFT JOIN legal_releases r ON r.id = v.release_id
+          WHERE v.document = $1 AND v.version = $2`,
+        [document, version, effectiveFrom],
+      )
+    ).rows[0] as { content_hash: string | null; same_date: boolean | null; statuses: Record<string, string> | null } | undefined;
     if (existing) {
-      if (existing.content_hash !== hash || !existing.release_id) throw new ImportMismatchError(id);
+      const sameStatuses = converted.every(({ locale, status }) => existing.statuses?.[locale] === status);
+      if (existing.content_hash !== hash || !existing.same_date || !sameStatuses) throw new ImportMismatchError(id);
       unchanged.push(id);
       continue;
     }

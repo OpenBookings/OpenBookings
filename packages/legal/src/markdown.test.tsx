@@ -115,6 +115,11 @@ test("the sections come out as plain lines, attributes included", () => {
   ]);
 });
 
+test("a tag inside a sentence keeps its attributes", () => {
+  const [intro] = legalSections(parseLegalMarkdown('Reason: <Meta why="Send notices" basis="Contract" /> only.'));
+  expect(intro!.blocks).toEqual(["Reason: Send notices Contract only."]);
+});
+
 describe("rendering", () => {
   test("a section shows its number, an annex has none", () => {
     expect(html(section('id="a" number="3" title="Fees"'))).toContain(">3.</span><h2");
