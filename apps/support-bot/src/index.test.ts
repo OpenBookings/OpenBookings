@@ -35,13 +35,13 @@ mock.module("./tasks", () => ({
 const app = (await import("./index")).default;
 
 describe("GET /", () => {
-  it("says what is running: version, commit and its date", async () => {
+  it("says what is running: version, commit and its date, and the cancellation rules it knows", async () => {
     const res = await app.request("/");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/json");
     const body = await res.json();
     expect(body).toMatchObject({ service: "OpenBookings support bot" });
-    expect(Object.keys(body).sort()).toEqual(["commit", "commitDate", "service", "version"]);
+    expect(Object.keys(body).sort()).toEqual(["commit", "commitDate", "policyVersions", "service", "version"]);
   });
 });
 

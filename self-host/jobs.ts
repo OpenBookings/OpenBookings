@@ -23,6 +23,7 @@ export const JOBS: Job[] = [
   { url: "BUSINESS_URL", path: "/api/cron/consent-retention", at: "04:00" },
   { url: "BUSINESS_URL", path: "/api/cron/app-delivery-watchdog", every: 5, only: "siteminder" },
   { url: "BUSINESS_URL", path: "/api/cron/host-retention", at: "04:15" },
+  { url: "BUSINESS_URL", path: "/api/cron/legal-notices", every: 5 },
   { url: "SUPPORT_URL", path: "/cron/support-retention", at: "04:30" },
   { url: "SUPPORT_URL", path: "/cron/support-conversation-retention", at: "04:45" },
 ];

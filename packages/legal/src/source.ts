@@ -12,3 +12,6 @@ export function legalSource(document: LegalDocument, env: Readonly<Record<string
   if (unknown !== undefined) throw new Error(`LEGAL_SOURCE names "${unknown}". Use repo, db, or any of: ${LEGAL_DOCUMENTS.join(", ")}`);
   return listed.includes(document) ? "db" : "repo";
 }
+
+/** For /api/health: the admin console doesn't announce a text whose pages still come from the repo. */
+export const documentsFromDatabase = (): LegalDocument[] => LEGAL_DOCUMENTS.filter((document) => legalSource(document) === "db");

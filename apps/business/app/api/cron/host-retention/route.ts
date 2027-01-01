@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { purgeHostAccountData } from "@openbookings/db";
+import { getSystemPool, purgeHostAccountData } from "@openbookings/db";
+import { clearNoticeAddresses } from "@openbookings/legal/admin";
 import { bearerAuthorized } from "@openbookings/messaging/cron-auth";
 import { closeStaleSupportDrafts } from "@/lib/support/server/drafts";
 
@@ -9,7 +10,9 @@ export const dynamic = "force-dynamic";
  * Host-account retention, as the Privacy notice for hosts states it: expired
  * sign-in sessions, team invitations 30 days after they were answered or
  * expired, the security log after 2 years, the note that a small hotel asked to
- * hear from us 2 years after it asked, and price changes after 2 years. The periods and the actions
+ * hear from us 2 years after it asked, and price changes after 2 years. It also
+ * takes the address out of emails about our legal texts, guests' included, 90
+ * days after they went out. The periods and the actions
  * that count as the security log live in packages/db/src/host-retention.ts.
  *
  * It also closes support conversations made for a first message that was
@@ -35,9 +38,10 @@ export async function POST(request: Request) {
   }
 
   const deleted = await purgeHostAccountData();
+  const legalNoticeAddresses = await clearNoticeAddresses(getSystemPool());
   const drafts = await closeStaleSupportDrafts();
   return NextResponse.json(
-    { ok: drafts.failed === 0, deleted: { ...deleted, supportDrafts: drafts.closed }, supportDraftsFailed: drafts.failed },
+    { ok: drafts.failed === 0, deleted: { ...deleted, legalNoticeAddresses, supportDrafts: drafts.closed }, supportDraftsFailed: drafts.failed },
     { status: drafts.failed === 0 ? 200 : 500 },
   );
 }

@@ -29,6 +29,9 @@ export type Refused = { ok: false; error: string };
 
 const label = (document: LegalDocument) => LEGAL_DOCUMENT_LABELS[document];
 
+/** The app that shows a document. */
+const siteOf = (document: LegalDocument) => (document.startsWith("host-") ? "business" : "web");
+
 /** Whether the day exists, and how many days ahead it is in Amsterdam. */
 async function daysAhead(db: Queryable, day: string): Promise<{ days: number; first: (ahead: number) => string } | null> {
   const date = new Date(`${day}T00:00:00Z`);
@@ -162,12 +165,16 @@ export async function checkRelease(
   problems.push(...conflicts(drafts, published));
 
   const rules = [...new Set(drafts.flatMap((d) => d.facts.cancellationPolicy ?? []))];
-  if (rules.length > 0) {
-    if (apps.length === 0) problems.push("no app was asked which rules it knows");
-    for (const { app, policyVersions } of apps) {
-      if (!policyVersions) problems.push(`${app} doesn't answer`);
-      else problems.push(...rules.filter((rule) => !policyVersions.includes(rule)).map((rule) => `${app} doesn't know ${rule} yet. Deploy it first.`));
+  if (apps.length === 0) problems.push("no app was asked which rules it knows");
+  for (const { app, policyVersions, fromDatabase } of apps) {
+    const shown = drafts.filter((d) => siteOf(d.document) === app);
+    if ((rules.length > 0 && !policyVersions) || (shown.length > 0 && !fromDatabase)) {
+      problems.push(`${app} doesn't answer`);
+      continue;
     }
+    // Otherwise release day changes nothing there, and the links in the email lead nowhere.
+    for (const { document } of shown) if (!fromDatabase!.includes(document)) problems.push(`${app} doesn't read the ${label(document)} from the database. Set LEGAL_SOURCE first.`);
+    for (const rule of rules) if (!policyVersions!.includes(rule)) problems.push(`${app} doesn't know ${rule} yet. Deploy it first.`);
   }
   return { problems, versions };
 }

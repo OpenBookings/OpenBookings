@@ -33,6 +33,8 @@ export const HEADLINES = {
   "payout-changed": { text: "Payout\nchange.", look: "night" },
   "agreement-request": { text: "Read and\naccept.", look: "night", picture: true },
   "agreement-accepted": { text: "Accepted.", look: "night", picture: true },
+  "terms-changing": { text: "What’s\nchanging.", look: "night" },
+  "terms-unchanged": { text: "Nothing\nchanges.", look: "night" },
   "agreement-copy": { text: "Your copy.", look: "night", picture: true },
   invoice: { text: "Your invoice.", look: "night", picture: true },
   "credit-note": { text: "Your credit\nnote.", look: "night" },

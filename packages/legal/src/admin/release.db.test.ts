@@ -10,7 +10,7 @@ import { announce, checkRelease, postpone, withdraw, type ReleaseInput, type Run
 
 const REV3 = "annex-b-2026-10-30-rev3";
 const REV4 = "annex-b-2026-12-18-rev4";
-const APPS: RunningApp[] = ["web", "business", "support-bot"].map((app) => ({ app, policyVersions: [REV3, REV4] }));
+const APPS: RunningApp[] = ["web", "business", "support-bot"].map((app) => ({ app, policyVersions: [REV3, REV4], fromDatabase: ["host-agreement", "host-privacy", "terms", "privacy"] }));
 const BY = { actor: "staff@example.test", reason: "Because" };
 
 const HOST: LegalFacts = {
@@ -115,9 +115,15 @@ describeWithDb("releases", () => {
 
     test("an app that doesn't know the rules, or doesn't answer", async () => {
       const drafts = [await ready("host-agreement"), await ready("terms")];
-      const apps = [APPS[0]!, { app: "business", policyVersions: null }, { app: "support-bot", policyVersions: [REV3] }];
+      const apps = [APPS[0]!, { app: "business", policyVersions: null, fromDatabase: null }, { ...APPS[2]!, policyVersions: [REV3] }];
       expect(await problems(drafts, {}, apps)).toEqual(["business doesn't answer", `support-bot doesn't know ${REV4} yet. Deploy it first.`]);
       expect(await problems(drafts, {}, [])).toEqual(["no app was asked which rules it knows"]);
+    });
+
+    test("a site that still shows the text from its own files: the links in the email would lead nowhere", async () => {
+      const draft = await ready("terms");
+      expect(await problems([draft], {}, [{ ...APPS[0]!, fromDatabase: ["privacy"] }, APPS[1]!, APPS[2]!])).toEqual(["web doesn't read the Terms from the database. Set LEGAL_SOURCE first."]);
+      expect(await problems([draft], {}, [APPS[0]!, { ...APPS[1]!, fromDatabase: [] }, APPS[2]!])).toEqual([]);
     });
 
     test("a document that already has an upcoming version", async () => {

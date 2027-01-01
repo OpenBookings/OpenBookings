@@ -94,6 +94,16 @@
     "width": 235,
     "height": 61
   },
+  "terms-changing": {
+    "text": "What’s\nchanging.",
+    "width": 300,
+    "height": 149
+  },
+  "terms-unchanged": {
+    "text": "Nothing\nchanges.",
+    "width": 275,
+    "height": 153
+  },
   "agreement-copy": {
     "text": "Your copy.",
     "width": 253,

@@ -10,7 +10,9 @@ await mockModules(import.meta.dir, {
       purges += 1;
       return { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4, priceChanges: 5 };
     },
+    getSystemPool: () => ({}),
   }),
+  "@openbookings/legal/admin": () => ({ clearNoticeAddresses: async () => 6 }),
   "@/lib/support/server/drafts": () => ({
     closeStaleSupportDrafts: async () => ({ closed: 2, failed: draftsFailed }),
   }),
@@ -33,7 +35,7 @@ describe("host retention", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: true,
-      deleted: { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4, priceChanges: 5, supportDrafts: 2 },
+      deleted: { sessions: 3, invitations: 2, securityLog: 1, enquiryNotes: 4, priceChanges: 5, legalNoticeAddresses: 6, supportDrafts: 2 },
       supportDraftsFailed: 0,
     });
     expect(purges).toBe(1);

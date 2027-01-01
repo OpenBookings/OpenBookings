@@ -66,7 +66,7 @@ export function CardGroup({ children }: { children: ReactNode }) {
   return <div className="space-y-6">{children}</div>;
 }
 
-const META_LABELS: Record<LegalLocale, { why: string; legalBasis: string }> = {
+export const META_LABELS: Record<LegalLocale, { why: string; legalBasis: string }> = {
   en: { why: "Why:", legalBasis: "Legal basis:" },
   nl: { why: "Waarom:", legalBasis: "Rechtsgrondslag:" },
   fr: { why: "Pourquoi :", legalBasis: "Base légale :" },
