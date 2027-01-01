@@ -7,7 +7,7 @@
  * is retired.
  *
  * The text lives in this repository, in apps/business/content/legal, and is
- * published to signed-in business users at HOST_AGREEMENT_PATH. The version
+ * published at HOST_AGREEMENT_PATH. The version
  * below is written into the acceptance record (`org_consent.doc_id`), the same
  * way RATES_TAX_INCLUSIVE_DOC_ID dates its statement. Publishing a new version
  * means adding its text, registering it, and bumping HOST_AGREEMENT_VERSION:

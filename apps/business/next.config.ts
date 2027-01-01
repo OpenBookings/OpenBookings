@@ -109,8 +109,7 @@ const nextConfig: NextConfig = {
 
   async headers() {
     return [
-      // Host-only legal texts: kept out of search engines and shared caches
-      // even if a response ever escaped the sign-in check.
+      // Kept out of search engines and shared caches, so a new version shows at once.
       {
         source: "/legal/:path*",
         headers: [

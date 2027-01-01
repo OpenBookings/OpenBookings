@@ -8,17 +8,13 @@ const NEVER_STORED = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 /** For an address that holds nothing. Not stored: the version may be published tomorrow. */
 export const noLegalFile = () => new Response("Not found", { status: 404, headers: NEVER_STORED });
 
-/** To sign-in and back. Relative: behind the proxy this server doesn't know its own address. */
-export const signInFirst = (path: string) =>
-  new Response(null, { status: 307, headers: { ...NEVER_STORED, Location: `/login?redirect=${encodeURIComponent(path)}` } });
-
 /** An exact version as Markdown (.md) or as its facts (.json). Neither ever changes, so they may be kept for good. */
 export async function legalFile(
   db: Queryable,
-  { document, locale, version, format, visibility }: { document: LegalDocument; locale: LegalLocale; version: string; format: string; visibility: "public" | "private" },
+  { document, locale, version, format }: { document: LegalDocument; locale: LegalLocale; version: string; format: string },
 ): Promise<Response> {
   if (!isVersionName(version)) return noLegalFile();
-  const headers = { "Cache-Control": `${visibility}, max-age=31536000, immutable`, "X-Robots-Tag": "noindex" };
+  const headers = { "Cache-Control": "public, max-age=31536000, immutable", "X-Robots-Tag": "noindex" };
   try {
     if (format === "json") {
       const { facts, contentHash } = await byVersion(db, document, version);
