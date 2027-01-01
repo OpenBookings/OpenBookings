@@ -21,7 +21,7 @@ test("runs the jobs the docs list, at the times they give", () => {
   }));
   const when = (job: Job) =>
     job.at ? `daily, ${job.at}` : job.every === 60 ? "hourly" : `every ${job.every} minutes`;
-  expect(rows).toHaveLength(11);
+  expect(rows).toHaveLength(12);
   expect(JOBS.map((job) => ({ url: job.url, path: job.path, when: when(job) }))).toEqual(rows as never);
 });
 
