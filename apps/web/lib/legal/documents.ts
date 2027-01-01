@@ -22,39 +22,6 @@ import type { ComponentType } from "react";
 export const LEGAL_LOCALES = ["en", "nl", "fr"] as const;
 export type LegalLocale = (typeof LEGAL_LOCALES)[number];
 
-export const LEGAL_LOCALE_LABELS: Record<LegalLocale, string> = {
-  en: "English",
-  nl: "Nederlands",
-  fr: "Français",
-};
-
-/**
- * BCP-47 tag per locale, which drives date formatting, `lang` and `hreflang`.
- *
- * The regional subtags are the markets these documents are written for, not
- * the languages' largest ones: Dutch and French here mean the Netherlands and
- * Belgium.
- */
-export const LEGAL_LOCALE_TAGS: Record<LegalLocale, string> = {
-  en: "en-GB",
-  nl: "nl-NL",
-  fr: "fr-BE",
-};
-
-/**
- * Flag shown beside the language code in the switcher.
- *
- * Each one follows the regional subtag above, so French is Belgian — a
- * tricolour would contradict the `fr-BE` date formatting on the same page.
- * A flag is a country, not a language, so it is decorative only: the code
- * beside it is what actually identifies the option.
- */
-export const LEGAL_LOCALE_FLAGS: Record<LegalLocale, string> = {
-  en: "🇬🇧",
-  nl: "🇳🇱",
-  fr: "🇧🇪",
-};
-
 /**
  * `draft` means the file exists but has not been through translation review.
  * Draft locales are served (so a translator can preview them in context) but

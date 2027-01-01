@@ -2,8 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
-import { LegalDocument } from "@/components/legal/LegalDocument";
-import { Meta } from "@openbookings/legal/ui";
+import { LegalDocument, Meta } from "@openbookings/legal/ui";
 import {
   getCurrentVersion,
   getDocument,
@@ -106,15 +105,20 @@ export async function renderLegalPage(params: Params) {
   if (!resolved) notFound();
 
   const { doc, version, locale, status, title, Body, isArchived } = resolved;
+  const href = (code: LegalLocale) => `/legal/${code}/${doc.slug}${isArchived ? `/v/${version.version}` : ""}`;
 
   return (
     <LegalDocument
-      doc={doc}
-      version={version}
-      locale={locale}
-      status={status}
       title={title}
-      isArchived={isArchived}
+      version={version.version}
+      locale={locale}
+      dates={version}
+      status={isArchived ? "replaced" : "in_force"}
+      translationStatus={status}
+      currentHref={`/legal/${locale}/${doc.slug}`}
+      authoritativeHref={href(doc.fallbackLocale)}
+      backHref="/"
+      languages={(Object.keys(version.locales) as LegalLocale[]).map((code) => ({ locale: code, href: href(code) }))}
     >
       <Body components={localisedMdxComponents(locale)} />
     </LegalDocument>

@@ -1,11 +1,43 @@
-import type { LegalLocale } from "./documents";
+import type { LegalLocale } from "../types";
+
+export const LEGAL_LOCALE_LABELS: Record<LegalLocale, string> = {
+  en: "English",
+  nl: "Nederlands",
+  fr: "Français",
+};
+
+/**
+ * BCP-47 tag per locale, which drives date formatting, `lang` and `hreflang`.
+ *
+ * The regional subtags are the markets these documents are written for, not
+ * the languages' largest ones: Dutch and French here mean the Netherlands and
+ * Belgium.
+ */
+export const LEGAL_LOCALE_TAGS: Record<LegalLocale, string> = {
+  en: "en-GB",
+  nl: "nl-NL",
+  fr: "fr-BE",
+};
+
+/**
+ * Flag shown beside the language code in the switcher.
+ *
+ * Each one follows the regional subtag above, so French is Belgian — a
+ * tricolour would contradict the `fr-BE` date formatting on the same page.
+ * A flag is a country, not a language, so it is decorative only: the code
+ * beside it is what actually identifies the option.
+ */
+export const LEGAL_LOCALE_FLAGS: Record<LegalLocale, string> = {
+  en: "🇬🇧",
+  nl: "🇳🇱",
+  fr: "🇧🇪",
+};
 
 /**
  * Chrome strings for a legal document.
  *
- * The prose lives in MDX, one file per locale, but the frame around it —
- * navigation, the "Why / Legal basis" labels inside a `DataCard`, and the two
- * banners — is rendered by components and so cannot be translated in the
+ * The prose has one text per locale, but the frame around it — navigation and
+ * the banners — is rendered by components and so cannot be translated in the
  * document itself. A Dutch policy under an English "Last updated" heading
  * reads as half-shipped, and the draft banner in particular has to be legible
  * to exactly the reader who cannot read the authoritative English text.
@@ -31,12 +63,8 @@ export type LegalStrings = {
   draft: {
     title: string;
     before: string;
-    /**
-     * How this language names each other language's document, e.g. the Dutch
-     * page calls the English one "Engelse versie". Keyed by the document's
-     * fallback locale, which is the text that actually governs.
-     */
-    authoritative: Record<LegalLocale, string>;
+    /** How this language names the English text, which is the one that counts. */
+    authoritative: string;
     after: string;
   };
   superseded: {
@@ -46,6 +74,15 @@ export type LegalStrings = {
     currentVersion: string;
     afterLink: string;
   };
+  /** Link to the history of a document. */
+  history: string;
+  /** `{date}` is the moment from `effectiveMoment`. */
+  upcoming: { title: string; text: string };
+  withdrawn: { title: string; text: string };
+  /** On the current text, while another version is announced. */
+  next: { title: string; read: string; compare: string };
+  /** A new install, before the first text is published. */
+  noText: string;
 };
 
 export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
@@ -62,11 +99,7 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
       title: "Unreviewed translation",
       before:
         "This translation has not been through legal review and is not the authoritative version. The ",
-      authoritative: {
-        en: "English version",
-        nl: "Dutch version",
-        fr: "French version",
-      },
+      authoritative: "English version",
       after: " governs.",
     },
     superseded: {
@@ -77,6 +110,11 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
       currentVersion: "current version",
       afterLink: " applies to everything else.",
     },
+    history: "All versions",
+    upcoming: { title: "Not in force yet", text: "Takes effect on {date}." },
+    withdrawn: { title: "Withdrawn", text: "This version never took effect." },
+    next: { title: "New version from {date}", read: "Read it", compare: "See what changes" },
+    noText: "No text has been published yet.",
   },
 
   nl: {
@@ -92,11 +130,7 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
       title: "Niet-gecontroleerde vertaling",
       before:
         "Deze vertaling is niet juridisch getoetst en is niet de authentieke versie. De ",
-      authoritative: {
-        en: "Engelse versie",
-        nl: "Nederlandse versie",
-        fr: "Franse versie",
-      },
+      authoritative: "Engelse versie",
       after: " is leidend.",
     },
     superseded: {
@@ -107,6 +141,11 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
       currentVersion: "huidige versie",
       afterLink: " geldt voor al het overige.",
     },
+    history: "Alle versies",
+    upcoming: { title: "Nog niet van kracht", text: "Gaat in op {date}." },
+    withdrawn: { title: "Ingetrokken", text: "Deze versie is nooit ingegaan." },
+    next: { title: "Nieuwe versie vanaf {date}", read: "Lees de nieuwe versie", compare: "Bekijk wat er verandert" },
+    noText: "Er is nog geen tekst gepubliceerd.",
   },
 
   fr: {
@@ -122,11 +161,7 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
       title: "Traduction non relue",
       before:
         "Cette traduction n'a pas fait l'objet d'une relecture juridique et ne fait pas foi. La ",
-      authoritative: {
-        en: "version anglaise",
-        nl: "version néerlandaise",
-        fr: "version française",
-      },
+      authoritative: "version anglaise",
       after: " prévaut.",
     },
     superseded: {
@@ -137,5 +172,18 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
       currentVersion: "version actuelle",
       afterLink: " s'applique à tout le reste.",
     },
+    history: "Toutes les versions",
+    upcoming: { title: "Pas encore en vigueur", text: "Entre en vigueur le {date}." },
+    withdrawn: { title: "Retirée", text: "Cette version n'est jamais entrée en vigueur." },
+    next: { title: "Nouvelle version à partir du {date}", read: "Lire la nouvelle version", compare: "Voir les changements" },
+    noText: "Aucun texte n'a encore été publié.",
   },
 };
+
+/** "1 March 2027, 00:00 (Amsterdam)": the exact moment a version takes effect. */
+export function effectiveMoment(at: Date, locale: LegalLocale): string {
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(LEGAL_LOCALE_TAGS[locale], { ...options, timeZone: "Europe/Amsterdam" }).format(at);
+  const day = format({ year: "numeric", month: "long", day: "numeric" });
+  return `${day}, ${format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} (Amsterdam)`;
+}

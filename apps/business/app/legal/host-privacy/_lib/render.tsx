@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { HOST_PRIVACY_PATH, HOST_PRIVACY_TITLE, HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
-import { LegalDocument } from "@/components/legal/LegalDocument";
+import { LegalDocument } from "@openbookings/legal/ui";
 import { HOST_PRIVACY_VERSIONS, getHostPrivacyVersion } from "@/lib/legal/host-privacy";
 
 /**
@@ -27,9 +27,12 @@ export async function renderHostPrivacy(version: string) {
   const { default: Body, title } = await entry.load();
   return (
     <LegalDocument
-      version={entry}
       title={title}
-      isArchived={entry.version !== HOST_PRIVACY_VERSION}
+      version={entry.version}
+      locale="en"
+      dates={entry}
+      status={entry.version === HOST_PRIVACY_VERSION ? "in_force" : "replaced"}
+      translationStatus="translated"
       currentHref={HOST_PRIVACY_PATH}
       archivedReason="so you can read what it said while it was in force"
       backHref="/"

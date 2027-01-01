@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
-import { LegalDocument } from "@/components/legal/LegalDocument";
+import { HOST_AGREEMENT_PATH, HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { LegalDocument } from "@openbookings/legal/ui";
 import { getServerSession } from "@/lib/auth";
 import { getHostAgreementVersion } from "@/lib/legal/host-agreement";
 
@@ -30,7 +30,16 @@ export async function renderHostAgreement(version: string, returnTo: string) {
 
   const { default: Body, title } = await entry.load();
   return (
-    <LegalDocument version={entry} title={title} isArchived={entry.version !== HOST_AGREEMENT_VERSION}>
+    <LegalDocument
+      title={title}
+      version={entry.version}
+      locale="en"
+      dates={entry}
+      status={entry.version === HOST_AGREEMENT_VERSION ? "in_force" : "replaced"}
+      translationStatus="translated"
+      currentHref={HOST_AGREEMENT_PATH}
+      backHref="/dashboard"
+    >
       <Body />
     </LegalDocument>
   );
