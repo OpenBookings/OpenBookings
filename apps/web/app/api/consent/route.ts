@@ -1,5 +1,6 @@
 import { createConsentHandler } from "@openbookings/analytics/consent-route";
-import { insertConsentEvent } from "@openbookings/db";
+import { getPool, insertConsentEvent } from "@openbookings/db";
+import { policyForConsent } from "@openbookings/legal";
 import { getServerSession } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -15,4 +16,5 @@ export const POST = createConsentHandler({
   app: "web",
   insert: insertConsentEvent,
   getUserId: async () => (await getServerSession())?.user.id ?? null,
+  policyDocument: (at) => policyForConsent(getPool(), "privacy", at),
 });

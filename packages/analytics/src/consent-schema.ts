@@ -15,4 +15,6 @@ export const consentEventSchema: z.ZodType<ConsentEvent> = z.strictObject({
   categories: z.strictObject({ analytics: z.boolean() }),
   bannerVersion: z.string().min(1).max(100),
   idempotencyKey: z.uuid(),
+  // A page from before this was added doesn't send it.
+  decidedAt: z.iso.datetime().optional(),
 });

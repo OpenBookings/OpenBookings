@@ -17,7 +17,7 @@ import { resolveGuestIdentity } from './chatwoot/identity'
 import { verifyChatwootSignature } from './chatwoot/signature'
 import { buildInfo } from './build-info'
 import { assertRequiredEnv, env } from './env'
-import { getKnowledge } from './knowledge'
+import { getKnowledge, refreshKnowledge } from './knowledge'
 import { contactOverLimit } from './limits'
 import { checkModels, checkRoyModels } from './model-check'
 import { reportError, reportRequestError, sentryRequests, withTurn } from './observability'
@@ -39,6 +39,7 @@ if (import.meta.main) {
   assertRequiredEnv()
   // Read and index the docs and legal texts now: a missing source fails the
   // boot instead of leaving an assistant that knows nothing.
+  await refreshKnowledge()
   const { guest, host } = getKnowledge()
   console.log('support knowledge: %d guest passages, %d host passages', guest.chunks.length, host.chunks.length)
   // Not awaited: the bot serves meanwhile. Not in dev, where every reload would call the models.

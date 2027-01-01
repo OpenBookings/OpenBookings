@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getPool } from "@openbookings/db";
-import { getCurrentVersion, LEGAL_DOCUMENTS, LEGAL_LOCALES } from "@/lib/legal/documents";
+import { indexedLegalPages } from "@/lib/legal/published";
 import { absoluteUrl, propertyPath } from "@/lib/seo/site";
 
 // Read on every request: the build has no database, and a listing a host
@@ -37,17 +37,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified: row.last_modified,
   }));
 
-  const legal: MetadataRoute.Sitemap = LEGAL_DOCUMENTS.flatMap((doc) => {
-    const version = getCurrentVersion(doc);
-    const reviewed = LEGAL_LOCALES.filter((locale) => version.locales[locale]?.status === "translated");
-    const languages = Object.fromEntries(
-      reviewed.map((locale) => [locale, absoluteUrl(`/legal/${locale}/${doc.slug}`)]),
-    );
-    return reviewed.map((locale) => ({
-      url: absoluteUrl(`/legal/${locale}/${doc.slug}`),
-      lastModified: version.lastUpdated,
-      alternates: { languages },
-    }));
+  const legal: MetadataRoute.Sitemap = (await indexedLegalPages(getPool())).flatMap(({ slug, locales, lastModified }) => {
+    const languages = Object.fromEntries(locales.map((locale) => [locale, absoluteUrl(`/legal/${locale}/${slug}`)]));
+    return locales.map((locale) => ({ url: absoluteUrl(`/legal/${locale}/${slug}`), lastModified, alternates: { languages } }));
   });
 
   // One English page, not a versioned legal text (see app/legal/review-rules).

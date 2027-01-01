@@ -1,4 +1,5 @@
 import type { Queryable } from "@openbookings/db";
+import { plainDashLists } from "./dash-list";
 import { contentHash } from "./hash";
 import { importedFacts } from "./import-facts";
 import { parseLegalMarkdown } from "./markdown";
@@ -27,13 +28,7 @@ export function convertMdx(mdx: string): { title: string; markdown: string } {
   const source = mdx.replace(/\r\n?/g, "\n");
   const title = source.match(TITLE)?.[1];
   if (!title) throw new Error("The file has no title");
-  const body = source
-    .replace(TITLE, "")
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
-    .replace(/<DashList items=\{\[([\s\S]*?)\]\}\s*\/>/g, (_, items: string) => {
-      const rows = JSON.parse(`[${items.trim().replace(/,$/, "")}]`) as string[];
-      return `<DashList>\n\n${rows.map((row) => `- ${row}`).join("\n")}\n\n</DashList>`;
-    });
+  const body = plainDashLists(source.replace(TITLE, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, ""));
   const markdown = `${body.trim()}\n`;
   parseLegalMarkdown(markdown);
   return { title, markdown };

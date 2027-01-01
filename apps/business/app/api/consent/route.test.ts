@@ -17,6 +17,7 @@ await mockModules(
       getSessionForGate: async () => gated,
     }),
     "@openbookings/db": () => ({
+      getPool: () => ({}),
       insertConsentEvent: async (row: { userId: string | null; eventType: string }) => {
         inserted.push({ userId: row.userId, eventType: row.eventType });
         return { expiresAt: "2027-01-01T00:00:00.000Z" };

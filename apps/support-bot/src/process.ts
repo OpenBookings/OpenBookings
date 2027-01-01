@@ -54,7 +54,7 @@ import { stepReporter } from "./host/step-reporter";
 import { answerHost, ROY_CALL_LIMITS, type HostOutcome, type RoyModel } from "./host/room/answer";
 import { readToolSchemas } from "./host/room/reading";
 import { CHECK_THINKING, checkToolSchemas } from "./host/room/second-reader";
-import { getKnowledge } from "./knowledge";
+import { getKnowledge, refreshKnowledge } from "./knowledge";
 import { nameTicket, titleModel, type TitleModel } from "./host/title";
 import type { ProcessConversationPayload } from "./tasks";
 import { trace } from "./trace";
@@ -326,6 +326,8 @@ export async function processConversation(
     await finish("taken_over");
     return;
   }
+
+  await refreshKnowledge();
 
   // Rule-driven safety net #1: dispute/chargeback language in the incoming
   // message escalates before the model is ever called.

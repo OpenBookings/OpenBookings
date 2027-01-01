@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Client } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
 import { contentHash } from "./hash";
-import { byVersion, inForce, legalTexts, listVersions, upcoming } from "./read";
-import { beginLegalTest, draftVersion, legalTestDb, publish } from "./testing";
+import { byVersion, inForce, inForceOf, legalTexts, listVersions, upcoming } from "./read";
+import { beginLegalTest, draftVersion, emptyLegalTables, legalTestDb, publish } from "./testing";
 import { NoLegalVersionError } from "./types";
 
 // Dates from before the first real version, and far ahead: the database may hold the imported texts too.
@@ -52,6 +52,18 @@ describeWithDb("the version in force", () => {
       ["t2", "in_force"],
       ["t1", "replaced"],
     ]);
+  });
+
+  test("several documents at once, all at the same moment", async () => {
+    await emptyLegalTables(db);
+    await publish(db, WINTER, [{ document: "terms", version: "t1" }, { document: "host-agreement", version: "h1" }]);
+    await publish(db, SUMMER, [{ document: "host-agreement", version: "h2", facts: { commissionPercent: 5 } }]);
+    const names = async (at?: Date) => [...(await inForceOf(db, ["terms", "host-agreement"], at))].map(([d, v]) => [d, v.version]).sort();
+    expect(await names(second(SUMMER, -1))).toEqual([["host-agreement", "h1"], ["terms", "t1"]]);
+    expect(await names()).toEqual([["host-agreement", "h2"], ["terms", "t1"]]);
+    expect((await inForceOf(db, ["host-agreement"])).get("host-agreement")).toEqual(await inForce(db, "host-agreement"));
+    expect(await inForceOf(db, [])).toEqual(new Map());
+    expect(inForceOf(db, ["terms", "privacy"])).rejects.toThrow(new NoLegalVersionError("privacy", null));
   });
 
   test("a withdrawn version is never in force or upcoming, but can still be read", async () => {

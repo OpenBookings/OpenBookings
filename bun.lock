@@ -197,6 +197,7 @@
         "@openbookings/ai": "workspace:*",
         "@openbookings/authz": "workspace:*",
         "@openbookings/db": "workspace:*",
+        "@openbookings/legal": "workspace:*",
         "@openbookings/mailing": "workspace:*",
         "@openbookings/messaging": "workspace:*",
         "@openbookings/pricing": "workspace:*",
@@ -488,6 +489,9 @@
         "next": "*",
         "react": "^19",
       },
+      "optionalPeers": [
+        "next",
+      ],
     },
     "packages/mailing": {
       "name": "@openbookings/mailing",

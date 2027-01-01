@@ -456,6 +456,7 @@ jobs:
               - 'apps/business/content/legal/host-agreement/**'
               - 'apps/business/lib/legal/host-agreement.ts'
               - 'apps/business/content/legal/host-privacy/**'
+              - 'apps/business/lib/legal/host-privacy.ts'
               - 'apps/web/content/legal/**'
               - 'apps/web/lib/legal/documents.ts'
             siteminder:

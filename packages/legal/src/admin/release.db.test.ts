@@ -125,6 +125,17 @@ describeWithDb("releases", () => {
       const draft = await ready("terms");
       expect(await problems([draft], {}, [{ ...APPS[0]!, fromDatabase: ["privacy"] }, APPS[1]!, APPS[2]!])).toEqual(["web doesn't read the Terms from the database. Set LEGAL_SOURCE first."]);
       expect(await problems([draft], {}, [APPS[0]!, { ...APPS[1]!, fromDatabase: [] }, APPS[2]!])).toEqual([]);
+      // Web stores the agreement with a booking, and Roy quotes it.
+      const agreement = await ready("host-agreement");
+      // One that can't say what it reads (down, or from before it could) stops it too.
+      for (const silent of [0, 2]) {
+        const apps = APPS.map((a, i) => (i === silent ? { ...a, fromDatabase: null } : a));
+        expect(await problems([draft], {}, apps)).toEqual([`${APPS[silent]!.app} doesn't answer`]);
+      }
+      const elsewhere = [{ ...APPS[0]!, fromDatabase: ["terms"] }, APPS[1]!, { ...APPS[2]!, fromDatabase: [] }];
+      expect((await problems([agreement], {}, elsewhere)).filter((p) => p.includes("LEGAL_SOURCE"))).toEqual(
+        ["web", "support-bot"].map((app) => `${app} doesn't read the Host Agreement from the database. Set LEGAL_SOURCE first.`),
+      );
     });
 
     test("a document that already has an upcoming version", async () => {

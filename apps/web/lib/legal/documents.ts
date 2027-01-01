@@ -56,7 +56,7 @@ export type LegalVersion = {
 };
 
 export type LegalDocument = {
-  slug: string;
+  slug: "privacy" | "terms";
   /** Falls back to this when a document has no entry for the requested locale. */
   fallbackLocale: LegalLocale;
   currentVersion: string;

@@ -30,6 +30,8 @@ const label = (document: LegalDocument) => LEGAL_DOCUMENT_LABELS[document];
 
 /** The app that shows a document. */
 const siteOf = (document: LegalDocument) => (document.startsWith("host-") ? "business" : "web");
+/** Apps that act on a text without showing it: bookings store their Host Agreement, and Roy quotes all four. */
+const alsoReads = (app: string, document: LegalDocument) => app === "support-bot" || (app === "web" && document === "host-agreement");
 
 /** Whether the day exists, and how many days ahead it is in Amsterdam. */
 async function daysAhead(db: Queryable, day: string): Promise<{ days: number; first: (ahead: number) => string } | null> {
@@ -140,13 +142,13 @@ export async function checkRelease(
   const rules = [...new Set(drafts.flatMap((d) => d.facts.cancellationPolicy ?? []))];
   if (apps.length === 0) problems.push("no app was asked which rules it knows");
   for (const { app, policyVersions, fromDatabase } of apps) {
-    const shown = drafts.filter((d) => siteOf(d.document) === app);
-    if ((rules.length > 0 && !policyVersions) || (shown.length > 0 && !fromDatabase)) {
+    // Otherwise release day changes nothing there, and the links in the email lead nowhere.
+    const read = drafts.filter((d) => siteOf(d.document) === app || alsoReads(app, d.document));
+    if ((rules.length > 0 && !policyVersions) || (read.length > 0 && !fromDatabase)) {
       problems.push(`${app} doesn't answer`);
       continue;
     }
-    // Otherwise release day changes nothing there, and the links in the email lead nowhere.
-    for (const { document } of shown) if (!fromDatabase!.includes(document)) problems.push(`${app} doesn't read the ${label(document)} from the database. Set LEGAL_SOURCE first.`);
+    for (const { document } of read) if (!fromDatabase!.includes(document)) problems.push(`${app} doesn't read the ${label(document)} from the database. Set LEGAL_SOURCE first.`);
     for (const rule of rules) if (!policyVersions!.includes(rule)) problems.push(`${app} doesn't know ${rule} yet. Deploy it first.`);
   }
   return { problems, versions };

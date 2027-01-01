@@ -1,3 +1,4 @@
+import { documentsFromDatabase } from '@openbookings/legal/source'
 import { POLICY_VERSIONS } from '@openbookings/pricing'
 
 /**
@@ -20,6 +21,8 @@ export type BuildInfo = {
   commitDate: string | null
   /** The cancellation rules it knows: the admin console checks this before a legal release that needs them. */
   policyVersions: readonly string[]
+  /** The legal texts it reads from the database: checked there too. */
+  legalFromDatabase: readonly string[]
 }
 
 const RELEASE_VERSION = /^\d{4}\.([1-9]|[1-4]\d|5[0-3])\.[1-9]\d*$/
@@ -35,5 +38,6 @@ export function buildInfo(envVars: Record<string, string | undefined> = process.
     commit: sha && /^[0-9a-f]{7,40}$/i.test(sha) ? sha.toLowerCase() : null,
     commitDate: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null,
     policyVersions: POLICY_VERSIONS,
+    legalFromDatabase: documentsFromDatabase(),
   }
 }

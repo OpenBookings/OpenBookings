@@ -24,7 +24,7 @@ import type {
   TouristTaxLine,
   TouristTaxRule,
 } from '@openbookings/pricing';
-import { getDocument, getVersion } from '@/lib/legal/documents';
+import { termsHref } from '@/lib/legal/published';
 import { checkoutCancellationTerms, type CheckoutCancellationTerms } from './cancellation-terms';
 
 export type { BookingLine } from './booking-lines';
@@ -120,12 +120,6 @@ export type StaySummary = {
 
 /** Kept as the old name so callers reading a "booking summary" still find it. */
 export type BookingSummary = StaySummary;
-
-/** Today's Terms for a hold that kept no version, or one this release doesn't publish. */
-function termsHref(version: string | undefined): string {
-  const terms = getDocument('terms');
-  return version && terms && getVersion(terms, version) ? `/legal/en/terms/v/${version}` : '/legal/en/terms';
-}
 
 const MS_PER_NIGHT = 24 * 60 * 60 * 1000;
 
@@ -347,7 +341,7 @@ export async function getBookingSummary(
     locationLabel: formatLocation(property.city, property.country),
 
     rooms,
-    termsHref: termsHref(intent.snapshot.termsVersion),
+    termsHref: await termsHref(db, intent.snapshot.termsVersion),
 
     heroImageUrl: property.hero_image_url ?? '',
     logoUrl: property.logo_url ?? '',
