@@ -34,6 +34,16 @@ describe("the notice email", () => {
     expect(mail.attachments).toEqual(["host-agreement-1.13.pdf"]);
   });
 
+  test("opens with a picture, also when the change is off", async () => {
+    process.env.EMAIL_PICTURES_URL = "https://cdn.example.test/art";
+    try {
+      expect((await renderLegalNotice(notice(), urls)).html).toContain("https://cdn.example.test/art/terms-changing.jpg");
+      expect((await renderLegalNotice(notice({ event: "withdrawn" }), urls)).html).toContain("https://cdn.example.test/art/terms-unchanged.jpg");
+    } finally {
+      delete process.env.EMAIL_PICTURES_URL;
+    }
+  });
+
   test("one email for two documents, each with its own changes, page and file", async () => {
     const mail = await renderLegalNotice(notice({ versions: [host, privacy] }), urls);
     expect(mail.subject).toBe("Changes to our Host Agreement and Privacy notice for hosts from 1 March 2027");
