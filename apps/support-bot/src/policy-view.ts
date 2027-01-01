@@ -1,13 +1,13 @@
 import {
   describePolicy,
   knowsPolicyVersion,
-  POLICY_VERSION,
   policyRuleLines,
   policyRules,
   TIER_LABELS,
   tierSummary,
   type CancellationTier,
 } from "@openbookings/pricing";
+import { currentRules, rulesReplacedOn } from "./knowledge";
 
 /** A reserved room's cancellation fields, as the support lookups return them. */
 export type RoomPolicyFields = {
@@ -24,7 +24,8 @@ export type RoomPolicyFields = {
 
 /** Said with a booking under the older rules, because the help and legal texts describe today's. */
 function olderRulesNote(policyVersion: string | null): string | null {
-  const { replacedOn, earlyDeparture } = policyRules(policyVersion);
+  const { earlyDeparture } = policyRules(policyVersion);
+  const replacedOn = rulesReplacedOn(policyVersion);
   if (!replacedOn) return null;
   const note = `This booking was made before ${replacedOn} and keeps the rules it was made under. The lines here are its rules; the help docs and legal texts describe the current ones, which don't apply to it.`;
   if (earlyDeparture.kind !== "nights_kept") return note;
@@ -42,7 +43,7 @@ const date = (v: string | null) => (v === null ? null : new Date(v));
 export function policyView(room: RoomPolicyFields, timeZone: string, confirmedAt: string | null, now: Date) {
   const checkInAt = date(room.check_in_at);
   // A snapshot always has its version; without a snapshot the booking gets today's rules.
-  const policyVersion = !checkInAt || room.policy_version === undefined ? POLICY_VERSION : room.policy_version;
+  const policyVersion = !checkInAt || room.policy_version === undefined ? currentRules() : room.policy_version;
   const tier = TIER_LABELS[room.cancellation_tier];
   if (!knowsPolicyVersion(policyVersion)) {
     return {

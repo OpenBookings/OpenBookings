@@ -11,7 +11,7 @@ import {
   ChevronLeft, ChevronRight, Calendar, Users, Minus, Plus, Heart, Check, Ban, Coffee, UtensilsCrossed, ArrowRight, Star,
 } from "lucide-react";
 import type { DbRoom, DbRatePlan } from "./constants";
-import { TIER_SUMMARIES, type OpenNights } from "@openbookings/pricing";
+import type { OpenNights } from "@openbookings/pricing";
 import { formatCents } from "@openbookings/pricing/money";
 import { useRoomLikes } from "./use-room-likes";
 import { todayInZone } from "@/lib/booking/stay-input";
@@ -96,13 +96,9 @@ function nightlyIncludes(plan: DbRatePlan, priced: PricedRate | null | undefined
   return priced || plan.price_per_night_cents !== undefined ? "incl. VAT and tourist tax" : "incl. VAT";
 }
 
-function tierOf(rate: DbRatePlan) {
-  return rate.cancellation_tier ?? (rate.is_refundable ? "standard" : "non_refundable");
-}
-
 /** "Free cancellation until 24 hours before check-in" — the summary's lead sentence. */
 function cancellationLine(rate: DbRatePlan): string {
-  return TIER_SUMMARIES[tierOf(rate)].split(". ")[0].replace(/\.$/, "");
+  return (rate.cancellation_summary ?? "").split(". ")[0].replace(/\.$/, "");
 }
 
 /** The stay as the room panel's date and guest fields show it. */
@@ -524,7 +520,6 @@ function freeCancellationWindow(rate: DbRatePlan): string {
 
 function RateLine({ line, priced, hasStay, canAdd, lastOne, qty, onQtyChange, priceNote }: RateLineProps) {
   const { rate, label, lessCents } = line;
-  const tier = tierOf(rate);
   const nightly = nightlyPriceCents(rate);
   const price = priced ? formatCents(priced.perNightCents) : hasStay || nightly === null ? "—" : formatCents(nightly);
   // Without dates, a rate that can't be booked tonight shows its base rate.
@@ -537,7 +532,7 @@ function RateLine({ line, priced, hasStay, canAdd, lastOne, qty, onQtyChange, pr
       }`}
     >
       {/* What you get: the cancellation terms. */}
-      <div className="flex flex-col gap-1 min-w-0" title={TIER_SUMMARIES[tier]}>
+      <div className="flex flex-col gap-1 min-w-0" title={rate.cancellation_summary}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="flex items-baseline gap-1.5 font-semibold text-white text-[15px] leading-snug">
             {rate.is_refundable ? (
@@ -567,7 +562,7 @@ function RateLine({ line, priced, hasStay, canAdd, lastOne, qty, onQtyChange, pr
               <span className="@max-[520px]:hidden"> · room price not refunded if you cancel</span>
             </>
           ) : (
-            TIER_SUMMARIES.non_refundable.replace(/\.$/, "")
+            cancellationLine(rate)
           )}
         </p>
       </div>

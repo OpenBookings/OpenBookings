@@ -3,7 +3,7 @@
 import * as React from "react";
 import { ShieldCheckIcon } from "lucide-react";
 import { toast } from "sonner";
-import { AGE_RANGES, TIER_LABELS, TIER_SUMMARIES, type PropertyCancellationTier } from "@openbookings/pricing";
+import { AGE_RANGES, TIER_LABELS, tierSummary, type PropertyCancellationTier } from "@openbookings/pricing";
 import {
   Field,
   FieldContent,
@@ -192,7 +192,7 @@ function PoliciesFields({
               value={tier}
               aria-invalid={!!state.errors?.cancellationTier}
               title={TIER_LABELS[tier]}
-              description={TIER_SUMMARIES[tier]}
+              description={tierSummary(tier, property.policyVersion)}
             />
           ))}
         </RadioGroup>

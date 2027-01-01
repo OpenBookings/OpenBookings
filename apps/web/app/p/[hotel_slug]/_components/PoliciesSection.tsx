@@ -2,19 +2,22 @@ import { cdnImageUrl } from "@openbookings/images";
 import {
   LogIn, LogOut, Clock, XCircle, CreditCard, Baby, BedDouble, AlertCircle, Dog, Info,
 } from "lucide-react";
-import { AGE_RANGES, POLICY_VERSION, policyRuleLines, TIER_LABELS, TIER_SUMMARIES } from "@openbookings/pricing";
+import { AGE_RANGES, policyRuleLines, TIER_LABELS, tierSummary } from "@openbookings/pricing";
 import type { HotelPageData } from "@/app/api/query/pr/route";
 import { businessDetails } from "@/lib/business-details";
 import { BusinessDetailsButton } from "./BusinessDetailsButton";
 
 export function PoliciesSection({
   hotel,
+  policyVersion,
   hasNonRefundable,
   infantsPayTouristTax,
   taxesUnstayedNights = false,
   extras,
 }: {
   hotel: HotelPageData;
+  /** The rules a booking made now gets. */
+  policyVersion: string;
   /** Some rates on the page are Non-refundable. */
   hasNonRefundable: boolean;
   /** A tourist tax rule here, in force or still to start, counts infants per person. */
@@ -42,12 +45,12 @@ export function PoliciesSection({
   // Entries cached before 0027 have no tier; Standard is what 0027 defaults to.
   const tier = hotel.cancellation_tier ?? "standard";
   // What a booking made now gets (Annex B B.5.1–B.5.3), before the guest books (CRD art. 6).
-  const rules = policyRuleLines(POLICY_VERSION, { taxesUnstayedNights });
+  const rules = policyRuleLines(policyVersion, { taxesUnstayedNights });
   const cancellation = [
     {
       Icon: XCircle,
       title: `Cancellation · ${TIER_LABELS[tier]}`,
-      body: `${TIER_SUMMARIES[tier]} ${rules.earlyDeparture} ${rules.noShow} ${rules.touristTax} Exact dates are shown at checkout.`,
+      body: `${tierSummary(tier, policyVersion)} ${rules.earlyDeparture} ${rules.noShow} ${rules.touristTax} Exact dates are shown at checkout.`,
     },
     ...(hasNonRefundable
       ? [
@@ -55,7 +58,7 @@ export function PoliciesSection({
             Icon: XCircle,
             title: "Non-refundable rates",
             // Not "and cheaper": a host may price one at or above a refundable rate.
-            body: `Some rates are non-refundable. ${TIER_SUMMARIES.non_refundable}`,
+            body: `Some rates are non-refundable. ${tierSummary("non_refundable", policyVersion)}`,
           },
         ]
       : []),

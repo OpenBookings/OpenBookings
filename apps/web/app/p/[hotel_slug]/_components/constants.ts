@@ -39,6 +39,7 @@ export type DbRatePlan = {
   other_inclusion: string | null;
   /** Set at render time by withCancellationTerms. */
   cancellation_tier?: CancellationTier;
+  cancellation_summary?: string;
   /**
    * What the guest pays, in cents, for one night from today, all-in: the rate with its
    * overrides and modifiers, plus tourist tax. Set at render time by

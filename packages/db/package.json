@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./booking-lifecycle": "./src/booking-lifecycle/index.ts",
+    "./rules-check": "./src/booking-lifecycle/rules-check.ts",
     "./testing": "./src/testing/db-harness.ts",
     "./booking-reference": "./src/booking-reference.ts",
     "./deleted-users": "./src/deleted-users.ts",

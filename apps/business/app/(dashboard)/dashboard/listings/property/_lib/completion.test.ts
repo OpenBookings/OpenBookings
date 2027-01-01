@@ -26,6 +26,7 @@ function complete(): PropertyEditorData {
       checkOutTime: "11:00",
       isActive: false,
       cancellationTier: "standard",
+      policyVersion: "annex-b-2026-12-18-rev4",
       cancellationTierSetAt: "2026-12-01T10:00:00.000Z",
     },
     content: {

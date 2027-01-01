@@ -1,6 +1,7 @@
 import {
   calculateTouristTax,
   snapshotTier,
+  tierSummary,
   type PropertyCancellationTier,
   type TouristTaxRule,
 } from "@openbookings/pricing";
@@ -61,16 +62,19 @@ export function withAllInPrices(
 }
 
 /**
- * Each rate's cancellation tier, as the room stage words it. Every active rate
+ * Each rate's cancellation tier, and what it means in the rules of `policyVersion`. Every active rate
  * is shown, Non-refundable ones whatever their price: Annex B B.4 asks a host
  * to price one below its comparable refundable rate, and recommends 10% less,
  * but no longer hides a rate that isn't. How a Non-refundable rate compares
  * is said on the page only against refundable rates with exactly the same
  * meals (rate-groups), so a saving is never claimed against a different offer.
  */
-export function withCancellationTerms(rooms: DbRoom[], tier: PropertyCancellationTier): DbRoom[] {
+export function withCancellationTerms(rooms: DbRoom[], tier: PropertyCancellationTier, policyVersion: string): DbRoom[] {
   return rooms.map((room) => ({
     ...room,
-    rate_plans: room.rate_plans.map((p) => ({ ...p, cancellation_tier: snapshotTier(tier, p.is_refundable) })),
+    rate_plans: room.rate_plans.map((p) => {
+      const cancellation_tier = snapshotTier(tier, p.is_refundable);
+      return { ...p, cancellation_tier, cancellation_summary: tierSummary(cancellation_tier, policyVersion) };
+    }),
   }));
 }

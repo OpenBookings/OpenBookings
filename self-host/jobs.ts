@@ -18,6 +18,7 @@ export const JOBS: Job[] = [
   { url: "WEB_URL", path: "/api/cron/reconcile-payments", every: 15 },
   { url: "WEB_URL", path: "/api/cron/review-invitations", every: 60 },
   { url: "WEB_URL", path: "/api/cron/review-moderation", every: 15 },
+  { url: "WEB_URL", path: "/api/cron/rules-check", at: "05:00" },
   { url: "BUSINESS_URL", path: "/api/cron/messaging-retention", at: "03:00" },
   { url: "BUSINESS_URL", path: "/api/cron/pii-retention", at: "03:30" },
   { url: "BUSINESS_URL", path: "/api/cron/consent-retention", at: "04:00" },

@@ -94,7 +94,7 @@ export interface RefundResult {
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** Annex B B.2 as it is now. Copy, docs and legal tests read it from here; a booking's own is in its `policyRules`. */
+/** Annex B B.2 under `POLICY_VERSION`. Copy, docs and legal tests read it from here; a booking's own is in its `policyRules`. */
 export const FREE_CANCELLATION_HOURS = policyRules(POLICY_VERSION).freeCancellationHours;
 
 /**
@@ -512,6 +512,8 @@ export function freeCancellationUntil(i: {
   checkInTime: string | null;
   arrivalDate: string;
   now: Date;
+  /** The rules a booking made now gets. */
+  policyVersion: string;
 }): Date | null {
   const s = buildPolicySnapshot({ ...i, confirmedAt: i.now });
   return s.fullRefundUntil && s.fullRefundUntil.getTime() > i.now.getTime() ? s.fullRefundUntil : null;

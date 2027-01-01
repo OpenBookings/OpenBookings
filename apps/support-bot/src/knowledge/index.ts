@@ -1,7 +1,8 @@
 import { getPool, type Queryable } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
 import { inForceOf } from "@openbookings/legal/read";
-import { documentsFromDatabase } from "@openbookings/legal/source";
+import { documentsFromDatabase, legalSource } from "@openbookings/legal/source";
+import { POLICY_VERSION, policyRules } from "@openbookings/pricing";
 import { env } from "../env";
 import { amsterdamDate, loadLegalTexts, versionOn } from "./legal-texts";
 import { KnowledgeIndex } from "./search";
@@ -44,6 +45,24 @@ function setKnowledge(k: Knowledge | undefined): void {
 
 /** Tests only: search a fixed index instead of the repository's files. */
 export const setKnowledgeForTests = setKnowledge;
+
+/** The cancellation rules a booking made now gets: the ones the Host Agreement in force names. */
+export function currentRules(): string {
+  if (legalSource("host-agreement") === "repo") return POLICY_VERSION;
+  const [agreement] = getKnowledge().texts["host-agreement"];
+  if (!agreement?.rules) throw new Error(`host-agreement ${agreement?.version} names no cancellation rules`);
+  return agreement.rules;
+}
+
+/** "18 December 2026": since when new bookings no longer get these rules. Null while they do. */
+export function rulesReplacedOn(rules: string | null): string | null {
+  const typed = policyRules(rules).replacedOn;
+  if (typed || legalSource("host-agreement") === "repo") return typed;
+  const agreements = getKnowledge().texts["host-agreement"]; // newest first
+  const last = agreements.findIndex((v) => v.rules === rules);
+  const next = last > 0 ? agreements[last - 1]! : null;
+  return next && new Date(`${next.effectiveFrom}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
+}
 
 export type LegalVersions = { terms: string | null; hostAgreement: string | null };
 /** What tells which texts a booking was made under. */

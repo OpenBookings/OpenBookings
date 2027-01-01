@@ -17,7 +17,8 @@
  */
 import { loadModelList, type ModelEntry } from "@openbookings/ai";
 import { modelChat } from "../src/agent/loop";
-import { SYSTEM_PROMPT } from "../src/agent/prompt";
+import { POLICY_VERSION } from "@openbookings/pricing";
+import { systemPrompt } from "../src/agent/prompt";
 import { guestToolSchemas } from "../src/agent/tools";
 import { env } from "../src/env";
 import { checkRoyModels } from "../src/model-check";
@@ -42,7 +43,7 @@ let failures = 0;
 for (const entry of models) {
   console.log(`\n${entry.ref}\n`);
   const chat = modelChat(entry.model);
-  const ask = (content: string) => chat([{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content }]);
+  const ask = (content: string) => chat([{ role: "system", content: systemPrompt(POLICY_VERSION) }, { role: "user", content }]);
 
   // 1 + 2: auth, model, and tool declarations all exercised in one call.
   try {

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { FREE_CANCELLATION_HOURS, formatCancellationWindow, NO_SHOW_LINE, TIER_SUMMARIES } from "@openbookings/pricing";
+import { FREE_CANCELLATION_HOURS, formatCancellationWindow, NO_SHOW_LINE, POLICY_VERSION, tierSummary } from "@openbookings/pricing";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../knowledge/sources";
-import { SYSTEM_PROMPT } from "./prompt";
+import { systemPrompt } from "./prompt";
+
+const SYSTEM_PROMPT = systemPrompt(POLICY_VERSION);
 
 describe("guest system prompt", () => {
   it("states the cancellation tiers from the pricing constants", () => {
-    for (const summary of Object.values(TIER_SUMMARIES)) expect(SYSTEM_PROMPT).toContain(summary);
+    for (const tier of ["flex", "standard", "non_refundable"] as const) expect(SYSTEM_PROMPT).toContain(tierSummary(tier, POLICY_VERSION));
     expect(SYSTEM_PROMPT).toContain(NO_SHOW_LINE);
   });
 

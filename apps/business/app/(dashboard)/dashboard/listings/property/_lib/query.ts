@@ -1,6 +1,7 @@
 import type { PropertyCancellationTier } from "@openbookings/pricing";
 import { CURRENT_PROPERTY_SQL, getPropertyScopedDb, type SessionLike } from "@openbookings/authz";
-import { query as dbQuery } from "@openbookings/db";
+import { getPool, query as dbQuery } from "@openbookings/db";
+import { policyInForce } from "@openbookings/legal";
 import type {
   HighlightRecord,
   PropertyContentRecord,
@@ -165,6 +166,7 @@ export async function loadEditorData(
     checkOutTime: property.check_out_time,
     isActive: property.is_active,
     cancellationTier: property.cancellation_tier,
+    policyVersion: await policyInForce(getPool()),
     cancellationTierSetAt: property.cancellation_tier_set_at,
   };
 

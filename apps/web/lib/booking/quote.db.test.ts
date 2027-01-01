@@ -10,10 +10,14 @@ import {
   connectionString,
   describeWithDb,
   seedBooking,
+  seedGuest,
   seedProperty,
 } from "@openbookings/db/testing";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
-import { POLICY_VERSION } from "@openbookings/pricing";
+import { attachPaymentSession, convertIntentToBooking, createBookingIntent } from "@openbookings/db";
+import type { LifecycleDb } from "@openbookings/db/booking-lifecycle";
+import { emptyLegalTables, midnight, publish } from "@openbookings/legal/testing";
+import { POLICY_VERSION, type PolicyVersion } from "@openbookings/pricing";
 import { applicationFeeCents } from "@openbookings/stripe/fees";
 import { getDocument } from "@/lib/legal/documents";
 import { priceSelection, priceTonight, quoteStay, type SelectedRoom } from "./quote";
@@ -502,5 +506,51 @@ describeWithDb("stay quote against Postgres", () => {
     const booked = await select([double()]);
     expect(booked).toMatchObject({ ok: true });
     expect(JSON.stringify(booked)).toContain("24000");
+  });
+
+  test("the date chooses the rules: a hold from before midnight keeps the old ones, a hold after it has the new", async () => {
+    const source = process.env.LEGAL_SOURCE;
+    process.env.LEGAL_SOURCE = "db";
+    try {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext('legal-tests'))");
+      await emptyLegalTables(db);
+      const REV3 = "annex-b-2026-10-30-rev3";
+      const release = async (days: number, n: number, cancellationPolicy: PolicyVersion) =>
+        publish(db, await midnight(db, days), [
+          { document: "terms", version: `t${n}`, facts: { cancellationPolicy } },
+          { document: "host-agreement", version: `h${n}`, facts: { cancellationPolicy } },
+        ]);
+      const guest = await seedGuest(db);
+      const lifecycleDb: LifecycleDb = { query: (text, values) => db.query(text, values), transaction: (fn) => fn(lifecycleDb) };
+      const hold = async () => {
+        const r = await select([double()]);
+        if (!r.ok) throw new Error(r.detail);
+        const made = await createBookingIntent(lifecycleDb, { userId: guest, propertyId: ids.propertyId, checkIn: CHECK_IN, checkOut: CHECK_OUT, rooms: r.rooms, snapshot: r.snapshot, now: NOW });
+        if (!made.ok) throw new Error(made.error);
+        return made.intentId;
+      };
+      const pay = async (intentId: string) => {
+        const { rows } = await db.query(`SELECT total_cents::int AS cents FROM booking_intents WHERE id = $1`, [intentId]);
+        const cents = (rows[0] as { cents: number }).cents;
+        await attachPaymentSession(db, { intentId, sessionId: `cs_${intentId}`, accountId: "acct_host", amountCents: cents });
+        const paid = await convertIntentToBooking(lifecycleDb, { intentId, sessionId: `cs_${intentId}`, accountId: "acct_host", paymentIntentId: `pi_${intentId}`, amountCents: cents, now: NOW });
+        if (paid.outcome !== "confirmed") throw new Error(paid.outcome);
+        const stored = await db.query(
+          `SELECT b.terms_version, b.host_agreement_version, res.policy_version FROM bookings b JOIN reservations res ON res.booking_id = b.id WHERE b.id = $1`,
+          [paid.bookingId],
+        );
+        return stored.rows;
+      };
+
+      await release(-10, 1, REV3);
+      const before = await hold();
+      // Midnight: the next release is in force.
+      await release(0, 2, POLICY_VERSION);
+      expect(await pay(before)).toEqual([{ terms_version: "t1", host_agreement_version: "h1", policy_version: REV3 }]);
+      expect(await pay(await hold())).toEqual([{ terms_version: "t2", host_agreement_version: "h2", policy_version: POLICY_VERSION }]);
+    } finally {
+      if (source === undefined) delete process.env.LEGAL_SOURCE;
+      else process.env.LEGAL_SOURCE = source;
+    }
   });
 });

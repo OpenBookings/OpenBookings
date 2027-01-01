@@ -11,7 +11,6 @@ import {
 import {
   knowsPolicyVersion,
   LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS,
-  POLICY_VERSION,
   policyRules,
   policyVersionOf,
   type PolicyVersion,
@@ -40,13 +39,6 @@ export function tierSummary(tier: CancellationTier, version: string | null): str
   return `Free cancellation until ${formatCancellationWindow(hours)} before check-in. After that, the room price isn't refunded.`;
 }
 
-/** The tiers as they are now; for a booking, `tierSummary`. */
-export const TIER_SUMMARIES: Record<CancellationTier, string> = {
-  flex: tierSummary("flex", POLICY_VERSION),
-  standard: tierSummary("standard", POLICY_VERSION),
-  non_refundable: tierSummary("non_refundable", POLICY_VERSION),
-};
-
 /** Annex B B.5.2: the hotel decides what to refund of the nights not stayed. */
 export const EARLY_DEPARTURE_LINE = "If you leave early, the hotel decides whether to refund the nights you don't stay.";
 /** The same rule as EARLY_DEPARTURE_LINE, said to the host. */
@@ -70,9 +62,10 @@ export const NO_SHOW_HOST_LINE = "The guest gets the tourist tax back. The room 
  */
 export const TOURIST_TAX_KEPT_LINE =
   "The town here also charges tourist tax on nights that are paid for but not stayed. If you leave early or don't show up, that tax is refunded only for nights the hotel refunds.";
-/** For texts that cover every property, such as the guest help page. */
-export const UNSTAYED_TAX_EXCEPTION_LINE =
+const UNSTAYED_TAX_EXCEPTION_LINE =
   "Some towns also charge tourist tax on nights paid for but not stayed. The property page and checkout say when that applies; then that tax is refunded only for nights the hotel refunds.";
+/** For texts that cover every property, such as the guest help page. Empty when the rules make no such exception. */
+export const unstayedTaxException = (version: string): string => (policyRules(version).townTaxKept ? UNSTAYED_TAX_EXCEPTION_LINE : "");
 export const NO_SHOW_KEPT_LINE = "If you don't show up, the room price isn't refunded, and neither is tourist tax the town charges on nights not stayed.";
 export const NO_SHOW_HOST_KEPT_LINE =
   "The room price isn't refunded, and neither is tourist tax your town charges on nights paid for but not stayed.";

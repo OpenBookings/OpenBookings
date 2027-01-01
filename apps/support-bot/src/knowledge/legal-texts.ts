@@ -8,7 +8,7 @@ import { legalSource } from "@openbookings/legal/source";
 import { LEGAL_DOCUMENTS, type LegalDocument } from "@openbookings/legal/types";
 
 /** One version of a legal text, in English. `read`: a file from the repo is opened only when a booking needs it. */
-export type LegalVersionText = { version: string; /** YYYY-MM-DD in Amsterdam */ effectiveFrom: string; read: () => string };
+export type LegalVersionText = { version: string; /** YYYY-MM-DD in Amsterdam */ effectiveFrom: string; read: () => string; /** The cancellation rules the version names; only known from the database. */ rules?: string };
 
 /** Every version that has taken effect, newest first: the first one is in force. */
 export type LegalTexts = Readonly<Record<LegalDocument, readonly LegalVersionText[]>>;
@@ -43,7 +43,7 @@ export function repoLegalTexts(root: string): LegalTexts {
 export async function loadLegalTexts(db: Queryable, root: string): Promise<LegalTexts> {
   const texts = { ...repoLegalTexts(root) };
   for (const document of LEGAL_DOCUMENTS.filter((d) => legalSource(d) === "db")) {
-    texts[document] = (await textsSoFar(db, document)).map(({ version, effectiveAt, markdown }) => ({ version, effectiveFrom: amsterdamDate(effectiveAt), read: () => markdown }));
+    texts[document] = (await textsSoFar(db, document)).map(({ version, effectiveAt, markdown, facts }) => ({ version, rules: facts.cancellationPolicy, effectiveFrom: amsterdamDate(effectiveAt), read: () => markdown }));
   }
   return texts;
 }

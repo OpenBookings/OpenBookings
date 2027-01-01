@@ -13,6 +13,7 @@ import { getDb } from "@openbookings/db";
 import { applyPendingMigrations, connectionString, describeWithDb, seedProperty } from "@openbookings/db/testing";
 import type { DbRoom } from "@/app/p/[hotel_slug]/_components/constants";
 import { buildPropertyPageQuery } from "@/lib/hotel-page-data";
+import { POLICY_VERSION } from "@openbookings/pricing";
 import { withAllInPrices, withCancellationTerms } from "@/lib/listing-prices";
 import { priceSelection, priceTonight, quoteStay, type SelectedRoom } from "./quote";
 
@@ -217,7 +218,7 @@ describeWithDb("stay quote on an app-managed rate plan", () => {
       const page = (getDb() as unknown as Rendering).dialect.sqlToQuery(buildPropertyPageQuery(slug));
       const [row] = (await db.query(page.sql, page.params)).rows as { page_rooms: DbRoom[] }[];
       const tonight = await priceTonight(db, { id: ids.propertyId, timezone: "Europe/Amsterdam" }, NOW);
-      return { pageRooms: row!.page_rooms, rooms: withCancellationTerms(withAllInPrices(row!.page_rooms, [], TONIGHT, tonight), "standard") };
+      return { pageRooms: row!.page_rooms, rooms: withCancellationTerms(withAllInPrices(row!.page_rooms, [], TONIGHT, tonight), "standard", POLICY_VERSION) };
     }
 
     async function priceTonightAt(priceCents: number | null, restrictions: AriBatch["restrictions"] = []) {

@@ -6,6 +6,7 @@ import {
   withSystemTransaction,
 } from "@openbookings/db";
 import { ensureDemoHotels, hasDemoHotelsNear, isTestingMode } from "@openbookings/demo";
+import { policyInForce } from "@openbookings/legal";
 import { freeCancellationUntil, isValidTimeZone, perRoomParty, snapshotTier } from "@openbookings/pricing";
 import { getPostHogClient } from "@openbookings/analytics/server";
 import { NextRequest, NextResponse } from "next/server";
@@ -55,6 +56,7 @@ async function runSearch(input: DatedSearch, testing: boolean) {
   if (roomRows.length === 0) return []
 
   const now = new Date()
+  const policyVersion = await policyInForce(getPool())
   const propertyIds = [...new Set(roomRows.map(row => row.hotel_id))]
   const rooms = await loadRoomsAvailability(getPool(), {
     propertyIds,
@@ -84,6 +86,7 @@ async function runSearch(input: DatedSearch, testing: boolean) {
             checkInTime: result.check_in_time ?? null,
             arrivalDate: input.checkIn,
             now,
+            policyVersion,
           })
         : null
     const a = availability.get(result.hotel_id)

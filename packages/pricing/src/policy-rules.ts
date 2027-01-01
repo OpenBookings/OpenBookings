@@ -8,15 +8,15 @@
  */
 import type { PropertyCancellationTier } from "./cancellation";
 
-/** Oldest first. One after `POLICY_VERSION` is released but not in use yet. */
+/** Oldest first. One after `POLICY_VERSION` is released; the Host Agreement in force says if it is in use. */
 export const POLICY_VERSIONS = ["annex-b-2026-10-30-rev2", "annex-b-2026-10-30-rev3", "annex-b-2026-12-18-rev4"] as const;
 export type PolicyVersion = (typeof POLICY_VERSIONS)[number];
 
-/** The rules a booking made now gets. */
+/** The rules a booking made now gets while the legal texts are in the repository. Ask `policyInForce` (@openbookings/legal). */
 export const POLICY_VERSION: PolicyVersion = "annex-b-2026-12-18-rev4";
 
 export type PolicyRules = {
-  /** "18 December 2026": bookings made before it keep this row. Null = the current rules, or a row not in use yet. */
+  /** "18 December 2026": bookings made before it keep this row. Null = not replaced in this release. */
   replacedOn: string | null;
   /** Annex B B.2: how long before check-in a refundable booking can still be cancelled for free. */
   freeCancellationHours: Readonly<Record<PropertyCancellationTier, number>>;

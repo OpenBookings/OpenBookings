@@ -43,7 +43,7 @@ import { cn } from "@/lib/utils";
 import {
   NON_REFUNDABLE_PAIRING_LINE,
   TIER_LABELS,
-  TIER_SUMMARIES,
+  tierSummary,
   openNightsWithin,
   touristServiceWords,
   type PropertyCancellationTier,
@@ -83,6 +83,7 @@ interface RateSheetProps {
   pricingHref: string;
   /** The property's base cancellation tier, which a refundable rate follows. */
   propertyTier: PropertyCancellationTier;
+  policyVersion: string;
   /** Every rate on the room, this one included: what a Non-refundable rate is compared with. */
   roomRates: RatePlanRecord[];
   /** The rate the room features on the hotel page, or null. */
@@ -232,6 +233,7 @@ function RateForm({
   roomName,
   pricingHref,
   propertyTier,
+  policyVersion,
   roomRates,
   featuredRateId,
   today,
@@ -634,8 +636,8 @@ function RateForm({
             >
               {(
                 [
-                  ["true", `Refundable — follows your property's policy (${TIER_LABELS[propertyTier]})`, TIER_SUMMARIES[propertyTier]],
-                  ["false", "Non-refundable", `${TIER_SUMMARIES.non_refundable} ${NON_REFUNDABLE_PAIRING_LINE} Rooms that offer both usually get more bookings.`],
+                  ["true", `Refundable — follows your property's policy (${TIER_LABELS[propertyTier]})`, tierSummary(propertyTier, policyVersion)],
+                  ["false", "Non-refundable", `${tierSummary("non_refundable", policyVersion)} ${NON_REFUNDABLE_PAIRING_LINE} Rooms that offer both usually get more bookings.`],
                 ] as const
               ).map(([value, label, summary]) => (
                 <RadioGroupCard

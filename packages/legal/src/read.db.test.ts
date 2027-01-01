@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { POLICY_VERSION, type PolicyVersion } from "@openbookings/pricing";
 import type { Client } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
 import { contentHash } from "./hash";
-import { byVersion, inForce, inForceOf, legalTexts, listVersions, upcoming } from "./read";
+import { byVersion, inForce, inForceOf, legalTexts, listVersions, policyInForce, upcoming } from "./read";
 import { beginLegalTest, draftVersion, emptyLegalTables, legalTestDb, publish } from "./testing";
 import { NoLegalVersionError } from "./types";
 
@@ -108,5 +109,28 @@ describeWithDb("the version in force", () => {
     expect(version.effectiveAt).toEqual(new Date(WINTER));
     expect(version.facts).toEqual(facts);
     expect(contentHash({ document: "terms", version: "t1", facts: version.facts, texts })).toBe(version.contentHash);
+  });
+
+  test("the Host Agreement in force names the cancellation rules, and nothing is guessed", async () => {
+    await emptyLegalTables(db);
+    const source = process.env.LEGAL_SOURCE;
+    const agreement = (version: string, at: string, rules?: string) =>
+      publish(db, at, [{ document: "host-agreement", version, facts: rules ? { cancellationPolicy: rules as PolicyVersion } : {} }]);
+    try {
+      process.env.LEGAL_SOURCE = "repo";
+      expect(await policyInForce(db)).toBe(POLICY_VERSION);
+      process.env.LEGAL_SOURCE = "db";
+      expect(policyInForce(db)).rejects.toThrow(NoLegalVersionError);
+      await agreement("h1", WINTER, "annex-b-2026-10-30-rev3");
+      await agreement("h9", AHEAD, POLICY_VERSION);
+      expect(await policyInForce(db)).toBe("annex-b-2026-10-30-rev3");
+      await agreement("h2", SUMMER, "annex-b-2099-rev9");
+      expect(policyInForce(db)).rejects.toThrow('Unknown policy version "annex-b-2099-rev9"');
+      await agreement("h3", "2020-07-31T22:00:00Z");
+      expect(policyInForce(db)).rejects.toThrow("host-agreement h3 names no cancellation rules");
+    } finally {
+      if (source === undefined) delete process.env.LEGAL_SOURCE;
+      else process.env.LEGAL_SOURCE = source;
+    }
   });
 });

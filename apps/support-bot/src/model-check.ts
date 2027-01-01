@@ -1,9 +1,10 @@
 import type { ModelEntry } from "@openbookings/ai";
 import { modelChat } from "./agent/loop";
-import { SYSTEM_PROMPT } from "./agent/prompt";
+import { systemPrompt } from "./agent/prompt";
 import { askForm, readingSchema, readMessages, readToolSchemas } from "./host/room/reading";
 import { fillRoom } from "./host/room/room";
 import { CHECK_THINKING, checkMessages, checkToolSchemas, readAgain } from "./host/room/second-reader";
+import { currentRules } from "./knowledge";
 import { reportError } from "./observability";
 
 /**
@@ -17,7 +18,7 @@ import { reportError } from "./observability";
 export async function checkModels(models: ModelEntry[], report?: Report): Promise<void> {
   await checkEach(models, "", report, async ({ model }) => {
     const { toolCalls } = await modelChat(model)([
-      { role: "system", content: SYSTEM_PROMPT },
+      { role: "system", content: systemPrompt(currentRules()) },
       { role: "user", content: ASKS_PERSON },
     ]);
     if (!toolCalls?.some((c) => c.function.name === "escalate_to_human")) throw new Error("it did not hand off to a person when asked");
