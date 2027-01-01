@@ -26,7 +26,7 @@ export const questionSchema = z.object({
     "booking_money: money on one particular booking (a refund, tourist tax, commission, what it costs). rule: what a rule or the agreement says in general. how_to: how something is done or works in the app, or where to find it. payout: anything about payouts from Stripe to the hotel. problem: the app shows an error, something looks wrong, or the steps didn't work. person: asks for a person. off_topic: anything else, greetings and questions about you included.",
   ),
   search: clipped(200).optional().describe("English search words for the help docs and the agreement, in the words the contents list uses. Leave out for person, payout and off_topic."),
-  sections: z.array(clipped(200)).overwrite((s) => s.slice(0, 3)).optional().describe('Up to three sections from the contents list that answer it, written as "Page › Section".'),
+  sections: z.array(clipped(200)).overwrite((s) => s.slice(0, 3)).optional().describe('Up to three sections from the contents list that answer it, best first, written as "Page › Section". Always name them for rule, how_to and problem: hosts use other words than the list, so choose by what a section is about. Empty for person, payout and off_topic.'),
   booking_reference: clipped(60).optional().describe("The reference of the booking this question is about, copied from the conversation or the ticket. Leave out when it isn't about one booking."),
   guest_name: clipped(100).optional().describe("The guest's name, only when there is no reference."),
   stay_date: clipped(10).optional().describe("A date of the stay as YYYY-MM-DD, only when there is no reference."),
@@ -47,8 +47,10 @@ export const readingSchema = z.object({
 export type Reading = z.infer<typeof readingSchema>;
 
 const READ_TOOL = "note_questions";
+/** What the model is asked for: sections with every question. A form without them is still used (readingSchema). */
+const askedSchema = readingSchema.extend({ questions: z.array(questionSchema.required({ sections: true })).min(1).max(8) });
 export const readToolSchemas = () =>
-  buildToolSchemas({ [READ_TOOL]: { description: "Note what the host asks.", schema: readingSchema } });
+  buildToolSchemas({ [READ_TOOL]: { description: "Note what the host asks.", schema: askedSchema } });
 
 export const READ_PROMPT = `You read messages that hotel staff ("hosts") send to the support desk of OpenBookings, a booking platform. You don't answer them. You note what they ask by calling ${READ_TOOL} once.
 
