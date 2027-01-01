@@ -24,6 +24,7 @@
  */
 import {
   allowedActions,
+  refundCancelsBooking,
   checkInClosesAt,
   hostNoShowDeadline,
   knowsPolicyVersion,
@@ -789,7 +790,8 @@ export async function recordEarlyDeparture(
 /**
  * The host refunds room price of their choosing, in cents and capped at what is
  * left of it, all tourist tax that is left, or both. Commission goes back on
- * the room price only. Hosts only. Callers parse what the host typed with
+ * the room price only. Hosts only, and before check-in time only support for
+ * them (`refundCancelsBooking`). Callers parse what the host typed with
  * `parseEuroInput` (@openbookings/pricing/money).
  */
 export async function issueGoodwillRefund(
@@ -807,6 +809,10 @@ export async function issueGoodwillRefund(
     const state = await loadBookingState(tx, i.bookingId, now, true);
     if (!state) return { ok: false as const, error: "not_found" as const };
     if (!state.actions.includes("goodwill_refund")) return { ok: false as const, error: "not_allowed" as const };
+    const checkInAt = state.rooms[0].snapshot.checkInAt;
+    if (i.actor.via !== "admin" && refundCancelsBooking({ status: state.booking.status, checkInAt, now })) {
+      return { ok: false as const, error: "not_allowed" as const };
+    }
 
     const plan = planGoodwill({ left: bookingLeft(state), roomPriceCents: i.roomPriceCents, touristTax: i.touristTax });
     if (!plan.ok) return plan;

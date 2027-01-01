@@ -34,6 +34,13 @@ describe("hostButtons", () => {
     expect(names(booking({ refunded_cents: 125080 }), during)).not.toContain("Refund booking");
   });
 
+  it("says a refund before check-in time cancels the booking, and other reasons go to support", () => {
+    const refund = (now: string) => hostButtons(booking(), new Date(now)).find((x) => x.button === "Refund booking")!.does;
+    expect(refund("2026-12-14T13:59:00Z")).toContain("cancels the booking");
+    expect(refund("2026-12-14T13:59:00Z")).toContain("support");
+    expect(refund("2026-12-14T14:00:00Z")).toBe(HOST_BUTTONS.goodwill_refund.does);
+  });
+
   it("offers to retry a refund that didn't go through", () => {
     const after = new Date("2026-12-27T12:00:00Z");
     expect(names(booking({ unsettled_refunds: 1 }), after)).toEqual(["Guest left early", "Refund booking", "Retry refund"]);

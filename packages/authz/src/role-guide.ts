@@ -100,7 +100,7 @@ export const ABILITIES: ReadonlyArray<{
     permission: { booking: ["operate"] },
   },
   { label: "Cancel booking", hint: "The guest gets a full refund", group: "Bookings", permission: { booking: ["cancel"] } },
-  { label: "Refund booking", hint: "Any amount you choose", group: "Bookings", permission: { booking: ["refund"] } },
+  { label: "Refund booking", hint: "Before check-in, it cancels the booking", group: "Bookings", permission: { booking: ["refund"] } },
   { label: "View rates & availability", group: "Rates & property", permission: { rate: ["read"] } },
   { label: "Change rates & availability", group: "Rates & property", permission: { rate: ["update"] } },
   { label: "Edit property and rooms", group: "Rates & property", permission: { property: ["update"] } },

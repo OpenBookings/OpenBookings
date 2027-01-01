@@ -17,6 +17,7 @@ import {
   type CancellationTier,
   type NightValue,
   type PolicySnapshot,
+  refundCancelsBooking,
 } from "./cancellation";
 import { LEGACY_EARLY_DEPARTURE_KEPT_NIGHTS, POLICY_VERSION } from "./policy-rules";
 
@@ -584,6 +585,15 @@ describe("review fixes", () => {
     expect(allowedActions({ ...base, status: "confirmed", now: new Date("2026-11-08T12:00:00Z"), actor: "guest" })).toEqual([
       "cancel",
     ]);
+  });
+
+  test("a host's refund cancels a confirmed booking until check-in time, and only then", () => {
+    const beforeCheckIn = new Date(CHECK_IN_AT.getTime() - 1);
+    expect(refundCancelsBooking({ status: "confirmed", checkInAt: CHECK_IN_AT, now: beforeCheckIn })).toBe(true);
+    expect(refundCancelsBooking({ status: "confirmed", checkInAt: CHECK_IN_AT, now: CHECK_IN_AT })).toBe(false);
+    for (const status of ["checked_in", "completed", "cancelled", "no_show"] as const) {
+      expect(refundCancelsBooking({ status, checkInAt: CHECK_IN_AT, now: beforeCheckIn })).toBe(false);
+    }
   });
 
   test("goodwill stays possible after a cancellation or a no-show", () => {

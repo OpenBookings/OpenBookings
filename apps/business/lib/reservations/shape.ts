@@ -6,6 +6,7 @@ import {
   keepsUnstayedTax,
   localTimeToUtc,
   policyRuleLines,
+  refundCancelsBooking,
   POLICY_VERSION,
   TIER_LABELS,
   type BookingAction,
@@ -172,6 +173,8 @@ export type HostReservation = ReservationSummary & {
   activeGuests: number;
   rooms: HostReservationRoom[];
   actions: BookingAction[];
+  /** Refunding it now means cancelling it. */
+  refundCancels: boolean;
   /** Whether the viewer may retry a refund that didn't go through. */
   canRetryRefunds: boolean;
   /** Whether the viewer may choose how much room price to refund when a guest leaves early. */
@@ -298,6 +301,9 @@ export function toHostReservation(row: HostReservationRow, now: Date): HostReser
     activeGuests: row.active_guests,
     rooms,
     actions,
+    refundCancels:
+      actions.length > 0 &&
+      refundCancelsBooking({ status: row.status, checkInAt: new Date(row.rooms[0].check_in_at as string), now }),
     // Narrowed to the viewer's role by loadHostReservations.
     canRetryRefunds: false,
     canChooseRoomRefund: false,

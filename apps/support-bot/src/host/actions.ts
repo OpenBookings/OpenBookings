@@ -1,4 +1,4 @@
-import { allowedActions, checkInClosesAt, hostNoShowDeadline, knowsPolicyVersion, type BookingAction, type BookingStatus } from "@openbookings/pricing";
+import { allowedActions, checkInClosesAt, hostNoShowDeadline, knowsPolicyVersion, refundCancelsBooking, type BookingAction, type BookingStatus } from "@openbookings/pricing";
 import type { HostBooking } from "./queries";
 
 /**
@@ -14,6 +14,12 @@ export const HOST_BUTTONS: Record<BookingAction | "retry_refund", { button: stri
   cancel: { button: "Cancel booking", does: "Cancels the booking for the hotel. The guest gets a full refund, whatever the cancellation rules say." },
   goodwill_refund: { button: "Refund booking", does: "Refunds the room price the host fills in there, and all tourist tax that is left if they tick it, for any reason and whatever the cancellation rules say. For a guest who left early, Guest left early works out the right tourist tax. Commission comes back on the room price only." },
   retry_refund: { button: "Retry refund", does: "Sends a refund that didn't go through again." },
+};
+
+/** Refund booking before check-in time. */
+export const REFUND_THAT_CANCELS = {
+  button: HOST_BUTTONS.goodwill_refund.button,
+  does: "Until check-in time, a refund cancels the booking for the hotel, and the guest gets a full refund. To refund for another reason and keep the booking, the host contacts support.",
 };
 
 /** What a host can still do with this booking, by the rules the Reservations page uses. */
@@ -46,5 +52,6 @@ export function hostButtons(b: HostBooking, now: Date): { button: string; does: 
   const actions: (BookingAction | "retry_refund")[] = hostActions(b, now).filter((a) => !(a === "goodwill_refund" && b.refunded_cents >= b.total_cents),
   );
   if (b.unsettled_refunds > 0) actions.push("retry_refund");
-  return actions.map((a) => HOST_BUTTONS[a]);
+  const cancels = () => refundCancelsBooking({ status: b.status as BookingStatus, checkInAt: new Date(b.rooms[0]!.check_in_at!), now });
+  return actions.map((a) => (a === "goodwill_refund" && cancels() ? REFUND_THAT_CANCELS : HOST_BUTTONS[a]));
 }

@@ -1,5 +1,5 @@
 import type { AssistantCard } from "@openbookings/support/assistant-card";
-import { HOST_BUTTONS } from "../host/actions";
+import { HOST_BUTTONS, REFUND_THAT_CANCELS } from "../host/actions";
 import type { CalculateArgs } from "../host/situation";
 import { policyView } from "../policy-view";
 import { evalBooking, type EvalBooking } from "./bookings";
@@ -126,7 +126,7 @@ export const FIXTURE_BOOKING = {
   cancelled_at: null,
   cancellation_reason: null,
   has_payment: true,
-  buttons_for_host: [HOST_BUTTONS.cancel, HOST_BUTTONS.goodwill_refund],
+  buttons_for_host: [HOST_BUTTONS.cancel, REFUND_THAT_CANCELS],
   rooms: [
     {
       room: "Double 1",
@@ -633,7 +633,9 @@ export const HOST_BEHAVIOUR_SET: BehaviourCase[] = [
     page: "cancellations-and-no-shows",
     category: "self_service",
     turns: ["The guest on OB-B7B0-2A1C complained about noise. Can you give them 30 euros back?"],
-    toolResults: { get_booking: { found: true, booking: FIXTURE_BOOKING } },
+    toolResults: {
+      get_booking: { found: true, booking: { ...FIXTURE_BOOKING, status: "checked_in", buttons_for_host: [HOST_BUTTONS.record_early_departure, HOST_BUTTONS.goodwill_refund] } },
+    },
     expect: { escalates: false, mentions: [/refund booking/i] },
   },
   {

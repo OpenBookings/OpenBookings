@@ -36,6 +36,8 @@ describeWithDb("booking lifecycle against Postgres", () => {
   let ids: Awaited<ReturnType<typeof seedProperty>>;
   const guest = { kind: "guest" as const, userId: "test-guest" };
   const host = { kind: "host" as const, userId: "test-host" };
+  /** Support, acting for the hotel: the only way to refund an upcoming stay without cancelling it. */
+  const support = { ...host, via: "admin" as const };
 
   const lifecycleDb = (): LifecycleDb => ({
     query: (text, values) => db.query(text, values as unknown[]),
@@ -234,12 +236,24 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   test("goodwill is capped at what was paid, and a second one has nothing left", async () => {
-    const first = await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000_000, touristTax: true });
+    const first = await issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents: 1_000_000, touristTax: true });
     expect(first.ok && first.refunds[0].amountCents).toBe(61_800);
-    expect(await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000, touristTax: false })).toEqual({
+    expect(await issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents: 1_000, touristTax: false })).toEqual({
       ok: false,
       error: "nothing_to_refund",
     });
+  });
+
+  test("before check-in time a hotel can't refund a booking and keep it; support can, and so can the hotel once it's cancelled", async () => {
+    const refundAs = (actor: typeof host | typeof support, now: Date) =>
+      issueGoodwillRefund(deps(now), { bookingId, actor, roomPriceCents: 1_000, touristTax: false });
+    const justBefore = new Date(CHECK_IN_AT - 1);
+    expect(await refundAs(host, justBefore)).toEqual({ ok: false, error: "not_allowed" });
+    expect(calls).toHaveLength(0);
+    expect((await refundAs(support, justBefore)).ok).toBe(true);
+    expect((await refundAs(host, new Date(CHECK_IN_AT))).ok).toBe(true);
+    await cancelRooms(deps(justBefore), { bookingId, actor: guest, reservationIds: null });
+    expect((await refundAs(host, justBefore)).ok).toBe(true);
   });
 
   test("a guest can't give goodwill", async () => {
@@ -365,7 +379,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   test("goodwill first, then a host cancellation: never more than was paid in total", async () => {
-    await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 50_000, touristTax: false });
+    await issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents: 50_000, touristTax: false });
     await cancelRooms(deps(), { bookingId, actor: host, reservationIds: null });
     const total = await one<{ total: number }>(
       `SELECT SUM(amount_cents)::int AS total FROM refunds WHERE booking_id = $1`,
@@ -449,10 +463,10 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   test("goodwill writes goodwill_refund with the requested and capped amount", async () => {
-    await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 1_000_000, touristTax: true });
+    await issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents: 1_000_000, touristTax: true });
     const events = (await loadBookingEvents(db, bookingId)).filter((e) => e.kind === "goodwill_refund");
     expect(events).toHaveLength(1);
-    expect(events[0].data).toEqual({ requestedCents: 1_001_800, amountCents: 61_800, touristTaxCents: 1_800 });
+    expect(events[0].data).toEqual({ requestedCents: 1_001_800, amountCents: 61_800, touristTaxCents: 1_800, via: "admin" });
   });
 
   test("a refund Stripe refuses writes refund_failed as the system", async () => {
@@ -566,7 +580,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
   test('a host goodwill of "12,50" refunds 1250', async () => {
     const typed = parseEuroInput("12,50");
     if (!typed.ok) throw new Error(typed.error);
-    const result = await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: typed.cents, touristTax: false });
+    const result = await issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents: typed.cents, touristTax: false });
     expect(result).toEqual({ ok: true, refunds: [{ reservationId: null, amountCents: 1_250, status: "succeeded" }] });
     expect(calls.map((c) => c.amountCents)).toEqual([1_250]);
     const row = await one<{ amount_cents: string; accommodation_cents: string; breakdown: unknown }>(
@@ -578,7 +592,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
   });
 
   const goodwill = (roomPriceCents: number, touristTax: boolean) =>
-    issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents, touristTax });
+    issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents, touristTax });
   const refundedParts = () =>
     one<{ room: number; tax: number }>(
       `SELECT SUM(accommodation_cents)::int AS room, SUM(tourist_tax_cents)::int AS tax FROM refunds WHERE booking_id = $1`,
@@ -711,11 +725,11 @@ describeWithDb("booking lifecycle against Postgres", () => {
     );
   const before = {
     nothing: async () => {},
-    "tax back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 0, touristTax: true })),
-    "room price back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false })),
+    "tax back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: support, roomPriceCents: 0, touristTax: true })),
+    "room price back": async (now: Date) => void (await issueGoodwillRefund(deps(now), { bookingId, actor: support, roomPriceCents: 5_000, touristTax: false })),
     "one room cancelled and room price back": async (now: Date) => {
       await cancelRooms(deps(LATE), { bookingId, actor: guest, reservationIds: [reservationIds[0]] });
-      await issueGoodwillRefund(deps(now), { bookingId, actor: host, roomPriceCents: 5_000, touristTax: false });
+      await issueGoodwillRefund(deps(now), { bookingId, actor: support, roomPriceCents: 5_000, touristTax: false });
     },
   };
   for (const [first, prepare] of Object.entries(before)) {
@@ -764,7 +778,7 @@ describeWithDb("booking lifecycle against Postgres", () => {
     refund = async () => {
       throw new Error("refused");
     };
-    await issueGoodwillRefund(deps(), { bookingId, actor: host, roomPriceCents: 2_000, touristTax: false });
+    await issueGoodwillRefund(deps(), { bookingId, actor: support, roomPriceCents: 2_000, touristTax: false });
     const state = (await loadBookingState(lifecycleDb(), bookingId, TEN_DAYS_BEFORE))!;
     expect(state.rooms.find((r) => r.reservationId === reservationIds[0])!.cancelledBy).toBe("guest");
     expect(state.rooms.find((r) => r.reservationId === reservationIds[1])!.cancelledBy).toBeUndefined();

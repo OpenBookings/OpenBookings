@@ -55,18 +55,24 @@ export function GetHelpButton({
 /**
  * "Contact support" inside a sentence: opens the panel like GetHelpButton,
  * without leaving the page. While support is off it links to /support.
+ * `outline` makes it a button of its own.
  */
-export function ContactSupportLink({ children = "Contact support", ...target }: HelpTarget & { children?: React.ReactNode }) {
+export function ContactSupportLink({
+  children = "Contact support",
+  variant = "link",
+  ...target
+}: HelpTarget & { children?: React.ReactNode; variant?: "link" | "outline" }) {
   const open = useOpenHelp(target);
+  const look = { variant, size: "sm", className: variant === "link" ? "h-auto p-0" : undefined } as const;
   if (!open) {
     return (
-      <Button variant="link" size="sm" asChild className="h-auto p-0">
+      <Button {...look} asChild>
         <a href="/support">{children}</a>
       </Button>
     );
   }
   return (
-    <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={open}>
+    <Button type="button" {...look} onClick={open}>
       {children}
     </Button>
   );

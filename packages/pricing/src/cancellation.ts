@@ -502,6 +502,15 @@ export function allowedActions(i: {
 }
 
 /**
+ * Before check-in time a hotel's refund means the booking is cancelled: it
+ * can't give the money back and keep the booking. Any other reason to refund
+ * goes through support (`via: "admin"`).
+ */
+export function refundCancelsBooking(i: { status: BookingStatus; checkInAt: Date; now: Date }): boolean {
+  return i.status === "confirmed" && i.now.getTime() < i.checkInAt.getTime();
+}
+
+/**
  * For a stay being browsed or booked right now: until when it could still be
  * cancelled for free, or null when it can't (Non-refundable, or the free
  * window for these dates has already passed).

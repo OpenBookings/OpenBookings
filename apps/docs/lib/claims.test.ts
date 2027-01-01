@@ -37,6 +37,7 @@ import {
   TOURIST_SERVICE_WORDS,
   checkNonRefundable,
   formatCancellationWindow,
+  refundCancelsBooking,
 } from "@openbookings/pricing";
 import { FORMER_GUEST_LABEL } from "@openbookings/db/deleted-users";
 import {
@@ -330,6 +331,10 @@ describe("Refund booking (issueGoodwillRefund, commissionRefundDue)", () => {
     const cancellations = page("business/reservations/cancellations-and-no-shows.mdx");
     expect(cancellations).toContain("Fill in how much of the room price to refund, up to what is left, and tick the tourist tax to refund all that is left of it.");
     expect(cancellations).toContain("Commission comes back on the room price only.");
+    expect(cancellations).toContain("Before check-in time, a refund cancels the booking, the same as **Cancel booking**. To refund for another reason, contact support.");
+    const checkInAt = new Date("2026-11-10T14:00:00Z");
+    expect(refundCancelsBooking({ status: "confirmed", checkInAt, now: new Date(checkInAt.getTime() - 1) })).toBe(true);
+    expect(refundCancelsBooking({ status: "confirmed", checkInAt, now: checkInAt })).toBe(false);
     // €600 room price and €18 tourist tax, €27 commission: €6 of the tax refunded.
     const charge = { chargeAmount: 61_800, feeAmount: 2_700, feeRefunded: 0, chargeRefunded: 600 };
     expect(commissionRefundDue({ ...charge, roomPrice: { roomTotal: 60_000, roomRefunded: 0, refunded: 600 } })).toBe(0);
