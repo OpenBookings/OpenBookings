@@ -61,8 +61,7 @@ export async function checkPublished(sites: readonly string[], get: typeof fetch
     try {
       const response = await get(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
       if (response.ok) return (await response.json()) as T;
-      if (response.status === 307) notes.push(`${url} asks to sign in`);
-      else unread.push(`${url} answered ${response.status}`);
+      unread.push(`${url} answered ${response.status}`);
     } catch (error) {
       unread.push(`${url}: ${error instanceof Error ? error.message : error}`);
     }

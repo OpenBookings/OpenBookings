@@ -72,9 +72,9 @@ test("says what it couldn't read, and checks the rest", async () => {
   });
   const { differences, unread, notes } = await checkPublished([WEB, BUSINESS, "https://gone.test"], get);
   expect(differences).toEqual(["host-privacy p1: Invitation days is 8 in the text and 7 in the code"]);
-  expect(unread).toEqual(["https://gone.test/legal/current.json answered 404"]);
+  expect(unread).toEqual([`${BUSINESS}/legal/host-agreement/v/1.12.json answered 307`, "https://gone.test/legal/current.json answered 404"]);
   // Not the pull request's fault, whatever it changes.
-  expect(notes).toEqual([`${WEB} shows no text from the database`, `${BUSINESS}/legal/host-agreement/v/1.12.json asks to sign in`]);
+  expect(notes).toEqual([`${WEB} shows no text from the database`]);
 });
 
 test("knows which changes touch a legal rule", () => {

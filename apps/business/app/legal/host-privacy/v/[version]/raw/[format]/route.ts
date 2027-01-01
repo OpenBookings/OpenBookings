@@ -7,5 +7,5 @@ type Context = { params: Promise<{ version: string; format: string }> };
 export async function GET(_request: Request, { params }: Context) {
   const { version, format } = await params;
   if (legalSource("host-privacy") !== "db") return noLegalFile();
-  return legalFile(getPool(), { document: "host-privacy", locale: "en", version, format, visibility: "public" });
+  return legalFile(getPool(), { document: "host-privacy", locale: "en", version, format });
 }
