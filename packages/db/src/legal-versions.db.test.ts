@@ -188,6 +188,58 @@ describeWithDb("published legal texts", () => {
     }
   });
 
+  // Both connections have to see the draft, so it is committed, and removed again at the end.
+  test.skipIf(process.env.PENDING_MIGRATIONS_APPLIED !== "1")("a text cannot change while its version is being released, nor the other way round", async () => {
+    const [editor, cleaner] = [new Client({ connectionString }), new Client({ connectionString })];
+    await Promise.all([editor.connect(), cleaner.connect()]);
+    const version = await draft(cleaner, "terms");
+    const edit = () => editor.query(`UPDATE legal_texts SET markdown = 'x' WHERE version_id = $1`, [version]);
+    try {
+      await editor.query("SET lock_timeout = '300ms'");
+      await db.query("SET LOCAL lock_timeout = '300ms'");
+      await db.query("SAVEPOINT unreleased");
+      await release(db, [version]);
+      await expect(edit()).rejects.toMatchObject({ code: "55P03" });
+      await expect(editor.query(`DELETE FROM legal_texts WHERE version_id = $1`, [version])).rejects.toMatchObject({ code: "55P03" });
+      await db.query("ROLLBACK TO SAVEPOINT unreleased");
+
+      await editor.query("BEGIN");
+      await edit();
+      expect(await codeOf(() => release(db, [version]))).toBe("55P03");
+    } finally {
+      await editor.query("ROLLBACK");
+      await db.query("ROLLBACK");
+      await db.query("BEGIN");
+      await cleaner.query(`DELETE FROM legal_versions WHERE id = $1`, [version]);
+      await Promise.all([editor.end(), cleaner.end()]);
+    }
+  });
+
+  test("a temporary table with the same name does not switch the locks off", async () => {
+    const version = await draft(db, "terms");
+    await release(db, [version]);
+    const waiting = await draft(db, "terms");
+    await db.query("CREATE TEMP TABLE legal_versions (id uuid, release_id uuid, document text) ON COMMIT DROP");
+    await db.query("CREATE TEMP TABLE legal_releases (LIKE public.legal_releases) ON COMMIT DROP");
+    expect(await refusal(`UPDATE public.legal_texts SET markdown = 'x' WHERE version_id = $1`, [version])).toBe(REFUSED);
+    const second = async () => {
+      const { rows } = await db.query<{ id: string }>(
+        `INSERT INTO public.legal_releases (status, change_type, effective_at, announced_at) VALUES ('announced', 'material', $1, now()) RETURNING id`,
+        [SUMMER],
+      );
+      await db.query(`INSERT INTO pg_temp.legal_releases SELECT * FROM public.legal_releases WHERE id = $1`, [rows[0]!.id]);
+      await db.query(`UPDATE public.legal_versions SET release_id = $1 WHERE id = $2`, [rows[0]!.id, waiting]);
+    };
+    expect(await codeOf(second)).toBe(REFUSED);
+  });
+
+  test("a new release is announced now, not on a date someone fills in", async () => {
+    const announce = (at: string) =>
+      refusal(`INSERT INTO legal_releases (status, change_type, effective_at, announced_at) VALUES ('announced', 'material', $1, $2::timestamptz)`, [WINTER, at]);
+    expect(await announce("2020-01-01T00:00:00Z")).toBe(REFUSED);
+    expect(await announce("2099-01-01T00:00:00Z")).toBe(REFUSED);
+  });
+
   test("a version joins a release only when that release is created", async () => {
     const version = await draft(db, "terms");
     expect(await codeOf(() => release(db, [version], { createdAt: "2026-12-31T12:00:00Z" }))).toBe(REFUSED);

@@ -50,6 +50,9 @@ function problem(node: Nodes, parent: Nodes | null, ids: Set<string>): string | 
     }
     const missing = Object.keys(allowed).find((name) => allowed[name] && !values.get(name)?.trim());
     if (missing) return `<${node.name}> needs a "${missing}"`;
+    // The page would leave these out without a word.
+    if (node.name === "DashList" && (node.children.length !== 1 || node.children[0]!.type !== "list")) return "a DashList holds one list and nothing else";
+    if (node.name === "Meta" && node.children.length > 0) return "<Meta> holds no text of its own";
     if (node.name === "Section") {
       if (parent?.type !== "root") return "a Section can't be inside something else";
       const id = values.get("id")!;

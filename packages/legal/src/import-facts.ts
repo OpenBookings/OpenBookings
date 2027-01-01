@@ -46,10 +46,11 @@ const IMPORTED_FACTS: Record<LegalDocument, readonly { from: string; facts: Lega
         moderationRecordMonths: 12,
         supportBotDays: 90,
         consentYears: 5,
+        // The security log; later also enquiries and the price history.
+        hostRecordYears: 2,
       },
     },
     { from: "2026-12-13", facts: { signRequestDays: 14 } },
-    { from: "2026-12-20", facts: { hostRecordYears: 2 } },
   ],
   terms: [
     { from: "2026-10-24", facts: { cancellationPolicy: "annex-b-2026-10-30-rev2" } },

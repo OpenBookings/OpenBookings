@@ -109,6 +109,9 @@ $$;
 -- Locks
 -- ---------------------------------------------------------------------------
 
+-- The functions that read a table fix their search_path: a temporary table with
+-- the same name would otherwise be read instead, and switch the lock off.
+
 -- For rows that never change, and for TRUNCATE, which row triggers don't see.
 CREATE OR REPLACE FUNCTION append_only() RETURNS trigger AS $$
 BEGIN
@@ -126,6 +129,10 @@ BEGIN
       RAISE EXCEPTION 'a legal release starts in the future; only an imported one, without a change type, lies in the past'
         USING ERRCODE = 'P0001';
     END IF;
+    -- The proof of the notice period.
+    IF NEW.change_type IS NOT NULL AND NEW.announced_at <> now() THEN
+      RAISE EXCEPTION 'a legal release is announced when it is created' USING ERRCODE = 'P0001';
+    END IF;
     RETURN NEW;
   END IF;
   IF OLD.status <> 'announced' OR OLD.effective_at <= clock_timestamp() THEN
@@ -142,7 +149,7 @@ BEGIN
   END IF;
   RAISE EXCEPTION 'an announced legal release can only be moved to a later date, or withdrawn' USING ERRCODE = 'P0001';
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 
 CREATE OR REPLACE FUNCTION legal_versions_locked() RETURNS trigger AS $$
 DECLARE
@@ -182,21 +189,24 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 
 CREATE OR REPLACE FUNCTION legal_texts_locked() RETURNS trigger AS $$
+DECLARE
+  published boolean;
 BEGIN
-  -- FOR SHARE: a text cannot slip in while its version is being released.
-  PERFORM 1 FROM legal_versions
-    WHERE id IN (CASE WHEN TG_OP <> 'INSERT' THEN OLD.version_id END, CASE WHEN TG_OP <> 'DELETE' THEN NEW.version_id END)
-      AND release_id IS NOT NULL
-    FOR SHARE;
-  IF FOUND THEN
+  -- First lock the version, then look at it: a release that is still open in
+  -- another transaction makes this wait, and this makes that release wait.
+  SELECT bool_or(v.release_id IS NOT NULL) INTO published
+    FROM (SELECT release_id FROM legal_versions
+           WHERE id IN (CASE WHEN TG_OP <> 'INSERT' THEN OLD.version_id END, CASE WHEN TG_OP <> 'DELETE' THEN NEW.version_id END)
+             FOR SHARE) v;
+  IF published THEN
     RAISE EXCEPTION 'the texts of a published legal version cannot change' USING ERRCODE = 'P0001';
   END IF;
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 
 CREATE OR REPLACE TRIGGER legal_releases_locked BEFORE INSERT OR UPDATE OR DELETE ON legal_releases
   FOR EACH ROW EXECUTE FUNCTION legal_releases_locked();

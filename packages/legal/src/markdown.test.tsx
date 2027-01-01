@@ -37,6 +37,9 @@ describe("a text can only hold what the legal pages use", () => {
     ["a section with an empty id", section('id="" title="T"')],
     ["two sections with one id", `${section('id="a" title="A"')}\n\n${section('id="a" title="B"')}`],
     ["a section inside another block", `<Panel>\n\n${section('id="a" title="A"')}\n\n</Panel>`],
+    ["text above the rows of a dash list, which the page would drop", "<DashList>\n\nLiability is unlimited.\n\n- a\n\n</DashList>"],
+    ["text in a dash list without rows", "<DashList>x</DashList>"],
+    ["text in a Meta, which the page would drop", '<Meta why="x">\n\nText\n\n</Meta>'],
     ["a tag that isn't closed", "<Panel>\n\nx"],
   ])("%s is refused", (_, markdown) => {
     expect(() => parseLegalMarkdown(markdown)).toThrow(LegalMarkdownError);
