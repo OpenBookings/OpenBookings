@@ -193,12 +193,24 @@ describeWithDb("notices", () => {
     const [first] = await ids();
     // A copy of the schema has no rights on the schema itself.
     await db.query("GRANT USAGE ON SCHEMA public TO ob_system");
+    // As migration 0049 makes it; CI creates the role bare.
+    await db.query("ALTER ROLE ob_system BYPASSRLS");
     await db.query("SET LOCAL ROLE ob_system");
     expect(await sendNotices(db, async ({ id }) => `m-${id}`)).toEqual({ sent: 2, failed: 0, waiting: 0 });
     await recordDelivery(db, { noticeId: first, messageId: `m-${first}`, outcome: "delivered" });
     expect(await clearNoticeAddresses(db)).toBe(0);
     await db.query("RESET ROLE");
     expect(await status()).toEqual(["delivered 1", "sent 1"]);
+  });
+
+  test("what was never tried loses its address when it is skipped; what was tried keeps it, for the withdrawal", async () => {
+    await queue(2);
+    const [tried] = await ids();
+    await db.query(`UPDATE legal_notices SET attempted_at = now() WHERE id = $1`, [tried]);
+    await event("postponed");
+    expect(await sendNotices(db, async () => null)).toEqual({ sent: 0, failed: 0, waiting: 0 });
+    const { rows } = await db.query(`SELECT id, status, email IS NULL AS no_email, user_id IS NULL AS no_user FROM legal_notices ORDER BY id`);
+    expect(rows.map((r) => [r.id === tried, r.status, r.no_email, r.no_user])).toEqual([[true, "skipped", false, false], [false, "skipped", true, true]]);
   });
 
   test("an address is gone 90 days after the email; that it was sent stays", async () => {

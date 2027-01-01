@@ -20,7 +20,11 @@ test("every word of every text we have is in it, in order", async () => {
     const { markdown } = convertMdx(readFileSync(new URL(`../../../apps/${file}/en.mdx`, import.meta.url), "utf8"));
     const text = letters(words(await legalPdf({ ...input, markdown }, { compress: false })));
     for (const { title, blocks } of legalSections(parseLegalMarkdown(markdown))) {
-      for (const block of [title, ...blocks].flatMap((b) => b.split(" | "))) if (!text.includes(letters(block))) throw new Error(`${file}: not in the PDF: ${block.slice(0, 200)}`);
+      for (const block of [title, ...blocks].flatMap((b) => b.split(" | "))) {
+        // Outside a table the link itself has the address, not the words.
+        const words = block.replace(/ \((?:https?:|mailto:|\/|#)[^\s)]*\)/g, "");
+        if (![block, words].some((w) => text.includes(letters(w)))) throw new Error(`${file}: not in the PDF: ${block.slice(0, 200)}`);
+      }
     }
   }
 }, 30_000);

@@ -86,7 +86,12 @@ export async function sendNotices(
     const { rows } = await db.query(TAKE, [id]);
     const notice = rows[0] as { eventId: string; email: string; documents: LegalDocument[] } | undefined;
     if (!notice) {
-      await db.query("UPDATE legal_notices SET status = 'skipped' WHERE id = $1 AND status = 'queued'", [id]);
+      // Never tried: nobody was told, so the address has no use. The others lose it after 90 days.
+      await db.query(
+        `UPDATE legal_notices SET status = 'skipped', email = CASE WHEN attempted_at IS NOT NULL THEN email END, user_id = CASE WHEN attempted_at IS NOT NULL THEN user_id END
+          WHERE id = $1 AND status = 'queued'`,
+        [id],
+      );
       continue;
     }
     const { eventId, email, documents } = notice;
