@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { HOST_AGREEMENT_PATH } from "@openbookings/authz/host-agreement";
-import { LegalTOC } from "@/components/legal/LegalTOC";
+import { LegalTOC } from "@openbookings/legal/ui";
 import type { HostAgreementVersion } from "@/lib/legal/host-agreement";
 
 function formatDate(iso: string): string {

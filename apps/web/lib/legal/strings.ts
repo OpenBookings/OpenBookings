@@ -28,8 +28,6 @@ export type LegalStrings = {
   lastUpdated: string;
   effective: string;
   version: string;
-  why: string;
-  legalBasis: string;
   draft: {
     title: string;
     before: string;
@@ -60,8 +58,6 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     lastUpdated: "Last updated:",
     effective: "Effective:",
     version: "Version",
-    why: "Why:",
-    legalBasis: "Legal basis:",
     draft: {
       title: "Unreviewed translation",
       before:
@@ -92,8 +88,6 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     lastUpdated: "Laatst bijgewerkt:",
     effective: "Van kracht:",
     version: "Versie",
-    why: "Waarom:",
-    legalBasis: "Rechtsgrondslag:",
     draft: {
       title: "Niet-gecontroleerde vertaling",
       before:
@@ -124,8 +118,6 @@ export const LEGAL_STRINGS: Record<LegalLocale, LegalStrings> = {
     lastUpdated: "Dernière mise à jour :",
     effective: "En vigueur :",
     version: "Version",
-    why: "Pourquoi :",
-    legalBasis: "Base légale :",
     draft: {
       title: "Traduction non relue",
       before:

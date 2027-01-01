@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { LanguageSwitcher } from "@/components/legal/LanguageSwitcher";
-import { LegalTOC } from "@/components/legal/LegalTOC";
+import { LegalTOC } from "@openbookings/legal/ui";
 import {
   LEGAL_LOCALE_TAGS,
   type LegalDocument as LegalDocumentMeta,

@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
+import type { LegalLocale } from "../types";
 
 /**
  * Presentational building blocks for legal documents.
  *
- * These are exposed to MDX globally (see `mdx-components.tsx`), so a document
- * author — or a translator — never writes an import. The styling is carried
- * over verbatim from the original hand-written privacy page so that extracting
- * the prose into MDX is a pure refactor, not a redesign.
+ * Shared by apps/web and apps/business, so the Host Agreement looks exactly
+ * like the guest Privacy Policy and Terms. A document names them as tags and
+ * never writes an import (see `mdx-components.tsx`).
  */
 
 /**
@@ -24,14 +24,17 @@ export function Section({
   children,
 }: {
   id: string;
-  number: string | number;
+  /** Omitted for the Host Agreement's annexes, whose title carries the letter. */
+  number?: string | number;
   title: string;
   children: ReactNode;
 }) {
   return (
     <section id={id} className="scroll-mt-28">
       <div className="mb-5 flex items-baseline gap-3">
-        <span className="shrink-0 text-sm font-semibold text-white/40">{number}.</span>
+        {number !== undefined && (
+          <span className="shrink-0 text-sm font-semibold text-white/40">{number}.</span>
+        )}
         <h2 className="text-2xl font-semibold tracking-tight text-white">{title}</h2>
       </div>
       {children}
@@ -63,28 +66,29 @@ export function CardGroup({ children }: { children: ReactNode }) {
   return <div className="space-y-6">{children}</div>;
 }
 
-export type MetaLabels = { why: string; legalBasis: string };
-
-const DEFAULT_META_LABELS: MetaLabels = { why: "Why:", legalBasis: "Legal basis:" };
+const META_LABELS: Record<LegalLocale, { why: string; legalBasis: string }> = {
+  en: { why: "Why:", legalBasis: "Legal basis:" },
+  nl: { why: "Waarom:", legalBasis: "Rechtsgrondslag:" },
+  fr: { why: "Pourquoi :", legalBasis: "Base légale :" },
+};
 
 /**
  * The "Why / Legal basis" footnote inside a `DataCard`.
  *
  * `why` and `basis` come from the document, but the two labels are part of the
  * chrome, and a document written in Dutch must not be annotated in English.
- * They are a prop rather than a lookup so this file stays presentational: the
- * page substitutes a localised `Meta` through the MDX `components` prop (see
- * `LegalPage`), and the English default keeps the component usable on its own.
+ * The page passes the language by mapping `Meta` itself (see `LegalBody`).
  */
 export function Meta({
   why,
   basis,
-  labels = DEFAULT_META_LABELS,
+  locale = "en",
 }: {
   why?: string;
   basis?: string;
-  labels?: MetaLabels;
+  locale?: LegalLocale;
 }) {
+  const labels = META_LABELS[locale];
   return (
     <div className="mt-3 space-y-1 text-sm text-white/60">
       {why && (
@@ -165,15 +169,20 @@ export function Panel({ children }: { children: ReactNode }) {
 }
 
 /** A dash-prefixed list, matching the original's tighter list variant. */
-export function DashList({ items }: { items: string[] }) {
+export function DashList({ items, children }: { items?: string[]; children?: ReactNode }) {
   return (
     <ul className="space-y-2">
-      {items.map((item) => (
-        <li key={item} className="flex items-start gap-3 text-sm text-white/60">
-          <span className="mt-0.5 text-white/25">–</span>
-          <span>{item}</span>
-        </li>
-      ))}
+      {items ? items.map((item) => <DashItem key={item}>{item}</DashItem>) : children}
     </ul>
+  );
+}
+
+/** A row of a `DashList`. Not a tag: `LegalBody` makes it from the list's rows. */
+export function DashItem({ children }: { children?: ReactNode }) {
+  return (
+    <li className="flex items-start gap-3 text-sm text-white/60">
+      <span className="mt-0.5 text-white/25">–</span>
+      <span>{children}</span>
+    </li>
   );
 }

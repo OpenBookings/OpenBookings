@@ -25,6 +25,7 @@
     "@openbookings/db": "workspace:*",
     "@openbookings/demo": "workspace:*",
     "@openbookings/images": "workspace:*",
+    "@openbookings/legal": "workspace:*",
     "@openbookings/mailing": "workspace:*",
     "@openbookings/maps": "workspace:*",
     "@openbookings/messaging": "workspace:*",

@@ -3,8 +3,7 @@ import type { Metadata } from "next";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
 import { LegalDocument } from "@/components/legal/LegalDocument";
-import { Meta } from "@/components/legal/elements";
-import { LEGAL_STRINGS } from "@/lib/legal/strings";
+import { Meta } from "@openbookings/legal/ui";
 import {
   getCurrentVersion,
   getDocument,
@@ -97,12 +96,8 @@ export async function generateLegalMetadata(params: Params): Promise<Metadata> {
  * boundary or a request-scoped store.
  */
 function localisedMdxComponents(locale: LegalLocale): MDXComponents {
-  const { why, legalBasis } = LEGAL_STRINGS[locale];
-
   return {
-    Meta: (props: ComponentProps<typeof Meta>) => (
-      <Meta {...props} labels={{ why, legalBasis }} />
-    ),
+    Meta: (props: ComponentProps<typeof Meta>) => <Meta {...props} locale={locale} />,
   };
 }
 
