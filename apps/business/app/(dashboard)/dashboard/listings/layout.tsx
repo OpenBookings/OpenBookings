@@ -18,7 +18,7 @@ export default async function ListingsLayout({ children }: { children: React.Rea
   return (
     <BreadcrumbLabelsProvider>
       <SiteHeader
-        title="Listings"
+        title="About"
         actions={
           // Renders nothing while support is switched off.
           <GetHelpButton
