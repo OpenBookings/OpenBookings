@@ -87,6 +87,7 @@ describe("who can reach what", () => {
 const ELSEWHERE = new Set([
   "TESTING", "EMAIL_TRANSPORT", "STRIPE_CONNECT_ACCOUNT_ID", "TASKS_INLINE", "TASKS_AUTH_DISABLED", "ADMIN_SUPER_MODE",
   "SENTRY_AUTH_TOKEN", "AUTH_COOKIE_PREFIX", "SITEMINDER_RUN_MODE", "CRON_SECRET", "DATABASE_URL_DIRECT",
+  "ADMIN_WEB_URL", "ADMIN_BUSINESS_URL", "ADMIN_SUPPORT_URL",
 ]);
 const names = (file: string) =>
   [...readFileSync(join(import.meta.dir, file), "utf8").matchAll(/^(?:# ?)?([A-Z][A-Z0-9_]+)=/gm)].map((match) => match[1]!);
@@ -108,6 +109,13 @@ describe("the settings examples", () => {
       expect(missing).toEqual([]);
     });
   }
+  test("none offers a setting that compose.yml decides: it would do nothing there", () => {
+    const { services } = config(ALL);
+    for (const app of ["web", "business", "support-bot", "admin", "siteminder", "invoice-job"]) {
+      const offered = names(`env/${app}.env.example`).filter((name) => name in (services[app]!.environment ?? {}));
+      expect([app, offered]).toEqual([app, []]);
+    }
+  });
   test("one per settings file in compose.yml", () => {
     const used = [...readFileSync(join(import.meta.dir, "compose.yml"), "utf8").matchAll(/\/([a-z-]+\.env)"/g)];
     expect(readdirSync(join(import.meta.dir, "env")).filter((f) => f.endsWith(".example")).sort()).toEqual(

@@ -1,5 +1,5 @@
 /** What the admin console's editor needs in the browser: no database and no Node. */
-export { draftProblems, fillFacts, MATERIAL_NOTICE_DAYS, URGENT_GROUNDS } from "./admin/text";
+export { draftProblems, fillFacts, MATERIAL_NOTICE_DAYS, tidyDraft, URGENT_GROUNDS } from "./admin/text";
 export { compareTexts } from "./compare";
 export { documentFacts, factUnit, LEGAL_FACTS, type FactKey } from "./facts";
 export { LegalMarkdownError } from "./markdown";

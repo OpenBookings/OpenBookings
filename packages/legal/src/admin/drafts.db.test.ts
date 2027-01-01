@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Client } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
 import { beginLegalTest, draftVersion, emptyLegalTables, legalTestDb, midnight, publish } from "../testing";
+import { tidyDraft } from "./text";
 import { deleteDraft, listDrafts, loadDraft, saveDraft, startDraft, type Draft } from "./drafts";
 
 const body = (text: string) => `<Section id="a" title="A">\n\n${text}\n\n</Section>`;
@@ -58,6 +59,13 @@ describeWithDb("drafts", () => {
     expect(saved.texts[0]!.markdown).toBe(body("{{facts.reviewWindowDays}} days"));
     await saveDraft(db, { ...saved, texts: saved.texts.map((t) => ({ ...t, inShort: ["One ", "", " Two"] })) });
     expect((await loadDraft(db, draft.id))!.texts[0]!.inShort).toEqual(["One", "Two"]);
+  });
+
+  test("the editor shows what was saved: tidyDraft gives exactly what comes back", async () => {
+    const draft = await start();
+    const typed: Draft = { ...draft, summary: "  ", texts: draft.texts.map((t) => ({ ...t, title: ` ${t.title} `, markdown: t.markdown.replaceAll("\n", "\r\n"), inShort: ["One ", "", " Two"] })) };
+    expect(await saveDraft(db, typed)).toEqual([]);
+    expect(await loadDraft(db, draft.id)).toEqual({ ...tidyDraft(typed), revision: draft.revision + 1 });
   });
 
   test("what is refused leaves the draft as it was", async () => {

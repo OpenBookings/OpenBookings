@@ -12,6 +12,13 @@ export const URGENT_GROUNDS = { legal_duty: "A legal duty that leaves no time", 
 /** Days between announcing a material change and the day it takes effect, both as Amsterdam dates. Gives 30 full days. */
 export const MATERIAL_NOTICE_DAYS = 31;
 
+/** A draft as it is stored: no spaces around the title and summary, no empty "in short" lines. */
+export const tidyDraft = (draft: Draft): Draft => ({
+  ...draft,
+  summary: draft.summary?.trim() || null,
+  texts: draft.texts.map((t) => ({ ...t, title: t.title.trim(), markdown: t.markdown.replace(/\r\n?/g, "\n"), inShort: t.inShort.map((line) => line.trim()).filter(Boolean) })),
+});
+
 const PLACEHOLDER = /\{\{([^{}\n]*)\}\}/g;
 
 /** "Commission percent" as "[COMMISSION PERCENT]", which the checks see as not filled in. */

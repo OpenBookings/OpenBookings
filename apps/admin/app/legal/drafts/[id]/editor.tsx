@@ -14,6 +14,7 @@ import {
   LegalBody,
   LegalChanges,
   LegalMarkdownError,
+  tidyDraft,
   type FactKey,
   type LegalFacts,
   type LegalLocale,
@@ -83,7 +84,7 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
       const why = answer.ok ? answer.value : [answer.message];
       setRefused(why.length > 0 ? { title: "Not saved", problems: why } : null);
       if (why.length > 0) return;
-      const next = { ...draft, revision: draft.revision + 1 };
+      const next = { ...tidyDraft(draft), revision: draft.revision + 1 };
       setStored(next);
       // What was typed while it saved stays, and stays unsaved.
       setDraft((d) => (d === draft ? next : { ...d, revision: next.revision }));
