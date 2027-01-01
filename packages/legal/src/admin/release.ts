@@ -1,16 +1,15 @@
 import type { Queryable } from "@openbookings/db";
-import { documentFacts, factProblems, LEGAL_FACTS, type FactKey } from "../facts";
+import { DEMO_ORG_ID } from "@openbookings/mode";
+import { documentFacts, LEGAL_FACTS, type FactKey } from "../facts";
 import { contentHash } from "../hash";
-import { LegalMarkdownError, parseLegalMarkdown } from "../markdown";
-import { LEGAL_DOCUMENT_LABELS, LEGAL_DOCUMENTS, type ChangeType, type LegalDocument, type LegalFacts, type LegalText } from "../types";
-import { LEGAL_LOCALE_LABELS } from "../ui/strings";
+import { LegalMarkdownError } from "../markdown";
+import { legalTexts } from "../read";
+import { LEGAL_DOCUMENT_LABELS, LEGAL_DOCUMENTS, type ChangeType, type LegalDocument, type LegalFacts } from "../types";
 import type { RunningApp } from "./apps";
 import { loadDraft, MATERIAL_NOTICE_DAYS, type Draft } from "./drafts";
-import { fillFacts, sectionIds, textProblems } from "./text";
+import { draftProblems, fillFacts, plainProblems, URGENT_GROUNDS } from "./text";
 
 export type { RunningApp } from "./apps";
-
-export const URGENT_GROUNDS = { legal_duty: "A legal duty that leaves no time", sudden_danger: "A sudden danger, such as fraud or a data breach" } as const;
 
 export type ReleaseInput = {
   /** With the revision somebody looked at: a draft that changed since is refused. */
@@ -39,31 +38,6 @@ async function daysAhead(db: Queryable, day: string): Promise<{ days: number; fi
   const { rows } = await db.query(`SELECT to_char(now() AT TIME ZONE 'Europe/Amsterdam', 'YYYY-MM-DD') AS today`);
   const today = Date.parse(`${(rows[0] as { today: string }).today}T00:00:00Z`);
   return { days: (date.getTime() - today) / 86_400_000, first: (ahead) => new Date(today + ahead * 86_400_000).toISOString().slice(0, 10) };
-}
-
-function versionProblems(draft: Draft, texts: LegalText[] | LegalMarkdownError): string[] {
-  const name = label(draft.document);
-  const missing = documentFacts(draft.document).filter((key) => draft.facts[key] === undefined);
-  const own = [
-    ...(draft.summary?.trim() ? [] : [`${name}: the summary is empty`]),
-    ...missing.map((key) => `${name}: ${LEGAL_FACTS[key].label} is not filled in`),
-  ];
-  if (texts instanceof LegalMarkdownError) return [...own, `${name}: ${texts.message}`];
-
-  const sections = new Map<string, string>();
-  const perText = texts.flatMap((text) => {
-    const found = textProblems(text.markdown);
-    try {
-      sections.set(text.locale, sectionIds(parseLegalMarkdown(text.markdown)).join());
-    } catch {
-      // textProblems says so already.
-    }
-    const differs = sections.has("en") && sections.has(text.locale) && sections.get("en") !== sections.get(text.locale);
-    return [...found, ...(differs ? ["the sections are not the same as in English"] : []), ...(sections.has(text.locale) ? factProblems(draft.document, text.markdown, draft.facts, text.locale) : [])].map(
-      (problem) => `${name}, ${LEGAL_LOCALE_LABELS[text.locale]}: ${problem}`,
-    );
-  });
-  return [...own, ...perText];
 }
 
 type Published = { document: LegalDocument; version: string; facts: LegalFacts; upcoming: boolean; later: boolean };
@@ -141,6 +115,7 @@ export async function checkRelease(
   if (changeType === "urgent") {
     if (!urgentGround || !Object.hasOwn(URGENT_GROUNDS, urgentGround)) problems.push("an urgent change needs one of the two legal grounds");
     if (!explanation?.trim()) problems.push("an urgent change needs an explanation");
+    problems.push(...plainProblems(explanation ?? "").map((problem) => `explanation: ${problem}`));
   } else if (urgentGround || explanation?.trim()) {
     problems.push("only an urgent change has a legal ground");
   }
@@ -152,15 +127,13 @@ export async function checkRelease(
     if (published.some((v) => v.document === draft.document && v.upcoming)) problems.push(`${name} already has an upcoming version`);
     const current = published.find((v) => v.document === draft.document && !v.upcoming);
     if (changeType === "editorial" && !(current && sameFacts(current.facts, draft.facts))) problems.push(`${name}: an editorial change can't change a fact`);
-    let texts: LegalText[] | LegalMarkdownError;
+    problems.push(...draftProblems(draft, current ? { facts: current.facts, texts: Object.fromEntries((await legalTexts(db, draft.document, current.version)).map((t) => [t.locale, t.markdown])) } : null));
     try {
-      texts = draft.texts.map((t) => ({ ...t, markdown: fillFacts(t.markdown, draft.facts, t.locale) }));
-      versions.push({ ...draft, texts });
+      versions.push({ ...draft, texts: draft.texts.map((t) => ({ ...t, markdown: fillFacts(t.markdown, draft.facts, t.locale) })) });
     } catch (error) {
+      // Already one of the problems.
       if (!(error instanceof LegalMarkdownError)) throw error;
-      texts = error;
     }
-    problems.push(...versionProblems(draft, texts));
   }
   problems.push(...conflicts(drafts, published));
 
@@ -179,29 +152,31 @@ export async function checkRelease(
   return { problems, versions };
 }
 
-/** Who a change to these documents is for, one row per address, in $1's documents. */
+/**
+ * Who a change to the documents in $1 is for: a row per document and, for
+ * hosts, per hotel they have it for. $2 is the demo hotel, which every host in
+ * testing mode owns.
+ */
 const RECIPIENTS = `
-  SELECT lower(u.email) AS email, u.id AS user_id, d AS document,
-         (SELECT min(m."organizationId") FROM "member" m WHERE m."userId" = u.id) AS organization_id
+  SELECT lower(u.email) AS email, u.id AS user_id, d AS document, m."organizationId" AS organization_id
     FROM "user" u CROSS JOIN unnest($1::text[]) AS d
+    LEFT JOIN "member" m ON m."userId" = u.id AND m."organizationId" <> $2
+         AND (d <> 'host-agreement' OR string_to_array(replace(m.role, ' ', ''), ',') && ARRAY['owner', 'admin'])
    WHERE u.deleted_at IS NULL
-     AND CASE d
-           WHEN 'host-agreement' THEN EXISTS (
-             SELECT 1 FROM "member" m WHERE m."userId" = u.id AND string_to_array(replace(m.role, ' ', ''), ',') && ARRAY['owner', 'admin'])
-           WHEN 'host-privacy' THEN u.account_type = 'business'
-           ELSE u.account_type = 'private'
-         END`;
+     AND CASE d WHEN 'host-agreement' THEN m."userId" IS NOT NULL
+                WHEN 'host-privacy' THEN u.account_type = 'business'
+                ELSE u.account_type = 'private' END`;
 
 /** How many addresses would get the notice. */
 export async function countRecipients(db: Queryable, documents: LegalDocument[]): Promise<number> {
-  const { rows } = await db.query(`SELECT count(DISTINCT email)::int AS n FROM (${RECIPIENTS}) r`, [documents]);
+  const { rows } = await db.query(`SELECT count(DISTINCT email)::int AS n FROM (${RECIPIENTS}) r`, [documents, DEMO_ORG_ID]);
   return (rows[0] as { n: number }).n;
 }
 
 /** Writes down what happened and queues its emails, in the same transaction. */
 async function record(db: Queryable, releaseId: string, event: "announced" | "postponed" | "withdrawn", by: By, dates: { old: Date | null; new: Date | null }): Promise<void> {
   const { rows } = await db.query(
-    `INSERT INTO legal_events (release_id, event, actor, reason, old_effective_at, new_effective_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    `INSERT INTO legal_events (release_id, event, actor, reason, old_effective_at, new_effective_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp()) RETURNING id`,
     [releaseId, event, by.actor, by.reason, dates.old, dates.new],
   );
   const versions = await db.query(
@@ -212,16 +187,18 @@ async function record(db: Queryable, releaseId: string, event: "announced" | "po
   if (documents.length === 0) return;
   // Who was told before, and who it is for now: someone who joined since was told the date too.
   await db.query(
-    `INSERT INTO legal_notices (event_id, email, user_id, organization_id, documents)
-     SELECT $2, email, min(user_id), min(organization_id), array_agg(DISTINCT document ORDER BY document)
+    `INSERT INTO legal_notices (event_id, email, user_id, organization_ids, documents)
+     SELECT $3, email, min(user_id), COALESCE(array_agg(DISTINCT organization_id) FILTER (WHERE organization_id IS NOT NULL), '{}'),
+            array_agg(DISTINCT document ORDER BY document)
        FROM (${RECIPIENTS}
              UNION ALL
-             SELECT n.email, n.user_id, unnest(n.documents), n.organization_id
+             SELECT n.email, n.user_id, d, o
                FROM legal_notices n JOIN legal_events e ON e.id = n.event_id
-              WHERE e.release_id = $3 AND n.email IS NOT NULL
+              CROSS JOIN unnest(n.documents) AS d LEFT JOIN unnest(n.organization_ids) AS o ON true
+              WHERE e.release_id = $4 AND n.email IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id = n.user_id AND u.deleted_at IS NOT NULL)) r
       GROUP BY email`,
-    [documents, (rows[0] as { id: string }).id, releaseId],
+    [documents, DEMO_ORG_ID, (rows[0] as { id: string }).id, releaseId],
   );
 }
 

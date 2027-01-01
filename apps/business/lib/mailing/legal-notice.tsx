@@ -1,9 +1,9 @@
 import { Fragment } from "react";
 import { LEGAL_DOCUMENT_LABELS, type LegalDocument } from "@openbookings/legal";
-import type { Notice, NoticeVersion } from "@openbookings/legal/admin";
+import { NoticeRefusedError, type Notice, type NoticeVersion } from "@openbookings/legal/admin";
 import { legalPdf } from "@openbookings/legal/pdf";
 import { effectiveMoment } from "@openbookings/legal/ui";
-import { composeMail, ConflictError, getEmailClient, Heading, MailLink, Para, sender, type ActionMail } from "@openbookings/mailing";
+import { composeMail, ConflictError, getEmailClient, Heading, MailLink, Para, sender, ValidationError, type ActionMail } from "@openbookings/mailing";
 
 type Urls = { web: string; business: string };
 
@@ -99,6 +99,7 @@ export function legalNoticeMailer(urls: Urls = APP_URLS, getClient: typeof getEm
       return (await email.send({ idempotencyKey: notice.id })).message_id;
     } catch (error) {
       if (error instanceof ConflictError && (error.details as { reason?: string } | undefined)?.reason === "invalid_idempotent_request") return null;
+      if (error instanceof ValidationError) throw new NoticeRefusedError(error.message);
       throw error;
     }
   };

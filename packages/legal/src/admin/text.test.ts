@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { fillFacts, textProblems } from "./text";
+import type { Draft } from "./drafts";
+import { draftProblems, fillFacts, textProblems } from "./text";
 
 const section = (id: string, text: string) => `<Section id="${id}" title="T">\n\n${text}\n\n</Section>`;
 
@@ -30,4 +31,28 @@ test("what is wrong with a text, in one list", () => {
   expect(textProblems("No section at all.")).toEqual(["the text has no sections"]);
   expect(textProblems("Line one\n\n<Oops>x</Oops>")).toEqual(["Line 3: <Oops> is not a tag of the legal texts"]);
   expect(textProblems(section("a", "{1 + 1}"))[0]).toMatch(/^Line 3: /);
+});
+
+test("anything left between brackets, except what our texts mean by it", () => {
+  for (const open of ["[kvk]", "[KVK-nummer]", "[to be confirmed]"]) expect(textProblems(section("a", `By ${open}.`))).toEqual([`${open} is not filled in`]);
+  expect(textProblems(section("a", "By [**KVK**]."))).toEqual(["[KVK] is not filled in"]);
+  expect(textProblems(section("a", "We show [removed] instead. [ Reserved — to be issued later ]"))).toEqual([]);
+});
+
+test("a draft's title, short summary and summary can't hold a placeholder, and the PDF has to have every character", () => {
+  const draft: Draft = {
+    id: "x", document: "terms", version: "2", revision: 1, facts: {}, summary: "To {{facts.reviewWindowDays}} days. [KVK]",
+    texts: [
+      { locale: "en", title: "Terms [TITLE]", markdown: section("a", "From Łódź → here, −3 and €5 – “fine”."), inShort: ["[X] {{y}}"], isAuthoritative: true, translationStatus: "translated" },
+      { locale: "nl", title: "Łódź", markdown: section("a", "Łódź"), inShort: [], isAuthoritative: false, translationStatus: "translated" },
+    ],
+  };
+  expect(draftProblems(draft, null).filter((p) => !/^Terms: .* is not filled in$/.test(p))).toEqual([
+    "Terms, summary: {{facts.reviewWindowDays}} is not filled in",
+    "Terms, summary: [KVK] is not filled in",
+    "Terms, English: [TITLE] is not filled in",
+    "Terms, English: [X] is not filled in",
+    "Terms, English: {{y}} is not filled in",
+    "Terms, English: the PDF in the email can't show Ł, ź, →, −",
+  ]);
 });

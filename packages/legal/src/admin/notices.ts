@@ -5,10 +5,12 @@ import type { ChangeType, LegalDocument } from "../types";
 const KEY_HOURS = 23;
 /** Both privacy texts: email logs, 90 days. */
 export const LEGAL_NOTICE_ADDRESS_DAYS = 90;
-const BATCH = 50;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** This many failures in a row: the mail service is down, the next run tries again. */
 const GIVE_UP = 5;
+
+/** The mail service won't take this email: trying again changes nothing. */
+export class NoticeRefusedError extends Error {}
 
 export type NoticeVersion = { document: LegalDocument; version: string; summary: string | null; title: string; markdown: string };
 
@@ -39,6 +41,23 @@ async function eventVersions(db: Queryable, eventId: string): Promise<EventRow[]
 }
 
 /**
+ * Takes a notice up, and writes down when it was first tried: from then on its
+ * key counts down. Not when it is overtaken: by a newer event of its release,
+ * which says everything itself, or by the deletion of the account. And nobody
+ * hears that something is off when they never heard it was on.
+ */
+const TAKE = `
+  UPDATE legal_notices n SET attempted_at = COALESCE(n.attempted_at, now())
+    FROM legal_events e
+   WHERE n.id = $1 AND n.status = 'queued' AND e.id = n.event_id
+     AND EXISTS (SELECT 1 FROM "user" u WHERE u.id = n.user_id AND u.deleted_at IS NULL)
+     AND NOT EXISTS (SELECT 1 FROM legal_events newer WHERE newer.release_id = e.release_id AND newer.created_at > e.created_at)
+     AND (e.event <> 'withdrawn' OR EXISTS (
+           SELECT 1 FROM legal_notices earlier JOIN legal_events ee ON ee.id = earlier.event_id
+            WHERE ee.release_id = e.release_id AND earlier.id <> n.id AND earlier.email = n.email AND earlier.attempted_at IS NOT NULL))
+  RETURNING n.event_id AS "eventId", n.email, n.documents`;
+
+/**
  * Sends the queued notices. `send` has to use the notice's id as idempotency
  * key: a run that dies between sending and writing that down sends the notice
  * again, and the mail service drops the second one. Two runs at the same time
@@ -57,40 +76,42 @@ export async function sendNotices(
   );
   const events = new Map<string, EventRow[]>();
   let sent = 0;
+  let refused = 0;
   let inARow = 0;
-  let last = "00000000-0000-0000-0000-000000000000";
 
-  run: while (true) {
-    const { rows } = await db.query(
-      `SELECT id, event_id AS "eventId", email, documents FROM legal_notices WHERE status = 'queued' AND id > $1 ORDER BY id LIMIT ${BATCH}`,
-      [last],
-    );
-    if (rows.length === 0) break;
-    for (const { id, eventId, email, documents } of rows as { id: string; eventId: string; email: string; documents: LegalDocument[] }[]) {
-      if (now() - start > ms || inARow >= GIVE_UP) break run;
-      last = id;
-      if (!events.has(eventId)) events.set(eventId, await eventVersions(db, eventId));
-      const versions = events.get(eventId)!;
-      const { event, changeType, explanation, effectiveAt } = versions[0]!;
-      // Written down first: from here on its key counts down.
-      await db.query("UPDATE legal_notices SET attempted_at = COALESCE(attempted_at, now()) WHERE id = $1", [id]);
-      try {
-        const messageId = await send({ id, email, event, changeType, explanation, effectiveAt, versions: versions.filter((v) => documents.includes(v.document)) });
-        // The mail service can be quicker: then the status says more than "sent".
-        await db.query(
-          `UPDATE legal_notices SET status = CASE status WHEN 'queued' THEN 'sent' ELSE status END, sent_at = now(), message_id = COALESCE($2, message_id) WHERE id = $1`,
-          [id, messageId],
-        );
-        sent++;
-        inARow = 0;
-      } catch (error) {
-        inARow++;
-        console.error("[legal-notices] not sent", { notice: id }, error instanceof Error ? error.message : error);
-      }
+  // What failed before goes last, so it can't hold up the others.
+  const { rows: queued } = await db.query("SELECT id FROM legal_notices WHERE status = 'queued' ORDER BY attempted_at NULLS FIRST, id");
+  for (const { id } of queued as { id: string }[]) {
+    if (now() - start > ms || inARow >= GIVE_UP) break;
+    const { rows } = await db.query(TAKE, [id]);
+    const notice = rows[0] as { eventId: string; email: string; documents: LegalDocument[] } | undefined;
+    if (!notice) {
+      await db.query("UPDATE legal_notices SET status = 'skipped' WHERE id = $1 AND status = 'queued'", [id]);
+      continue;
+    }
+    const { eventId, email, documents } = notice;
+    if (!events.has(eventId)) events.set(eventId, await eventVersions(db, eventId));
+    const versions = events.get(eventId)!;
+    const { event, changeType, explanation, effectiveAt } = versions[0]!;
+    try {
+      const messageId = await send({ id, email, event, changeType, explanation, effectiveAt, versions: versions.filter((v) => documents.includes(v.document)) });
+      // The mail service can be quicker: then the status says more than "sent".
+      await db.query(
+        `UPDATE legal_notices SET status = CASE status WHEN 'queued' THEN 'sent' ELSE status END, sent_at = now(), message_id = COALESCE($2, message_id) WHERE id = $1`,
+        [id, messageId],
+      );
+      sent++;
+      inARow = 0;
+    } catch (error) {
+      console.error("[legal-notices] not sent", { notice: id }, error instanceof Error ? error.message : error);
+      if (error instanceof NoticeRefusedError) {
+        await db.query("UPDATE legal_notices SET status = 'failed', failed_at = now() WHERE id = $1", [id]);
+        refused++;
+      } else inARow++;
     }
   }
   const waiting = await db.query("SELECT count(*)::int AS n FROM legal_notices WHERE status = 'queued'");
-  return { sent, failed: expired.rows.length, waiting: (waiting.rows[0] as { n: number }).n };
+  return { sent, failed: expired.rows.length + refused, waiting: (waiting.rows[0] as { n: number }).n };
 }
 
 /** What the mail service says happened to an email. Does nothing for an email that is no notice. */
@@ -108,7 +129,7 @@ export async function recordDelivery(
   );
 }
 
-/** Takes the address and account out of old notices. That someone was told, and when, stays. */
+/** Takes the address and account out of old notices. That someone was told, for which hotels and when, stays. */
 export async function clearNoticeAddresses(db: Queryable): Promise<number> {
   const { rows } = await db.query(
     `UPDATE legal_notices SET email = NULL, user_id = NULL

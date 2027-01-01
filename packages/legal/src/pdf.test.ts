@@ -37,3 +37,9 @@ test("is the same file every time: an email sent again under its key has to be t
   expect(Buffer.from(first).equals(Buffer.from(second))).toBe(true);
   expect(Buffer.from(first).subarray(0, 5).toString()).toBe("%PDF-");
 });
+
+test("a link in a table or alone in a note keeps its address", async () => {
+  const pdf = await legalPdf({ ...input, markdown: "| a |\n| --- |\n| [Form](https://example.com/form) |\n\n<Note>[Read](https://example.com/read)</Note>" }, { compress: false });
+  expect(words(pdf)).toContain("Form (https://example.com/form)");
+  expect(Buffer.from(pdf).toString("latin1")).toContain("https://example.com/read");
+});

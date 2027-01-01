@@ -27,6 +27,14 @@ ALTER TABLE legal_versions ADD COLUMN IF NOT EXISTS revision integer NOT NULL DE
 ALTER TABLE legal_notices ADD COLUMN IF NOT EXISTS documents text[] NOT NULL;
 ALTER TABLE legal_notices ADD COLUMN IF NOT EXISTS attempted_at timestamptz NULL;
 ALTER TABLE legal_notices ALTER COLUMN email DROP NOT NULL;
+-- Every hotel someone was told for: what is left as proof when the address is gone.
+ALTER TABLE legal_notices ADD COLUMN IF NOT EXISTS organization_ids text[] NOT NULL DEFAULT '{}';
+ALTER TABLE legal_notices DROP COLUMN IF EXISTS organization_id;
+-- Skipped: overtaken by a newer event of the same release, or the account is gone.
+ALTER TABLE legal_notices DROP CONSTRAINT IF EXISTS legal_notices_status_check;
+ALTER TABLE legal_notices ADD CONSTRAINT legal_notices_status_check
+  CHECK (status IN ('queued', 'sent', 'delivered', 'failed', 'skipped'));
+CREATE INDEX IF NOT EXISTS legal_notices_message_idx ON legal_notices (message_id) WHERE message_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS legal_notices_queued_idx ON legal_notices (id) WHERE status = 'queued';
 
 CREATE OR REPLACE FUNCTION legal_releases_locked() RETURNS trigger AS $$
@@ -101,8 +109,10 @@ BEGIN
     GRANT SELECT (account_type) ON "user" TO ob_admin_write;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ob_system') THEN
-    GRANT SELECT ON legal_event_versions, legal_notices TO ob_system;
-    GRANT UPDATE ON legal_notices TO ob_system;
+    GRANT SELECT ON legal_event_versions, legal_events, legal_notices TO ob_system;
+    GRANT SELECT (id, deleted_at) ON "user" TO ob_system;
+    REVOKE UPDATE ON legal_notices FROM ob_system;
+    GRANT UPDATE (status, message_id, attempted_at, sent_at, delivered_at, failed_at, email, user_id) ON legal_notices TO ob_system;
   END IF;
 END
 $$;

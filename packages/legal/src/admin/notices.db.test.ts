@@ -2,11 +2,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Client } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
 import { beginLegalTest, emptyLegalTables, legalTestDb, midnight, publish } from "../testing";
-import { clearNoticeAddresses, recordDelivery, sendNotices, type Notice } from "./notices";
+import { clearNoticeAddresses, NoticeRefusedError, recordDelivery, sendNotices, type Notice } from "./notices";
 
 describeWithDb("notices", () => {
   let db: Client;
   let eventId: string;
+  let releaseId: string;
   beforeAll(async () => {
     db = await legalTestDb();
   });
@@ -16,22 +17,26 @@ describeWithDb("notices", () => {
   beforeEach(async () => {
     await beginLegalTest(db);
     await emptyLegalTables(db);
-    const release = await publish(db, await midnight(db, 40), [
+    releaseId = await publish(db, await midnight(db, 40), [
       { document: "terms", version: "t2", summary: "New.", texts: [{ title: "Terms", markdown: "Text" }] },
       { document: "privacy", version: "p2", summary: "Other.", texts: [{ title: "Privacy", markdown: "Text" }] },
     ]);
-    const { rows } = await db.query(
-      `INSERT INTO legal_events (release_id, event, actor, reason, new_effective_at) VALUES ($1, 'announced', 'staff', 'test', $2) RETURNING id`,
-      [release, await midnight(db, 40)],
-    );
-    eventId = rows[0].id;
+    eventId = await event("announced");
   });
   afterEach(async () => {
     await db.query("ROLLBACK");
   });
 
-  const queue = async (n: number) => {
-    await db.query(`INSERT INTO legal_notices (event_id, email, user_id, organization_id, documents) SELECT $1, 'p' || i || '@example.test', 'u' || i, 'o', '{terms}' FROM generate_series(1, $2) i`, [eventId, n]);
+  async function event(name: string): Promise<string> {
+    const { rows } = await db.query(
+      `INSERT INTO legal_events (release_id, event, actor, reason, new_effective_at, created_at) VALUES ($1, $2, 'staff', 'test', $3, clock_timestamp()) RETURNING id`,
+      [releaseId, name, name === "withdrawn" ? null : await midnight(db, 40)],
+    );
+    return rows[0].id;
+  }
+  const queue = async (n: number, about = eventId) => {
+    await db.query(`INSERT INTO "user" (id, name, email, "emailVerified", "updatedAt", account_type) SELECT 't-' || i, 'T', 't0089-' || i || '@example.test', true, now(), 'private' FROM generate_series(1, $1) i ON CONFLICT DO NOTHING`, [n]);
+    await db.query(`INSERT INTO legal_notices (event_id, email, user_id, organization_ids, documents) SELECT $1, 'p' || i || '@example.test', 't-' || i, '{o}', '{terms}' FROM generate_series(1, $2) i`, [about, n]);
   };
   const status = async () => (await db.query(`SELECT status, count(*)::int AS n FROM legal_notices GROUP BY 1 ORDER BY 1`)).rows.map((r) => `${r.status} ${r.n}`);
   const ids = async () => (await db.query(`SELECT id FROM legal_notices ORDER BY id`)).rows.map((r) => r.id as string);
@@ -82,6 +87,63 @@ describeWithDb("notices", () => {
     };
     expect(await sendNotices(db, send)).toEqual({ sent: 0, failed: 0, waiting: 20 });
     expect(tries).toBe(5);
+  });
+
+  test("nobody reads an announcement after the news that replaced it", async () => {
+    await queue(2);
+    const read: string[] = [];
+    let reached = false;
+    const send = async ({ email, event }: Notice) => {
+      if (reached) throw new Error("down");
+      reached = event === "announced";
+      read.push(`${email[1]} ${event}`);
+      return null;
+    };
+    await sendNotices(db, send);
+    const [first] = read[0]!.split(" ");
+    reached = false;
+    const moved = await event("postponed");
+    await queue(2, moved);
+    await sendNotices(db, send);
+    expect(read.slice(1).sort()).toEqual(["1 postponed", "2 postponed"]);
+    expect(await status()).toEqual(["sent 3", "skipped 1"]);
+    expect(first).toBeString();
+  });
+
+  test("a withdrawal doesn't tell people about a change they never heard of", async () => {
+    await queue(2);
+    const [heard] = await ids();
+    await db.query(`UPDATE legal_notices SET attempted_at = now(), status = 'sent' WHERE id = $1`, [heard]);
+    await queue(2, await event("withdrawn"));
+    const read: Notice[] = [];
+    await sendNotices(db, async (n) => (read.push(n), "m"));
+    expect(read.map((n) => n.event)).toEqual(["withdrawn"]);
+    expect(await status()).toEqual(["sent 2", "skipped 2"]);
+  });
+
+  test("an account deleted in the meantime gets nothing", async () => {
+    await queue(2);
+    await db.query(`UPDATE "user" SET deleted_at = now() WHERE id = 't-1'`);
+    const read: string[] = [];
+    await sendNotices(db, async (n) => (read.push(n.email), "m"));
+    expect(read).toEqual(["p2@example.test"]);
+  });
+
+  test("refused addresses fail at once and don't hold up the others", async () => {
+    await queue(20);
+    const bad = new Set((await ids()).slice(0, 12));
+    const send = async ({ id }: Notice) => {
+      if (bad.has(id)) throw new NoticeRefusedError("no such address");
+      return `m-${id}`;
+    };
+    expect(await sendNotices(db, send)).toEqual({ sent: 8, failed: 12, waiting: 0 });
+  });
+
+  test("what failed before waits behind what wasn't tried yet", async () => {
+    await queue(8);
+    await db.query(`UPDATE legal_notices SET attempted_at = now() WHERE id = ANY($1)`, [(await ids()).slice(0, 6)]);
+    const stuck = new Set((await ids()).slice(0, 6));
+    expect(await sendNotices(db, async ({ id }) => (stuck.has(id) ? Promise.reject(new Error("no")) : "m"))).toMatchObject({ sent: 2, waiting: 6 });
   });
 
   test("what didn't go out before its key runs out is failed, not sent twice", async () => {
@@ -145,7 +207,7 @@ describeWithDb("notices", () => {
     await db.query(`UPDATE legal_notices SET status = 'sent', sent_at = now() - interval '91 days' WHERE id = $1`, [old]);
     await db.query(`UPDATE legal_notices SET status = 'sent', sent_at = now() - interval '89 days' WHERE id = $1`, [recent]);
     expect(await clearNoticeAddresses(db)).toBe(1);
-    const { rows } = await db.query(`SELECT id, email, user_id, organization_id FROM legal_notices WHERE email IS NULL`);
-    expect(rows).toEqual([{ id: old, email: null, user_id: null, organization_id: "o" }]);
+    const { rows } = await db.query(`SELECT id, email, user_id, organization_ids FROM legal_notices WHERE email IS NULL`);
+    expect(rows).toEqual([{ id: old, email: null, user_id: null, organization_ids: ["o"] }]);
   });
 });

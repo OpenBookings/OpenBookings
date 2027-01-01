@@ -17,6 +17,11 @@ const FONTS = { regular: "Helvetica", bold: "Helvetica-Bold", italic: "Helvetica
 const INDENT = 14;
 
 const plain = (node: Nodes): string => ("value" in node ? node.value : "children" in node ? node.children.map(plain).join("") : "");
+/** A table cell has no clickable links here. */
+const cellText = (node: Nodes): string => {
+  if (node.type === "link" && /^https?:/.test(node.url) && plain(node) !== node.url) return `${plain(node)} (${node.url})`;
+  return "children" in node ? node.children.map(cellText).join("") : plain(node);
+};
 const attribute = (node: Nodes, name: string) => {
   const found = "attributes" in node ? node.attributes.find((a) => "name" in a && a.name === name) : undefined;
   return found ? String(found.value) : "";
@@ -81,7 +86,7 @@ export function legalPdf(
 
   // Not pdf.table(): it cuts off the end of a text that only just fits its cell.
   function tableRow(row: TableRow, head: boolean): void {
-    const cells = row.children.map((cell) => plain(cell).replace(/\s+/g, " "));
+    const cells = row.children.map((cell) => cellText(cell).replace(/\s+/g, " "));
     const width = pdf.page.width - 2 * left;
     // A term and what it means: the second needs the room.
     const share = cells.length === 2 ? [0.3, 0.7] : cells.map(() => 1 / cells.length);
@@ -119,7 +124,7 @@ export function legalPdf(
         if (attribute(node, "basis")) say(`${META_LABELS.en.legalBasis} ${attribute(node, "basis")}`, "italic", indent);
       } else if (attribute(node, "title") || attribute(node, "label")) say(attribute(node, "title") || attribute(node, "label"), "bold", indent);
     }
-    if ("children" in node && !node.children.some((c) => c.type === "text")) for (const child of node.children) write(child, indent);
+    if ("children" in node && !node.children.some((c) => c.type === "text" || c.type === "link")) for (const child of node.children) write(child, indent);
     // <Note>text</Note>: a tag around words, without a paragraph.
     else if ("children" in node) paragraph(runs(node.children as PhrasingContent[]), indent);
   }

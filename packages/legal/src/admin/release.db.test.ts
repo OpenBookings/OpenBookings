@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Client } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
+import { DEMO_ORG_ID } from "@openbookings/mode";
 import { contentHash } from "../hash";
 import { byVersion, inForce, legalTexts, listVersions, upcoming } from "../read";
 import { beginLegalTest, draftVersion, emptyLegalTables, legalTestDb, midnight, publish } from "../testing";
@@ -145,6 +146,17 @@ describeWithDb("releases", () => {
       expect(await problems([await ready("terms", { summary: " " })])).toEqual(["Terms: the summary is empty"]);
     });
 
+    test("a number that changes in the fact but not in the text", async () => {
+      expect(await problems([await ready("host-agreement", { facts: { ...HOST, commissionPercent: 10 } })])).toEqual([
+        "Host Agreement, English: Commission percent went from 4.5 to 10, but the text didn't change with it. Write {{facts.commissionPercent}} where it belongs.",
+      ]);
+    });
+
+    test("an explanation with something left open", async () => {
+      const urgent = { changeType: "urgent", urgentGround: "legal_duty", explanation: "Because of [LAW]." } as const;
+      expect(await problems([await ready("terms")], urgent)).toEqual(["explanation: [LAW] is not filled in"]);
+    });
+
     test("an editorial change that changes a fact", async () => {
       const draft = await ready("terms", { facts: { ...GUEST, reviewWindowDays: 60 }, texts: english(await ready("terms"), section("24 hours, 72 hours, 60 days")) });
       expect((await problems([draft], { changeType: "editorial", day: await day(1) })).at(0)).toBe("Terms: an editorial change can't change a fact");
@@ -260,6 +272,19 @@ describeWithDb("releases", () => {
       await announced([await ready("host-privacy"), await ready("host-agreement")]);
       const both = ["host-agreement", "host-privacy"];
       expect(await told()).toEqual({ owner: both, manager: both, staff: ["host-privacy"], alone: ["host-privacy"] });
+    });
+
+    test("not for a hotel that is only the demo; and with every hotel someone answers for", async () => {
+      await member("t0089-alone", DEMO_ORG_ID, "owner");
+      await member("t0089-manager", DEMO_ORG_ID, "owner");
+      await member("t0089-manager", "t0089-0-staff", "member");
+      await announced([await ready("host-agreement")]);
+      expect(Object.keys(await told())).toEqual(["manager", "owner"]);
+      const { rows } = await db.query(`SELECT user_id, organization_ids FROM legal_notices WHERE user_id LIKE 't0089-%' ORDER BY user_id`);
+      expect(rows).toEqual([
+        { user_id: "t0089-manager", organization_ids: ["t0089-a"] },
+        { user_id: "t0089-owner", organization_ids: ["t0089-a", "t0089-b"] },
+      ]);
     });
 
     test("nobody for an editorial change, also when it is postponed", async () => {

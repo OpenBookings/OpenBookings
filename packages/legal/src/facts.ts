@@ -1,4 +1,4 @@
-import { knowsPolicyVersion } from "@openbookings/pricing";
+import { knowsPolicyVersion, policyRules } from "@openbookings/pricing";
 import type { LegalDocument, LegalFacts, LegalLocale } from "./types";
 
 /**
@@ -64,20 +64,70 @@ export function factUnit(key: FactKey): { name: string; min: number; max: number
 /** 4.5, or 4,5 in Dutch and French. */
 export const factNumber = (value: number, locale: LegalLocale): string => (locale === "en" ? String(value) : String(value).replace(".", ","));
 
-/**
- * Why these facts and this text don't belong together. Empty when they do.
- * shortcut: a figure the text also uses for another rule ("30 days") can't be told apart, upgrade when a wrong fact gets through.
- */
+const unitOf = (key: string, locale: LegalLocale) => UNITS[key.match(/[A-Z][a-z]+$/)![0] as keyof typeof UNITS][locale];
+
+/** How often a text has each number with this unit: "30" → 2 for "30 days ... thirty (30) days". */
+function numbersIn(text: string, unit: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [, number] of text.matchAll(new RegExp(`(?<!\\d|\\d[.,])(\\d+(?:[.,]\\d+)?)\\)?${unit}`, "gi"))) counts.set(number!, (counts.get(number!) ?? 0) + 1);
+  return counts;
+}
+
+/** Why these facts and this text don't belong together. Empty when they do. */
 export function factProblems(document: LegalDocument, text: string, facts: LegalFacts, locale: LegalLocale = "en"): string[] {
+  const rules = facts.cancellationPolicy && knowsPolicyVersion(facts.cancellationPolicy) ? policyRules(facts.cancellationPolicy).freeCancellationHours : null;
+  const ruled: LegalFacts = rules ? { freeCancellationFlexHours: rules.flex, freeCancellationStandardDays: rules.standard / 24 } : {};
   return Object.entries(facts).flatMap(([name, value]) => {
     const wrong = valueProblem(document, name, value);
     if (wrong) return [wrong];
-    const unit = factUnit(name as FactKey);
+    const key = name as FactKey;
+    const unit = factUnit(key);
     if (!unit) return [];
-    const pattern = UNITS[name.match(/[A-Z][a-z]+$/)![0] as keyof typeof UNITS][locale];
+    if (ruled[key] !== undefined && ruled[key] !== value) return [`${LEGAL_FACTS[key].label}: ${facts.cancellationPolicy} says ${ruled[key]}`];
     const number = factNumber(value as number, locale);
-    const stated = new RegExp(`(?<!\\d|\\d[.,])${number.replace(".", "\\.")}\\)?${pattern}`, "i");
-    return stated.test(text) ? [] : [`${LEGAL_FACTS[name as FactKey].label}: ${number} ${unit.name} is not in the text`];
+    return numbersIn(text, unitOf(key, locale)).has(number) ? [] : [`${LEGAL_FACTS[key].label}: ${number} ${unit.name} is not in the text`];
+  });
+}
+
+/**
+ * Whether the numbers of a new text moved with its facts. "30 days" can be
+ * about several rules, so a fact that is somewhere in the text proves little:
+ * this looks at what changed since the version before. A placeholder in the
+ * text as it was written (`raw`) ties the two together and settles it.
+ */
+export function factChangeProblems(
+  after: { text: string; raw: string; facts: LegalFacts },
+  before: { text: string; facts: LegalFacts },
+  locale: LegalLocale,
+): string[] {
+  type Change = { key: FactKey; from: string; to: string };
+  const byUnit = new Map<string, Change[]>();
+  for (const key of Object.keys(after.facts) as FactKey[]) {
+    const [from, to] = [before.facts[key], after.facts[key]];
+    if (!factUnit(key) || typeof from !== "number" || typeof to !== "number") continue;
+    const unit = unitOf(key, locale);
+    byUnit.set(unit, [...(byUnit.get(unit) ?? []), { key, from: factNumber(from, locale), to: factNumber(to, locale) }]);
+  }
+
+  return [...byUnit].flatMap(([unit, facts]) => {
+    const [old, now] = [numbersIn(before.text, unit), numbersIn(after.text, unit)];
+    const more = (number: string) => (now.get(number) ?? 0) - (old.get(number) ?? 0);
+    const changed = facts.filter((f) => f.from !== f.to);
+    const name = factUnit(facts[0]!.key)!.name;
+    // A number of this kind that appeared without a fact that explains it.
+    const unexplained = [...now.keys()].some((number) => more(number) > 0 && !changed.some((f) => f.to === number));
+    return facts.flatMap(({ key, from, to }) => {
+      const placeholder = `{{facts.${key}}}`;
+      if (after.raw.includes(placeholder)) return [];
+      const { label } = LEGAL_FACTS[key];
+      if (from !== to) {
+        const alike = (side: "from" | "to", value: string) => changed.filter((f) => f[side] === value).length;
+        const moved = more(to) >= alike("to", to) && -more(from) >= alike("from", from);
+        return moved ? [] : [`${label} went from ${from} to ${to}, but the text didn't change with it. Write ${placeholder} where it belongs.`];
+      }
+      const lost = more(to) < 0 && unexplained && now.has(to) && !changed.some((f) => f.from === to);
+      return lost ? [`The text says ${to} ${name} less often, and ${label} is still ${to}. Change it too, or write ${placeholder} where it belongs.`] : [];
+    });
   });
 }
 

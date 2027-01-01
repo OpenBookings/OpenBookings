@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Notice, NoticeVersion } from "@openbookings/legal/admin";
-import { ConflictError } from "@openbookings/mailing";
+import { NoticeRefusedError, type Notice, type NoticeVersion } from "@openbookings/legal/admin";
+import { ConflictError, ValidationError } from "@openbookings/mailing";
 import { legalNoticeMailer, renderLegalNotice } from "./legal-notice";
 
 const urls = { web: "https://web.example.test", business: "https://business.example.test" };
@@ -106,6 +106,11 @@ describe("sending it", () => {
 
   test("a key that was used for another version of this email means it went out already", async () => {
     expect(await legalNoticeMailer(urls, client(async () => Promise.reject(conflict("invalid_idempotent_request"))))(notice())).toBeNull();
+  });
+
+  test("an email Lettermint won't take is not tried again", async () => {
+    const refused = new ValidationError({ status: 422, message: "Invalid address", body: {} } as never);
+    await expect(legalNoticeMailer(urls, client(async () => Promise.reject(refused)))(notice())).rejects.toBeInstanceOf(NoticeRefusedError);
   });
 
   test("any other refusal is tried again later", async () => {

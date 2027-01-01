@@ -1,5 +1,5 @@
 export { getEmailClient } from "./client";
-export { ConflictError } from "lettermint";
+export { ConflictError, ValidationError } from "lettermint";
 export { sender, type SenderRole } from "./senders";
 export { composeMail, type ActionMail, type ComposeInput } from "./compose";
 export { Facts, Heading, MailLink, Para, Rows, Small, Support, type MailRow } from "./layout";
