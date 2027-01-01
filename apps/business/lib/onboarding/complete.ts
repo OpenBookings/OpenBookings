@@ -1,6 +1,5 @@
 import type { PoolClient } from "pg";
 import type { Queryable } from "@openbookings/db";
-import { legalSource } from "@openbookings/legal";
 import { DEMO_ORG_ID } from "@openbookings/mode";
 import { CONNECT_OWNER_METADATA_KEY, type retrieveConnectAccount } from "@openbookings/stripe";
 import { completionBlocker, completionPrecheck, type CompletionBlocker } from "@/lib/onboarding-completion";
@@ -9,7 +8,7 @@ import {
   missingAgreementEvidenceTx,
   provisionOrganizationTx,
 } from "@/lib/provision-organization";
-import { agreementsToAccept } from "./agreements";
+import { agreementsToAccept, lockedAgreements } from "./agreements";
 import { promoteOnboardingToProperty } from "@/app/(onboarding)/onboarding/promotion";
 import { summariseStripeAccount } from "@/app/(onboarding)/onboarding/_lib/status";
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
@@ -146,10 +145,9 @@ export async function completeOnboardingFor(
     const stepData = locked.step_data ?? {};
     // The account Stripe vouched for above must still be the wizard's.
     if ((stepData.stripe_account_id ?? null) !== stripeAccountId) return { ok: false, reason: "payments" };
-    // The lock of an announcement, shared: either this host is there to get
-    // its email, or they have accepted what it announces.
-    if (legalSource("host-agreement") === "db") await client.query(`SELECT pg_advisory_xact_lock_shared(hashtext('legal:host-agreement'))`);
-    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted, await agreementsToAccept(client));
+    // Under the lock: either this host is there to get the email of an
+    // announcement, or they have accepted what it announces.
+    const answers = checkAnswers(stepData, locked.completed_steps, detailsSubmitted, await lockedAgreements(client));
     if (!answers.ok) return answers;
     const { company, legal, accepted } = answers;
 

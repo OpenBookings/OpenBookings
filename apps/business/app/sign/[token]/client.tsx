@@ -43,13 +43,13 @@ export function SignerAccept({
       }
       const result = outcome.value;
       // With another version to accept, the refresh brings it.
-      if (result.ok && !result.done) router.refresh();
-      else if (result.ok) setSignedAt(result.signedAt);
-      else setError(signerErrorMessage(result.reason, { hostName, company }));
+      if (result.ok && result.done) return setSignedAt(result.signedAt);
+      if (result.ok || result.reason === "outdated" || result.done === false) router.refresh();
+      if (!result.ok && result.done !== false) setError(signerErrorMessage(result.reason, { hostName, company }));
     });
   }
 
   return (
-    <SignPanel name={signer.name} role={signer.role} company={company} pending={pending} error={error} onAccept={accept} />
+    <SignPanel key={docId} name={signer.name} role={signer.role} company={company} pending={pending} error={error} onAccept={accept} />
   );
 }

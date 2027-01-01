@@ -127,6 +127,7 @@ describe("the agreement step", () => {
       stepData = { company, "legal-n-boring": { hostAgreement: signed(current.docId) } };
       const shown = text(renderToStaticMarkup(await AgreementPage()));
       expect(shown).toContain("Version 9.9");
+      expect(shown).toContain(`Version ${HOST_AGREEMENT_VERSION} accepted`);
       expect(shown).toContain("Changes on 1 February 2027");
       expect(shown).toContain("Commission changes.");
       expect(shown).toContain("I'm authorised to sign");

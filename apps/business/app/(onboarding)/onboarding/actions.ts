@@ -1,5 +1,6 @@
 "use server";
 
+import { OUTDATED_MESSAGE } from "./_lib/agreement-view";
 import { getServerSession } from "@/lib/auth";
 import { SMALL_HOTEL_ENQUIRY_ACTION, query, queryOne, withTransaction, type Queryable } from "@openbookings/db";
 import { DEMO_ORG_ID } from "@openbookings/mode";
@@ -300,7 +301,7 @@ export async function signHostAgreement(input: { authorised: true; docId: string
     docId: String(input.docId),
   });
   if (outcome.kind === "already-signed") return { ok: true, signedAt: outcome.signedAt, done: outcome.done };
-  if (outcome.kind === "outdated") return { ok: false, error: "There's a newer version. Read it before you accept.", outdated: true };
+  if (outcome.kind === "outdated") return { ok: false, error: OUTDATED_MESSAGE, outdated: true };
   if (outcome.kind === "unavailable") {
     return { ok: false, error: "The Host Agreement is not published yet, so it cannot be accepted." };
   }

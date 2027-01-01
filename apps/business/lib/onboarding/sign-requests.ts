@@ -11,7 +11,7 @@ import {
   type OnboardingStepData,
 } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { writeAgreementRecord } from "./agreement-record";
-import { agreementsToAccept } from "./agreements";
+import { agreementsToAccept, lockedAgreements } from "./agreements";
 
 /**
  * "Someone else signs" (Q3): a host asks the person who may sign for the
@@ -362,13 +362,15 @@ export type AcceptSignRequestResult =
       ok: false;
       /**
        * - expired: unknown, expired or already used link (the page says the same for all three);
-       * - outdated: a newer agreement version is in force and the host must send a new request, or the page shows another version than there is to accept;
+       * - outdated: the page shows another version than there is to accept;
        * - company-changed: the host changed the company's legal name since asking;
-       * - already-accepted: the agreement was accepted some other way meanwhile;
+       * - already-accepted: this version was accepted before, or some other way meanwhile;
        * - unavailable: no published text to accept;
        * - not-authorised: the signer didn't confirm they may sign.
        */
       reason: "expired" | "outdated" | "company-changed" | "already-accepted" | "unavailable" | "not-authorised";
+      /** With already-accepted: false when another version is still to be accepted. */
+      done?: boolean;
     };
 
 /**
@@ -401,7 +403,7 @@ export async function acceptSignRequest(
     }>(
       tx,
       `SELECT r.id, r.requested_by_user_id, r.signer_name, r.signer_role, r.signer_email,
-              r.legal_company_name, r.doc_id, r.expires_at, u.email AS host_email
+              r.legal_company_name, r.expires_at, u.email AS host_email
          FROM host_agreement_sign_requests r
          JOIN "user" u ON u.id = r.requested_by_user_id
         WHERE r.token_hash = $1
@@ -409,8 +411,6 @@ export async function acceptSignRequest(
       [hash],
     );
     if (!request || request.expires_at <= now) return { ok: false as const, reason: "expired" as const };
-    const agreements = await agreementsToAccept(tx);
-    if (request.doc_id !== agreements.current.docId) return { ok: false as const, reason: "outdated" as const };
 
     const [host] = await rowsOf<{ step_data: OnboardingStepData }>(
       tx,
@@ -426,6 +426,7 @@ export async function acceptSignRequest(
       return { ok: false as const, reason: "company-changed" as const };
     }
 
+    const agreements = await lockedAgreements(tx);
     const legal = host.step_data["legal-n-boring"] ?? ({} as LegalNBoringData);
     const decision = decideHostAgreementSignature(legal, agreements, {
       docId: input.docId,
@@ -443,7 +444,7 @@ export async function acceptSignRequest(
     const signed = decision.kind === "sign" && (await writeAgreementRecord(runner(tx), request.requested_by_user_id, decision.record));
     const done = allAccepted(decision.kind === "sign" ? decision.data : legal, agreements);
     if (done) await tx.query(`DELETE FROM host_agreement_sign_requests WHERE id = $1`, [request.id]);
-    if (!signed) return { ok: false as const, reason: "already-accepted" as const };
+    if (!signed) return { ok: false as const, reason: "already-accepted" as const, done };
     return { ok: true as const, record: decision.record, request, done };
   });
 

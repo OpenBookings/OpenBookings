@@ -303,5 +303,14 @@ describeWithDb("releases", () => {
       await withdraw(db, id, BY);
       expect(Object.keys(await told("withdrawn"))).toEqual(["alone", "manager"]);
     });
+
+    test("a new date or a withdrawal also goes to a host who accepted it while signing up, hotel or not", async () => {
+      const id = await announced([await ready("host-agreement", { version: "1.13" })]);
+      const accepted = { "legal-n-boring": { upcomingAgreements: { "host-agreement@1.13": { docId: "host-agreement@1.13" } } } };
+      await db.query(`INSERT INTO host_onboarding (user_id, completed_steps, step_data) VALUES ('t0089-alone', '{}', $1), ('t0089-staff', '{}', '{}')`, [JSON.stringify(accepted)]);
+      await postpone(db, id, await day(40), BY);
+      await withdraw(db, id, BY);
+      for (const event of ["postponed", "withdrawn"]) expect(Object.keys(await told(event))).toEqual(["alone", "manager", "owner"]);
+    });
   });
 });

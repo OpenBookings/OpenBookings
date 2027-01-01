@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { currentHostAgreement } from "@/lib/legal/host-agreement";
 import { formatAcceptedAt, renderAgreementCopy, sendAgreementCopy, type AgreementCopyRecord } from "./host-agreement-copy";
 
 type Sent = Record<string, unknown[]>;
@@ -85,6 +86,15 @@ describe("sendAgreementCopy", () => {
     expect(sent.map((m) => m.to?.[0])).toEqual(["host@example.test", "signer@example.test"]);
     expect(String(sent[0]!.from?.[0])).toMatch(/^OpenBookings Legal <legal@/);
     expect(sent[0]!.attach?.[0]).toMatchObject({ filename: "host-agreement-v1.6.pdf", contentType: "application/pdf" });
+  });
+
+  test("from the repo, the full text goes along as the HTML file made for it", async () => {
+    const sent: Sent[] = [];
+    const version = currentHostAgreement().version;
+    expect(await sendAgreementCopy({ record: { ...record, version }, legalCompanyName: "Acme", to: ["host@example.test"] }, { getClient: fakeClient(sent) })).toBe(true);
+    const file = sent[0]!.attach?.[0] as { filename: string; content: string; contentType: string };
+    expect([file.filename, file.contentType]).toEqual([`host-agreement-v${version}.html`, "text/html"]);
+    expect(Buffer.from(file.content, "base64").toString("utf8")).toContain("Commission");
   });
 
   test("never throws: a failed send or a missing copy is logged and reported", async () => {

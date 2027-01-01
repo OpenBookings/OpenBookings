@@ -157,6 +157,19 @@ describeWithDb("notices", () => {
     expect(read).toEqual(["withdrawn", "withdrawn"]);
   });
 
+  test("who accepted the change while signing up heard of it there", async () => {
+    const withdrawn = await event("withdrawn");
+    await queue(3, withdrawn);
+    await db.query(`INSERT INTO host_onboarding (user_id, completed_steps, step_data) VALUES ('t-1', '{}', '{"legal-n-boring":{"upcomingAgreements":{"terms@t2":{}}}}')`);
+    await db.query(`INSERT INTO organization (id, name, slug, "createdAt") VALUES ('t0090', 'T', 't0090', now())`);
+    await db.query(
+      `INSERT INTO org_consent (organization_id, doc_id, signed_by_user_id, signer_full_name, signer_role_title, signed_at, acceptance_kind) VALUES ('t0090', 'terms@t2', 't-2', 'T', 'T', now(), 'upcoming')`,
+    );
+    const read: Notice[] = [];
+    await sendNotices(db, async (n) => (read.push(n), "m"));
+    expect(read.map((n) => n.email).sort()).toEqual(["p1@example.test", "p2@example.test"]);
+  });
+
   test("an account deleted in the meantime gets nothing", async () => {
     await queue(2);
     await db.query(`UPDATE "user" SET deleted_at = now() WHERE id = 't-1'`);

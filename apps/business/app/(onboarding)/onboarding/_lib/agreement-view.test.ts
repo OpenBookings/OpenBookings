@@ -5,6 +5,7 @@ import {
   localAgreementState,
   sectionShown,
   shownAgreementState,
+  OUTDATED_MESSAGE,
   signerErrorMessage,
 } from "./agreement-view";
 
@@ -37,9 +38,9 @@ describe("what the signer's page says when accepting fails", () => {
     expect(msg("expired")).toBe("This link has expired. Ask Jane de Vries to send a new one.");
   });
 
-  test("the host changed the company or a newer version is in force: ask for a new link", () => {
+  test("the host changed the company: ask for a new link; another version: read it here", () => {
     expect(msg("company-changed")).toContain("Ask Jane de Vries to send a new link.");
-    expect(msg("outdated")).toContain("Ask Jane de Vries to send a new link.");
+    expect(msg("outdated")).toBe(OUTDATED_MESSAGE);
   });
 
   test("already accepted another way: nothing to do", () => {

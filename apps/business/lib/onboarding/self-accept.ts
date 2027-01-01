@@ -3,7 +3,7 @@ import { allAccepted, decideHostAgreementSignature, type LegalSignatureRecord } 
 import { deriveProgress } from "@/app/(onboarding)/onboarding/_lib/progress";
 import { companyData, type LegalNBoringData, type OnboardingStepData } from "@/app/(onboarding)/onboarding/_lib/step-data";
 import { writeAgreementRecord } from "./agreement-record";
-import { agreementsToAccept } from "./agreements";
+import { lockedAgreements } from "./agreements";
 
 export type SelfAcceptOutcome =
   /** `done`: no other version is left to accept. */
@@ -37,7 +37,7 @@ export async function recordSelfAcceptance(
     const legal = stepData["legal-n-boring"] ?? ({} as LegalNBoringData);
     const company = companyData(stepData);
 
-    const agreements = await agreementsToAccept(tx);
+    const agreements = await lockedAgreements(tx);
     const decision = decideHostAgreementSignature(legal, agreements, {
       docId: input.docId,
       signer: {

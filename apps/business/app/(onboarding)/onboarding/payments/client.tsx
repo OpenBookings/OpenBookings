@@ -40,7 +40,7 @@ export function PaymentsStep({
   signerName: string | null;
 }) {
   const router = useRouter();
-  const { data: status } = useSWR<OnboardingStatus>(STATUS_ENDPOINT, fetchStatus, {
+  const { data: status, mutate } = useSWR<OnboardingStatus>(STATUS_ENDPOINT, fetchStatus, {
     fallbackData: initialStatus ?? undefined,
     // Ask again only while the answer can change without the host acting here.
     refreshInterval: (latest) => (!latest || paymentsView(latest).poll ? 5000 : 0),
@@ -71,8 +71,11 @@ export function PaymentsStep({
         if (!result.ok) throw new Error(result.reason);
         router.replace("/dashboard");
       })
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         completing.current = false;
+        // Something may have opened again meanwhile, like an agreement announced just now: then that shows.
+        const latest = await mutate().catch(() => undefined);
+        if (latest && paymentsView(latest).kind !== "finishing") return;
         const reason = err instanceof Error ? err.message : "";
         setError(
           <>
@@ -85,7 +88,7 @@ export function PaymentsStep({
           </>,
         );
       });
-  }, [kind, router, attempt]);
+  }, [kind, router, attempt, mutate]);
 
   async function goToStripe() {
     setError(null);

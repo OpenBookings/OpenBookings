@@ -185,7 +185,7 @@ async function record(db: Queryable, releaseId: string, event: "announced" | "po
   );
   const documents = (versions.rows as { document: LegalDocument }[]).map((v) => v.document);
   if (documents.length === 0) return;
-  // Who was told before, and who it is for now: someone who joined since was told the date too.
+  // Who was told before, or accepted it while signing up, and who it is for now: someone who joined since was told the date too.
   await db.query(
     `INSERT INTO legal_notices (event_id, email, user_id, organization_ids, documents)
      SELECT $3, email, min(user_id), COALESCE(array_agg(DISTINCT organization_id) FILTER (WHERE organization_id IS NOT NULL), '{}'),
@@ -196,7 +196,12 @@ async function record(db: Queryable, releaseId: string, event: "announced" | "po
                FROM legal_notices n JOIN legal_events e ON e.id = n.event_id
               CROSS JOIN unnest(n.documents) AS d LEFT JOIN unnest(n.organization_ids) AS o ON true
               WHERE e.release_id = $4 AND n.email IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id = n.user_id AND u.deleted_at IS NOT NULL)) r
+                AND NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id = n.user_id AND u.deleted_at IS NOT NULL)
+             UNION ALL
+             SELECT lower(u.email), u.id, v.document, NULL
+               FROM legal_versions v JOIN legal_accepted_ahead a ON a.doc_id = v.document || '@' || v.version
+               JOIN "user" u ON u.id = a.user_id AND u.deleted_at IS NULL
+              WHERE v.release_id = $4) r
       GROUP BY email`,
     [documents, DEMO_ORG_ID, (rows[0] as { id: string }).id, releaseId],
   );

@@ -12,8 +12,8 @@ const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", ye
 export type ShownAgreement = {
   docId: string;
   version: string;
-  /** Only for a version that isn't in force yet: from when ("1 February 2027"), and what changes. */
-  upcoming: { from: string; summary: string } | null;
+  /** Only for a version that isn't in force yet: the version accepted just before it, from when ("1 February 2027"), and what changes. */
+  upcoming: { accepted: string; from: string; summary: string } | null;
   inShort: readonly string[];
   document: ReactNode;
 };
@@ -25,7 +25,7 @@ export async function shownAgreement({ current, upcoming }: Agreements, legal: H
   return {
     docId,
     version,
-    upcoming: next && { from: DAY.format(next.effectiveAt), summary: next.summary },
+    upcoming: next && { accepted: current.version, from: DAY.format(next.effectiveAt), summary: next.summary },
     ...(await agreementText(version)),
   };
 }

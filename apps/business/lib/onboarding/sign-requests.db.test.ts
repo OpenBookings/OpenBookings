@@ -250,11 +250,12 @@ describeWithDb("sign requests against Postgres", () => {
     expect(await legalOf(h.id)).toBeNull();
   });
 
-  test("a request for an older agreement version is refused", async () => {
+  test("a page that shows an older version is refused; the link keeps working for the one in force", async () => {
     const h = await host();
     const token = await ask(h);
     await db.query(`UPDATE host_agreement_sign_requests SET doc_id = 'host-agreement@0.9' WHERE requested_by_user_id = $1`, [h.id]);
-    expect(await acceptSignRequest(deps(), { token, authorised: true, docId: HOST_AGREEMENT_DOC_ID, ip: "x" })).toEqual({ ok: false, reason: "outdated" });
+    expect(await acceptSignRequest(deps(), { token, authorised: true, docId: "host-agreement@0.9", ip: "x" })).toEqual({ ok: false, reason: "outdated" });
+    expect(await acceptSignRequest(deps(), { token, authorised: true, docId: HOST_AGREEMENT_DOC_ID, ip: "x" })).toMatchObject({ ok: true });
   });
 
   test("when the host accepted meanwhile, the host's record stands and the request goes", async () => {
@@ -268,6 +269,7 @@ describeWithDb("sign requests against Postgres", () => {
     expect(await acceptSignRequest(deps(), { token, authorised: true, docId: HOST_AGREEMENT_DOC_ID, ip: "x" })).toEqual({
       ok: false,
       reason: "already-accepted",
+      done: true,
     });
     expect((await legalOf(h.id)).hostAgreement).toEqual(own);
     expect(await requestCount(h.id)).toBe(0);

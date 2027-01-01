@@ -3,6 +3,7 @@ import type { Client, PoolClient } from "pg";
 import { describeWithDb } from "@openbookings/db/testing";
 import { beginLegalTest, emptyLegalTables, legalTestDb, midnight, publish } from "@openbookings/legal/testing";
 import { CONNECT_OWNER_METADATA_KEY } from "@openbookings/stripe";
+import { writeAgreementRecord } from "./agreement-record";
 import { agreementsToAccept } from "./agreements";
 import { completeOnboardingFor } from "./complete";
 import { recordSelfAcceptance } from "./self-accept";
@@ -138,6 +139,42 @@ describeWithDb("a Host Agreement announced while a host signs up", () => {
 
   const legal = async (h: { id: string }) => (await db.query(`SELECT step_data->'legal-n-boring' AS l FROM host_onboarding WHERE user_id = $1`, [h.id])).rows[0].l;
 
+  test("accepting and completing keep an announcement, a new date or a withdrawal waiting until they are done", async () => {
+    const locks = async () => (await db.query(`SELECT count(*)::int AS n FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND mode = 'ShareLock'`)).rows[0].n;
+    const h = await host();
+    for (const act of [() => accept(h, CURRENT), () => complete(h)]) {
+      await db.query("SAVEPOINT act");
+      expect(await locks()).toBe(0);
+      const result = await act();
+      expect(result).toMatchObject("kind" in result ? { kind: "signed" } : { ok: true });
+      expect(await locks()).toBe(1);
+      await db.query("ROLLBACK TO SAVEPOINT act");
+      await db.query(
+        `UPDATE host_onboarding SET completed_steps = completed_steps || '{agreement}', step_data = step_data || jsonb_build_object('legal-n-boring', jsonb_build_object('hostAgreement', $2::jsonb)) WHERE user_id = $1`,
+        [h.id, JSON.stringify({ docId: CURRENT, version: "1.12", signedAt: new Date().toISOString(), signerIp: "x", documentUrl: "/legal/host-agreement/v/1.12", signerName: "Jane", signerRole: "Owner", signerEmail: h.email, signedVia: "self", kind: "signup" })],
+      );
+    }
+  });
+
+  test("a second write of the same version is refused, whatever its caller decided on", async () => {
+    const h = await host();
+    await accept(h, CURRENT);
+    const record = (await legal(h)).hostAgreement;
+    const run = async <T,>(text: string, values?: unknown[]) => (await db.query(text, values)).rows as T[];
+    expect(await writeAgreementRecord(run, h.id, { ...record, signerIp: "second" })).toBe(false);
+    expect((await legal(h)).hostAgreement).toEqual(record);
+  });
+
+  test("release day passes before the signer opens the link: it works for the new version", async () => {
+    let token = "";
+    const deps: SignRequestDeps = { db, transaction, acceptsMail: async () => true, mail: { request: async (m) => void (token = m.token), copy: async () => {}, accepted: async () => {} } };
+    await announceNext();
+    const h = await host();
+    await createSignRequest(deps, { userId: h.id, host: { name: "Jane", email: h.email }, signer: { name: "Dirk", role: "Director", email: "dirk@example.test" } });
+    await releaseDay();
+    expect(await acceptSignRequest(deps, { token, authorised: true, docId: NEXT, ip: "x" })).toMatchObject({ ok: true, done: true });
+  });
+
   describe("when someone else signs", () => {
     let sent: string[];
     let token: string;
@@ -159,6 +196,8 @@ describeWithDb("a Host Agreement announced while a host signs up", () => {
       const h = await host();
       await createSignRequest(deps(), { userId: h.id, host: { name: "Jane", email: h.email }, signer: { name: "Dirk", role: "Director", email: "dirk@example.test" } });
       expect(await sign(CURRENT)).toMatchObject({ ok: true, done: false });
+      // A second click, or an answer that got lost.
+      expect(await sign(CURRENT)).toEqual({ ok: false, reason: "already-accepted", done: false });
       expect((await loadSignRequestByToken(deps(), token))!.legal).toMatchObject({ hostAgreement: { docId: CURRENT } });
       expect(await sign(NEXT)).toMatchObject({ ok: true, done: true });
       expect(await loadSignRequestByToken(deps(), token)).toBeNull();

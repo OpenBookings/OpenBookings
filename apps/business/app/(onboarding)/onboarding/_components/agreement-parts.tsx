@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
 import type { ShownAgreement } from "../_lib/agreement-text";
+import { UpcomingChanges } from "./upcoming-changes";
 import { SectionLabel } from "@/components/dashboard/page-header";
 
 /** The agreement screen's two columns: the text, and beside it In short and the signing panel. */
@@ -15,14 +16,7 @@ export function AgreementColumns({ document, side }: { document: ReactNode; side
 
 /** Beside the text: "In short", cut to four lines, or for an announced version what changes and from when. */
 export function AgreementSummary({ agreement: { upcoming, inShort } }: { agreement: Pick<ShownAgreement, "upcoming" | "inShort"> }) {
-  if (upcoming) {
-    return (
-      <div role="status" className="grid gap-3.5 rounded-xl border bg-card px-5 py-5">
-        <SectionLabel>Changes on {upcoming.from}</SectionLabel>
-        <p className="whitespace-pre-line text-sm">{upcoming.summary}</p>
-      </div>
-    );
-  }
+  if (upcoming) return <UpcomingChanges {...upcoming} />;
   if (inShort.length === 0) return null;
   return (
     <div className="grid gap-3.5 rounded-xl border bg-card px-5 py-5">

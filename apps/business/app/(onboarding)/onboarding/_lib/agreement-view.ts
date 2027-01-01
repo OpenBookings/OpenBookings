@@ -51,13 +51,16 @@ export type SignerFailure =
   | "unavailable"
   | "not-authorised";
 
+/** The page was open while a version was announced, withdrawn or took effect; it shows the right one again. */
+export const OUTDATED_MESSAGE = "The Host Agreement changed while this page was open. Read it again before you accept.";
+
 /** What the signer reads when acceptAsSigner refuses. Never says more than the link already showed. */
 export function signerErrorMessage(reason: SignerFailure, who: { hostName: string; company: string }): string {
   switch (reason) {
     case "expired":
       return `This link has expired. Ask ${who.hostName} to send a new one.`;
     case "outdated":
-      return `There is a newer version of the Host Agreement. Ask ${who.hostName} to send a new link.`;
+      return OUTDATED_MESSAGE;
     case "company-changed":
       return `The company's details changed since this link was sent. Ask ${who.hostName} to send a new link.`;
     case "already-accepted":

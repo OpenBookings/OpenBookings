@@ -64,7 +64,6 @@ export default async function SignPage({ params }: Props) {
           <>
             <AgreementSummary agreement={agreement} />
             <SignerAccept
-              key={agreement.docId}
               token={token}
               docId={agreement.docId}
               version={agreement.version}

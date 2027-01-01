@@ -25,3 +25,9 @@ export async function agreementsToAccept(db: Queryable): Promise<Agreements> {
   const next = versions.find((v) => v.status === "upcoming" && v.changeType !== "editorial");
   return { current: versionOf(current), upcoming: next ? { ...versionOf(next), effectiveAt: next.effectiveAt, summary: next.summary ?? "" } : null };
 }
+
+/** The same inside a transaction that records an acceptance: an announcement, a new date or a withdrawal waits until it is done, and then finds this host. */
+export async function lockedAgreements(tx: Queryable): Promise<Agreements> {
+  if (legalSource("host-agreement") === "db") await tx.query("SELECT pg_advisory_xact_lock_shared(hashtext('legal:host-agreement'))");
+  return agreementsToAccept(tx);
+}
