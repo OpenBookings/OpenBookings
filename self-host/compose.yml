@@ -80,6 +80,8 @@ services:
       - { path: "${ENV_DIR:-./env}/admin.env", required: false }
     environment:
       PORT: "8080"
+      INVOICE_JOB_URL: ${INVOICE_JOB_URL:-http://invoice-job:8080}
+      INVOICE_JOB_SECRET: ${INVOICE_JOB_SECRET:-}
     healthcheck:
       <<: *health
       test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
@@ -113,15 +115,25 @@ services:
       BUSINESS_URL: ${JOBS_BUSINESS_URL:-http://business:8081}
       SUPPORT_URL: ${JOBS_SUPPORT_URL:-http://support-bot:8080}
 
-  # One step at a time: docker compose run --rm invoice-job --step=draft
+  # Waits for runs from admin. By hand: docker compose run --rm invoice-job --step=draft
   invoice-job:
-    profiles: [invoices]
-    # update.sh skips it, so every run fetches the released version.
+    <<: *defaults
+    profiles: [admin]
+    command: ["serve"]
+    # Without admin, update.sh skips it: every run by hand fetches the released version.
     pull_policy: always
+    # A run that is going when the container is replaced may finish first.
+    stop_grace_period: 5m
     image: ${IMAGES:-rg.nl-ams.scw.cloud/namespace-distracted-saha}/openbookings-invoice-job:${VERSION:-live}
     env_file:
       - { path: "${ENV_DIR:-./env}/invoice-job.env", required: false }
+    environment:
+      PORT: "8080"
+      INVOICE_JOB_SECRET: ${INVOICE_JOB_SECRET:-}
     volumes: ["./out:/app/out"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
 
   # One tunnel for every address.
   cloudflared:

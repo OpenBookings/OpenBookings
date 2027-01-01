@@ -2,6 +2,7 @@
  * The monthly commission-invoice job: one step per run.
  *
  *   bun run src/main.ts --step=draft|issue|store|deliver|report|backfill [options]
+ *   bun run src/main.ts serve   (waits, and runs steps for the admin console: ./serve.ts)
  *
  * See README.md for the options, the environment and the monthly runbook.
  * Every step is recorded as an `invoice_runs` row with its report. Exit code
@@ -271,7 +272,10 @@ export async function main(argv: string[], env: Env, now = new Date()): Promise<
   }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === "serve") {
+  const { serve } = await import("./serve");
+  serve([process.execPath, "run", import.meta.path]);
+} else if (import.meta.main) {
   const code = await main(process.argv.slice(2), process.env);
   await Sentry.flush(5_000);
   if (process.env.DATABASE_URL) {

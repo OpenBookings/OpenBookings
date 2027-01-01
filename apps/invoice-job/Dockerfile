@@ -1,5 +1,5 @@
-# invoice-job is a Bun CLI run by hand, not a server:
-# one step per run, then it exits. Bun runs the TypeScript directly, with no
+# invoice-job is a Bun CLI: one step per run, then it exits. With `serve` it
+# stays up and runs steps for the admin console. Bun runs the TypeScript directly, with no
 # bundle, so pdfkit's data files and the Inter fonts under
 # packages/billing/assets resolve from the pruned source as they do locally.
 # The "builder" stage is a typecheck gate (`bun run build` -> `tsc --noEmit`)
@@ -66,8 +66,7 @@ COPY --from=prod-deps --chown=job:nodejs /app/ .
 RUN mkdir -p /app/out && chown job:nodejs /app/out
 
 USER job
-# No port: nothing listens. An ENTRYPOINT, not a CMD: a Serverless Job's
-# `args` replace the image's CMD (and `startup_command` its ENTRYPOINT),
-# so the job definition passes just `--step=draft`. No default step: an
-# image started without arguments prints the usage and exits 1.
+# An ENTRYPOINT, not a CMD, so a run passes just `--step=draft`, or `serve`
+# (which listens on 8080). No default: an image started without arguments
+# prints the usage and exits 1.
 ENTRYPOINT ["bun", "run", "apps/invoice-job/src/main.ts"]

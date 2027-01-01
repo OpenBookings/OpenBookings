@@ -2,7 +2,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatCents } from "@openbookings/pricing/money";
 import { readPool } from "@/lib/db";
 import { previousMonth, RUN_STARTED_ACTION } from "@/lib/invoice-job-args";
-import { getJobRun, scalewayJobConfig, type JobRunState } from "@/lib/scaleway-jobs";
+import { getJobRun, runnerConfig, type JobRunState } from "@/lib/invoice-runner";
 import { databaseHost } from "@/lib/super-admin";
 import { requireStaff } from "@/lib/staff";
 import { RunForm } from "./run-form";
@@ -15,8 +15,8 @@ const euro = (cents: string) =>
 
 type Latest = { runId: string; startedBy: string | null; at: string; run: JobRunState | null; error: string | null };
 
-/** The run the newest 'started' audit row names, and Scaleway's word on it now (one fetch per page load). */
-async function latestScalewayRun(db: ReturnType<typeof readPool>): Promise<Latest | null> {
+/** The run the newest 'started' audit row names, and the job's word on it now (one fetch per page load). */
+async function latestRun(db: ReturnType<typeof readPool>): Promise<Latest | null> {
   const { rows } = await db.query(
     `SELECT detail, to_char(created_at AT TIME ZONE 'Europe/Amsterdam', 'DD Mon HH24:MI') AS at
        FROM audit_log WHERE action = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
@@ -26,8 +26,8 @@ async function latestScalewayRun(db: ReturnType<typeof readPool>): Promise<Lates
   const runId = row?.detail?.run_id;
   if (!row || typeof runId !== "string") return null;
   const base = { runId, startedBy: row.detail.actor_email ?? null, at: row.at };
-  const cfg = scalewayJobConfig();
-  if (!cfg) return { ...base, run: null, error: "Scaleway settings are missing, so the state can't be read." };
+  const cfg = runnerConfig();
+  if ("missing" in cfg) return { ...base, run: null, error: `not set: ${cfg.missing.join(", ")}` };
   try {
     return { ...base, run: await getJobRun(cfg, runId), error: null };
   } catch (error) {
@@ -39,25 +39,30 @@ function LatestRun({ latest }: { latest: Latest | null }) {
   if (!latest) return <p className="text-sm text-muted-foreground">No job run started from here yet.</p>;
   const { run } = latest;
   return (
-    <p className="text-sm">
-      Latest job run <span className="font-mono text-xs">{latest.runId}</span>, started {latest.at}
-      {latest.startedBy ? ` by ${latest.startedBy}` : ""}:{" "}
-      {run ? (
-        <>
-          <span className="font-medium">{run.state}</span>
-          {run.exitCode !== undefined ? ` (exit ${run.exitCode})` : ""}
-          {run.finishedAt ? `, finished ${run.finishedAt}` : ""}
-        </>
-      ) : (
-        <span className="text-red-600">{latest.error}</span>
+    <div className="space-y-2">
+      <p className="text-sm">
+        Latest job run <span className="font-mono text-xs">{latest.runId}</span>, started {latest.at}
+        {latest.startedBy ? ` by ${latest.startedBy}` : ""}:{" "}
+        {run ? (
+          <>
+            <span className="font-medium">{run.state}</span>
+            {run.exitCode !== undefined ? ` (exit ${run.exitCode})` : ""}
+            {run.finishedAt ? `, finished ${run.finishedAt}` : ""}
+          </>
+        ) : (
+          <span className="text-red-600">{latest.error}</span>
+        )}
+      </p>
+      {run?.output && (
+        <pre className="max-h-[32rem] overflow-auto rounded-md border bg-muted p-3 text-xs whitespace-pre-wrap">{run.output}</pre>
       )}
-    </p>
+    </div>
   );
 }
 
 /**
- * Runs the monthly invoice job by hand. In production that starts the
- * Scaleway job and this page follows the latest run; in development it runs
+ * Runs the monthly invoice job by hand. In production that starts it in its
+ * own container and this page follows the latest run; in development it runs
  * the job here against the dev database and a Stripe test key.
  */
 export default async function InvoicesPage() {
@@ -66,7 +71,7 @@ export default async function InvoicesPage() {
   const ready = (await db.query(`SELECT to_regclass('public.invoice_runs') IS NOT NULL AS ok`)).rows[0]?.ok === true;
 
   const production = process.env.NODE_ENV === "production";
-  const latest = production ? await latestScalewayRun(db) : null;
+  const latest = production ? await latestRun(db) : null;
 
   const [runs, invoices] = ready
     ? await Promise.all([
@@ -91,7 +96,7 @@ export default async function InvoicesPage() {
         <h1 className="text-lg font-semibold">Invoice job</h1>
         <p className="text-sm text-muted-foreground">
           {production ? (
-            "Runs start the Scaleway job (production database, live Stripe). Order: backfill → draft → issue (also stores) → deliver."
+            "Runs use the production database and live Stripe. Order: backfill → draft → issue (also stores) → deliver."
           ) : (
             <>
               Database {databaseHost(process.env.DATABASE_URL_DIRECT || process.env.DATABASE_URL)} · INVOICE_DB_ENV{" "}

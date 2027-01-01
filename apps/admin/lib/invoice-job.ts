@@ -7,7 +7,7 @@ import type { Confirmation, DangerousResult } from "./dangerous-actions";
 import { adminDbConfig, writePool } from "./db";
 import { productionRunRefusal } from "./invoice-gate";
 import { jobArgs, RUN_STARTED_ACTION, runSummary, runTarget, type JobInput } from "./invoice-job-args";
-import { missingJobSettings, scalewayJobConfig, startJobRun } from "./scaleway-jobs";
+import { runnerConfig, startJobRun } from "./invoice-runner";
 import { stripeKeyAllowed } from "./super-admin";
 import { requireStaff, type Staff } from "./staff";
 
@@ -25,11 +25,11 @@ const isProduction = () => process.env.NODE_ENV === "production";
 /**
  * Runs one step of the invoice job (apps/invoice-job).
  *
- * Production: starts the Scaleway Serverless Job (./scaleway-jobs.ts) with
- * the step's arguments, because this app has no full-access database URL.
- * Only a dry run starts here; any other run sends or changes real records and
- * goes through runInvoiceJobConfirmed (reason and step-up). Missing Scaleway
- * settings are a refusal that names them.
+ * Production: asks the invoice job's own container (./invoice-runner.ts) to
+ * run it, because this app has no full-access database URL. Only a dry run
+ * starts here; any other run sends or changes real records and goes through
+ * runInvoiceJobConfirmed (reason and step-up). Missing settings are a refusal
+ * that names them.
  *
  * Development: runs the job as a child process with this app's environment
  * and returns everything it printed, each line stamped with the seconds since
@@ -62,7 +62,7 @@ export async function runInvoiceJob(_prev: JobRun | null, form: FormData): Promi
  */
 export async function runInvoiceJobConfirmed(form: FormData, confirm: Confirmation): Promise<DangerousResult<JobRun>> {
   await requireStaff();
-  if (!isProduction()) return { ok: true, value: refused("Confirmed runs start the Scaleway job, which is production only.") };
+  if (!isProduction()) return { ok: true, value: refused("Confirmed runs are production only.") };
   const built = build(form);
   if (!built.ok) return { ok: true, value: refused(built.error) };
   const gate = productionRunRefusal(built.args, "confirmed");
@@ -99,19 +99,18 @@ function build(form: FormData): { ok: true; input: JobInput; args: string[] } | 
 }
 
 function jobSettingsRefusal(): JobRun | null {
-  if (scalewayJobConfig()) return null;
-  return refused(`Invoice runs start a Scaleway job, and these settings are missing: ${missingJobSettings().join(", ")}.`);
+  const cfg = runnerConfig();
+  return "missing" in cfg ? refused(`Not set on the admin app: ${cfg.missing.join(", ")}.`) : null;
 }
 
 async function startInProduction(staff: Staff, args: string[], what: string, detail: Record<string, unknown>): Promise<JobRun> {
-  const missing = jobSettingsRefusal();
-  if (missing) return missing;
-  const cfg = scalewayJobConfig()!;
+  const cfg = runnerConfig();
+  if ("missing" in cfg) return jobSettingsRefusal()!;
   let runId: string;
   try {
     ({ runId } = await startJobRun(cfg, args));
   } catch (error) {
-    // The message is Scaleway's own; the key never appears in it.
+    // The secret never appears in the message.
     return refused(`The job did not start (${error instanceof Error ? error.message : "unknown error"}).`);
   }
   try {

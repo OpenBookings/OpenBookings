@@ -3,7 +3,9 @@
 The monthly commission-invoice job.
 A Bun CLI that runs **one step per invocation** and exits. It wires the database, Stripe, VIES, R2,
 Lettermint, Slack and Sentry into the steps in `@openbookings/billing`. In production it runs by hand,
-one step at a time, from `self-host/`: `docker compose run --rm invoice-job --step=<step>`. Its settings are in
+one step at a time, from the admin console's Invoices page or from `self-host/`:
+`docker compose run --rm invoice-job --step=<step>`. Started with `serve` instead of a step it stays up and runs
+steps for the admin console (`src/serve.ts`), one at a time. Its settings are in
 `self-host/env/invoice-job.env`, its files end up in `self-host/out/`.
 
 ```
@@ -52,6 +54,7 @@ INVOICE_DB_ENV=production|test bun run apps/invoice-job/src/main.ts --step=<step
 | `STRIPE_SECRET_KEY` | all | The platform's Stripe secret key (`sk_live_…` / `sk_test_…`). Reads balance transactions, application fees and their refunds, and connected-account charges; refunds a payment that has no booking (spec decision 8). |
 | `PG_STATEMENT_TIMEOUT_MS` | all | Optional. Per-statement cap; the job defaults it to `120000` (the web apps use 15 s). |
 | `PG_IDLE_TX_TIMEOUT_MS` | all | Optional. Idle-in-transaction cap; the job defaults it to `300000`. |
+| `INVOICE_JOB_SECRET` | serve | The admin console's password for starting runs. Unset: every run over HTTP is refused. |
 | `SENTRY_DSN` | all | Optional. Errors from every step, plus the cron monitor `invoice-draft` on the draft step. Off when unset. |
 | `VIES_REQUESTER_VAT` | draft | OpenBookings' own Dutch VAT number (`NL…B01`). Sent with every VIES check so VIES issues a request identifier, which is stored as proof. |
 | `INVOICE_REPORT_EMAIL` | draft | Where the run report is emailed after a real (not dry) draft run. Required for it. |

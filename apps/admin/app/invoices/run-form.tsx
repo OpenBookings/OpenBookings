@@ -133,7 +133,7 @@ export function RunForm({ defaultMonth, production }: { defaultMonth: string; pr
       {shown?.kind === "refused" && <p className="text-sm text-red-600">{shown.error}</p>}
       {shown?.kind === "started" && (
         <p className="text-sm font-medium">
-          Started {shown.dryRun ? "a dry run" : "the job"} on Scaleway (run <span className="font-mono">{shown.runId}</span>). Its state
+          Started {shown.dryRun ? "a dry run" : "the job"} (run <span className="font-mono">{shown.runId}</span>). Its state
           is shown above and updates when the page reloads.
         </p>
       )}

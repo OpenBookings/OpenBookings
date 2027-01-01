@@ -127,9 +127,8 @@ I = invoice job, R = root scripts. The SiteMinder app has [its own section](#sit
 | `ADMIN_TOTP_KEY` | A | for step-up | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts authenticator-app secrets at rest. Changing it makes every enrolled authenticator app unusable. |
 | `ADMIN_BOOTSTRAP_CODE` | A | for a first enrolment | A staff member with no passkey or authenticator app yet enters it on `/security` to add their first one. Unset or blank: nobody can bootstrap. Remove it once staff have enrolled; later ones need a step-up with an existing one. |
 | `ADMIN_RP_ID` | A | in production (passkeys) | The admin console's host name for passkeys, e.g. `admin.openbookings.co`. Unset in production: passkeys are refused (the request's host is never trusted). Unset in development: the request's host. |
-| `SCW_JOBS_REGION` | A | in production, for invoice runs | The Scaleway region of the invoice job, e.g. `nl-ams`. |
-| `SCW_INVOICE_JOB_DEFINITION_ID` | A | in production, for invoice runs | The id of the invoice job's Scaleway Serverless Job definition. Production invoice runs start it; the job definition carries its own `DATABASE_URL`, `INVOICE_DB_ENV` and Stripe key, which are never set on the admin container. |
-| `SCW_JOBS_SECRET_KEY` | A | in production, for invoice runs | A Scaleway API secret key allowed to start and read jobs in that project. Any of the three missing: invoice runs are refused, naming what is missing. |
+| `INVOICE_JOB_URL` | A | in production, for invoice runs | Where the invoice job listens (its image, started with `serve`). [Docker Compose](/self-hosted/how-to/run-with-docker-compose) sets it. |
+| `INVOICE_JOB_SECRET` | A, I | in production, for invoice runs | `openssl rand -base64 32`, the same on both. With Docker Compose, set it in `.env`. Unset: invoice runs from the console are refused. |
 
 ### Admin console database roles
 
@@ -176,7 +175,7 @@ the production `DATABASE_URL` from it. The red banner shows where each connectio
 a login, connect with it and run `SELECT current_user;` (expect `ob_admin_read`) and
 `INSERT INTO audit_log (action) VALUES ('probe');` (expect `permission denied`). The invoice job
 needs full access, so in development the console refuses to run it while these are set; in
-production it starts the Scaleway job instead (`SCW_*` above). To revoke access, `DROP
+production the job runs in its own container (`INVOICE_JOB_*` above). To revoke access, `DROP
 ROLE admin_reader;` (or `admin_writer`).
 
 ## Support bot
