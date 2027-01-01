@@ -158,6 +158,7 @@ export default async function CheckoutPage({ params }: { params: Promise<{ inten
       nightsLabel={formatNights(summary.nights)}
       stayDatesLabel={stayDates(summary.checkIn, summary.checkOut)}
       cancellations={groupCancellations(summary.rooms)}
+      termsHref={summary.termsHref}
       payAtPropertyNote={payAtPropertyNote(summary.rooms)}
       payAtPropertyLine={payAtPropertyLine(summary.rooms)}
       requiresNonRefundableConsent={summary.rooms.some((room) => room.cancellation.requiresNonRefundableConsent)}

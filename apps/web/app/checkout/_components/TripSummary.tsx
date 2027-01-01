@@ -76,6 +76,8 @@ export type TripSummaryProps = {
 
   /** One entry per distinct set of terms: rooms on the same terms share one. */
   cancellations: TripSummaryCancellation[];
+  /** The Terms this booking is made under. */
+  termsHref: string;
   /** Shown once under the schedule when cots or extra beds are paid at the property. */
   payAtPropertyNote: string | null;
   /** A Non-refundable rate on any room: the guest confirms it before the card form shows. */
@@ -529,10 +531,12 @@ function PolicyPanel({ steps, roomsLabel }: { steps: PolicyStep[]; roomsLabel: s
  */
 export function PolicyFooter({
   cancellations,
+  termsHref,
   payAtPropertyNote,
   times,
 }: {
   cancellations: TripSummaryCancellation[];
+  termsHref: string;
   payAtPropertyNote: string | null;
   times?: string | null;
 }) {
@@ -555,7 +559,7 @@ export function PolicyFooter({
       <p className="mt-3 flex flex-wrap items-center gap-x-5 text-xs text-white/60">
         {/* Legal pages open in a new tab so the guest doesn't lose checkout. */}
         <a
-          href="/legal/en/terms"
+          href={termsHref}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-h-11 items-center underline-offset-4 transition-colors hover:text-white/85 hover:underline lg:min-h-0"
@@ -563,7 +567,7 @@ export function PolicyFooter({
           Terms of service
         </a>
         <a
-          href="/legal/en/terms#cancellations"
+          href={`${termsHref}#cancellations`}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex min-h-11 items-center underline-offset-4 transition-colors hover:text-white/85 hover:underline lg:min-h-0"
@@ -606,7 +610,7 @@ export function TripSummary(props: TripSummaryProps) {
 
       {/* On a phone these are in the Policies sheet, one tap from every step. */}
       <div className="max-lg:hidden">
-        <PolicyFooter cancellations={props.cancellations} payAtPropertyNote={props.payAtPropertyNote} />
+        <PolicyFooter cancellations={props.cancellations} termsHref={props.termsHref} payAtPropertyNote={props.payAtPropertyNote} />
       </div>
     </section>
   );
