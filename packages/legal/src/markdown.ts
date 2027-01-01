@@ -105,17 +105,18 @@ export function parseLegalMarkdown(markdown: string): Root {
 const PHRASING = new Set<string>(["text", "strong", "emphasis", "inlineCode", "link"] satisfies PhrasingContent["type"][]);
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Without the attributes of the node itself: `lines` has those. */
+/** Without the attributes of the node itself: `lines` has those. A link says where it goes, unless that is its text. */
 function plainText(node: Nodes): string {
   if ("value" in node) return node.value;
-  return "children" in node ? node.children.map((child) => [...Object.values(attributes(child)), plainText(child)].join(" ")).join("") : "";
+  if (!("children" in node)) return "";
+  const text = node.children.map((child) => [...Object.values(attributes(child)), plainText(child)].join(" ")).join("");
+  return node.type === "link" && node.url.replace(/^mailto:/, "") !== text ? `${text} (${node.url})` : text;
 }
 
 function attributes(node: Nodes): Record<string, string> {
   return "attributes" in node ? Object.fromEntries(node.attributes.map((a) => ["name" in a ? a.name : "", String(a.value)])) : {};
 }
 
-/** shortcut: a link's address is not in the lines, so changing only that doesn't show; add it when it has to. */
 function lines(node: Nodes): string[] {
   const own = Object.values(attributes(node)).map(tidy);
   if (node.type === "tableRow") return [node.children.map((cell) => tidy(plainText(cell))).join(" | ")];

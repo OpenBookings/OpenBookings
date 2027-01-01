@@ -9,6 +9,7 @@ export type SectionChange = {
   /** The old title, when it changed. */
   titleFrom: string | null;
   change: "same" | "changed" | "added" | "removed";
+  /** The old number, "–" when it had none. Null: not renumbered. */
   renumberedFrom: string | null;
   /** The text, with an empty line between paragraphs, list items and table rows. */
   pieces: Piece[];
@@ -35,7 +36,7 @@ function compareSection(from: LegalSection, to: LegalSection): SectionChange {
     title: to.title,
     titleFrom,
     change: titleFrom === null && pieces.every((p) => p.kind === "same") ? "same" : "changed",
-    renumberedFrom: from.number !== to.number ? from.number : null,
+    renumberedFrom: from.number !== to.number ? (from.number ?? "–") : null,
     pieces,
   };
 }

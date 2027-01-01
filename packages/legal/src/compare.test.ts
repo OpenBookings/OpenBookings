@@ -28,6 +28,21 @@ test("added, removed and renumbered sections are named as such, each in its plac
   ]);
 });
 
+test("a section that gets a number, or loses it, is renumbered", () => {
+  const [plain, numbered] = [section("a", "A"), section("a", "A", { number: "1" })];
+  expect(compareTexts(plain, numbered)[0]).toMatchObject({ change: "same", number: "1", renumberedFrom: "–" });
+  expect(compareTexts(numbered, plain)[0]).toMatchObject({ change: "same", number: null, renumberedFrom: "1" });
+});
+
+test("only the address of a link changed: it shows", () => {
+  const [change] = compareTexts(section("a", "See [the fee](/fees) now."), section("a", "See [the fee](/new-fees) now."));
+  expect(change!.change).toBe("changed");
+  expect(change!.pieces.map((p) => p.text).join("")).toContain("new-fees");
+  // An address that is the text itself is not said twice.
+  const [mail] = compareTexts(section("a", "Write to [x@y.nl](mailto:x@y.nl)."), section("a", "Write to [x@y.nl](mailto:x@y.nl)."));
+  expect(mail!.pieces).toEqual([{ kind: "same", text: "Write to x@y.nl." }]);
+});
+
 test("only the title changed: the section is changed, with the old title", () => {
   expect(compareTexts(section("a", "A", { title: "Old" }), section("a", "A", { title: "New" }))).toEqual([
     { id: "a", number: null, title: "New", titleFrom: "Old", change: "changed", renumberedFrom: null, pieces: [{ kind: "same", text: "A" }] },
