@@ -5,7 +5,7 @@ import { LegalDocument } from "./LegalDocument";
 import { effectiveMoment } from "./strings";
 
 const text = (props: Partial<ComponentProps<typeof LegalDocument>> = {}) =>
-  html(props).replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, "").replace(/&ensp;|\u2002/g, " ");
+  html(props).split(/<svg.*?<\/svg>|<[^>]+>/).join("").replace(/&ensp;|\u2002/g, " ");
 const html = (props: Partial<ComponentProps<typeof LegalDocument>> = {}) =>
   renderToStaticMarkup(
     <LegalDocument
