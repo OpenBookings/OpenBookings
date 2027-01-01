@@ -5,12 +5,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./admin": "./src/admin/index.ts",
+    "./dash-list": "./src/dash-list.ts",
     "./editor": "./src/editor.ts",
     "./import": "./src/import.ts",
     "./pdf": "./src/pdf.ts",
+    "./read": "./src/read.ts",
     "./source": "./src/source.ts",
     "./ui": "./src/ui/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./types": "./src/types.ts"
   },
   "scripts": {
     "import": "bun scripts/import.ts",
@@ -50,5 +53,10 @@
   "peerDependencies": {
     "next": "*",
     "react": "^19"
+  },
+  "peerDependenciesMeta": {
+    "next": {
+      "optional": true
+    }
   }
 }

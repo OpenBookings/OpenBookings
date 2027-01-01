@@ -90,6 +90,18 @@ export function versionBefore(versions: readonly ListedVersion[], version: strin
   return versions.slice(versions.findIndex((v) => v.version === version) + 1).find((v) => v.status !== "withdrawn");
 }
 
+/** Every version that has taken effect, newest first, with its authoritative text: the first is in force. */
+export async function textsSoFar(db: Queryable, document: LegalDocument): Promise<(LegalVersion & { title: string; markdown: string })[]> {
+  const { rows } = await db.query(
+    `SELECT ${VERSION}, title, markdown FROM legal_published_versions JOIN legal_published_texts USING (document, version)
+      WHERE document = $1 AND status = 'announced' AND effective_at <= now() AND is_authoritative
+      ORDER BY effective_at DESC, announced_at DESC`,
+    [document],
+  );
+  if (rows.length === 0) throw new NoLegalVersionError(document, null);
+  return rows as (LegalVersion & { title: string; markdown: string })[];
+}
+
 /** The texts of an exact version, the authoritative one first. */
 export async function legalTexts(db: Queryable, document: LegalDocument, version: string): Promise<LegalText[]> {
   const { rows } = await db.query(

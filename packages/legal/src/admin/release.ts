@@ -30,6 +30,8 @@ const label = (document: LegalDocument) => LEGAL_DOCUMENT_LABELS[document];
 
 /** The app that shows a document. */
 const siteOf = (document: LegalDocument) => (document.startsWith("host-") ? "business" : "web");
+/** Apps that act on a text without showing it: bookings store their Host Agreement, and Roy quotes all four. */
+const alsoReads = (app: string, document: LegalDocument) => app === "support-bot" || (app === "web" && document === "host-agreement");
 
 /** Whether the day exists, and how many days ahead it is in Amsterdam. */
 async function daysAhead(db: Queryable, day: string): Promise<{ days: number; first: (ahead: number) => string } | null> {
@@ -146,7 +148,8 @@ export async function checkRelease(
       continue;
     }
     // Otherwise release day changes nothing there, and the links in the email lead nowhere.
-    for (const { document } of shown) if (!fromDatabase!.includes(document)) problems.push(`${app} doesn't read the ${label(document)} from the database. Set LEGAL_SOURCE first.`);
+    const read = drafts.filter((d) => shown.includes(d) || (fromDatabase && alsoReads(app, d.document)));
+    for (const { document } of read) if (!fromDatabase!.includes(document)) problems.push(`${app} doesn't read the ${label(document)} from the database. Set LEGAL_SOURCE first.`);
     for (const rule of rules) if (!policyVersions!.includes(rule)) problems.push(`${app} doesn't know ${rule} yet. Deploy it first.`);
   }
   return { problems, versions };

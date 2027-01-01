@@ -67,6 +67,7 @@ COPY --from=pruner --chown=hono:nodejs /app/apps/docs/content/docs/business ./ap
 COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-agreement ./apps/business/content/legal/host-agreement
 COPY --from=pruner --chown=hono:nodejs /app/apps/business/lib/legal/host-agreement.ts ./apps/business/lib/legal/host-agreement.ts
 COPY --from=pruner --chown=hono:nodejs /app/apps/business/content/legal/host-privacy ./apps/business/content/legal/host-privacy
+COPY --from=pruner --chown=hono:nodejs /app/apps/business/lib/legal/host-privacy.ts ./apps/business/lib/legal/host-privacy.ts
 COPY --from=pruner --chown=hono:nodejs /app/apps/web/content/legal ./apps/web/content/legal
 COPY --from=pruner --chown=hono:nodejs /app/apps/web/lib/legal/documents.ts ./apps/web/lib/legal/documents.ts
 

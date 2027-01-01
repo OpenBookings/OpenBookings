@@ -1,27 +1,49 @@
-import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
+import { getPool, type Queryable } from "@openbookings/db";
 import { bookingReference } from "@openbookings/db/booking-reference";
+import { inForceOf } from "@openbookings/legal/read";
+import { documentsFromDatabase } from "@openbookings/legal/source";
 import { env } from "../env";
+import { amsterdamDate, loadLegalTexts, versionOn } from "./legal-texts";
 import { KnowledgeIndex } from "./search";
-import { currentLegalVersion, guestChunks, hostChunks, loadKnowledge, HELP_DOCS, publishedVersions, REPO_ROOT, versionOn, type Knowledge } from "./sources";
+import { guestChunks, hostChunks, loadKnowledge, HELP_DOCS, REPO_ROOT, type Knowledge } from "./sources";
 
 export { type KnowledgeChunk, KnowledgeIndex } from "./search";
 
 let knowledge: Knowledge | undefined;
+/** Indexes for older bookings, by audience and version. */
+const byVersion = new Map<string, KnowledgeIndex>();
+
+/** The indexed knowledge, as `refreshKnowledge` last left it. With only repository texts it also loads by itself. */
+export function getKnowledge(): Knowledge {
+  if (!knowledge && documentsFromDatabase().length > 0) throw new Error("The legal texts are in the database: await refreshKnowledge first");
+  return (knowledge ??= loadKnowledge(env.knowledgeUrls));
+}
+
+let loading: Promise<void> | undefined;
 
 /**
- * The indexed knowledge, read once per process. The entrypoint calls this at
- * startup so a missing source fails the boot (like a missing variable) rather
- * than leaving a bot that silently knows nothing.
+ * Index the sources, and again once another legal version is in force: texts
+ * from the database change at midnight, without a deploy. Called at startup,
+ * so a missing source fails the boot (like a missing variable), and before
+ * every conversation. Throws rather than answer from a text that may be old.
  */
-export function getKnowledge(): Knowledge {
-  knowledge ??= loadKnowledge(env.knowledgeUrls);
-  return knowledge;
+export async function refreshKnowledge(db: Queryable = getPool()): Promise<void> {
+  const documents = documentsFromDatabase();
+  const inForce = await inForceOf(db, documents);
+  if (knowledge && documents.every((d) => knowledge!.texts[d][0]!.version === inForce.get(d)!.version)) return;
+  loading ??= (async () => {
+    setKnowledge(loadKnowledge(env.knowledgeUrls, REPO_ROOT, await loadLegalTexts(db, REPO_ROOT)));
+  })().finally(() => (loading = undefined));
+  await loading;
+}
+
+function setKnowledge(k: Knowledge | undefined): void {
+  knowledge = k;
+  byVersion.clear();
 }
 
 /** Tests only: search a fixed index instead of the repository's files. */
-export function setKnowledgeForTests(k: Knowledge | undefined): void {
-  knowledge = k;
-}
+export const setKnowledgeForTests = setKnowledge;
 
 export type LegalVersions = { terms: string | null; hostAgreement: string | null };
 /** What tells which texts a booking was made under. */
@@ -34,12 +56,11 @@ export type BookingTexts = {
 
 /** Stored versions; where null (a booking from before 0087), by the Amsterdam date of confirmed_at ?? created_at. */
 export function legalVersionsOf(b: BookingTexts): LegalVersions {
-  const { registries } = getKnowledge();
-  // sv-SE writes a date as YYYY-MM-DD.
-  const date = new Date(b.confirmed_at ?? b.created_at).toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+  const { texts } = getKnowledge();
+  const date = amsterdamDate(new Date(b.confirmed_at ?? b.created_at));
   return {
-    terms: b.terms_version ?? versionOn(registries.terms, date, "terms"),
-    hostAgreement: b.host_agreement_version ?? versionOn(registries.hostAgreement, date),
+    terms: b.terms_version ?? versionOn(texts.terms, date),
+    hostAgreement: b.host_agreement_version ?? versionOn(texts["host-agreement"], date),
   };
 }
 
@@ -47,31 +68,27 @@ type Audience = "guest" | "host";
 
 /** The version that counts for this audience, null when there is no text of it; and whether it is the current one. */
 function textFor(audience: Audience, v: LegalVersions): { version: string | null; current: boolean } {
-  const { registries } = getKnowledge();
-  const [wanted, published, now] =
-    audience === "guest"
-      ? [v.terms, publishedVersions(registries.terms, "terms"), currentLegalVersion(registries.terms, "terms")]
-      : [v.hostAgreement, publishedVersions(registries.hostAgreement), HOST_AGREEMENT_VERSION];
+  const { texts } = getKnowledge();
+  const [wanted, published] = audience === "guest" ? [v.terms, texts.terms] : [v.hostAgreement, texts["host-agreement"]];
   if (wanted !== null && !published.some((p) => p.version === wanted)) {
     console.error("unknown legal version", { audience, version: wanted });
     return { version: null, current: false };
   }
-  return { version: wanted, current: wanted === now };
+  return { version: wanted, current: wanted === published[0]!.version };
 }
-
-const byVersion = new Map<string, KnowledgeIndex>();
 
 /**
  * The guest index with those Terms; the host index with that version's Annex B. Built once per version.
- * A version the registry doesn't list is logged and treated as null: never the current text.
+ * A version that was never published is logged and treated as null: never the current text.
  */
 export function knowledgeFor(audience: Audience, v: LegalVersions): KnowledgeIndex {
   const { version, current } = textFor(audience, v);
-  if (current) return getKnowledge()[audience];
+  const now = getKnowledge();
+  if (current) return now[audience];
   const key = `${audience} ${version}`;
   let index = byVersion.get(key);
   if (!index) {
-    index = new KnowledgeIndex((audience === "guest" ? guestChunks : hostChunks)(REPO_ROOT, env.knowledgeUrls, version));
+    index = new KnowledgeIndex(audience === "guest" ? guestChunks(env.knowledgeUrls, now.texts, version) : hostChunks(REPO_ROOT, env.knowledgeUrls, now.texts, version));
     byVersion.set(key, index);
   }
   return index;

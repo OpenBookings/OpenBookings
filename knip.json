@@ -21,6 +21,10 @@
       "entry": ["scripts/**/*.ts"],
       "ignoreBinaries": ["magick"]
     },
+    "packages/legal": {
+      "entry": ["scripts/**/*.ts"],
+      "ignoreDependencies": ["next"]
+    },
     "packages/db": {
       "drizzle": false,
       "entry": ["scripts/**/*.ts", "seed/**/*.ts", "drizzle.config.ts"]

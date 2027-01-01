@@ -1,12 +1,11 @@
 import { describe, expect, it, spyOn } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { HOST_AGREEMENT_VERSION } from "@openbookings/authz/host-agreement";
 import { HOST_PRIVACY_VERSION } from "@openbookings/authz/host-privacy";
 import { parseMdx, plainText, splitLong } from "./mdx";
 import { knowledgeFor, legalVersionsOf, searchHelp, searchHelpForBooking } from "./index";
 import { KnowledgeIndex } from "./search";
-import { currentLegalVersion, KNOWLEDGE_PATHS, loadKnowledge, REPO_ROOT, versionOn } from "./sources";
+import { versionOn } from "./legal-texts";
+import { loadKnowledge } from "./sources";
 
 const URLS = { docs: "https://docs.example", web: "https://web.example", business: "https://biz.example" };
 // The real files: these tests break when a source moves, which is the point.
@@ -51,14 +50,12 @@ describe("parseMdx", () => {
 
 describe("sources", () => {
   it("gives guests only the current Terms and Privacy Policy, in English", () => {
-    const registry = readFileSync(join(REPO_ROOT, KNOWLEDGE_PATHS.legalRegistry), "utf8");
-    const versions = { terms: currentLegalVersion(registry, "terms"), privacy: currentLegalVersion(registry, "privacy") };
+    const versions = { terms: knowledge.texts.terms[0]!.version, privacy: knowledge.texts.privacy[0]!.version };
     expect(new Set(knowledge.guest.chunks.map((c) => c.source))).toEqual(new Set(["Terms of Service", "Privacy Policy"]));
     for (const c of knowledge.guest.chunks) {
       const slug = c.source === "Terms of Service" ? "terms" : "privacy";
       expect(c.version).toBe(versions[slug]);
       expect(c.url.startsWith(`https://web.example/legal/en/${slug}/v/${versions[slug]}`)).toBe(true);
-      expect(existsSync(join(REPO_ROOT, KNOWLEDGE_PATHS.guestLegal, slug, versions[slug], "en.mdx"))).toBe(true);
     }
   });
 
@@ -89,7 +86,7 @@ describe("sources", () => {
 });
 
 describe("the texts a booking was made under", () => {
-  const { terms: termsRegistry, hostAgreement: agreementRegistry } = knowledge.registries;
+  const { terms, "host-agreement": agreement } = knowledge.texts;
   const booking = (terms_version: string | null, host_agreement_version: string | null) => ({
     booking_id: "9bf6209d-0000-4000-8000-000000000000",
     terms_version,
@@ -99,10 +96,10 @@ describe("the texts a booking was made under", () => {
   });
 
   it("finds the version in force on a day", () => {
-    expect(versionOn(termsRegistry, "2026-12-17", "terms")).toBe("2026-12-12");
-    expect(versionOn(termsRegistry, "2026-12-18", "terms")).toBe("2026-12-18");
-    expect(versionOn(termsRegistry, "2026-10-01", "terms")).toBeNull();
-    expect(versionOn(agreementRegistry, "2026-11-27")).toBe("1.6"); // 1.5 has the same date
+    expect(versionOn(terms, "2026-12-17")).toBe("2026-12-12");
+    expect(versionOn(terms, "2026-12-18")).toBe("2026-12-18");
+    expect(versionOn(terms, "2026-10-01")).toBeNull();
+    expect(versionOn(agreement, "2026-11-27")).toBe("1.6"); // 1.5 has the same date
   });
 
   it("takes the stored versions, and else goes by the day in Amsterdam the booking was made", () => {

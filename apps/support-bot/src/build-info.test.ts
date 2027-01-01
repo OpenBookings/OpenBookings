@@ -15,6 +15,7 @@ describe('build info', () => {
       commit: 'd71072a204e605de78e6e475c93ec666c810ee1b',
       commitDate: '2026-12-09T21:02:42.000Z',
       policyVersions: POLICY_VERSIONS,
+      legalFromDatabase: [],
     })
   })
 
