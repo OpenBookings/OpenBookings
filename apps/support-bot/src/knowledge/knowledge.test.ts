@@ -33,6 +33,11 @@ describe("parseMdx", () => {
     expect(page.sections.at(-1)).toEqual({ heading: "2. Our role", anchor: "our-role", text: "2.1 We are a platform." });
   });
 
+  it("reads <Section> however the admin console's editor lets its attributes be written", () => {
+    const page = parseMdx(`<Section id='annex-b'\n  number = "B" title='Rules > "Flex"'>\n\nText.\n\n</Section>`, "x");
+    expect(page.sections).toEqual([{ heading: 'B. Rules > "Flex"', anchor: "annex-b", text: "Text." }]);
+  });
+
   it("strips tags until none are left, so nested fragments can't form a new one", () => {
     expect(plainText("a <scr<x>ipt>b</scr</x>ipt> c")).toBe("a b c");
   });

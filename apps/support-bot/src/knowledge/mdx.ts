@@ -115,8 +115,8 @@ function headingSections(body: string, introHeading: string): MdxSection[] {
 /** Pages built from `<Section id number title>` blocks (the guest legal texts). */
 function sectionBlocks(body: string, introHeading: string): MdxSection[] {
   const sections: MdxSection[] = [];
-  const re = /<Section\s+([^>]*)>([\s\S]*?)<\/Section>/g;
-  const attr = (attrs: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(attrs)?.[1] ?? null;
+  const re = /<Section\s+((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/Section\s*>/g;
+  const attr = (attrs: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(["'])(.*?)\\1`, "s").exec(attrs)?.[2] ?? null;
   const first = body.search(/<Section\s/);
   const intro = plainText(first === -1 ? body : body.slice(0, first));
   if (intro) sections.push({ heading: introHeading, anchor: null, text: intro });
