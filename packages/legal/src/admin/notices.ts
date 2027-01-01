@@ -61,7 +61,8 @@ const TAKE = `
  * Sends the queued notices. `send` has to use the notice's id as idempotency
  * key: a run that dies between sending and writing that down sends the notice
  * again, and the mail service drops the second one. Two runs at the same time
- * are safe for the same reason. Not in a transaction.
+ * are safe for the same reason; news about the same release waits a run (below).
+ * Not in a transaction.
  */
 export async function sendNotices(
   db: Queryable,
@@ -80,7 +81,15 @@ export async function sendNotices(
   let inARow = 0;
 
   // What failed before goes last, so it can't hold up the others.
-  const { rows: queued } = await db.query("SELECT id FROM legal_notices WHERE status = 'queued' ORDER BY attempted_at NULLS FIRST, id");
+  // News waits for the next run while another may still be sending what it replaces: it has to arrive last.
+  const { rows: queued } = await db.query(
+    `SELECT n.id FROM legal_notices n JOIN legal_events e ON e.id = n.event_id
+      WHERE n.status = 'queued' AND NOT EXISTS (
+            SELECT 1 FROM legal_notices earlier JOIN legal_events ee ON ee.id = earlier.event_id
+             WHERE ee.release_id = e.release_id AND ee.created_at < e.created_at AND earlier.email = n.email
+               AND earlier.status = 'queued' AND earlier.attempted_at IS NOT NULL)
+      ORDER BY n.attempted_at NULLS FIRST, n.id`,
+  );
   for (const { id } of queued as { id: string }[]) {
     if (now() - start > ms || inARow >= GIVE_UP) break;
     const { rows } = await db.query(TAKE, [id]);
@@ -100,9 +109,9 @@ export async function sendNotices(
     const { event, changeType, explanation, effectiveAt } = versions[0]!;
     try {
       const messageId = await send({ id, email, event, changeType, explanation, effectiveAt, versions: versions.filter((v) => documents.includes(v.document)) });
-      // The mail service can be quicker: then the status says more than "sent".
+      // The mail service can be quicker: then the status says more than "sent". Skipped: by another run, meanwhile.
       await db.query(
-        `UPDATE legal_notices SET status = CASE status WHEN 'queued' THEN 'sent' ELSE status END, sent_at = now(), message_id = COALESCE($2, message_id) WHERE id = $1`,
+        `UPDATE legal_notices SET status = CASE WHEN status IN ('queued', 'skipped') THEN 'sent' ELSE status END, sent_at = now(), message_id = COALESCE($2, message_id) WHERE id = $1`,
         [id, messageId],
       );
       sent++;

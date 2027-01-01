@@ -105,9 +105,27 @@ describeWithDb("notices", () => {
     const moved = await event("postponed");
     await queue(2, moved);
     await sendNotices(db, send);
+    // Whose announcement failed hears it a run later: that one could still be on its way.
+    await sendNotices(db, send);
     expect(read.slice(1).sort()).toEqual(["1 postponed", "2 postponed"]);
     expect(await status()).toEqual(["sent 3", "skipped 1"]);
     expect(first).toBeString();
+  });
+
+  test("two runs at the same time: the news waits while the announcement it replaces is being sent", async () => {
+    await queue(1);
+    const read: string[] = [];
+    const send = async ({ event }: Notice) => (read.push(event), "m");
+    await sendNotices(db, async (notice) => {
+      // The other run, while this email is on its way.
+      await queue(1, await event("postponed"));
+      await sendNotices(db, send);
+      return send(notice);
+    });
+    expect(read).toEqual(["announced"]);
+    await sendNotices(db, send);
+    expect(read).toEqual(["announced", "postponed"]);
+    expect(await status()).toEqual(["sent 2"]);
   });
 
   test("a withdrawal doesn't tell people about a change they never heard of", async () => {
