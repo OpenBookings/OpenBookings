@@ -1,5 +1,5 @@
 /**
- * drizzle/0088_legal_versions.sql: a published legal text is what someone
+ * drizzle/0088_legal_versions.sql and 0089_legal_editor.sql: a published legal text is what someone
  * agreed to, so the database itself keeps it as it was, whoever asks.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
@@ -269,15 +269,17 @@ describeWithDb("published legal texts", () => {
     expect(await codeOf(() => release(db, [], { effectiveAt: WINTER, changeType: null }))).toBe(REFUSED);
   });
 
-  test("only an urgent release names a legal ground", async () => {
-    const insert = (type: string, ground: string | null) =>
+  test("only an urgent release names a legal ground, and explains itself", async () => {
+    const insert = (type: string, ground: string | null, explanation: string | null) =>
       refusal(
-        `INSERT INTO legal_releases (status, change_type, urgent_ground, effective_at, announced_at) VALUES ('announced', $1, $2, $3, now())`,
-        [type, ground, WINTER],
+        `INSERT INTO legal_releases (status, change_type, urgent_ground, explanation, effective_at, announced_at) VALUES ('announced', $1, $2, $3, $4, now())`,
+        [type, ground, explanation, WINTER],
       );
-    expect(await insert("urgent", "legal_duty")).toBeNull();
-    expect(await insert("urgent", null)).toBe(CHECK);
-    expect(await insert("material", "sudden_danger")).toBe(CHECK);
+    expect(await insert("urgent", "legal_duty", "A new law.")).toBeNull();
+    expect(await insert("urgent", null, "A new law.")).toBe(CHECK);
+    expect(await insert("urgent", "legal_duty", null)).toBe(CHECK);
+    expect(await insert("material", "sudden_danger", null)).toBe(CHECK);
+    expect(await insert("material", null, "A new law.")).toBe(CHECK);
   });
 
   test("the views never show a draft", async () => {
@@ -303,13 +305,77 @@ describeWithDb("published legal texts", () => {
     expect(await as(`SELECT 1 FROM legal_texts`)).toBe("42501");
   });
 
+  test("the admin console can write, announce, postpone and withdraw, and never touch what is published", async () => {
+    await roles();
+    await db.query("SET LOCAL ROLE ob_admin_write");
+    const gone = await draft(db, "terms");
+    await db.query(`DELETE FROM legal_versions WHERE id = $1`, [gone]);
+    const version = await draft(db, "terms");
+    await db.query(`UPDATE legal_texts SET markdown = 'Edited' WHERE version_id = $1`, [version]);
+    await db.query(`SELECT 1 FROM legal_versions WHERE id = $1 FOR UPDATE`, [version]);
+    const id = await release(db, [version]);
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO legal_events (release_id, event, actor, reason, new_effective_at) VALUES ($1, 'announced', 'staff', 'test', $2) RETURNING id`,
+      [id, WINTER],
+    );
+    await db.query(`INSERT INTO legal_notices (event_id, email, documents) VALUES ($1, 'guest@example.test', '{terms}')`, [rows[0]!.id]);
+    await db.query(`UPDATE legal_releases SET effective_at = $2 WHERE id = $1`, [id, SUMMER]);
+
+    expect(await refusal(`UPDATE legal_texts SET markdown = 'x' WHERE version_id = $1`, [version])).toBe(REFUSED);
+    expect(await refusal(`UPDATE legal_events SET reason = 'x'`)).toBe("42501");
+    expect(await refusal(`DELETE FROM legal_notices`)).toBe("42501");
+    expect(await refusal(`UPDATE legal_notices SET status = 'sent'`)).toBe("42501");
+    expect(await refusal(`UPDATE legal_releases SET change_type = 'editorial' WHERE id = $1`, [id])).toBe("42501");
+    await db.query(`UPDATE legal_releases SET status = 'withdrawn' WHERE id = $1`, [id]);
+  });
+
+  test("the admin console cannot backdate: only the import publishes without a type of change", async () => {
+    await roles();
+    const version = await draft(db, "terms");
+    await db.query("SET LOCAL ROLE ob_admin_write");
+    expect(await codeOf(() => release(db, [version], { effectiveAt: PAST, changeType: null }))).toBe(REFUSED);
+  });
+
+  test("the job sends and clears notices, and can't add any", async () => {
+    await roles();
+    const id = await release(db, [await draft(db, "terms")]);
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO legal_events (release_id, event, actor, reason) VALUES ($1, 'withdrawn', 'staff', 'test') RETURNING id`,
+      [id],
+    );
+    await db.query(`INSERT INTO legal_notices (event_id, email, user_id, documents) VALUES ($1, 'a@example.test', 'u', '{terms}'), ($1, 'b@example.test', 'v', '{terms}')`, [rows[0]!.id]);
+    await db.query("SET LOCAL ROLE ob_system");
+    await db.query(`UPDATE legal_notices SET status = 'sent', attempted_at = now(), sent_at = now(), message_id = 'm' WHERE event_id = $1`, [rows[0]!.id]);
+    await db.query(`UPDATE legal_notices SET email = NULL, user_id = NULL WHERE event_id = $1`, [rows[0]!.id]);
+    expect((await db.query(`SELECT document FROM legal_event_versions WHERE event_id = $1`, [rows[0]!.id])).rows).toEqual([{ document: "terms" }]);
+    expect(await refusal(`INSERT INTO legal_notices (event_id, email, documents) VALUES ($1, 'c@example.test', '{terms}')`, [rows[0]!.id])).toBe("42501");
+  });
+
+  // Needs 0089 on the database itself, like the one for announcing.
+  test.skipIf(process.env.PENDING_MIGRATIONS_APPLIED !== "1")("announcing waits for a postponement of the same document", async () => {
+    // Without triggers, so that only the postponement can hold the document's lock.
+    await db.query("SET LOCAL session_replication_role = replica");
+    const id = await release(db, [await draft(db, "privacy")]);
+    await db.query("SET LOCAL session_replication_role = origin");
+    const other = new Client({ connectionString });
+    await other.connect();
+    const free = async () => (await other.query(`SELECT pg_try_advisory_xact_lock(hashtext('legal:privacy')) AS free`)).rows[0].free;
+    try {
+      expect(await free()).toBe(true);
+      await db.query(`UPDATE legal_releases SET effective_at = $2 WHERE id = $1`, [id, SUMMER]);
+      expect(await free()).toBe(false);
+    } finally {
+      await other.end();
+    }
+  });
+
   test("the same notice is queued once per address", async () => {
     const id = await release(db, [await draft(db, "terms")]);
     const { rows } = await db.query<{ id: string }>(
       `INSERT INTO legal_events (release_id, event, actor, reason, new_effective_at) VALUES ($1, 'announced', 'staff', 'test', $2) RETURNING id`,
       [id, WINTER],
     );
-    const queue = `INSERT INTO legal_notices (event_id, email) VALUES ($1, 'guest@example.test')`;
+    const queue = `INSERT INTO legal_notices (event_id, email, documents) VALUES ($1, 'guest@example.test', '{terms}')`;
     await db.query(queue, [rows[0]!.id]);
     expect(await refusal(queue, [rows[0]!.id])).toBe("23505");
   });
