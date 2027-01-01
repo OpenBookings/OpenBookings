@@ -18,61 +18,119 @@ type StoredRoom = {
   booking_id: string;
   cancellation_tier: CancellationTier;
   check_in_at: Date;
-  full_refund_until: Date | null;
   policy_version: string | null;
   nights: NightValue[];
   confirmed_at: Date | null;
 };
-const ROOM = `res.booking_id, res.cancellation_tier, res.check_in_at, res.full_refund_until, res.policy_version, res.nights, b.confirmed_at`;
+const ROOM = `res.booking_id, res.cancellation_tier, res.check_in_at, res.policy_version, res.nights, b.confirmed_at`;
 
-const snapshotOf = (r: StoredRoom): PolicySnapshot => ({
-  tier: r.cancellation_tier,
-  confirmedAt: r.confirmed_at ?? r.check_in_at,
-  checkInAt: r.check_in_at,
-  fullRefundUntil: r.full_refund_until,
-  policyVersion: r.policy_version,
-});
+/** The room under `policyVersion`. The deadline follows from those rules, so one stored wrongly shows. */
+function snapshotUnder(r: StoredRoom, policyVersion: string | null): PolicySnapshot {
+  const { freeCancellationHours } = policyRules(policyVersion);
+  const tier = r.cancellation_tier;
+  return {
+    tier,
+    confirmedAt: r.confirmed_at ?? r.check_in_at,
+    checkInAt: r.check_in_at,
+    fullRefundUntil: tier === "non_refundable" ? null : new Date(r.check_in_at.getTime() - freeCancellationHours[tier] * 3_600_000),
+    policyVersion,
+  };
+}
 
-/** `recalculatedCents` is null when this release doesn't have the booking's rules. */
-export type RefundDifference = { refundId: string; bookingId: string; policyVersion: string | null; recordedCents: number; recalculatedCents: number | null };
+export type RefundDifference = {
+  /** Null = the rules refund something, and no refund was recorded. */
+  refundId: string | null;
+  bookingId: string;
+  reservationId: string;
+  policyVersion: string | null;
+  recordedCents: number;
+  /** Null = it can't be worked out: this release doesn't have the booking's rules, or the room's data doesn't fit the refund. */
+  recalculatedCents: number | null;
+};
+
+type Outcome = StoredRoom & {
+  reservation_id: string;
+  cancelled_at: Date | null;
+  last_night: string | null;
+  kind: RefundEvent["kind"];
+  refund_id: string | null;
+  breakdown: RefundResult | null;
+  room_cents: number;
+  tax_cents: number;
+  free_form_cents: number;
+};
 
 /**
- * Every refund the rules decided, worked out again under the rules its booking
- * was made under. What was sent may be less than the rules say (an earlier
- * refund comes off it), never more. Refunds the host chose freely have no rule.
+ * Every room that was cancelled, not shown up for or left early, with its
+ * refund worked out again under the rules its booking was made under. A room
+ * without a refund counts as 0. What was sent may only be less than the rules
+ * say by what the booking got back outside them (a goodwill refund, say).
  *
- * shortcut: reads every refund on each run; limit it by date once that takes too long.
+ * Left out: a booking an admin changed by hand, which ignores the rules, and a
+ * room without a refund when nothing says who cancelled it.
+ *
+ * shortcut: reads every such room on each run; limit it by date once that takes too long.
  */
 export async function recheckRefunds(db: Queryable): Promise<{ checked: number; differences: RefundDifference[] }> {
   const { rows } = await db.query(
-    `SELECT ${ROOM}, rf.id AS refund_id, rf.reason, rf.breakdown, rf.amount_cents::float8 AS amount_cents, res.cancelled_at,
-            b.departed_early_on::text AS last_night
-       FROM refunds rf JOIN reservations res ON res.id = rf.reservation_id JOIN bookings b ON b.id = res.booking_id
-      WHERE rf.source = 'openbookings' AND rf.breakdown ? 'rule' AND res.check_in_at IS NOT NULL
-      ORDER BY rf.created_at, rf.id`,
+    `SELECT * FROM (
+       SELECT ${ROOM}, res.id AS reservation_id, res.cancelled_at, b.departed_early_on::text AS last_night,
+              rf.id AS refund_id, rf.breakdown, rf.created_at AS refunded_at,
+              COALESCE(rf.accommodation_cents, 0)::float8 AS room_cents, COALESCE(rf.tourist_tax_cents, 0)::float8 AS tax_cents,
+              (SELECT COALESCE(SUM(o.amount_cents), 0)::float8 FROM refunds o
+                WHERE o.booking_id = b.id AND (o.breakdown ? 'rule') IS NOT TRUE) AS free_form_cents,
+              COALESCE(rf.reason::text, CASE
+                WHEN res.cancelled_at IS NOT NULL THEN
+                  (SELECT e.actor_kind || '_cancellation' FROM booking_events e
+                    WHERE e.booking_id = b.id AND e.kind = 'rooms_cancelled' AND e.actor_kind IN ('guest', 'host')
+                      AND e.data->'reservationIds' ? res.id::text LIMIT 1)
+                WHEN b.status = 'no_show' THEN 'no_show'
+                WHEN b.departed_early_on IS NOT NULL THEN 'early_departure' END) AS kind
+         FROM reservations res JOIN bookings b ON b.id = res.booking_id
+         LEFT JOIN refunds rf ON rf.reservation_id = res.id AND rf.source = 'openbookings' AND rf.breakdown ? 'rule'
+        WHERE res.check_in_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM booking_events e
+                           WHERE e.booking_id = b.id AND e.kind LIKE 'forced\\_%' AND e.kind <> 'forced_refund_status')
+     ) outcome WHERE kind IS NOT NULL ORDER BY refunded_at NULLS LAST, reservation_id`,
   );
   const differences: RefundDifference[] = [];
-  for (const row of rows as (StoredRoom & { refund_id: string; reason: string; breakdown: RefundResult; amount_cents: number; cancelled_at: Date; last_night: string })[]) {
-    const recorded = row.breakdown.refund;
-    const event = {
-      kind: row.reason,
-      at: row.cancelled_at,
-      lastNightStayed: row.last_night,
-      // The hotel's choice within its range: the rules say how far it may go.
-      roomRefundCents: recorded.accommodationCents,
-    } as RefundEvent;
-    const again = knowsPolicyVersion(row.policy_version) ? calculateRefund(snapshotOf(row), row.nights, event).refund : null;
-    const same = again?.accommodationCents === recorded.accommodationCents && again.touristTaxCents === recorded.touristTaxCents;
-    if (same && row.amount_cents <= recorded.totalCents) continue;
+  for (const row of rows as Outcome[]) {
+    const recorded = row.breakdown?.refund;
+    const again = recalculate(row)?.refund;
+    const sentCents = row.room_cents + row.tax_cents;
+    const same =
+      again !== undefined &&
+      (!recorded || (again.accommodationCents === recorded.accommodationCents && again.touristTaxCents === recorded.touristTaxCents)) &&
+      row.room_cents <= again.accommodationCents &&
+      row.tax_cents <= again.touristTaxCents &&
+      again.totalCents - sentCents <= row.free_form_cents;
+    if (same) continue;
     differences.push({
       refundId: row.refund_id,
       bookingId: row.booking_id,
+      reservationId: row.reservation_id,
       policyVersion: row.policy_version,
-      recordedCents: Math.max(recorded.totalCents, row.amount_cents),
+      recordedCents: sentCents,
       recalculatedCents: again?.totalCents ?? null,
     });
   }
   return { checked: rows.length, differences };
+}
+
+/** Undefined when it can't be: one such room must not keep the others from being checked. */
+function recalculate(row: Outcome): RefundResult | undefined {
+  const event = {
+    kind: row.kind,
+    at: row.cancelled_at,
+    lastNightStayed: row.last_night,
+    // The hotel's choice within its range: the rules say how far it may go.
+    roomRefundCents: row.breakdown?.refund.accommodationCents ?? 0,
+  } as RefundEvent;
+  try {
+    return calculateRefund(snapshotUnder(row, row.policy_version), row.nights, event);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Each pair: what the booking's own rules refund, and what the next ones would. */
@@ -95,16 +153,11 @@ export async function compareRules(db: Queryable, to: string, since: Date): Prom
       ORDER BY b.confirmed_at, res.booking_id, res.id`,
     [since, to],
   );
-  const { freeCancellationHours } = policyRules(to);
   const bookings = new Map<string, RulesComparison>();
   for (const row of rows as StoredRoom[]) {
     if (!knowsPolicyVersion(row.policy_version)) continue;
-    const own = snapshotOf(row);
-    const next: PolicySnapshot = {
-      ...own,
-      policyVersion: to,
-      fullRefundUntil: own.tier === "non_refundable" ? null : new Date(own.checkInAt.getTime() - freeCancellationHours[own.tier] * 3_600_000),
-    };
+    const own = snapshotUnder(row, row.policy_version);
+    const next = snapshotUnder(row, to);
     const deadline = Math.min(...[own, next].map((s) => (s.fullRefundUntil ?? s.checkInAt).getTime()));
     const sum = bookings.get(row.booking_id) ?? {
       bookingId: row.booking_id, from: row.policy_version, to, lateCancellationCents: [0, 0], earlyDepartureCents: [0, 0], noShowCents: [0, 0],

@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic';
 const LOOK_BACK_MS = 25 * 3_600_000;
 
 /**
- * Works out every recorded refund again under its booking's own rules and
- * reports the ones that come out differently. While a Host Agreement with
+ * Works out again what every cancelled, missed or shortened stay should have
+ * refunded under its booking's own rules, and reports the ones that differ. While a Host Agreement with
  * other cancellation rules is announced, it also logs what those would refund
  * on the new bookings. Reads only.
  *

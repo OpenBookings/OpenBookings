@@ -87,7 +87,8 @@ For new bookings only, in two releases:
    Release every app. Nothing changes yet.
 2. With the Host Agreement in the database: announce it and the Terms as one release, with the
    fact `cancellationPolicy` set to the new row. On its date new bookings get the row, without a
-   deploy. Then point `POLICY_VERSION` at it and set `replacedOn` on the old row, with the help docs.
+   deploy. That same day, point `POLICY_VERSION` at it and set `replacedOn` on the old row, with the
+   help docs: until then the docs, and Roy, still describe the old rules.
    In the repository: on the start date (after the notice the Terms and Host Agreement promise), do
    those two and publish the new legal versions. Deploy the support bot before web, so Roy has the
    new texts before a booking names them.

@@ -31,8 +31,10 @@ import { HotelPageSkeleton } from "./_components/HotelPageSkeleton";
 // The page is the same for every visitor (the nav loads the session in the
 // browser), so it is rendered once and cached, here and at Cloudflare.
 // Host edits refresh it straight away through /api/revalidate; this is the
-// backstop. Prices are tonight's at the property, so a page cached just before
-// its midnight can show yesterday's for up to five minutes. Checkout prices live.
+// backstop. Prices are tonight's at the property, and the cancellation rules are
+// those in force, so a page cached just before midnight can show yesterday's: for
+// five minutes, or for `expireTime` (next.config.ts) when nobody opened it since.
+// Checkout has both live.
 export const revalidate = 300;
 
 // No slugs are rendered at build time (the build has no database). An empty

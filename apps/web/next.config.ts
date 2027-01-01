@@ -48,6 +48,10 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/legal", "@openbookings/maps", "@openbookings/messaging", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
+  // Seconds a cached page may still be served, here and by Cloudflare. Next's
+  // default is a year: a hotel page nobody opened would greet its next visitor
+  // with the prices and cancellation rules of back then.
+  expireTime: 3900,
 
   // Resizing is done by Cloudflare on cdn.openbookings.co, not by this
   // server. The size lists are deliberately short: each width is a separately
