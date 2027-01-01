@@ -186,7 +186,7 @@ export function buildPropertyPageQuery(slug: string) {
            WHERE ra.room_id = r.id),
           ARRAY[]::text[]
         )
-      ) ORDER BY r.name), '[]'::json)
+      ) ORDER BY r.sort_order, r.name), '[]'::json)
       FROM rooms r
       WHERE r.property_id = hero.id AND r.is_active = true AND r.archived_at IS NULL
     ) AS page_rooms,

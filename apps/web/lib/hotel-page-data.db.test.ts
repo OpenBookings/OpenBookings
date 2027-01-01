@@ -2,7 +2,7 @@
  * The hotel page's one statement (buildPropertyPageQuery) against Postgres,
  * for what 0074 added to it: each room's featured rate, only while it is on
  * sale, with its open-night runs, and each rate's description for the
- * featured card. Every test runs in a transaction that is rolled back.
+ * featured card, and for the order of the rooms. Every test runs in a transaction that is rolled back.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Client } from "pg";
@@ -15,7 +15,7 @@ import {
 } from "@openbookings/db/testing";
 import { buildPropertyPageQuery } from "./hotel-page-data";
 
-describeWithDb("hotel page query: the featured rate", () => {
+describeWithDb("hotel page query", () => {
   let db: Client;
   let ids: { propertyId: string; roomId: string; ratePlanId: string };
   let slug: string;
@@ -45,6 +45,17 @@ describeWithDb("hotel page query: the featured rate", () => {
     const [row] = await querySql<{ page_rooms: Room[] }>(db, buildPropertyPageQuery(slug));
     return row.page_rooms[0];
   }
+
+  test("rooms come in the order the host gave them, by name where that is the same", async () => {
+    await db.query(`UPDATE rooms SET name = 'B', sort_order = 1 WHERE id = $1`, [ids.roomId]);
+    await db.query(
+      `INSERT INTO rooms (property_id, name, base_occupancy, max_adults, max_children, total_units, is_active, sort_order)
+       VALUES ($1, 'A', 2, 2, 0, 1, true, 1), ($1, 'Z', 2, 2, 0, 1, true, 0)`,
+      [ids.propertyId],
+    );
+    const [row] = await querySql<{ page_rooms: { name: string }[] }>(db, buildPropertyPageQuery(slug));
+    expect(row.page_rooms.map((r) => r.name)).toEqual(["Z", "A", "B"]);
+  });
 
   test("no featured rate: null", async () => {
     expect((await room()).featured_rate).toBeNull();
