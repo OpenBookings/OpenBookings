@@ -23,8 +23,8 @@ const REPO: Record<LegalDocument, { registry: string; folder: string }> = {
 
 /** The versions a registry file lists, in its order: newest first (its tests check that). */
 function registered(source: string, document: LegalDocument): { version: string; effectiveFrom: string }[] {
-  // The guest registry holds two documents: from this one's slug to the next one's.
-  const part = source.split(/(?=\bslug:\s*")/).find((p) => p.startsWith(`slug: "${document}",`)) ?? source;
+  // The guest registry holds two documents: from this one's slug to the next one's. A host registry holds one.
+  const part = source.split(/(?=\bslug:\s*")/).find((p) => p.startsWith(`slug: "${document}",`)) ?? (document.startsWith("host-") ? source : "");
   return [...part.matchAll(/\bversion:\s*"([^"]+)",\s*effectiveFrom:\s*"([^"]+)"/g)].map((m) => ({ version: m[1]!, effectiveFrom: m[2]! }));
 }
 
