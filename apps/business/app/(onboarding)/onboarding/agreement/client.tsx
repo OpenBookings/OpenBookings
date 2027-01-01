@@ -59,7 +59,7 @@ export function AgreementStep({
   const router = useRouter();
   // The props are the server's answer and change on every refresh; a change
   // the host makes here shows until the next one.
-  const server: AgreementState = { accepted: serverAccepted, request: serverRequest };
+  const server = { docId: agreement.docId, accepted: serverAccepted, request: serverRequest };
   const [change, setChange] = useState<AgreementChange | null>(null);
   const { accepted, request } = shownAgreementState(server, change);
   const update = (next: Partial<AgreementState>) =>
