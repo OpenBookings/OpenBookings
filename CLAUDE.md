@@ -31,9 +31,8 @@ A change touches such a rule when it changes, for example:
 Then check, and update where they no longer hold:
 
 - the help docs: `apps/docs/content/docs`;
-- the guest legal texts: `apps/web/content/legal` (Terms, Privacy Policy). Never edit a
-  published version: add a new dated version and register it;
-- the Host Agreement: `apps/business/content/legal/host-agreement`. Same rule: a new version;
+- the legal texts: guest Terms, guest Privacy Policy, Host Agreement and the privacy notice
+  for hosts. See "Changing a legal text";
 - the copy on the sites: the home pages, FAQs, calculators, checkout and email text;
 - the pull request's `## Release note`, which becomes the changelog;
 - the test data and its description: `testing/seed`, `apps/docs/content/docs/self-hosted/reference/test-data.mdx`.
@@ -50,12 +49,31 @@ tests check them against the constant:
 
 - `apps/docs/lib/claims.test.ts`: the help docs;
 - `apps/web/lib/legal/terms.test.ts` and `documents.test.ts`: the Terms and Privacy Policy;
-- `apps/business/lib/legal/host-agreement.test.ts`: the Host Agreement.
+- `apps/business/lib/legal/host-agreement.test.ts`: the Host Agreement;
+- `packages/legal/scripts/check-facts.ts`: the published versions, in force and announced. CI runs it.
 
 When you add a rule or a statement of one, add it to these tests. When one of them fails
 after a code change, update the text (with a new legal version where needed), not the test.
+A number a legal text states is also a fact in `packages/legal/src/facts.ts`, with its
+constant in `packages/legal/scripts/app-facts.ts`.
 
 Reviewers: flag a pull request that changes such a rule without the matching text change.
+
+### Changing a legal text
+
+A published version never changes, not even a typo: a correction is a new version.
+Where the next one is written depends on `LEGAL_SOURCE` in production, per document:
+
+- in the database: in the admin console, under Legal. Not in a pull request. Say in the
+  description which sentences have to change, and don't merge code that already acts on them.
+  An announcement takes at least 30 days, unless the change is editorial or urgent;
+- in the repository (`apps/web/content/legal`, `apps/business/content/legal`): add a new dated
+  version and register it. Not for a document that is read from the database: it has one source.
+
+When a version that is announced says something else than the one in force, code reads that
+rule from the version (`inForce(...).facts` in `@openbookings/legal`), never from a constant.
+Release that first, with the fact in `READ_FROM_VERSION` (`packages/legal/scripts/app-facts.ts`);
+otherwise every pull request fails from the announcement on.
 
 ### Changing a rule that bookings already have
 
