@@ -42,6 +42,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </span>
             ) : null}
           </Link>
+          <Link href="/legal" className="font-medium">
+            Legal
+          </Link>
           <span
             className={`ml-auto rounded px-2 py-0.5 text-xs font-semibold uppercase ${
               live ? "bg-red-600 text-white" : "bg-muted text-muted-foreground"

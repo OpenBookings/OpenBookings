@@ -111,7 +111,7 @@ export async function checkRelease(
 
   const problems: string[] = [];
   const notice = changeType === "material" ? MATERIAL_NOTICE_DAYS : 1;
-  if (date.days < notice) problems.push(`the date is ${notice === 1 ? "tomorrow or later" : `at least ${notice} days ahead`}: ${date.first(notice)}${notice === 1 ? "" : " or later"}`);
+  if (date.days < notice) problems.push(`the date has to be ${notice === 1 ? "tomorrow or later" : `at least ${notice} days ahead`}: ${date.first(notice)}${notice === 1 ? "" : " or later"}`);
   if (changeType === "urgent") {
     if (!urgentGround || !Object.hasOwn(URGENT_GROUNDS, urgentGround)) problems.push("an urgent change needs one of the two legal grounds");
     if (!explanation?.trim()) problems.push("an urgent change needs an explanation");
@@ -246,7 +246,7 @@ export async function postpone(db: Queryable, releaseId: string, day: string, by
       WHERE id = $1 AND effective_at < $2::date::timestamp AT TIME ZONE 'Europe/Amsterdam' RETURNING effective_at`,
     [releaseId, day],
   );
-  if (!rows[0]) return { ok: false, error: "the new date is later than the one announced" };
+  if (!rows[0]) return { ok: false, error: "the new date has to be later than the one announced" };
   await record(db, releaseId, "postponed", by, { old, new: (rows[0] as { effective_at: Date }).effective_at });
   return { ok: true };
 }

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* The preview of a legal text looks like its page. */
+@source "../../../packages/legal/src/ui";
 
 @custom-variant dark (&:is(.dark *));
 
