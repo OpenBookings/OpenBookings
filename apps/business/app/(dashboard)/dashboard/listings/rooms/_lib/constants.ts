@@ -5,6 +5,8 @@
  * the rows that hold its key, so retire entries rather than deleting them.
  */
 
+import { MIN_ROOM_PHOTOS, ROOM_DESCRIPTION_LENGTH } from "@openbookings/authz/host-onboarding";
+
 // ─────────────────────────────────────────────
 // Beds
 // ─────────────────────────────────────────────
@@ -108,7 +110,7 @@ export const ROOM_AMENITIES: readonly RoomAmenity[] = [
 export const ROOM_AMENITY_KEYS = ROOM_AMENITIES.map((a) => a.key);
 
 /** Featured amenities appear as chips on the guest room card; more than six crowds it. */
-export const MAX_FEATURED_AMENITIES = 6;
+export { MAX_FEATURED_AMENITIES } from "@openbookings/authz/host-onboarding";
 
 // ─────────────────────────────────────────────
 // Rate plans
@@ -137,7 +139,7 @@ export const MAX_ADVANCE_OPTIONS = [null, 90, 180, 365] as const;
 
 export const LIMITS = {
   roomName: { min: 2, max: 60 },
-  roomDescription: { min: 40, max: 400 },
+  roomDescription: ROOM_DESCRIPTION_LENGTH,
   /** numeric(6,1) holds up to 99999.9; nothing real comes close. */
   sizeM2: { max: 9999 },
   adults: { min: 1, max: 10 },
@@ -149,7 +151,7 @@ export const LIMITS = {
   extraBeds: { max: 4 },
   /** Extra-guest, cot and extra-bed fees per night, in cents: up to €9,999.99. */
   feeCents: { max: 999_999 },
-  minPhotos: 3,
+  minPhotos: MIN_ROOM_PHOTOS,
   rateName: { min: 2, max: 60 },
   rateDescription: { max: 200 },
   otherInclusion: { max: 120 },

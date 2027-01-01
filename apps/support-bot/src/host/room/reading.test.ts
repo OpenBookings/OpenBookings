@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatFn, LoopUsage } from "../../agent/loop";
-import { askForm, readingSchema, readMessages, splitTurns } from "./reading";
+import { askForm, readingSchema, readMessages, readToolSchemas, splitTurns } from "./reading";
 
 const form = (args: unknown): ChatFn => async () => ({
   content: null,
@@ -55,4 +55,12 @@ test("only the messages since the last answer are the new ones", () => {
   expect(message).toContain("Host: Old question\n\n[OpenBookings support team] We'll return it.");
   expect(message).toContain("<new_messages>\nThanks\n\nAnd the tax?\n</new_messages>");
   expect(readMessages([turns[0]!], "contents", "today").at(-1)!.content).not.toContain("conversation_before");
+});
+
+test("the model is asked for sections with every question, and a form without them still counts", () => {
+  const parameters = readToolSchemas()[0]!.function.parameters as { properties: { questions: { items: { required: string[]; properties: { sections: { description?: string } } } } } };
+  const { required, properties } = parameters.properties.questions.items;
+  expect(required).toEqual(expect.arrayContaining(["question", "kind", "sections"]));
+  expect(properties.sections.description).toContain("contents list");
+  expect(readingSchema.safeParse({ language: "en", questions: [{ question: "How do reviews work?", kind: "how_to" }] }).success).toBe(true);
 });
