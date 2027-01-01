@@ -59,6 +59,19 @@ describe("consent handler", () => {
     ]);
   });
 
+  test("names the policy that was in force, when the app looks it up", async () => {
+    const stored = async (policyDocument: () => Promise<string | null | undefined>) => {
+      const rows: ConsentEventRow[] = [];
+      const insert = async (row: ConsentEventRow) => (rows.push(row), { expiresAt: "2027-01-01T00:00:00.000Z" });
+      await createConsentHandler({ app: "web", insert, getUserId: async () => null, policyDocument })(post(valid));
+      return rows[0]?.bannerVersion;
+    };
+    expect(await stored(async () => "privacy@2027-03-01/en")).toBe("1.1+privacy@2027-03-01/en");
+    // No text in force: then none is named, and not the one the page was built with.
+    expect(await stored(async () => null)).toBe("1.1");
+    expect(await stored(async () => undefined)).toBe("1.1+privacy@2026-10-02/en");
+  });
+
   test("takes the user id from the session", async () => {
     const { handler, rows } = setup({ userId: "user_1" });
     await handler(post(valid));

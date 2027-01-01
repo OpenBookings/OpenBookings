@@ -1,4 +1,5 @@
 import type { Queryable } from "@openbookings/db";
+import { legalSource } from "./source";
 import { NoLegalVersionError, type ListedVersion, type LegalDocument, type LegalText, type LegalVersion } from "./types";
 
 // Only the legal_published_* views: they leave drafts out.
@@ -20,6 +21,32 @@ export async function inForce(db: Queryable, document: LegalDocument, at?: Date)
   );
   if (!found) throw new NoLegalVersionError(document, null);
   return found;
+}
+
+/** `inForce` for several documents, in one query: they can't be from two sides of midnight. */
+export async function inForceOf(db: Queryable, documents: readonly LegalDocument[], at?: Date): Promise<Map<LegalDocument, LegalVersion>> {
+  if (documents.length === 0) return new Map();
+  const { rows } = await db.query(
+    `SELECT DISTINCT ON (document) ${VERSION} FROM legal_published_versions
+      WHERE document = ANY($1) AND status = 'announced' AND effective_at <= COALESCE($2::timestamptz, now())
+      ORDER BY document, effective_at DESC, announced_at DESC`,
+    [documents, at ?? null],
+  );
+  const found = new Map((rows as LegalVersion[]).map((v) => [v.document, v]));
+  const missing = documents.find((document) => !found.has(document));
+  if (missing) throw new NoLegalVersionError(missing, null);
+  return found;
+}
+
+/**
+ * The policy a cookie choice made now is about ("privacy@2026-12-29/en"); null
+ * when there is none in force. Undefined while its pages come from the repo:
+ * the page that showed the banner names it then.
+ */
+export async function policyForConsent(db: Queryable, document: "privacy" | "host-privacy"): Promise<string | null | undefined> {
+  if (legalSource(document) === "repo") return undefined;
+  const found = (await listVersions(db, document)).find((v) => v.status === "in_force");
+  return found ? `${document}@${found.version}/en` : null;
 }
 
 /** An exact version, however old, withdrawn ones included. */

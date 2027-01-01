@@ -1,5 +1,6 @@
 import { createConsentHandler } from "@openbookings/analytics/consent-route";
-import { insertConsentEvent } from "@openbookings/db";
+import { getPool, insertConsentEvent } from "@openbookings/db";
+import { policyForConsent } from "@openbookings/legal";
 import { getSessionForGate } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -19,4 +20,5 @@ export const POST = createConsentHandler({
   // getServerSession() a gated session (confirm, setup) got a 401, which the
   // client outbox treats as permanent, so the consent link was lost for good.
   getUserId: async () => (await getSessionForGate())?.user.id ?? null,
+  policyDocument: () => policyForConsent(getPool(), "host-privacy"),
 });
