@@ -3,6 +3,13 @@ import type { LEGAL_FACTS } from "./facts";
 
 export const LEGAL_DOCUMENTS = ["host-agreement", "host-privacy", "terms", "privacy"] as const;
 export type LegalDocument = (typeof LEGAL_DOCUMENTS)[number];
+/** What we call them in the admin console and in emails. */
+export const LEGAL_DOCUMENT_LABELS: Record<LegalDocument, string> = {
+  "host-agreement": "Host Agreement",
+  "host-privacy": "Privacy notice for hosts",
+  terms: "Terms",
+  privacy: "Privacy Policy",
+};
 export type LegalLocale = "en" | "nl" | "fr";
 export type ChangeType = "material" | "editorial" | "urgent";
 
