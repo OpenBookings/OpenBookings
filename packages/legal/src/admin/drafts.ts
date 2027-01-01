@@ -5,10 +5,7 @@ import { LegalMarkdownError, parseLegalMarkdown } from "../markdown";
 import { inForce, legalTexts } from "../read";
 import type { LegalDocument, LegalFacts, LegalText } from "../types";
 import { LEGAL_LOCALE_LABELS } from "../ui/strings";
-import { fillFacts } from "./text";
-
-/** Days between announcing a material change and the day it takes effect, both as Amsterdam dates. Gives 30 full days. */
-export const MATERIAL_NOTICE_DAYS = 31;
+import { fillFacts, MATERIAL_NOTICE_DAYS } from "./text";
 
 export type Draft = {
   id: string;
@@ -119,16 +116,16 @@ export async function saveDraft(db: Queryable, draft: Draft): Promise<string[]> 
       t.locale,
       t.title.trim(),
       t.markdown.replace(/\r\n?/g, "\n"),
-      t.inShort,
+      t.inShort.map((line) => line.trim()).filter(Boolean),
       t.translationStatus,
     ]);
   }
   return [];
 }
 
-/** False when there is no such draft. */
-export async function deleteDraft(db: Queryable, id: string): Promise<boolean> {
+/** False when there is no such draft, or someone saved it since. */
+export async function deleteDraft(db: Queryable, id: string, revision: number): Promise<boolean> {
   if (!UUID.test(id)) return false;
-  const { rows } = await db.query("DELETE FROM legal_versions WHERE id = $1 AND release_id IS NULL RETURNING id", [id]);
+  const { rows } = await db.query("DELETE FROM legal_versions WHERE id = $1 AND release_id IS NULL AND revision = $2 RETURNING id", [id, revision]);
   return rows.length > 0;
 }

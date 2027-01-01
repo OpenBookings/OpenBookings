@@ -173,7 +173,7 @@ describeWithDb("releases", () => {
       expect(await problems([])).toEqual(["pick at least one draft"]);
       expect(await problems([await ready("terms"), await ready("terms")])).toEqual(["Terms is in this release twice"]);
       const gone = await ready("terms");
-      await deleteDraft(db, gone.id);
+      await deleteDraft(db, gone.id, gone.revision);
       expect(await problems([gone])).toEqual(["a draft is gone, or already announced"]);
       const draft = await ready("terms");
       await saveDraft(db, { ...draft, summary: "Other." });

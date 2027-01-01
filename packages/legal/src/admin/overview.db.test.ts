@@ -51,6 +51,14 @@ describeWithDb("what the admin console shows", () => {
     ]);
   });
 
+  test("after a day without mail, the first hundred failed addresses", async () => {
+    const release = await publish(db, await midnight(db, 40), [{ document: "terms", version: "t2" }]);
+    const { rows } = await db.query(`INSERT INTO legal_events (release_id, event, actor, reason, new_effective_at) VALUES ($1, 'announced', 'staff', 'test', $2) RETURNING id`, [release, await midnight(db, 40)]);
+    await db.query(`INSERT INTO legal_notices (event_id, email, documents, status) SELECT $1, n || '@example.test', '{terms}', 'failed' FROM generate_series(1, 150) n`, [rows[0].id]);
+    const [shown] = await listReleases(db);
+    expect([shown!.notices.failed, shown!.failed.length]).toEqual([150, 100]);
+  });
+
   test("what a draft changes: its sections per language, and its facts", async () => {
     await publish(db, await midnight(db, -10), [
       { document: "terms", version: "t1", facts: { reviewOpensHours: 24 }, texts: [{ markdown: `${section("a", "A", "One 24 hours")}\n\n${section("b", "B", "Same")}` }, { locale: "nl", markdown: section("a", "A", "Een") }] },
@@ -59,12 +67,16 @@ describeWithDb("what the admin console shows", () => {
       document: "terms",
       version: "t2",
       facts: { reviewOpensHours: 48 },
-      texts: [{ markdown: `${section("a", "A", "One 48 hours")}\n\n${section("b", "B", "Same")}` }, { locale: "nl", markdown: section("a", "A", "Een") }],
+      texts: [{ title: "New title", inShort: ["After 48 hours"], markdown: `${section("a", "A", "One 48 hours")}\n\n${section("b", "B", "Same")}` }, { locale: "nl", markdown: section("a", "A", "Een") }],
     });
     await db.query("SET LOCAL ROLE ob_admin_read");
     const changes = await draftChanges(db, (await loadDraft(db, id))!);
     expect(changes.from).toBe("t1");
     expect(changes.texts.map((t) => [t.locale, t.sections.map((s) => s.id)])).toEqual([["en", ["a"]], ["nl", []]]);
+    expect(changes.texts.map((t) => [t.title, t.inShort])).toEqual([
+      [{ from: "Title", to: "New title" }, { from: [], to: ["After 48 hours"] }],
+      [null, null],
+    ]);
     expect(changes.facts).toEqual([{ key: "reviewOpensHours", from: 24, to: 48 }]);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { LEGAL_DOCUMENT_LABELS, LEGAL_FACTS, LEGAL_LOCALE_LABELS, LegalChanges, URGENT_GROUNDS, type ChangeType } from "@openbookings/legal/editor";
+import { LEGAL_DOCUMENT_LABELS, LEGAL_FACTS, LEGAL_LOCALE_LABELS, LegalChanges, MATERIAL_NOTICE_DAYS, URGENT_GROUNDS, type ChangeType } from "@openbookings/legal/editor";
 import type { Draft, ReleaseInput } from "@openbookings/legal/admin";
 import { DangerousDialog } from "@/components/dangerous-dialog";
 import { Button } from "@/components/ui/button";
@@ -12,9 +12,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ReleasePreview } from "@/lib/legal";
 import { adminAnnounce, adminPreviewRelease } from "@/lib/legal-actions";
+import { runAction } from "@/lib/run-action";
 
 const TYPES: [ChangeType, string][] = [
-  ["material", "Material: at least 31 days ahead, with an email"],
+  ["material", `Material: at least ${MATERIAL_NOTICE_DAYS} days ahead, with an email`],
   ["editorial", "Editorial: the meaning stays the same, no email"],
   ["urgent", "Urgent: from tomorrow, with an email"],
 ];
@@ -23,15 +24,14 @@ const SELECT = "h-9 rounded-md border border-input bg-transparent px-3 text-sm";
 export function AnnounceForm({ drafts }: { drafts: Pick<Draft, "id" | "document" | "version" | "revision">[] }) {
   const router = useRouter();
   const [input, setInput] = useState<ReleaseInput>({ drafts: [], changeType: "material", urgentGround: null, explanation: null, day: "" });
-  const [preview, setPreview] = useState<ReleasePreview | null>(null);
+  const [checked, setChecked] = useState<{ input: ReleaseInput; preview: ReleasePreview } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, start] = useTransition();
 
-  /** What was looked at is what is announced: any change asks for a new look. */
-  const change = (next: Partial<ReleaseInput>) => {
-    setInput((i) => ({ ...i, ...next }));
-    setPreview(null);
-  };
+  const change = (next: Partial<ReleaseInput>) => setInput((i) => ({ ...i, ...next }));
+  /** What was looked at is what is announced: any change, also while it is being checked, asks for a new look. */
+  const preview = checked?.input === input ? checked.preview : null;
   const picked = drafts.filter((d) => input.drafts.some((p) => p.id === d.id));
   const names = picked.map((d) => `${LEGAL_DOCUMENT_LABELS[d.document]} ${d.version}`).join(" and ");
 
@@ -41,7 +41,11 @@ export function AnnounceForm({ drafts }: { drafts: Pick<Draft, "id" | "document"
         className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
-          start(async () => setPreview(await adminPreviewRelease(input)));
+          start(async () => {
+            const answer = await runAction(() => adminPreviewRelease(input));
+            setError(answer.ok ? null : answer.message);
+            if (answer.ok) setChecked({ input, preview: answer.value });
+          });
         }}
       >
         <fieldset className="grid gap-2">
@@ -92,12 +96,13 @@ export function AnnounceForm({ drafts }: { drafts: Pick<Draft, "id" | "document"
         <Button type="submit" variant={preview ? "outline" : "default"} disabled={busy || picked.length === 0}>
           {busy ? "Checking…" : "Check"}
         </Button>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </form>
 
       {preview && (
-        <section className="space-y-5" aria-live="polite">
+        <section className="space-y-5">
           {preview.problems.length > 0 ? (
-            <div className="rounded-md border border-destructive/40 p-3 text-sm">
+            <div role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
               <p className="font-medium text-destructive">Can&apos;t be announced yet</p>
               <ul className="list-disc pl-5">
                 {preview.problems.map((problem) => (
@@ -108,7 +113,7 @@ export function AnnounceForm({ drafts }: { drafts: Pick<Draft, "id" | "document"
           ) : (
             <div className="flex items-center gap-4">
               <Button onClick={() => setOpen(true)}>Announce</Button>
-              <span className="text-sm">{preview.recipients === 1 ? "1 person gets an email." : `${preview.recipients} people get an email.`}</span>
+              <span role="status" className="text-sm">{preview.recipients === 1 ? "1 person gets an email." : `${preview.recipients} people get an email.`}</span>
             </div>
           )}
           {preview.changes.map((c) => (
@@ -129,6 +134,8 @@ export function AnnounceForm({ drafts }: { drafts: Pick<Draft, "id" | "document"
               {c.texts.map((t) => (
                 <details key={t.locale} open={t.locale === "en"}>
                   <summary className="cursor-pointer text-sm font-medium">{LEGAL_LOCALE_LABELS[t.locale]}</summary>
+                  {t.title && <Was lang={t.locale} label="Title" from={t.title.from} to={t.title.to} />}
+                  {t.inShort && <Was lang={t.locale} label="In short" from={t.inShort.from.join("\n")} to={t.inShort.to.join("\n")} />}
                   <div lang={t.locale} className="mt-2 rounded-md bg-[oklch(0.1405_0.0044_285.8238)] p-5 text-white">
                     <LegalChanges changes={t.sections} locale={t.locale} />
                   </div>
@@ -156,5 +163,16 @@ export function AnnounceForm({ drafts }: { drafts: Pick<Draft, "id" | "document"
         />
       )}
     </>
+  );
+}
+
+function Was({ lang, label, from, to }: { lang: string; label: string; from: string; to: string }) {
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 whitespace-pre-line text-sm">
+      <dt>{label} was</dt>
+      <dd lang={lang}>{from || "–"}</dd>
+      <dt>{label} is</dt>
+      <dd lang={lang}>{to || "–"}</dd>
+    </dl>
   );
 }

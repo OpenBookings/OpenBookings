@@ -14,7 +14,7 @@ export type Release = {
   versions: { document: LegalDocument; version: string }[];
   /** Emails, over all its announcements. */
   notices: Partial<Record<"queued" | "sent" | "delivered" | "failed" | "skipped", number>>;
-  /** Who a notice didn't reach, until the addresses are cleared. */
+  /** Who a notice didn't reach, until the addresses are cleared: the first hundred. */
   failed: string[];
 };
 
@@ -29,7 +29,7 @@ export async function listReleases(db: Queryable): Promise<Release[]> {
                SELECT n.status, count(*)::int AS n FROM legal_notices n JOIN legal_events e ON e.id = n.event_id
                 WHERE e.release_id = r.id GROUP BY n.status) s), '{}') AS notices,
             ARRAY(SELECT DISTINCT n.email FROM legal_notices n JOIN legal_events e ON e.id = n.event_id
-                   WHERE e.release_id = r.id AND n.status = 'failed' AND n.email IS NOT NULL ORDER BY n.email) AS failed
+                   WHERE e.release_id = r.id AND n.status = 'failed' AND n.email IS NOT NULL ORDER BY n.email LIMIT 100) AS failed
        FROM legal_releases r WHERE r.change_type IS NOT NULL
       ORDER BY r.announced_at DESC`,
   );
@@ -39,8 +39,8 @@ export async function listReleases(db: Queryable): Promise<Release[]> {
 export type DraftChanges = {
   /** The version in force. */
   from: string;
-  /** Only the sections that differ. */
-  texts: { locale: LegalLocale; sections: SectionChange[] }[];
+  /** Only the sections that differ; `title` and `inShort` are null when they stay. */
+  texts: { locale: LegalLocale; title: { from: string; to: string } | null; inShort: { from: string[]; to: string[] } | null; sections: SectionChange[] }[];
   facts: { key: FactKey; from: number | string | undefined; to: number | string | undefined }[];
 };
 
@@ -51,9 +51,14 @@ export async function draftChanges(db: Queryable, draft: Draft): Promise<DraftCh
   const keys = [...new Set([...Object.keys(current.facts), ...Object.keys(draft.facts)])] as FactKey[];
   return {
     from: current.version,
-    texts: draft.texts.map(({ locale, markdown }) => {
-      const old = before.find((t) => t.locale === locale)?.markdown ?? "";
-      return { locale, sections: compareTexts(old, fillFacts(markdown, draft.facts, locale)).filter((s) => s.change !== "same" || s.renumberedFrom !== null) };
+    texts: draft.texts.map(({ locale, title, inShort, markdown }) => {
+      const old = before.find((t) => t.locale === locale) ?? { title: "", inShort: [], markdown: "" };
+      return {
+        locale,
+        title: old.title === title ? null : { from: old.title, to: title },
+        inShort: old.inShort.join("\n") === inShort.join("\n") ? null : { from: old.inShort, to: inShort },
+        sections: compareTexts(old.markdown, fillFacts(markdown, draft.facts, locale)).filter((s) => s.change !== "same" || s.renumberedFrom !== null),
+      };
     }),
     facts: keys.flatMap((key) => (current.facts[key] === draft.facts[key] ? [] : [{ key, from: current.facts[key], to: draft.facts[key] }])),
   };

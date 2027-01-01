@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useState, useTransition } from "react";
 import {
@@ -29,16 +28,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { adminDeleteDraft, adminSaveDraft } from "@/lib/legal-actions";
+import { runAction } from "@/lib/run-action";
 
 const PANE = "h-[calc(100vh-7rem)] overflow-y-auto rounded-md";
 
 export function Editor({ saved, before }: { saved: Draft; before: { version: string; facts: LegalFacts; texts: Partial<Record<LegalLocale, string>> } }) {
   const router = useRouter();
   const [draft, setDraft] = useState(saved);
-  const [dirty, setDirty] = useState(false);
+  const [stored, setStored] = useState(saved);
+  const dirty = draft !== stored;
   const [locale, setLocale] = useState<LegalLocale>("en");
   const [view, setView] = useState<"page" | "changes">("page");
-  const [refused, setRefused] = useState<string[]>([]);
+  const [refused, setRefused] = useState<{ title: string; problems: string[] } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [busy, start] = useTransition();
   const text = draft.texts.find((t) => t.locale === locale)!;
@@ -51,14 +52,24 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    // A link inside the console doesn't unload the page. Before React sees the click.
+    // shortcut: the browser's Back button isn't caught, when staff lose text to it.
+    const ask = (event: MouseEvent) => {
+      const link = (event.target as Element).closest<HTMLAnchorElement>("a[href]");
+      if (!link || link.target || link.origin !== location.origin || link.pathname === location.pathname || event.metaKey || event.ctrlKey) return;
+      if (window.confirm("Leave without saving?")) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    document.addEventListener("click", ask, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", ask, true);
+    };
   }, [dirty]);
 
-  const change = (next: Partial<Draft>) => {
-    setDraft((d) => ({ ...d, ...next }));
-    setDirty(true);
-  };
+  const change = (next: Partial<Draft>) => setDraft((d) => ({ ...d, ...next }));
   const changeText = (next: Partial<LegalText>) => change({ texts: draft.texts.map((t) => (t.locale === locale ? { ...t, ...next } : t)) });
   const changeFact = (key: FactKey, value: string) => {
     const facts: LegalFacts = { ...draft.facts };
@@ -68,12 +79,14 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
 
   const save = () =>
     start(async () => {
-      const why = await adminSaveDraft(draft);
-      setRefused(why);
+      const answer = await runAction(() => adminSaveDraft(draft));
+      const why = answer.ok ? answer.value : [answer.message];
+      setRefused(why.length > 0 ? { title: "Not saved", problems: why } : null);
       if (why.length > 0) return;
+      const next = { ...draft, revision: draft.revision + 1 };
+      setStored(next);
       // What was typed while it saved stays, and stays unsaved.
-      setDraft((d) => ({ ...d, revision: draft.revision + 1 }));
-      setDirty(false);
+      setDraft((d) => (d === draft ? next : { ...d, revision: next.revision }));
       router.refresh();
     });
 
@@ -91,7 +104,11 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
           </Button>
         </div>
       </div>
-      {refused.length > 0 && <Problems title="Not saved" problems={refused} />}
+      {refused && (
+        <div role="alert">
+          <Problems {...refused} />
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={`${PANE} space-y-5 pr-2`}>
@@ -114,6 +131,12 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
               <Label htmlFor="title">Title</Label>
               <Input id="title" value={text.title} onChange={(e) => changeText({ title: e.target.value })} />
             </div>
+            {draft.document === "host-agreement" && (
+              <div className="grid gap-2">
+                <Label htmlFor="in-short">In short, one per line, beside Accept</Label>
+                <Textarea id="in-short" rows={4} value={text.inShort.join("\n")} onChange={(e) => changeText({ inShort: e.target.value.split("\n") })} />
+              </div>
+            )}
             {!text.isAuthoritative && (
               <Label className="font-normal">
                 <Checkbox checked={text.translationStatus === "draft"} onCheckedChange={(on) => changeText({ translationStatus: on === true ? "draft" : "translated" })} />
@@ -159,8 +182,10 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
               disabled={busy}
               onClick={() =>
                 start(async () => {
-                  await adminDeleteDraft(draft.id);
-                  router.push("/legal");
+                  const answer = await runAction(() => adminDeleteDraft(draft.id, draft.revision));
+                  if (answer.ok && answer.value) return router.push("/legal");
+                  setDeleting(false);
+                  setRefused({ title: "Not deleted", problems: [answer.ok ? "Someone saved this draft after you opened it, or it is announced. Reload." : answer.message] });
                 })
               }
             >
@@ -169,9 +194,6 @@ export function Editor({ saved, before }: { saved: Draft; before: { version: str
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Link href="/legal" className="text-sm underline">
-        All legal texts
-      </Link>
     </div>
   );
 }
@@ -226,7 +248,7 @@ function Fact({ name, value, onChange }: { name: FactKey; value: number | string
 
 function Problems({ title, problems }: { title: string; problems: string[] }) {
   return (
-    <div role="status" className="rounded-md border border-destructive/40 p-3 text-sm">
+    <div className="rounded-md border border-destructive/40 p-3 text-sm">
       <p className="font-medium text-destructive">{title}</p>
       <ul className="list-disc pl-5">
         {problems.map((problem) => (

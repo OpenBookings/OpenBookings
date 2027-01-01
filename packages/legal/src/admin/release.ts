@@ -6,8 +6,8 @@ import { LegalMarkdownError } from "../markdown";
 import { legalTexts } from "../read";
 import { LEGAL_DOCUMENT_LABELS, LEGAL_DOCUMENTS, type ChangeType, type LegalDocument, type LegalFacts } from "../types";
 import type { RunningApp } from "./apps";
-import { loadDraft, MATERIAL_NOTICE_DAYS, type Draft } from "./drafts";
-import { draftProblems, fillFacts, plainProblems, URGENT_GROUNDS } from "./text";
+import { loadDraft, type Draft } from "./drafts";
+import { draftProblems, fillFacts, MATERIAL_NOTICE_DAYS, plainProblems, URGENT_GROUNDS } from "./text";
 
 export type { RunningApp } from "./apps";
 

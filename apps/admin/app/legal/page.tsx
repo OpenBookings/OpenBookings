@@ -13,10 +13,10 @@ import { ReleaseActions } from "./release-actions";
 const STATUS: Record<Release["status"], string> = { upcoming: "Upcoming", started: "In force since", withdrawn: "Withdrawn" };
 const namesOf = (release: Release) => release.versions.map((v) => `${LEGAL_DOCUMENT_LABELS[v.document]} ${v.version}`).join(", ");
 
-/** The four legal texts: what is in force, what is announced, and what is being written. */
 /** A release starts at midnight in Amsterdam, so a day and a half later it is the next day everywhere that counts. */
 const dayAfter = (midnight: Date) => new Date(midnight.getTime() + 36 * 3_600_000).toISOString().slice(0, 10);
 
+/** The four legal texts: what is in force, what is announced, and what is being written. */
 export default async function LegalPage() {
   await requireStaff();
   const db = readPool();
@@ -80,7 +80,9 @@ export default async function LegalPage() {
                 <TableHead>Change</TableHead>
                 <TableHead>Date</TableHead>
                 <TableHead>Emails</TableHead>
-                <TableHead />
+                <TableHead>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

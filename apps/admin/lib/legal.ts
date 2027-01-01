@@ -14,7 +14,7 @@ import {
 
 /** What runs now, for the check before announcing. */
 export function askApps(env: Record<string, string | undefined> = process.env, get: typeof fetch = fetch): Promise<RunningApp[]> {
-  const at = (origin: string | undefined, path: string) => (origin?.trim() ? new URL(path, origin.trim()).href : undefined);
+  const at = (origin: string | undefined, path: string) => (URL.canParse(path, origin?.trim()) ? new URL(path, origin!.trim()).href : undefined);
   return runningApps(
     {
       web: at(env.ADMIN_WEB_URL, "/api/health"),

@@ -30,10 +30,12 @@ export async function adminSaveDraft(draft: Draft): Promise<string[]> {
   return withWriteTransaction((tx) => saveDraft(tx, draft));
 }
 
-export async function adminDeleteDraft(id: string): Promise<void> {
+/** `revision` is the one on the page: what a colleague saved since is not deleted. */
+export async function adminDeleteDraft(id: string, revision: number): Promise<boolean> {
   await requireStaff();
-  await withWriteTransaction((tx) => deleteDraft(tx, id));
+  const deleted = await withWriteTransaction((tx) => deleteDraft(tx, id, revision));
   revalidatePath("/legal");
+  return deleted;
 }
 
 export async function adminPreviewRelease(input: ReleaseInput): Promise<ReleasePreview> {

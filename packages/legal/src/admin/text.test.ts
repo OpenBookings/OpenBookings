@@ -63,3 +63,13 @@ test("unclosed brackets, however many, don't keep the editor waiting", () => {
   plainProblems("{{a".repeat(50_000) + "[".repeat(50_000));
   expect(performance.now() - start).toBeLessThan(500);
 });
+
+test("the lines beside Accept say the same numbers as the facts", () => {
+  const draft = (line: string): Draft => ({
+    id: "x", document: "host-agreement", version: "2", revision: 1, facts: { commissionPercent: 6 }, summary: "Commission.",
+    texts: [{ locale: "en", title: "Host Agreement", markdown: section("a", "We charge 6%, and 4.5% before."), inShort: [line, "Never on tourist tax"], isAuthoritative: true, translationStatus: "translated" }],
+  });
+  const about = (line: string) => draftProblems(draft(line), null).filter((p) => p.includes("In short"));
+  expect(about("4.5% of the room price incl. VAT")).toEqual(['Host Agreement, English: In short says 4.5 percent, which is none of the facts']);
+  expect(about("6% of the room price incl. VAT")).toEqual([]);
+});

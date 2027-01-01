@@ -82,6 +82,9 @@ services:
       PORT: "8080"
       INVOICE_JOB_URL: ${INVOICE_JOB_URL:-http://invoice-job:8080}
       INVOICE_JOB_SECRET: ${INVOICE_JOB_SECRET:-}
+      ADMIN_WEB_URL: ${ADMIN_WEB_URL:-http://web:8080}
+      ADMIN_BUSINESS_URL: ${ADMIN_BUSINESS_URL:-http://business:8081}
+      ADMIN_SUPPORT_URL: ${ADMIN_SUPPORT_URL:-http://support-bot:8080}
     healthcheck:
       <<: *health
       test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
