@@ -45,7 +45,7 @@ const ContentSecurityPolicy = `
 `.replace(/\s{2,}/g, " ").trim();
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/maps", "@openbookings/messaging", "@openbookings/turnstile"],
+  transpilePackages: ["@openbookings/analytics", "@openbookings/images", "@openbookings/legal", "@openbookings/maps", "@openbookings/messaging", "@openbookings/turnstile"],
   output: "standalone",
   outputFileTracingRoot: path.join(__dirname, "../../"),
 

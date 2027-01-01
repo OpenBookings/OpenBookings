@@ -8,7 +8,7 @@ import {
   REVIEW_RULES_LAST_UPDATED,
   REVIEW_WINDOW_DAYS,
 } from "@openbookings/pricing";
-import { InlineLink, Lead, Section } from "@/components/legal/elements";
+import { InlineLink, Lead, Section } from "@openbookings/legal/ui";
 import { LegalDocument } from "@/components/legal/LegalDocument";
 import type { LegalDocument as LegalDocumentMeta, LegalVersion } from "@/lib/legal/documents";
 

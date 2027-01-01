@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* The legal pages' design; Tailwind skips packages on its own. */
+@source "../../../packages/legal/src/ui";
+
 @custom-variant dark (&:is(.dark *));
 
 :root {

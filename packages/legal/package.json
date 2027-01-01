@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".": "./src/index.ts",
+    "./ui": "./src/ui/index.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {
@@ -12,14 +13,30 @@
   },
   "dependencies": {
     "@openbookings/db": "workspace:*",
-    "@openbookings/pricing": "workspace:*"
+    "@openbookings/pricing": "workspace:*",
+    "hast-util-to-jsx-runtime": "^2.3.6",
+    "remark-gfm": "^4.0.1",
+    "remark-mdx": "^3.1.1",
+    "remark-parse": "^11.0.0",
+    "remark-rehype": "^11.1.2",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@openbookings/config": "workspace:*",
     "@types/bun": "^1.5.0",
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4",
+    "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "mdast-util-mdx": "^3.0.0",
     "pg": "^8.23.1",
+    "react-dom": "19.3.1",
     "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "react": "^19"
   }
 }
