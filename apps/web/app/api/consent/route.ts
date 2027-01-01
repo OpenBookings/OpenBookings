@@ -16,5 +16,5 @@ export const POST = createConsentHandler({
   app: "web",
   insert: insertConsentEvent,
   getUserId: async () => (await getServerSession())?.user.id ?? null,
-  policyDocument: () => policyForConsent(getPool(), "privacy"),
+  policyDocument: (at) => policyForConsent(getPool(), "privacy", at),
 });

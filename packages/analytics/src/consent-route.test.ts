@@ -40,6 +40,18 @@ function post(body: unknown, headers: Record<string, string> = {}, url = INTERNA
   });
 }
 
+function withPolicy() {
+  const rows: ConsentEventRow[] = [];
+  const asked: (Date | undefined)[] = [];
+  const handler = createConsentHandler({
+    app: "web",
+    insert: async (row) => (rows.push(row), { expiresAt: "2027-01-01T00:00:00.000Z" }),
+    getUserId: async () => null,
+    policyDocument: async (at) => (asked.push(at), "privacy@p1/en"),
+  });
+  return { rows, asked, handler };
+}
+
 describe("consent handler", () => {
   test("stores a valid event and returns the server-set expiry", async () => {
     const { handler, rows } = setup();
@@ -70,6 +82,21 @@ describe("consent handler", () => {
     // No text in force: then none is named, and not the one the page was built with.
     expect(await stored(async () => null)).toBe("1.1");
     expect(await stored(async () => undefined)).toBe("1.1+privacy@2026-10-02/en");
+  });
+
+  test("a choice that waited offline is about the policy of the moment it was made", async () => {
+    const { rows, handler, asked } = withPolicy();
+    await handler(post({ ...valid, decidedAt: "2026-11-01T10:00:00.000Z" }));
+    expect(asked[0]?.toISOString()).toBe("2026-11-01T10:00:00.000Z");
+    // Used to find the policy, not kept.
+    expect(rows[0]).not.toHaveProperty("decidedAt");
+    // A device whose clock is ahead can't choose a policy that isn't there yet.
+    await handler(post({ ...valid, decidedAt: "2999-01-01T00:00:00.000Z" }));
+    expect(asked[1]!.getTime()).toBeLessThanOrEqual(Date.now());
+    // A page from before this was sent.
+    await handler(post(valid));
+    expect(asked[2]).toBeUndefined();
+    expect((await handler(post({ ...valid, decidedAt: "yesterday" }))).status).toBe(400);
   });
 
   test("takes the user id from the session", async () => {

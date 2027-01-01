@@ -12,6 +12,8 @@ export type ConsentEvent = {
   bannerVersion: string;
   /** Minted per event, so a retried request cannot be recorded twice. */
   idempotencyKey: string;
+  /** When the choice was made, by the device: it may be sent much later. Only to find the policy it was about. */
+  decidedAt?: string;
 };
 
 /**

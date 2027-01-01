@@ -61,6 +61,9 @@ describeWithDb("what the site takes from the published texts", () => {
     expect(await policyForConsent(db, "privacy")).toBeNull();
     await publish(db, await midnight(db, -10), [{ document: "privacy", version: "p1" }]);
     expect(await policyForConsent(db, "privacy")).toBe("privacy@p1/en");
+    await publish(db, await midnight(db, -2), [{ document: "privacy", version: "p2" }]);
+    expect(await policyForConsent(db, "privacy")).toBe("privacy@p2/en");
+    expect(await policyForConsent(db, "privacy", new Date(await midnight(db, -5)))).toBe("privacy@p1/en");
     process.env.LEGAL_SOURCE = "repo";
     expect(await policyForConsent(db, "privacy")).toBeUndefined();
   });

@@ -149,6 +149,7 @@ export function CookieConsentProvider({
           categories: { analytics },
           bannerVersion,
           idempotencyKey,
+          decidedAt: new Date().toISOString(),
         })
         return idempotencyKey
       } catch {

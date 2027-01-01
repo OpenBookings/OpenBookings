@@ -1,7 +1,7 @@
 import type { ConsentEvent } from "./consent-events";
 import { consentEventSchema } from "./consent-schema";
 
-export type ConsentEventRow = ConsentEvent & {
+export type ConsentEventRow = Omit<ConsentEvent, "decidedAt"> & {
   app: "web" | "business";
   userId: string | null;
 };
@@ -13,11 +13,11 @@ type ConsentHandlerDeps = {
   /** The signed-in user for this request, from the server session only. */
   getUserId: () => Promise<string | null>;
   /**
-   * The policy in force, e.g. "privacy@2026-12-29/en", or null when there is
+   * The policy in force at `at` (now when not given), e.g. "privacy@2026-12-29/en", or null when there is
    * none. A page can be older than the text its banner links to, so this goes
    * before what the page says. Undefined: the page is right.
    */
-  policyDocument?: () => Promise<string | null | undefined>;
+  policyDocument?: (at?: Date) => Promise<string | null | undefined>;
 };
 
 const MAX_BODY_BYTES = 2048;
@@ -97,7 +97,7 @@ export function createConsentHandler(deps: ConsentHandlerDeps) {
 
     const parsed = consentEventSchema.safeParse(json);
     if (!parsed.success) return reply({ error: "invalid_request" }, 400);
-    const event = parsed.data;
+    const { decidedAt, ...event } = parsed.data;
 
     try {
       // Only ever from the session. The schema has no field for it, so a
@@ -107,7 +107,8 @@ export function createConsentHandler(deps: ConsentHandlerDeps) {
         return reply({ error: "unauthorized" }, 401);
       }
 
-      const policy = await deps.policyDocument?.();
+      // Not later than now, whatever the clock of the device says.
+      const policy = await deps.policyDocument?.(decidedAt ? new Date(Math.min(Date.parse(decidedAt), Date.now())) : undefined);
       const bannerVersion =
         policy === undefined ? event.bannerVersion : [event.bannerVersion.split("+", 1)[0], policy].filter(Boolean).join("+");
 

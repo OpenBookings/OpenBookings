@@ -39,13 +39,13 @@ export async function inForceOf(db: Queryable, documents: readonly LegalDocument
 }
 
 /**
- * The policy a cookie choice made now is about ("privacy@2026-12-29/en"); null
+ * The policy a cookie choice made at `at` (now when not given) is about ("privacy@2026-12-29/en"); null
  * when there is none in force. Undefined while its pages come from the repo:
  * the page that showed the banner names it then.
  */
-export async function policyForConsent(db: Queryable, document: "privacy" | "host-privacy"): Promise<string | null | undefined> {
+export async function policyForConsent(db: Queryable, document: "privacy" | "host-privacy", at?: Date): Promise<string | null | undefined> {
   if (legalSource(document) === "repo") return undefined;
-  const found = (await listVersions(db, document)).find((v) => v.status === "in_force");
+  const found = (await listVersions(db, document, at)).find((v) => v.status === "in_force");
   return found ? `${document}@${found.version}/en` : null;
 }
 
